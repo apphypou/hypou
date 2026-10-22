@@ -84,7 +84,7 @@ export const getBlockedUsers = async (blockerId: string) => {
 export const isConversationBlocked = async (conversationId: string) => {
   const { data, error } = await supabase.rpc("is_conversation_blocked" as never, {
     p_conversation_id: conversationId,
-  } as never);
+  } as never).abortSignal(AbortSignal.timeout(8000));
 
   if (error) throw error;
   return Boolean(data);

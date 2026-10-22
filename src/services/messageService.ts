@@ -145,7 +145,7 @@ export const getMessages = async (conversationId: string, before?: MessageCursor
     const id = JSON.stringify(before.id);
     query = query.or(`created_at.lt.${timestamp},and(created_at.eq.${timestamp},id.lt.${id})`);
   }
-  const { data, error } = await query;
+  const { data, error } = await query.abortSignal(AbortSignal.timeout(8000));
   if (error) throw error;
   const page = await Promise.all((data || []).map((message: any) => resolveMessageMedia({
     ...message, message_type: message.message_type as MessageType,

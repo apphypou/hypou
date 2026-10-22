@@ -244,7 +244,7 @@ export const confirmTrade = async (matchId: string, userId?: string) => {
   if (userId) trackProductEventSafely("trade_completed", userId);
 };
 
-export const getMatch = async (matchId: string, userId: string): Promise<MatchWithDetails | null> => {
+export const getMatch = async (matchId: string, userId: string, signal = AbortSignal.timeout(8000)): Promise<MatchWithDetails | null> => {
   const { data, error } = await supabase
     .from("matches")
     .select(`
@@ -253,12 +253,13 @@ export const getMatch = async (matchId: string, userId: string): Promise<MatchWi
       item_b:items!matches_item_b_id_fkey (id, status, name, market_value, category, location, item_images (image_url, position))
     `)
     .eq("id", matchId)
+    .abortSignal(signal)
     .single();
 
   if (error) return null;
 
   const isUserA = data.user_a_id === userId;
-  const { data: lines, error: linesError } = await supabase.from("match_items").select("quantity, side, item:items (id, name, market_value, category, location, item_images (image_url, position))").eq("match_id", matchId);
+  const { data: lines, error: linesError } = await supabase.from("match_items").select("quantity, side, item:items (id, name, market_value, category, location, item_images (image_url, position))").eq("match_id", matchId).abortSignal(signal);
   if (linesError) throw linesError;
   const contractItems = (lines || []).filter(line => line.item).map(line => ({ ...line.item!, quantity: line.quantity ?? 1, side: line.side }));
   const legacyItems = [data.item_a ? { ...data.item_a, quantity: 1, side: "a" } : null, data.item_b ? { ...data.item_b, quantity: 1, side: "b" } : null].filter(Boolean) as typeof contractItems;
@@ -269,6 +270,7 @@ export const getMatch = async (matchId: string, userId: string): Promise<MatchWi
     .from("public_profiles" as any)
     .select("user_id, display_name, avatar_url, location")
     .eq("user_id", otherUserId)
+    .abortSignal(signal)
     .single();
 
   return {

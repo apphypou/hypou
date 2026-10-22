@@ -37,17 +37,19 @@ const useConversationDetails = (conversationId: string | null) => {
     queryKey: ["conversation-detail", conversationId, user?.id],
     queryFn: async () => {
       if (!conversationId || !user) return null;
+      const signal = AbortSignal.timeout(8000);
 
       const { data: conv, error: conversationError } = await supabase
         .from("conversations")
         .select("id, match_id")
         .eq("id", conversationId)
+        .abortSignal(signal)
         .maybeSingle();
 
       if (conversationError) throw conversationError;
       if (!conv?.match_id) throw new Error("Conversa sem troca vinculada");
 
-      const match = await getMatch(conv.match_id, user.id);
+      const match = await getMatch(conv.match_id, user.id, signal);
 
       if (!match) throw new Error("Troca da conversa não encontrada");
 
@@ -75,6 +77,8 @@ const useConversationDetails = (conversationId: string | null) => {
       };
     },
     enabled: !!conversationId && !!user,
+    retry: false,
+    networkMode: "always",
     staleTime: 30_000,
   });
 };
@@ -101,8 +105,10 @@ const Conversa = () => {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isError: messagesError,
+    refetch: refetchMessages,
   } = useMessages(conversationId || null);
-  const { data: details, isLoading: detailsLoading } = useConversationDetails(conversationId || null);
+  const { data: details, isLoading: detailsLoading, isError: detailsError, refetch: refetchDetails } = useConversationDetails(conversationId || null);
   const { mutateAsync: send, isPending: sending } = useSendMessage(conversationId || null);
   const { mutateAsync: uploadMedia } = useUploadChatMedia(conversationId || null);
   const archiveMutation = useArchiveConversation();
@@ -116,6 +122,8 @@ const Conversa = () => {
     queryFn: () => isConversationBlocked(conversationId!),
     enabled: !!conversationId && !!user,
     refetchInterval: 15_000,
+    retry: false,
+    networkMode: "always",
   });
 
   const conversationBlocked = blockQuery.data !== false || blockQuery.isError;
@@ -198,11 +206,14 @@ const Conversa = () => {
         .from("profiles")
         .select("chat_terms_accepted_at")
         .eq("user_id", user!.id)
+        .abortSignal(AbortSignal.timeout(8000))
         .single();
       if (error) throw error;
       return !!data?.chat_terms_accepted_at;
     },
     enabled: !!user,
+    retry: false,
+    networkMode: "always",
   });
 
   const showSafetyDialog = chatTermsAccepted === false;
@@ -475,7 +486,8 @@ const Conversa = () => {
   const chatUnavailable =
     details?.match_status === "cancelled" ||
     details?.match_status === "rejected";
-  const chatLocked = chatUnavailable || conversationBlocked;
+  const loadingError = blockQuery.isError || detailsError || messagesError;
+  const chatLocked = !details || chatUnavailable || conversationBlocked || loadingError;
 
   return (
     <div className="hypou-screen flex flex-col h-[100dvh] bg-background text-foreground font-display overflow-hidden">
@@ -597,9 +609,9 @@ const Conversa = () => {
         onLoadOlder={handleLoadOlderMessages}
       />
 
-      {blockQuery.isError && <div role="alert" className="px-4 py-3 text-center text-sm text-destructive">Não foi possível verificar o acesso à conversa.<button type="button" onClick={() => void blockQuery.refetch()} className="block mx-auto min-h-11 px-4 font-semibold">Tentar novamente</button></div>}
+      {loadingError && <div role="alert" className="px-4 py-3 text-center text-sm text-destructive">Não foi possível carregar a conversa. Confira sua conexão e tente novamente.<button type="button" onClick={() => { void blockQuery.refetch(); void refetchDetails(); void refetchMessages(); }} className="block mx-auto min-h-11 px-4 font-semibold">Tentar novamente</button></div>}
 
-      {chatLocked && !blockQuery.isError && (
+      {chatLocked && !loadingError && !detailsLoading && !blockQuery.isPending && (
         <div className="shrink-0 px-4 py-5 border-t border-foreground/5 bg-card/50 backdrop-blur-xl text-center">
           <p className="text-sm font-semibold text-foreground/80">
             {conversationBlocked ? "Conversa indisponível 🔒" : "Conversa encerrada 🔒"}

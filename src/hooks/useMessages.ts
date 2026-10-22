@@ -87,6 +87,8 @@ export const useMessages = (conversationId: string | null) => {
   const query = useInfiniteQuery({
     queryKey: ["messages", userId, conversationId],
     queryFn: ({ pageParam }) => getMessages(conversationId!, pageParam || undefined),
+    retry: false,
+    networkMode: "always",
     initialPageParam: null as MessageCursor | null,
     getNextPageParam: (oldestPage) =>
       oldestPage.length >= CHAT_MESSAGE_PAGE_SIZE ? oldestPage[0] ? { id: oldestPage[0].id, created_at: oldestPage[0].created_at } : undefined : undefined,
