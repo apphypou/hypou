@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.hypou.mobile",
+      "sha256_cert_fingerprints": ["1B:FC:AF:AE:1E:E9:19:1B:49:2A:CA:EA:23:AD:54:61:9C:09:C9:9B:8B:10:68:EF:31:5D:14:0D:C9:09:A1:1F"]
+    }
+  }
+]

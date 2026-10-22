@@ -1,3 +1,5 @@
+import { itemImageVariants } from "../../supabase/functions/_shared/itemMedia";
+
 /**
  * Supabase Storage image transformations.
  * Rewrites public object URLs to the on-the-fly render endpoint so the CDN
@@ -23,6 +25,15 @@ export type ImgOpts = {
 
 export function cdnImage(url: string | null | undefined, opts: ImgOpts = {}): string {
   if (!url) return "";
+  if (url.includes("/functions/v1/item-media/item-images/")) {
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { return url; }
+    if (parsed.search || parsed.hash) return url;
+    const { width = 1080, quality = 75, resize = "contain", height } = opts;
+    const variant = Object.entries(itemImageVariants).find(([, value]) => !height && value.width === width && value.quality === quality && value.resize === resize);
+    if (variant) parsed.searchParams.set("variant", variant[0]);
+    return parsed.toString();
+  }
   // Only rewrite Supabase public-object URLs
   const marker = "/storage/v1/object/public/";
   const idx = url.indexOf(marker);

@@ -1,5 +1,4 @@
-import { type LucideIcon } from "lucide-react";
-import { type ReactNode, type ButtonHTMLAttributes, forwardRef } from "react";
+import { type ReactNode, type ButtonHTMLAttributes, type ElementType, forwardRef } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +29,7 @@ const neonButtonVariants = cva(
 export interface NeonButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof neonButtonVariants> {
-  icon?: LucideIcon;
+  icon?: ElementType<{ className?: string }>;
   iconPosition?: "left" | "right";
   children: ReactNode;
 }

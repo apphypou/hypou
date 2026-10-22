@@ -17,6 +17,7 @@ import { ThemeProvider } from "@/hooks/useTheme";
 import { isMarketingRoute } from "@/lib/domainRouting";
 import MarketingRoutes from "@/routes/MarketingRoutes";
 import ProductRoutes from "@/routes/ProductRoutes";
+import { supabase } from "@/integrations/supabase/client";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -85,8 +86,17 @@ export default function App() {
 
   useEffect(() => {
     const clearPrivateCache = () => queryClient.clear();
+    let cachedUserId: string | undefined;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUserId = session?.user.id;
+      if (nextUserId !== cachedUserId) clearPrivateCache();
+      cachedUserId = nextUserId;
+    });
     window.addEventListener("hypou:signed-out", clearPrivateCache);
-    return () => window.removeEventListener("hypou:signed-out", clearPrivateCache);
+    return () => {
+      subscription.unsubscribe();
+      window.removeEventListener("hypou:signed-out", clearPrivateCache);
+    };
   }, []);
 
   return (

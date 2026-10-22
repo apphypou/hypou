@@ -4,7 +4,19 @@ export const createReport = async (reporterId: string, reportedUserId: string, r
   const { error } = await supabase
     .from("reports")
     .insert({ reporter_id: reporterId, reported_user_id: reportedUserId, reason, description });
-  if (error) throw error;
+  if (!error) return;
+  let pending: { reason: string; description: string | null } | null = null;
+  try {
+    const result = await supabase.from("reports").select("reason, description")
+      .eq("reporter_id", reporterId).eq("reported_user_id", reportedUserId)
+      .eq("status", "pending").maybeSingle();
+    if (!result.error) pending = result.data;
+  } catch {
+    // Preserve the original write failure when its outcome cannot be checked.
+  }
+  if (!pending) throw error;
+  if (pending.reason === reason && (pending.description ?? "") === (description ?? "")) return;
+  throw new Error("Já existe uma denúncia em análise para este usuário. Os novos detalhes não foram enviados.");
 };
 
 export const blockUser = async (blockerId: string, blockedId: string) => {
@@ -48,10 +60,11 @@ export const getBlockedUsers = async (blockerId: string) => {
   if (!data || data.length === 0) return [];
 
   const blockedIds = data.map((b) => b.blocked_id);
-  const { data: profiles } = await supabase
+  const { data: profiles, error: profilesError } = await supabase
     .from("public_profiles" as any)
     .select("user_id, display_name, avatar_url")
     .in("user_id", blockedIds);
+  if (profilesError) throw profilesError;
 
   const profilesById = new Map(((profiles || []) as any[]).map((profile) => [profile.user_id, profile]));
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Touch, type TouchEvent } from "react";
-import { X } from "lucide-react";
+import { X } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cdnFull } from "@/lib/imageUrl";
 

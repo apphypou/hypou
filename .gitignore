@@ -39,3 +39,5 @@ vite.config.ts.timestamp-*.mjs
 ios/App/App/config 2.xml
 supabase/.temp/
 .vercel
+.local/
+.proof-of-done/

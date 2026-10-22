@@ -1,4 +1,4 @@
-import { Images, TrendingUp } from "lucide-react";
+import { Images, TrendUp as TrendingUp } from "@phosphor-icons/react";
 
 interface PhotoSuccessHintProps {
   compact?: boolean;
@@ -10,7 +10,7 @@ const PhotoSuccessHint = ({ compact = false }: PhotoSuccessHintProps) => (
       compact ? "px-3 py-2" : "px-4 py-3"
     } flex items-start gap-3`}
   >
-    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary">
+    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center text-primary">
       {compact ? <Images className="h-4 w-4" /> : <TrendingUp className="h-4 w-4" />}
     </div>
     <div>

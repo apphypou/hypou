@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CheckSquare, MessageSquare, PhoneMissed, Square } from "lucide-react";
+import { Archive, TrayArrowUp as ArchiveRestore, CheckSquare, ChatTeardropText as MessageSquare, PhoneX as PhoneMissed, Square } from "@phosphor-icons/react";
 import ScreenLayout from "@/components/ScreenLayout";
 import BottomNav from "@/components/BottomNav";
 import { useArchiveConversations, useConversations, useUnarchiveConversation } from "@/hooks/useMessages";
@@ -18,7 +18,7 @@ const Chat = () => {
   const [showArchived, setShowArchived] = useState(false);
   const [selectingConversations, setSelectingConversations] = useState(false);
   const [selectedConversationIds, setSelectedConversationIds] = useState<Set<string>>(new Set());
-  const { data: conversations = [], isLoading } = useConversations(showArchived ? "archived" : "main");
+  const { data: conversations = [], isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useConversations(showArchived ? "archived" : "main");
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -112,22 +112,22 @@ const Chat = () => {
 
   return (
     <ScreenLayout onRefresh={handleRefresh}>
-      <header className="relative z-40 flex w-full items-start justify-between px-5 pt-3 pb-4 shrink-0">
+      <header className="app-header items-start justify-between">
         <div>
-          <h1 className="text-foreground text-3xl font-extrabold tracking-tight">Chat</h1>
-          <p className="mt-1 text-sm text-foreground/50">
+          <h1 className="app-page-title">Chat</h1>
+          <p className="mt-1 text-sm text-foreground/65">
             {showArchived
               ? "Conversas guardadas"
               : unreadConversationCount > 0
                 ? `${unreadConversationCount} conversa${unreadConversationCount === 1 ? "" : "s"} não lida${unreadConversationCount === 1 ? "" : "s"}`
-                : "Suas conversas de troca"}
+                : "Suas negociações"}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => navigate("/chamadas")}
             aria-label="Chamadas perdidas"
-            className="grid h-10 w-10 place-items-center rounded-full border border-foreground/10 bg-card/60 text-foreground/70 backdrop-blur-xl transition active:scale-95"
+            className="grid h-11 w-11 place-items-center rounded-full border border-foreground/10 bg-card/50 text-foreground/70 transition active:scale-95"
           >
             <PhoneMissed className="h-4 w-4 text-foreground/70" />
           </button>
@@ -137,7 +137,7 @@ const Chat = () => {
               resetSelection();
               setShowArchived((value) => !value);
             }}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-foreground/10 bg-card/60 px-3 text-xs font-bold text-foreground/75 backdrop-blur-xl transition active:scale-95"
+            className="inline-flex h-11 items-center gap-1.5 rounded-full border border-foreground/10 bg-card/50 px-3 text-xs font-bold text-foreground/75 transition active:scale-95"
           >
             {showArchived ? <MessageSquare className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
             {showArchived ? "Mensagens" : "Arquivadas"}
@@ -176,7 +176,7 @@ const Chat = () => {
 
                 navigate("/explorar");
               }}
-              className="px-6 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-bold transition-all hover:opacity-90"
+              className="app-button-primary"
             >
               {showArchived ? "Voltar para mensagens" : "Explorar itens"}
             </button>
@@ -187,7 +187,7 @@ const Chat = () => {
                   resetSelection();
                   setShowArchived(true);
                 }}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-foreground/10 bg-card/60 px-4 py-2 text-xs font-bold text-foreground/70 active:scale-95"
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-foreground/10 bg-card/50 px-4 py-2 text-xs font-bold text-foreground/70 active:scale-95"
               >
                 <Archive className="h-3.5 w-3.5" />
                 Ver arquivadas
@@ -221,11 +221,11 @@ const Chat = () => {
                                 <img
                                   src={cdnThumb(conv.other_item.image_url)}
                                   alt={conv.other_item.name || ""}
-                                  className="h-20 w-20 rounded-2xl object-cover border border-pink/50 shadow-[0_0_18px_hsl(var(--pink)/0.18)]"
+                                  className="h-20 w-20 rounded-2xl object-cover border border-pink/50 "
                                 />
                               ) : (
                                 <div className="h-20 w-20 rounded-2xl border border-pink/50 bg-card flex items-center justify-center">
-                                  <span className="px-2 text-center text-xs font-bold leading-tight text-foreground/40">
+                                  <span className="px-2 text-center text-xs font-bold leading-tight text-foreground/65">
                                     {conv.other_item.name || "Item"}
                                   </span>
                                 </div>
@@ -242,10 +242,10 @@ const Chat = () => {
 
                   <section>
                     <div className="mb-3 flex items-center justify-between px-1">
-                      <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-foreground/50">
+                      <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-foreground/65">
                         {showArchived ? "Arquivadas" : "Conversas"}
                       </h2>
-                      <span className="text-xs font-semibold tabular-nums text-foreground/40">{withMessages.length}</span>
+                      <span className="text-xs font-semibold tabular-nums text-foreground/65">{withMessages.length}</span>
                     </div>
                     {selectingConversations && !showArchived && withMessages.length > 0 && (
                       <div className="mb-3 flex items-center justify-between rounded-2xl border border-primary/20 bg-primary/5 px-3 py-2">
@@ -255,7 +255,7 @@ const Chat = () => {
                             onClick={() => setSelectedConversationIds(allVisibleSelected ? new Set() : new Set(selectableConversationIds))}
                             className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground/80"
                           >
-                            {allVisibleSelected ? <CheckSquare className="h-4 w-4 text-primary" /> : <Square className="h-4 w-4 text-foreground/50" />}
+                            {allVisibleSelected ? <CheckSquare className="h-4 w-4 text-primary" /> : <Square className="h-4 w-4 text-foreground/65" />}
                             {allVisibleSelected ? "Limpar seleção" : "Selecionar todas"}
                           </button>
                           <button
@@ -278,7 +278,7 @@ const Chat = () => {
                       </div>
                     )}
                     {withMessages.length === 0 ? (
-                      <p className="text-foreground/40 text-xs px-1">
+                      <p className="text-foreground/65 text-xs px-1">
                         {showArchived
                           ? "Nenhuma conversa arquivada."
                           : "Mande a primeira mensagem para algum dos seus novos hypes."}
@@ -314,12 +314,12 @@ const Chat = () => {
                   aria-label={selectingConversations
                     ? `Selecionar conversa com ${conv.other_user.display_name || "usuário"}`
                     : `Abrir conversa com ${conv.other_user.display_name || "usuário"}. Pressione e segure para selecionar.`}
-                  className={`w-full touch-manipulation select-none flex items-center gap-3 rounded-[1.35rem] p-3.5 text-left transition-all ${
+                  className={`w-full touch-manipulation select-none flex items-center gap-3 rounded-[1.25rem] p-4 text-left transition-all ${
                     selectingConversations && selectedConversationIds.has(conv.id)
                       ? "border border-primary/60 bg-primary/10"
                       : hasUnread
-                      ? "border border-foreground/15 bg-card/75 shadow-[0_8px_20px_hsl(var(--background)/0.12)]"
-                      : "border border-foreground/8 bg-card/35 hover:bg-card/55"
+                      ? "border border-foreground/15 bg-card/75"
+                      : "border border-foreground/10 bg-card/50 hover:bg-card/75"
                   }`}
                 >
                   {!selectingConversations && <div
@@ -347,7 +347,7 @@ const Chat = () => {
                       />
                     ) : (
                       <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-foreground/10 bg-card">
-                        <span className="px-2 text-center text-xs font-bold leading-tight text-foreground/40">
+                        <span className="px-2 text-center text-xs font-bold leading-tight text-foreground/65">
                           {conv.other_item.name || "Item"}
                         </span>
                       </div>
@@ -366,27 +366,29 @@ const Chat = () => {
                         {conv.other_user.display_name || "Usuário"}
                       </span>
                       {timeAgo && (
-                        <span className={`shrink-0 text-[11px] ${hasUnread ? "font-bold text-pink" : "text-foreground/40"}`}>
+                        <span className={`shrink-0 text-xs ${hasUnread ? "font-bold text-pink" : "text-foreground/65"}`}>
                           {timeAgo}
                         </span>
                       )}
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <p className={`min-w-0 flex-1 truncate text-[13px] ${hasUnread ? "font-medium text-foreground/85" : "text-foreground/50"}`}>
+                      <p className={`min-w-0 flex-1 truncate text-sm ${hasUnread ? "font-medium text-foreground/85" : "text-foreground/65"}`}>
                         {lastMsg
                           ? `${isMyLastMsg ? "Você: " : ""}${lastMsg.content}`
-                          : `Troca: ${conv.my_item.name} ↔ ${conv.other_item.name}`}
+                          : conv.cash_only
+                            ? `${conv.my_item.name} por ${conv.other_item.name}`
+                            : `Troca: ${conv.my_item.name} ↔ ${conv.other_item.name}`}
                       </p>
                       {hasUnread && (
-                        <span className="flex min-h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-pink px-1.5 text-[11px] font-bold text-pink-foreground">
+                        <span className="flex min-h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-pink px-1.5 text-xs font-bold text-pink-foreground">
                           {conv.unread_count}
                         </span>
                       )}
                     </div>
 
-                    <p className="mt-1.5 truncate text-[11px] text-foreground/40">
-                      {conv.my_item.name} ↔ {conv.other_item.name}
+                    <p className="mt-1.5 truncate text-xs text-foreground/65">
+                      {conv.cash_only ? `${conv.my_item.name} por ${conv.other_item.name}` : `${conv.my_item.name} ↔ ${conv.other_item.name}`}
                     </p>
                   </div>
                   {showArchived && !selectingConversations && <button
@@ -397,7 +399,7 @@ const Chat = () => {
                     }}
                     onPointerDown={(event) => event.stopPropagation()}
                     disabled={unarchiveMutation.isPending}
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-foreground/10 bg-background/45 text-foreground/65 active:scale-95 disabled:opacity-50"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-foreground/10 bg-background/45 text-foreground/65 active:scale-95 disabled:opacity-50"
                     aria-label="Desarquivar conversa"
                   >
                     <ArchiveRestore className="h-4 w-4" />
@@ -416,6 +418,11 @@ const Chat = () => {
         </div>
       </div>
 
+      {hasNextPage && <button type="button" disabled={isFetchingNextPage}
+        className="mx-6 mb-24 rounded-xl border border-border p-3 text-sm"
+        onClick={() => void fetchNextPage()}>
+        {isFetchingNextPage ? "Carregando…" : "Carregar mais conversas"}
+      </button>}
       <BottomNav activeTab="chat" />
     </ScreenLayout>
   );

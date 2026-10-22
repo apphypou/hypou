@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Camera, Pencil, User, Check, Rocket, Loader2, Sparkles, Package } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, Pencil, User, Check, Rocket, CircleNotch as Loader2, CheckCircle, Package } from "@phosphor-icons/react";
 import { useState, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -253,7 +253,7 @@ const Perfil = () => {
                   </label>
                   <LocationSearch
                     value={location}
-                    onChange={(val) => setLocation(val)}
+                    onChange={(val) => { setLocation(val); setLocationCoords(null); }}
                     onSelect={(val, coords) => {
                       setLocation(val);
                       setLocationCoords(coords);
@@ -336,7 +336,7 @@ const Perfil = () => {
                       <div className={`shrink-0 transition-opacity ${isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
                         {isSelected ? (
                           <div className="h-5 w-5 rounded-full bg-primary flex items-center justify-center">
-                            <Check className="h-3 w-3 text-primary-foreground" strokeWidth={3} />
+                            <Check weight="bold" className="h-3 w-3 text-primary-foreground" />
                           </div>
                         ) : (
                           <div className="h-5 w-5 rounded-full border border-foreground/30" />
@@ -395,7 +395,7 @@ const Perfil = () => {
                     animate={{ scale: 1, rotate: 0 }}
                     transition={{ type: "spring", stiffness: 200, damping: 12, delay: 0.3 }}
                   >
-                    <Sparkles className="h-14 w-14 text-primary" />
+                    <CheckCircle weight="duotone" className="h-14 w-14 text-primary" />
                   </motion.div>
                 </div>
                 {/* Floating particles */}

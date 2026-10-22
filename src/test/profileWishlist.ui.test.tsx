@@ -1,0 +1,20 @@
+import { render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+const wishes=vi.hoisted(()=>vi.fn());
+vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:{id:'viewer'}})}));
+vi.mock('react-router-dom',()=>({useParams:()=>({userId:'owner'}),useNavigate:()=>vi.fn()}));
+vi.mock('@/hooks/useRatings',()=>({useUserRating:()=>({data:null}),useUserRatingsList:()=>({data:[]})}));
+vi.mock('@/services/wishlistService',()=>({getProfileWishlist:wishes}));
+vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>({select:()=>({eq:()=>({single:async()=>({data:{display_name:'Pessoa'}}),eq:()=>({order:async()=>({data:[]}),or:async()=>({count:0})})})})})}}));
+import PerfilUsuario from '@/pages/PerfilUsuario';
+it('shows desired item details on another user profile without owner actions',async()=>{
+  wishes.mockResolvedValue([{id:'wish',name:'Porsche 911',category:'Carros & Motos',brand_model:'Carrera',details:'Azul'}]);
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><PerfilUsuario/></QueryClientProvider>);
+  expect(await screen.findByText('Itens desejados')).toBeInTheDocument();
+  expect(await screen.findByText('Porsche 911')).toBeInTheDocument();
+  expect(screen.getByText('Carros & Motos · Carrera')).toBeInTheDocument();
+  expect(screen.getByText('Azul')).toBeInTheDocument();
+  expect(wishes).toHaveBeenCalledWith('owner');
+  expect(screen.queryByText('Adicionar desejo')).toBeNull();
+});

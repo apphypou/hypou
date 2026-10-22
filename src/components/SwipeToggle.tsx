@@ -1,6 +1,6 @@
 import { useRef, useCallback, useEffect, useState } from "react";
 import { type MotionValue, useMotionValueEvent } from "framer-motion";
-import { Repeat, Handshake } from "lucide-react";
+import { ArrowsClockwise as Repeat, Handshake } from "@phosphor-icons/react";
 
 interface SwipeToggleProps {
   onSwipe: (direction: "like" | "dislike") => void;
@@ -219,7 +219,7 @@ const SwipeToggle = ({ onSwipe, disabled, dragProgress }: SwipeToggleProps) => {
                 cursor: disabled ? "default" : "pointer",
               }}
             >
-              <Repeat size={iconSize} strokeWidth={2.5} />
+              <Repeat size={iconSize} weight="bold" />
             </button>
             <button
               type="button"
@@ -244,7 +244,7 @@ const SwipeToggle = ({ onSwipe, disabled, dragProgress }: SwipeToggleProps) => {
                 cursor: disabled ? "default" : "pointer",
               }}
             >
-              <Handshake size={iconSize} strokeWidth={2.5} />
+              <Handshake size={iconSize} weight="bold" />
             </button>
           </>
         );

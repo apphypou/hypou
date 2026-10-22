@@ -42,6 +42,7 @@ if (!existsSync("android")) {
 }
 
 run("npm", ["run", "mobile:doctor:android"]);
+if (mode === "--release-aab") run("npm", ["run", "release:readiness"]);
 run("npm", ["run", "build:mobile"]);
 run("node", [...capacitor, "sync", "android"]);
 

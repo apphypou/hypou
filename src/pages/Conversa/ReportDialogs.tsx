@@ -1,4 +1,4 @@
-import { Loader2, Flag, Ban } from "lucide-react";
+import { CircleNotch as Loader2, Flag, Prohibit as Ban } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,

@@ -1,3 +1,4 @@
+import { getNativeProfilePathFromUrl } from "@/lib/profileLinks";
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -35,6 +36,8 @@ const AuthRedirectHandler = () => {
     let listener: { remove: () => Promise<void> } | undefined;
 
     const parseAuthCallback = async (url: string) => {
+      const profilePath = getNativeProfilePathFromUrl(url);
+      if (profilePath && !cancelled) { navigate(profilePath); return; }
       const route = getNativeAuthPathFromUrl(url);
       if (!route || cancelled) {
         return;

@@ -1,5 +1,4 @@
-import { type LucideIcon } from "lucide-react";
-import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ElementType } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +12,7 @@ const iconButtonVariants = cva(
         ghost: "border-transparent hover:bg-foreground/10",
       },
       size: {
-        sm: "h-10 w-10",
+        sm: "h-11 w-11",
         md: "h-11 w-11",
         lg: "h-12 w-12",
       },
@@ -28,7 +27,7 @@ const iconButtonVariants = cva(
 interface IconButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof iconButtonVariants> {
-  icon: LucideIcon;
+  icon: ElementType<{ className?: string }>;
 }
 
 const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(

@@ -1,4 +1,4 @@
-# Validacao de acabamento 8,5-9
+# Validação de acabamento do app nativo
 
 Este roteiro valida o acabamento que depende de uso real. Execute em um iPhone fisico e registre captura de tela ou gravacao curta para cada resultado.
 
@@ -8,6 +8,9 @@ Este roteiro valida o acabamento que depende de uso real. Execute em um iPhone f
 - Textos informativos devem permanecer legiveis sem ampliar a tela.
 - O fundo cinza-escuro deve permanecer predominante; ciano identifica a acao principal e rosa sinaliza marca, novidade ou chamada.
 - Com `Reducao de Movimento` ativada no iOS, transicoes nao podem impedir a conclusao de uma acao.
+- Cards de conteúdo devem ter superfície neutra, sem brilho ou borda colorida por estado.
+- Campos e ações principais usam altura mínima de 48 px; metadados não ficam abaixo de 12 px.
+- Login, cadastro e onboarding devem permanecer inalterados em revisões das telas internas.
 
 ## Fluxos para validar
 
@@ -19,9 +22,17 @@ Este roteiro valida o acabamento que depende de uso real. Execute em um iPhone f
 
 ### Propostas
 
-1. Abrir as abas recebidas, enviadas, aceitas e encerradas.
+1. Abrir Todos, Recebidas, Enviadas e Canceladas; conferir a rolagem horizontal dos filtros.
 2. Confirmar que os estados possuem texto claro, contraste suficiente e botoes faceis de tocar.
 3. Abrir o detalhe de uma proposta e voltar usando o botao no canto superior esquerdo.
+4. Confirmar perfil e estado no cabeçalho, produto abaixo e chat com espaço próprio. Negociação usa ciano, cancelamento/recusa rosa e conclusão verde.
+
+### Perfil e desejos
+
+1. Conferir avatar com foto e com falha de carregamento: as iniciais devem continuar visíveis.
+2. Conferir nomes longos e ações de editar/excluir item sem sobreposição.
+3. Abrir o formulário de desejo, focar os campos e verificar rolagem com teclado aberto.
+4. Conferir que desejos pausados mantêm texto legível e estado explícito.
 
 ### Conversa
 

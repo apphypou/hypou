@@ -5,18 +5,21 @@ import { describe, expect, it } from "vitest";
 const readSource = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
 describe("mobile visual layout", () => {
-  it("keeps all four proposal tabs visible on an iPhone viewport", () => {
+  it("keeps proposal filters readable in a horizontal scroller", () => {
     const source = readSource("src/pages/Matches.tsx");
 
-    expect(source).toContain("grid grid-cols-4");
-    expect(source).not.toContain('className="flex gap-2 px-6 pb-3 shrink-0 overflow-x-auto no-scrollbar"');
+    expect(source).toContain('activeTab === "all" ? matches');
+    expect(source).toContain('onClick={() => setActiveTab("all")}');
+    expect(source).toContain("Todos ({counts?.all ?? matches.length})");
+    expect(source).toContain("overflow-x-auto");
+    expect(source).toContain("h-11 shrink-0");
+    expect(source).not.toContain("grid grid-cols-4");
   });
 
   it("keeps the empty profile card compact above the bottom navigation", () => {
     const source = readSource("src/pages/MeuPerfil.tsx");
 
     expect(source).toContain('GlassCard className="mb-24 p-5 flex flex-col items-center gap-2.5 text-center"');
-    expect(source).toContain('className="h-14 w-14 rounded-2xl bg-primary/10');
   });
 
   it("fills Explore behind the navbar and hides navigation during overlays", () => {
@@ -147,10 +150,11 @@ describe("mobile visual layout", () => {
     const persistence = explore.slice(explore.indexOf("const recordSwipeInBackground"), explore.indexOf("const handleSwipeComplete"));
 
     expect(explore).not.toContain("afterNextVideo");
-    expect(explore).toContain("visibleItems.slice(0, 4)");
-    expect(explore).toContain('preloadImage(cdnFull(image), "anonymous")');
-    expect(explore).toContain('preloadImage(cdnBlur(image), "anonymous")');
-    expect(persistence).toContain("queryClient.setQueryData<any[]>");
+    expect(explore).toContain("visibleItems[1]?.item_images?.slice(0, 10)");
+    expect(explore).toContain("visibleItems[2]?.item_images?.[0]");
+    expect(explore).toContain('preloadImage(source, "anonymous", "low")');
+    expect(explore).toContain("...galleryImages.map(cdnThumb)");
+    expect(persistence).not.toContain("queryClient.setQueryData<any[]>");
     expect(persistence).not.toContain("refetchQueries");
     expect(card).toContain('fetchPriority={standby ? "auto" : "high"}');
     expect(card).toContain('willChange: "transform, opacity"');
@@ -209,14 +213,14 @@ describe("mobile visual layout", () => {
     expect(actions).toContain("h-14 w-14");
     expect(actions).toContain("h-6 w-6");
     expect(css).toContain("border: 1px solid rgba(255, 255, 255, 0.15)");
-    expect(css).toContain("inset 0 1px 1px rgba(255, 255, 255, 0.18)");
+    expect(css).not.toContain("inset 0 1px 1px rgba(255, 255, 255, 0.18)");
     expect(actions).toContain('disabled ? "opacity-50" : ""');
     expect(actions).not.toContain("disabled:opacity-50");
     expect(actions).toContain("opacity: likeHighlight");
     expect(actions).not.toContain("boxShadow:");
     expect(nav).toContain("hypou-bottom-nav");
     expect(css).toContain(".hypou-bottom-nav");
-    expect(css).toContain("backdrop-filter: blur(26px) saturate(118%);");
+    expect(css).toContain("backdrop-filter: blur(16px);");
   });
 
   it("keeps the proposal drawer above the native keyboard", () => {
@@ -240,7 +244,7 @@ describe("mobile visual layout", () => {
     expect(dialog).toContain("proposal-cash-note");
     expect(html).toContain("maximum-scale=1");
     expect(html).toContain("user-scalable=no");
-    expect(capacitorConfig).toContain("resize: 'native'");
+    expect(capacitorConfig).toContain("resize: KeyboardResize.Native");
     expect(iosSync).toContain('resize: "native"');
     expect(main).toContain("KeyboardResize.Native");
     expect(main).toContain('Keyboard.addListener("keyboardDidShow", showKeyboard)');
@@ -278,6 +282,8 @@ describe("mobile visual layout", () => {
     expect(css).toContain("body.keyboard-visible .keyboard-dismiss-on-input");
     expect(css).toContain("padding-bottom: calc(1rem + var(--safe-area-bottom));");
     expect(perfil).toContain("keyboard-dismiss-on-input");
+    expect(novo).toContain('Capacitor.getPlatform() === "android"');
+    expect(novo).toContain('isAndroid ? "pb-2" : "pb-[calc(0.5rem+var(--safe-area-bottom))]"');
   });
 
   it("keeps form dialogs scrollable inside the resized viewport", () => {
@@ -383,7 +389,7 @@ describe("mobile visual layout", () => {
     expect(source).toContain("const advanceCard = useCallback((itemId: string) => {");
     expect(source).not.toContain("findRefreshIndex");
     expect(source).toContain("<ScreenLayout edgeToEdgeTop onRefresh={handleRefresh}>");
-    expect(source).toContain('queryClient.refetchQueries({ queryKey: ["explore-items", user?.id], exact: true })');
+    expect(source).toContain('queryClient.invalidateQueries({ queryKey: ["explore-items", user?.id] })');
   });
 
   it("keeps in-app toasts below the iPhone Dynamic Island", () => {

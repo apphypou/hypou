@@ -23,8 +23,9 @@ export const searchItems = async (userId: string, filters: SearchFilters) => {
 
   let q = supabase
     .from("items")
-    .select(`*, item_images (id, image_url, position)`)
+    .select(`*, item_images!inner (id, image_url, position)`)
     .eq("status", "active")
+    .gt("available_quantity", 0)
     .neq("user_id", userId);
 
   if (blockedUserIds.length > 0) {
@@ -33,7 +34,9 @@ export const searchItems = async (userId: string, filters: SearchFilters) => {
   }
 
   if (filters.query && filters.query.trim()) {
-    const term = `%${filters.query.trim()}%`;
+    // PostgREST logic uses commas and parentheses as syntax. Quote the value,
+    // including escaped quotes/backslashes, rather than interpolating raw text.
+    const term = JSON.stringify(`%${filters.query.trim()}%`);
     q = q.or(`name.ilike.${term},description.ilike.${term}`);
   }
 
@@ -66,12 +69,12 @@ export const searchItems = async (userId: string, filters: SearchFilters) => {
       break;
   }
 
-  const page = filters.page ?? 0;
-  const pageSize = filters.pageSize ?? 20;
+  const page = Math.max(0, Math.floor(filters.page ?? 0));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(filters.pageSize ?? 20)));
   const from = page * pageSize;
   const to = from + pageSize - 1;
 
-  const { data, error } = await q.range(from, to);
+  const { data, error } = await q.order("id", { ascending: false }).range(from, to);
 
   if (error) throw error;
 

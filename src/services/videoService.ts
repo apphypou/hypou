@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { getBlockedUserIds } from "@/services/reportService";
 import { validateVideoFile } from "@/lib/fileValidation";
 import { describeMediaFile, logMediaDiagnostic, logMediaError } from "@/lib/mediaDiagnostics";
+import { canonicalItemMediaUrl, previewItemMedia, storedItemMediaUrl } from "@/services/itemMediaService";
 
 export interface ShortVideo {
   id: string;
@@ -46,8 +47,12 @@ export const fetchShortsFeed = async (
 
   let query = supabase
     .from("item_videos")
-    .select("*")
+    .select("*, item:items!inner(id,name,market_value,category,status,available_quantity)")
+    .eq("item.status", "active")
+    .gt("item.available_quantity", 0)
     .range(from, to);
+  if (category) query = query.eq("item.category", category);
+  if (blockedIds.length) query = query.not("user_id", "in", `(${blockedIds.join(",")})`);
 
   if (sort === "trending") {
     query = query.order("like_count", { ascending: false });
@@ -57,38 +62,19 @@ export const fetchShortsFeed = async (
     query = query.order("created_at", { ascending: false });
   }
 
-  const { data, error } = await query;
+  const { data, error } = await query.order("id", { ascending: false });
   if (error) throw error;
 
   if (!data || data.length === 0) {
     return [];
   }
 
-  // Filter out blocked users' videos
-  const visibleData = blockedIds.length > 0
-    ? data.filter((v: any) => !blockedIds.includes(v.user_id))
-    : data;
-
-  // Fetch related items
-  const itemIds = [...new Set(visibleData.map((v: any) => v.item_id))];
-  const { data: items } = await supabase
-    .from("items")
-    .select("id, name, market_value, category")
-    .in("id", itemIds);
-
-  const itemMap: Record<string, any> = {};
-  (items || []).forEach((i: any) => { itemMap[i.id] = i; });
-
-  // Filter by category if needed
-  let filtered = visibleData;
-  if (category) {
-    filtered = visibleData.filter((v: any) => itemMap[v.item_id]?.category === category);
-  }
+  const filtered = data;
 
   // Fetch profiles
   const userIds = [...new Set(filtered.map((v: any) => v.user_id))];
   const { data: profiles } = await supabase
-    .from("profiles")
+    .from("public_profiles" as any)
     .select("user_id, display_name, avatar_url")
     .in("user_id", userIds);
 
@@ -109,7 +95,7 @@ export const fetchShortsFeed = async (
 
   return filtered.map((video: any) => ({
     ...video,
-    item: itemMap[video.item_id] || null,
+    item: video.item || null,
     profile: profileMap[video.user_id] || null,
     liked_by_me: likedSet.has(video.id),
   }));
@@ -140,13 +126,13 @@ export const uploadVideo = async (
   }
 
   const ext = file.name.toLowerCase().split(".").pop() || "mp4";
-  const path = `${userId}/${itemId}/video.${ext}`;
+  const path = `${userId}/${itemId}/${crypto.randomUUID()}.${ext}`;
 
   logMediaDiagnostic("storage.video.upload_started", { extension: ext }, traceId);
   const { error: uploadError } = await supabase.storage
     .from("item-videos")
     .upload(path, file, {
-      upsert: true,
+      upsert: false,
       contentType: file.type || (ext === "mov" ? "video/quicktime" : "video/mp4"),
     });
   if (uploadError) {
@@ -155,50 +141,54 @@ export const uploadVideo = async (
   }
   logMediaDiagnostic("storage.video.upload_completed", undefined, traceId);
 
-  const { data } = supabase.storage.from("item-videos").getPublicUrl(path);
-  const videoUrl = data.publicUrl;
+  const videoUrl = storedItemMediaUrl("item-videos", path);
 
   // Generate thumbnail from video
-  let thumbnailUrl: string | null = fallbackThumbnailUrl ?? null;
+  let generatedThumbnail: { url: string; path: string } | null = null;
+  let thumbnailUrl: string | null = fallbackThumbnailUrl ? canonicalItemMediaUrl(fallbackThumbnailUrl) : null;
   try {
     logMediaDiagnostic("storage.video.thumbnail_started", undefined, traceId);
-    thumbnailUrl = (await generateThumbnail(file, userId, itemId)) ?? thumbnailUrl;
+    generatedThumbnail = await generateThumbnail(file, userId, itemId);
+    thumbnailUrl = generatedThumbnail?.url ?? thumbnailUrl;
   } catch (e) {
     logMediaError("storage.video.thumbnail_failed", e, undefined, traceId);
   }
 
-  // A tabela permite somente um vídeo por item e não possui policy de UPDATE.
-  // Remover antes de inserir mantém tentativas de upload idempotentes sob RLS.
-  const { error: deleteError } = await supabase
-    .from("item_videos")
-    .delete()
-    .eq("item_id", itemId)
-    .eq("user_id", userId);
-  if (deleteError) {
-    logMediaError("storage.video.record_delete_failed", deleteError, undefined, traceId);
-    throw deleteError;
-  }
-  logMediaDiagnostic("storage.video.record_delete_completed", undefined, traceId);
-
   const { data: record, error: dbError } = await supabase
     .from("item_videos")
-    .insert({
+    .upsert({
       item_id: itemId,
       user_id: userId,
       video_url: videoUrl,
       thumbnail_url: thumbnailUrl,
-    })
+    }, { onConflict: "item_id" })
     .select()
     .single();
   if (dbError) {
     logMediaError("storage.video.record_write_failed", dbError, undefined, traceId);
-    const { error: cleanupError } = await supabase.storage.from("item-videos").remove([path]);
-    if (cleanupError) logMediaError("storage.video.cleanup_failed", cleanupError, undefined, traceId);
+    // A failed response can hide a committed upsert; read back before removing bytes.
+    try {
+      const { data: saved, error: readbackError } = await supabase.from("item_videos")
+        .select("id").eq("item_id", itemId).eq("video_url", videoUrl).maybeSingle();
+      if (readbackError) throw readbackError;
+      if (saved) return { videoUrl: await previewItemMedia(videoUrl), videoId: saved.id };
+      const uploads = [["item-videos", path], ...(generatedThumbnail ? [["item-images", generatedThumbnail.path]] : [])];
+      for (const [bucket, uploadPath] of uploads) {
+        try {
+          const { error } = await supabase.storage.from(bucket).remove([uploadPath]);
+          if (error) throw error;
+        } catch (error) {
+          logMediaError("storage.video.rollback_failed", error, { bucket }, traceId);
+        }
+      }
+    } catch (readbackError) {
+      logMediaError("storage.video.record_readback_failed", readbackError, undefined, traceId);
+    }
     throw dbError;
   }
   logMediaDiagnostic("storage.video.record_write_completed", undefined, traceId);
 
-  return { videoUrl, videoId: record.id };
+  return { videoUrl: await previewItemMedia(videoUrl), videoId: record.id };
 };
 
 export const deleteVideo = async (videoId: string) => {
@@ -209,18 +199,24 @@ export const deleteVideo = async (videoId: string) => {
   if (error) throw error;
 };
 
+export const deleteItemVideo = async (itemId: string, userId: string) => {
+  const { error } = await supabase.from("item_videos")
+    .delete().eq("item_id", itemId).eq("user_id", userId);
+  if (error) throw error;
+};
+
 // Generate thumbnail from video first frame
 async function generateThumbnail(
   file: File,
   userId: string,
   itemId: string
-): Promise<string | null> {
+): Promise<{ url: string; path: string } | null> {
   return new Promise((resolve) => {
     const video = document.createElement("video");
     const canvas = document.createElement("canvas");
     const objectUrl = URL.createObjectURL(file);
     let settled = false;
-    const finish = (value: string | null) => {
+    const finish = (value: { url: string; path: string } | null) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timeoutId);
@@ -229,7 +225,7 @@ async function generateThumbnail(
     };
     const timeoutId = window.setTimeout(() => finish(null), 5_000);
 
-    video.preload = "metadata";
+    video.preload = "auto";
     video.muted = true;
     video.playsInline = true;
 
@@ -238,21 +234,36 @@ async function generateThumbnail(
     };
 
     video.onseeked = async () => {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
       const ctx = canvas.getContext("2d");
       if (!ctx) { finish(null); return; }
-      ctx.drawImage(video, 0, 0);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
       canvas.toBlob(async (blob) => {
-        if (!blob) { finish(null); return; }
-        const path = `${userId}/${itemId}/thumb_${Date.now()}.jpg`;
-        const { error } = await supabase.storage
-          .from("item-videos")
-          .upload(path, blob, { upsert: true, contentType: "image/jpeg" });
-        if (error) { finish(null); return; }
-        const { data } = supabase.storage.from("item-videos").getPublicUrl(path);
-        finish(data.publicUrl);
+        if (settled || !blob) { finish(null); return; }
+        const path = `${userId}/${itemId}/thumb_${crypto.randomUUID()}.jpg`;
+        try {
+          const { error } = await supabase.storage
+            .from("item-images")
+            .upload(path, blob, { upsert: false, contentType: "image/jpeg" });
+          if (error) throw error;
+          if (!settled) {
+            finish({ url: storedItemMediaUrl("item-images", path), path });
+            return;
+          }
+        } catch (error) {
+          logMediaError("storage.video.thumbnail_upload_failed", error);
+        }
+        // The caller already uses its fallback after timeout; this upload cannot be referenced.
+        try {
+          const { error } = await supabase.storage.from("item-images").remove([path]);
+          if (error) throw error;
+        } catch (error) {
+          logMediaError("storage.video.thumbnail_rollback_failed", error);
+        }
+        finish(null);
       }, "image/jpeg", 0.8);
     };
 

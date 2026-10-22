@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
 import { motion, useMotionValue, useTransform } from "framer-motion";
-import { Loader2 } from "lucide-react";
+import { CircleNotch as Loader2 } from "@phosphor-icons/react";
 import {
   findScrollableAncestor,
   getPullDirection,

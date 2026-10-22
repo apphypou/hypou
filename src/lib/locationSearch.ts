@@ -16,8 +16,8 @@ export interface PhotonFeature {
 
 const disallowedOsmKeys = new Set(["amenity", "shop", "office", "craft", "tourism", "leisure", "building"]);
 const allowedPlaceValues = new Set([
-  "address", "city", "town", "village", "municipality", "suburb", "neighbourhood",
-  "quarter", "state", "county", "region", "postcode", "road", "street", "house",
+  "city", "town", "village", "municipality", "suburb", "neighbourhood",
+  "quarter", "state", "county", "region",
   "locality",
 ]);
 
@@ -25,7 +25,7 @@ export function isLocationResult(feature: PhotonFeature) {
   const { osm_key: key, osm_value: value, type } = feature.properties;
   if (key && disallowedOsmKeys.has(key)) return false;
 
-  if (key === "place" || key === "highway") return true;
+  if (key === "highway") return false;
 
   return Boolean(
     (value && allowedPlaceValues.has(value)) ||

@@ -4,12 +4,19 @@
 @tailwind components;
 @tailwind utilities;
 
+@media (min-height: 700px) {
+  body:not(.keyboard-visible) .auth-shell-android {
+    padding-top: max(4.25rem, env(safe-area-inset-top));
+  }
+}
+
 @layer base {
   :root {
-    --safe-area-top: env(safe-area-inset-top, 0px);
-    --safe-area-bottom: env(safe-area-inset-bottom, 0px);
-    --safe-area-left: env(safe-area-inset-left, 0px);
-    --safe-area-right: env(safe-area-inset-right, 0px);
+    /* Capacitor provides the remaining insets after native window padding. */
+    --safe-area-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+    --safe-area-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+    --safe-area-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+    --safe-area-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
     --toast-safe-top: max(calc(var(--safe-area-top) + 0.75rem), 4.75rem);
 
     --background: 210 20% 96%;
@@ -173,6 +180,60 @@
   }
 }
 
+@layer components {
+  /* Internal product controls; auth and public pages keep their own treatment. */
+  .app-header {
+    @apply relative z-40 flex w-full shrink-0 items-center gap-3 px-5 pb-4 pt-4;
+  }
+
+  .app-page-title {
+    @apply text-[28px] font-bold leading-tight tracking-tight text-foreground;
+  }
+
+  .app-section-title {
+    @apply text-base font-semibold leading-snug text-foreground;
+  }
+
+  .app-label {
+    @apply mb-2 block text-sm font-medium text-foreground/80;
+  }
+
+  input.app-field,
+  textarea.app-field,
+  .app-field {
+    @apply min-h-12 w-full rounded-xl border border-foreground/15 bg-card px-4 py-3 text-base text-foreground placeholder:text-foreground/60 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50;
+  }
+
+  .app-screen .location-search-input {
+    @apply app-field pl-12 pr-10;
+  }
+
+  button.app-button-primary,
+  button.app-button-secondary,
+  .app-button-primary,
+  .app-button-secondary {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold leading-snug transition-colors disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  button.app-button-primary,
+  .app-button-primary {
+    @apply bg-primary text-primary-foreground hover:bg-primary/90;
+  }
+
+  button.app-button-secondary,
+  .app-button-secondary {
+    @apply border border-foreground/15 bg-card text-foreground hover:bg-secondary;
+  }
+
+  .app-icon-button {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/10 disabled:opacity-50;
+  }
+
+  .app-surface {
+    @apply rounded-[1.25rem] border border-foreground/10 bg-card/50;
+  }
+}
+
 @layer utilities {
   .glass-panel {
     background: hsl(var(--card));
@@ -281,8 +342,9 @@
     background: linear-gradient(to bottom, rgba(0, 0, 0, 0.12), transparent 35%, rgba(0, 0, 0, 0.12));
   }
 
-  .swipe-media-foreground {
-    position: relative;
+  .swipe-media-foreground, .swipe-media-outgoing {
+    position: absolute;
+    inset: 0;
     z-index: 10;
     height: 100%;
     width: 100%;
@@ -293,6 +355,17 @@
     -webkit-mask-image: var(--swipe-foreground-top-fade);
     mask-repeat: no-repeat;
     -webkit-mask-repeat: no-repeat;
+    transition: opacity 50ms ease-out;
+  }
+
+  @keyframes swipe-photo-reveal { from { opacity: 0; } to { opacity: 1; } }
+  .swipe-photo-reveal { animation: swipe-photo-reveal 50ms ease-out; }
+  .swipe-media-outgoing { pointer-events: none; }
+  @keyframes gallery-loading-pulse { 50% { opacity: 0.35; } }
+  .gallery-loading-indicator { animation: gallery-loading-pulse 1.2s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) {
+    .swipe-media-foreground, .swipe-media-outgoing { transition: none; }
+    .gallery-loading-indicator, .swipe-photo-reveal { animation: none; }
   }
 
 .swipe-media-stage--wide .swipe-media-foreground {
@@ -374,18 +447,17 @@
   }
 
   .swipe-detail-label {
-    color: rgba(255, 255, 255, 0.68);
-    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.52);
+    color: rgba(255, 255, 255, 0.8);
+    text-shadow: none;
   }
 
   .swipe-detail-body {
     color: rgba(255, 255, 255, 0.92);
-    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.58);
+    text-shadow: none;
   }
 
   .swipe-detail-icon {
-    color: rgba(255, 255, 255, 0.68);
-    filter: drop-shadow(0 1px 8px rgba(0, 0, 0, 0.5));
+    color: rgba(255, 255, 255, 0.8);
   }
 
   .swipe-detail-pill {
@@ -450,20 +522,14 @@
     background:
       radial-gradient(120% 92% at 50% 122%, rgba(0, 0, 0, 0.58) 0%, rgba(0, 0, 0, 0.26) 50%, transparent 100%),
       linear-gradient(to top, rgba(9, 14, 22, 0.38), rgba(9, 14, 22, 0.17) 52%, transparent);
-    backdrop-filter: blur(12px) saturate(114%);
-    -webkit-backdrop-filter: blur(12px) saturate(114%);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     mask-image: linear-gradient(to top, black 0%, rgba(0, 0, 0, 0.88) 44%, rgba(0, 0, 0, 0.26) 78%, transparent 100%);
     -webkit-mask-image: linear-gradient(to top, black 0%, rgba(0, 0, 0, 0.88) 44%, rgba(0, 0, 0, 0.26) 78%, transparent 100%);
   }
 
   .swipe-edge-glass-bottom::after {
-    background:
-      linear-gradient(to top, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.014) 34%, transparent 72%),
-      radial-gradient(80% 48% at 50% 100%, rgba(255, 255, 255, 0.1), transparent 68%);
-    opacity: 0.26;
-    mix-blend-mode: screen;
-    mask-image: linear-gradient(to top, black 0%, rgba(0, 0, 0, 0.38) 62%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to top, black 0%, rgba(0, 0, 0, 0.38) 62%, transparent 100%);
+    content: none;
   }
 
   /* Extend touch targets without changing the approved visible controls. */
@@ -485,23 +551,19 @@
   }
 
   .hypou-bottom-nav {
-    background:
-      linear-gradient(180deg, hsl(var(--background) / 0.74), hsl(var(--background) / 0.58)),
-      radial-gradient(110% 130% at 50% 0%, hsl(var(--foreground) / 0.06), transparent 56%);
+    background: hsl(var(--background) / 0.9);
     border: 1px solid hsl(var(--foreground) / 0.12);
-    box-shadow:
-      0 10px 26px rgba(0, 0, 0, 0.22),
-      inset 0 1px 0 rgba(255, 255, 255, 0.09);
-    backdrop-filter: blur(26px) saturate(118%);
-    -webkit-backdrop-filter: blur(26px) saturate(118%);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
   }
 
   .swipe-action-button {
-    background: linear-gradient(180deg, rgba(40, 45, 46, 0.82), rgba(17, 20, 21, 0.72));
+    background: hsl(var(--scrim) / 0.5);
     border: 1px solid rgba(255, 255, 255, 0.15);
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3), inset 0 1px 1px rgba(255, 255, 255, 0.18), inset 0 -2px 3px rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(16px) saturate(118%);
-    -webkit-backdrop-filter: blur(16px) saturate(118%);
+    box-shadow: none;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
   }
 
   .swipe-action-button:focus-visible {
@@ -516,13 +578,9 @@
   }
 
   .dark .hypou-bottom-nav {
-    background:
-      linear-gradient(180deg, rgba(26, 30, 31, 0.72), rgba(17, 20, 21, 0.56)),
-      radial-gradient(120% 140% at 50% 0%, rgba(255, 255, 255, 0.08), transparent 54%);
-    border-color: rgba(255, 255, 255, 0.13);
-    box-shadow:
-      0 12px 30px rgba(0, 0, 0, 0.36),
-      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    background: hsl(var(--background) / 0.9);
+    border-color: hsl(var(--foreground) / 0.12);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
   }
 
   .proposal-drawer {

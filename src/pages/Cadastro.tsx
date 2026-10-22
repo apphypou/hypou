@@ -1,7 +1,8 @@
+import { MIN_PASSWORD_LENGTH, passwordValidationError } from "@/lib/passwordPolicy";
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { Mail, Lock, ArrowRight, Eye, EyeOff } from "lucide-react";
+import { Envelope as Mail, Lock, ArrowRight, Eye, EyeSlash as EyeOff } from "@phosphor-icons/react";
 import { useAuth } from "@/hooks/useAuth";
 import NeonButton from "@/components/NeonButton";
 import AuthShell from "@/components/auth/AuthShell";
@@ -38,12 +39,9 @@ const Cadastro = () => {
       });
       return;
     }
-    if (password.length < 8) {
-      toast({ title: "Senha deve ter no mínimo 8 caracteres", variant: "destructive" });
-      return;
-    }
-    if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
-      toast({ title: "Senha deve conter letras e números", variant: "destructive" });
+    const passwordError = passwordValidationError(password);
+    if (passwordError) {
+      toast({ title: passwordError, variant: "destructive" });
       return;
     }
     setLoading(true);
@@ -127,11 +125,11 @@ const Cadastro = () => {
           <input
             id="signup-password"
             type={showPassword ? "text" : "password"}
-            placeholder="Senha (mín. 8 caracteres)"
+            placeholder="Senha (mín. 12 caracteres)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-            minLength={8}
+            minLength={MIN_PASSWORD_LENGTH}
             autoComplete="new-password"
             className="h-14 w-full rounded-2xl border border-white/15 bg-[rgba(11,17,29,0.78)] pl-12 pr-12 text-white shadow-[0_12px_32px_rgba(0,0,0,0.2)] backdrop-blur-xl transition-all placeholder:text-white/45 focus:border-primary/70 focus:outline-none focus:ring-2 focus:ring-primary/25"
           />

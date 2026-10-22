@@ -53,28 +53,54 @@ interface SheetContentProps
     VariantProps<typeof sheetVariants> {}
 
 const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimitive.Content>, SheetContentProps>(
-  ({ side = "right", className, children, ...props }, ref) => (
-    <SheetPortal>
-      <SheetOverlay />
-      <SheetPrimitive.Content
-        ref={ref}
-        className={cn(sheetVariants({ side }), className)}
-        {...props}
-        data-pull-refresh-disabled="true"
-      >
-        {children}
-        <SheetPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-secondary hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
-          <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
-        </SheetPrimitive.Close>
-      </SheetPrimitive.Content>
-    </SheetPortal>
-  ),
+  ({ side = "right", className, children, style, ...props }, ref) => {
+    const [viewport, setViewport] = React.useState({ bottom: 0, height: 0 });
+    React.useEffect(() => {
+      const visible = window.visualViewport;
+      if (side !== "bottom" || !visible) return;
+      // Offset only the space not already removed by the native keyboard resize.
+      const update = () => setViewport({
+        bottom: Math.max(0, window.innerHeight - visible.height - visible.offsetTop),
+        height: visible.height,
+      });
+      update();
+      visible.addEventListener("resize", update);
+      visible.addEventListener("scroll", update);
+      window.addEventListener("resize", update);
+      return () => {
+        visible.removeEventListener("resize", update);
+        visible.removeEventListener("scroll", update);
+        window.removeEventListener("resize", update);
+      };
+    }, [side]);
+    return (
+      <SheetPortal>
+        <SheetOverlay />
+        <SheetPrimitive.Content
+          ref={ref}
+          className={cn(sheetVariants({ side }), className)}
+          style={side === "bottom" ? {
+            ...style,
+            bottom: viewport.bottom,
+            ...(viewport.bottom > 0 ? { maxHeight: `calc(${viewport.height}px - var(--safe-area-top))` } : {}),
+          } : style}
+          {...props}
+          data-pull-refresh-disabled="true"
+        >
+          {children}
+          <SheetPrimitive.Close className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-full text-foreground/70 ring-offset-background transition-colors hover:bg-foreground/10 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
+            <X className="h-4 w-4" />
+            <span className="sr-only">Fechar</span>
+          </SheetPrimitive.Close>
+        </SheetPrimitive.Content>
+      </SheetPortal>
+    );
+  },
 );
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
 const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-2 text-center sm:text-left", className)} {...props} />
+  <div className={cn("flex flex-col space-y-2 px-8 text-center sm:text-left", className)} {...props} />
 );
 SheetHeader.displayName = "SheetHeader";
 

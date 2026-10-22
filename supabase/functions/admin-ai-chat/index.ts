@@ -1,6 +1,6 @@
+import { hasAal2 } from "../_shared/mfa.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-import { hasAal2 } from "../_shared/mfa.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -105,15 +105,9 @@ serve(async (req) => {
       });
     }
 
-    if (!hasAal2(authHeader)) {
-      return new Response(JSON.stringify({ error: "MFARequired" }), {
-        status: 403,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
     const userId = user.id;
 
+    if (!hasAal2(authHeader)) return Response.json({ error: "Autenticação em duas etapas necessária" }, { status: 403, headers: corsHeaders });
     // Check admin role
     const { data: roleData } = await supabase
       .from("user_roles")

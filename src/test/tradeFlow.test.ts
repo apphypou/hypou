@@ -1,81 +1,99 @@
-import { describe, it, expect } from "vitest";
+// @vitest-environment node
+import type { PGlite } from "@electric-sql/pglite";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { actors, items, createTradeDatabase, resetTradeDatabase, signIn, tradeRpc } from "./helpers/tradeDatabase";
+import { acceptProposal, confirmTrade, createProposal, rejectProposal } from "@/services/matchService";
+import { sendMessage } from "@/services/messageService";
 
-// Test the complete trade lifecycle
-describe("Trade lifecycle states", () => {
-  const VALID_TRANSITIONS: Record<string, string[]> = {
-    proposal: ["accepted", "rejected"],
-    accepted: ["completed"],
-    completed: [],
-    rejected: [],
-  };
-
-  it("proposal can transition to accepted or rejected", () => {
-    expect(VALID_TRANSITIONS["proposal"]).toContain("accepted");
-    expect(VALID_TRANSITIONS["proposal"]).toContain("rejected");
-  });
-
-  it("accepted can transition to completed", () => {
-    expect(VALID_TRANSITIONS["accepted"]).toContain("completed");
-  });
-
-  it("completed is a terminal state", () => {
-    expect(VALID_TRANSITIONS["completed"]).toHaveLength(0);
-  });
-
-  it("rejected is a terminal state", () => {
-    expect(VALID_TRANSITIONS["rejected"]).toHaveLength(0);
-  });
+const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
+vi.mock("@/services/productAnalyticsService", () => ({ trackProductEventSafely: vi.fn() }));
+let db: PGlite;
+beforeAll(async () => { db = await createTradeDatabase(); }, 30000);
+beforeEach(async () => {
+  await resetTradeDatabase(db);
+  rpc.mockImplementation((name, params) => tradeRpc(db, name, params));
 });
+afterAll(async () => { await db?.close(); });
+const propose = () => createProposal(actors.proposer, [items.offered], items.target, actors.owner);
+const readMatch = async (id: string) => (await db.query("SELECT status,confirmed_by_a,confirmed_by_b FROM matches WHERE id=$1", [id])).rows[0];
 
-// Test side detection
-describe("User side detection", () => {
-  const getSide = (userId: string, userAId: string, userBId: string): "a" | "b" | null => {
-    if (userId === userAId) return "a";
-    if (userId === userBId) return "b";
-    return null;
-  };
-
-  it("should detect user A", () => {
-    expect(getSide("user-1", "user-1", "user-2")).toBe("a");
+// Services call migration-defined PostgreSQL functions; assertions read stored rows independently.
+describe("trade lifecycle integration", () => {
+  it.each([false, true])("persists proposal → chat → both confirmations (cash-only: %s)", async cashOnly => {
+    const { id } = cashOnly
+      ? await createProposal(actors.proposer, [], items.target, actors.owner, 10000)
+      : await propose();
+    expect(await readMatch(id)).toMatchObject({ status: "proposal", confirmed_by_a: false, confirmed_by_b: false });
+    expect((await db.query("SELECT * FROM conversations WHERE match_id=$1", [id])).rows).toHaveLength(0);
+    expect((await db.query("SELECT item_id FROM match_items WHERE match_id=$1", [id])).rows).toHaveLength(cashOnly ? 1 : 2);
+    await signIn(db, actors.owner);
+    await acceptProposal(id, actors.owner);
+    const [{ id: conversationId }] = (await db.query<{ id: string }>("SELECT id FROM conversations WHERE match_id=$1", [id])).rows;
+    await sendMessage(conversationId, actors.owner, "  Podemos combinar a entrega?  ");
+    await signIn(db, actors.proposer);
+    await sendMessage(conversationId, actors.proposer, "Sim!");
+    const messages = (await db.query("SELECT sender_id,content FROM messages WHERE conversation_id=$1", [conversationId])).rows;
+    expect(messages).toEqual(expect.arrayContaining([
+      { sender_id: actors.owner, content: "Podemos combinar a entrega?" },
+      { sender_id: actors.proposer, content: "Sim!" },
+    ]));
+    await confirmTrade(id, actors.proposer);
+    expect(await readMatch(id)).toMatchObject({ status: "accepted", confirmed_by_a: true, confirmed_by_b: false });
+    await confirmTrade(id, actors.proposer);
+    expect(await readMatch(id)).toMatchObject({ status: "accepted", confirmed_by_b: false });
+    await signIn(db, actors.owner);
+    await confirmTrade(id, actors.owner);
+    expect(await readMatch(id)).toEqual({ status: "completed", confirmed_by_a: true, confirmed_by_b: true });
+    await db.exec("RESET ROLE");
+    expect((await db.query("SELECT status FROM items WHERE id=$1", [items.target])).rows).toEqual([{ status: "inactive" }]);
+    expect((await db.query("SELECT status FROM items WHERE id=$1", [items.offered])).rows).toEqual([{ status: cashOnly ? "active" : "inactive" }]);
+    expect((await db.query("SELECT id FROM messages WHERE conversation_id=$1 AND message_type='system'", [conversationId])).rows).toHaveLength(1);
   });
 
-  it("should detect user B", () => {
-    expect(getSide("user-2", "user-1", "user-2")).toBe("b");
+  it("rejects forbidden acceptance and premature confirmation without changing the proposal", async () => {
+    const { id } = await propose();
+    await expect(acceptProposal(id)).rejects.toThrow("Apenas o dono");
+    await expect(confirmTrade(id)).rejects.toThrow("não pode ser confirmada");
+    expect(await readMatch(id)).toEqual({ status: "proposal", confirmed_by_a: false, confirmed_by_b: false });
+    await signIn(db, actors.outsider);
+    await expect(acceptProposal(id)).rejects.toThrow("Apenas o dono");
+    await expect(confirmTrade(id)).rejects.toThrow("não faz parte");
   });
 
-  it("should return null for non-participant", () => {
-    expect(getSide("user-3", "user-1", "user-2")).toBeNull();
-  });
-});
-
-// Test confirmation field mapping
-describe("Confirmation field mapping", () => {
-  const getUpdateField = (side: "a" | "b") =>
-    side === "a" ? "confirmed_by_a" : "confirmed_by_b";
-
-  it("should map side a to confirmed_by_a", () => {
-    expect(getUpdateField("a")).toBe("confirmed_by_a");
+  it("rolls back invalid, foreign and duplicate proposals", async () => {
+    await expect(createProposal(actors.proposer, [items.competing], items.target, actors.owner)).rejects.toThrow("Itens inválidos");
+    await expect(createProposal(actors.proposer, [], items.target, actors.owner, 1)).rejects.toThrow("mínimo");
+    expect((await db.query("SELECT id FROM matches")).rows).toHaveLength(0);
+    const { id } = await propose();
+    await expect(propose()).rejects.toThrow();
+    expect((await db.query("SELECT id FROM matches")).rows).toEqual([{ id }]);
+    expect((await db.query("SELECT id FROM match_items")).rows).toHaveLength(2);
   });
 
-  it("should map side b to confirmed_by_b", () => {
-    expect(getUpdateField("b")).toBe("confirmed_by_b");
-  });
-});
-
-// Test value formatting
-describe("Currency formatting for trades", () => {
-  const formatValue = (cents: number) =>
-    new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
-
-  it("should format 0 cents", () => {
-    expect(formatValue(0)).toContain("0,00");
+  it("allows a new proposal after rejection and keeps the old history", async () => {
+    const first = await propose();
+    await signIn(db, actors.owner);
+    await rejectProposal(first.id);
+    await expect(acceptProposal(first.id)).rejects.toThrow("já foi respondida");
+    await signIn(db, actors.proposer);
+    const second = await propose();
+    expect(second.id).not.toBe(first.id);
+    expect(await readMatch(first.id)).toMatchObject({ status: "rejected" });
+    expect(await readMatch(second.id)).toMatchObject({ status: "proposal" });
   });
 
-  it("should format 15000 cents as R$ 150,00", () => {
-    expect(formatValue(15000)).toContain("150,00");
-  });
-
-  it("should format large values", () => {
-    expect(formatValue(1500000)).toContain("15.000,00");
+  it("cancels a third person's competing proposal when the selected trade completes", async () => {
+    const chosen = await propose();
+    await signIn(db, actors.outsider);
+    const competing = await createProposal(actors.outsider, [items.competing], items.target, actors.owner);
+    await signIn(db, actors.owner);
+    await acceptProposal(chosen.id);
+    await confirmTrade(chosen.id);
+    await signIn(db, actors.proposer);
+    await confirmTrade(chosen.id);
+    expect(await readMatch(chosen.id)).toMatchObject({ status: "completed" });
+    await signIn(db, actors.outsider);
+    expect(await readMatch(competing.id)).toMatchObject({ status: "cancelled" });
   });
 });

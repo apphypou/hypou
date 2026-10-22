@@ -16,6 +16,10 @@ jobs:
   web-and-mobile:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_PUBLISHABLE_KEY: ci-public-placeholder
+      VITE_APP_ENV: staging
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +32,7 @@ jobs:
       - run: npm run repo:check
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test
+      - run: npm test -- --maxWorkers=2
+      - run: npm run test:edge
       - run: npm run build:web
       - run: npm run build:mobile

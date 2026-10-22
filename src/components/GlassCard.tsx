@@ -13,8 +13,8 @@ const GlassCard = ({ children, hoverable = false, className, onClick }: GlassCar
     <div
       onClick={onClick}
       className={cn(
-        "glass-card brand-card rounded-[2rem] overflow-hidden transition-all duration-300",
-        hoverable && "hover:border-primary/30 hover:shadow-[0_0_10px_hsl(var(--primary)/0.1)]",
+        "app-surface overflow-hidden transition-colors duration-200",
+        hoverable && "hover:border-foreground/20 hover:bg-card/75",
         className
       )}
     >

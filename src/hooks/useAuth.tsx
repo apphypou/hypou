@@ -13,6 +13,7 @@ interface AuthContextType {
   signUp: (email: string, password: string, displayName: string) => Promise<{ error: Error | null; user: User | null; emailAlreadyRegistered: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -94,8 +95,35 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     window.dispatchEvent(new Event("hypou:signed-out"));
   };
 
+  const deleteAccount = async () => {
+    const appleLinked = user?.identities?.some(identity => identity.provider === "apple");
+    const appleCode = appleLinked && Capacitor.isNativePlatform() && Capacitor.getPlatform() === "ios"
+      ? await (await import("@/lib/nativeSocialAuth")).authorizeAppleAccountDeletion() : undefined;
+    const { data, error } = await supabase.functions.invoke("delete-account", {
+      body: appleCode ? { apple_authorization_code: appleCode } : {},
+    });
+    if (error) throw error;
+    if (data?.error) throw new Error(data.error);
+    if (data?.success !== true) throw new Error("Não foi possível confirmar a exclusão da conta");
+
+    try {
+      const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+      if (signOutError) throw signOutError;
+    } catch {
+      // A failed revocation must not retain a deleted identity on this device.
+      // Matches the default storage key for the project in supabase/client.ts.
+      const key = `sb-${new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split(".")[0]}-auth-token`;
+      localStorage.removeItem(key);
+      localStorage.removeItem(`${key}-code-verifier`);
+    }
+    forgetDevicePushToken();
+    setSession(null);
+    setUser(null);
+    window.dispatchEvent(new Event("hypou:signed-out"));
+  };
+
   return (
-    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signOut, deleteAccount }}>
       {children}
     </AuthContext.Provider>
   );

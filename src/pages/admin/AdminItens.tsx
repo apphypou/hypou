@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { EyeOff, Loader2, Package, Search } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { getErrorMessage } from "@/lib/utils";
+import { resolveItemMedia } from "@/services/itemMediaService";
 
 const PAGE_SIZE = 20;
 type AdminItem = { id: string; user_id: string; name: string; category: string; condition: string | null; status: string; market_value: number; location: string | null; description: string | null; created_at: string };
@@ -35,7 +36,7 @@ const AdminItens = () => {
       supabase.from("matches").select("id,status,created_at").or(`item_a_id.eq.${selected!.id},item_b_id.eq.${selected!.id}`).order("created_at", { ascending: false }).limit(10),
     ]);
     if (itemError || imageError || matchError) throw itemError || imageError || matchError;
-    return { item, images: images || [], matches: matches || [] };
+    return { item, images: (await resolveItemMedia({ status: item.status, item_images: images || [] })).item_images, matches: matches || [] };
   } });
   const statusMutation = useMutation({ mutationFn: async ({ id, status }: { id: string; status: string }) => {
     const { error } = await supabase.from("items").update({ status }).eq("id", id);

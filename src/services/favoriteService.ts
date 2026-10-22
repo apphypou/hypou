@@ -21,29 +21,26 @@ export const removeFavorite = async (userId: string, itemId: string) => {
 export const getFavorites = async (userId: string) => {
   const { data, error } = await supabase
     .from("favorites")
-    .select("item_id, created_at")
+    .select("items!inner(*, item_images(id, image_url, position))")
     .eq("user_id", userId)
+    .eq("items.status", "active")
     .order("created_at", { ascending: false });
   if (error) throw error;
 
   if (!data || data.length === 0) return [];
 
-  const itemIds = data.map((f) => f.item_id);
-  const { data: items } = await supabase
-    .from("items")
-    .select(`*, item_images (id, image_url, position)`)
-    .in("id", itemIds)
-    .eq("status", "active");
+  const items = data.map((favorite) => favorite.items);
 
   // Fetch profiles
   const ownerIds = [...new Set((items || []).map((i) => i.user_id))];
   let profileMap: Record<string, any> = {};
   if (ownerIds.length > 0) {
-    const { data: profiles } = await supabase
-      .from("profiles")
+    const { data: profiles, error: profilesError } = await supabase
+      .from("public_profiles" as any)
       .select("user_id, display_name, avatar_url, location")
       .in("user_id", ownerIds);
-    (profiles || []).forEach((p) => { profileMap[p.user_id] = p; });
+    if (profilesError) throw profilesError;
+    ((profiles || []) as any[]).forEach((p) => { profileMap[p.user_id] = p; });
   }
 
   return (items || []).map((item) => ({

@@ -22,7 +22,7 @@ vi.mock("framer-motion", async () => {
 });
 vi.mock("@/hooks/useRatings", () => ({ useUserRating: () => ({ data: null }) }));
 vi.mock("@/lib/haptics", () => ({ haptic: vi.fn() }));
-vi.mock("@/lib/mediaPreload", () => ({ preloadImage: media.preload, preloadVideo: media.preload }));
+vi.mock("@/lib/mediaPreload", () => ({ preloadImage: media.preload, preloadVideo: media.preload, getDecodedImage: () => undefined }));
 vi.mock("@/components/SwipeCard/SwipeOverlays", () => ({ SwipeOverlays: () => null }));
 
 const item = { id: "one", name: "Câmera", category: "Eletrônicos", item_images: [], item_videos: [] };
@@ -168,8 +168,9 @@ describe("SwipeCard motion", () => {
     let thirdReady!: () => void;
     media.preload.mockImplementationOnce(() => new Promise<void>((resolve) => { secondReady = resolve; }));
     fireEvent.click(screen.getByRole("button", { name: /Fotos do item:/ }));
-    expect(container.querySelector<HTMLImageElement>(".swipe-media-foreground")!.src).toContain("/first.jpg");
-    expect(screen.getByRole("status")).toHaveTextContent("Carregando");
+    expect(container.querySelector<HTMLImageElement>(".swipe-media-outgoing")!.src).toContain("/first.jpg");
+    expect(container.querySelector<HTMLImageElement>(".swipe-media-foreground")!.src).toContain("/second.jpg");
+    expect(screen.queryByRole("status")).toBeNull();
     media.preload.mockImplementationOnce(() => new Promise<void>((resolve) => { thirdReady = resolve; }));
     fireEvent.click(screen.getByRole("button", { name: /Fotos do item:/ }));
     await act(async () => thirdReady());
@@ -185,7 +186,8 @@ describe("SwipeCard motion", () => {
     media.preload.mockRejectedValueOnce(new Error("offline"));
     fireEvent.click(screen.getByRole("button", { name: /Fotos do item:/ }));
     const retry = await screen.findByRole("button", { name: /Tentar novamente/ });
-    expect(container.querySelector<HTMLImageElement>(".swipe-media-foreground")!.src).toContain("/first.jpg");
+    expect(container.querySelector<HTMLImageElement>(".swipe-media-outgoing")!.src).toContain("/first.jpg");
+    expect(container.querySelector<HTMLImageElement>(".swipe-media-foreground")!.style.opacity).toBe("0");
     expect(container.querySelector(".swipe-compact-price")!.textContent).toMatch(/1\.900\.000/);
     fireEvent.click(retry);
     await waitFor(() => expect(container.querySelector<HTMLImageElement>(".swipe-media-foreground")!.src).toContain("/second.jpg"));
@@ -248,8 +250,8 @@ describe("SwipeCard motion", () => {
     renderWithProviders(<SwipeCard item={{ ...item, profiles: { display_name: "Evlyn Santos" } }} onSwipeComplete={vi.fn()} />);
     expect(screen.getByText("Evlyn")).toBeVisible();
     expect(screen.queryByText("Evlyn...")).toBeNull();
-    expect(screen.getByText("Ver detalhes")).toBeVisible();
-    expect(screen.getByText(item.category).compareDocumentPosition(screen.getByText("Ver detalhes")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Detalhes")).toBeVisible();
+    expect(screen.getByText("Detalhes").compareDocumentPosition(screen.getByText(item.category)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Ver detalhes do item" }));
     expect(screen.getByText("Recolher")).toBeVisible();
   });

@@ -126,7 +126,7 @@ describe("native social auth", () => {
     const supabasePayload = mocks.signInWithIdToken.mock.calls[0][0];
     expect(mocks.googleInitialize).toHaveBeenCalledWith({
       clientId: "web-client-id.apps.googleusercontent.com",
-      scopes: ["email", "profile"],
+      scopes: [],
     });
     expect(googleSignInOptions.nonce).toMatch(/^[a-f0-9]{64}$/);
     expect(supabasePayload).toMatchObject({
@@ -135,6 +135,40 @@ describe("native social auth", () => {
     });
     expect(supabasePayload.nonce).not.toBe(googleSignInOptions.nonce);
     expect(result).toEqual({ handled: true, authenticated: true, error: null });
+  });
+
+  it.each(["No credentials available", "[28444] Developer console is not set up correctly.", "10: Developer error"])("allows browser fallback for Android Google provider failure: %s", async (message) => {
+    mocks.getPlatform.mockReturnValue("android");
+    vi.stubEnv("VITE_GOOGLE_WEB_CLIENT_ID", "web-client-id.apps.googleusercontent.com");
+    mocks.googleSignIn.mockRejectedValue(new Error(message));
+
+    const { startNativeSocialSignIn } = await import("@/lib/nativeSocialAuth");
+    expect(await startNativeSocialSignIn("google")).toEqual({ handled: false, authenticated: false, error: null });
+    expect(mocks.signInWithIdToken).not.toHaveBeenCalled();
+  });
+
+  it("does not open browser or show an error when Android Google login is canceled", async () => {
+    mocks.getPlatform.mockReturnValue("android");
+    vi.stubEnv("VITE_GOOGLE_WEB_CLIENT_ID", "web-client-id.apps.googleusercontent.com");
+    mocks.googleSignIn.mockRejectedValue(Object.assign(new Error("The user canceled the sign-in flow."), { code: "SIGN_IN_CANCELED" }));
+
+    const { startNativeSocialSignIn } = await import("@/lib/nativeSocialAuth");
+    expect(await startNativeSocialSignIn("google")).toEqual({ handled: true, authenticated: false, error: null });
+    expect(mocks.signInWithIdToken).not.toHaveBeenCalled();
+  });
+
+  it("does not retry a rejected Supabase token through browser OAuth", async () => {
+    mocks.getPlatform.mockReturnValue("android");
+    vi.stubEnv("VITE_GOOGLE_WEB_CLIENT_ID", "web-client-id.apps.googleusercontent.com");
+    mocks.googleSignIn.mockResolvedValue({ idToken: "header.payload.signature" });
+    const error = Object.assign(new Error("Unacceptable audience in id_token"), { code: "bad_jwt", status: 400 });
+    mocks.signInWithIdToken.mockResolvedValue({ data: { session: null }, error });
+
+    const { startNativeSocialSignIn } = await import("@/lib/nativeSocialAuth");
+    const result = await startNativeSocialSignIn("google");
+    expect(result.handled).toBe(true);
+    expect(result.authenticated).toBe(false);
+    expect(result.error).toBe(error);
   });
 
   it("signs into Supabase with Apple id token and raw nonce returned by native login", async () => {
@@ -194,6 +228,39 @@ describe("native social auth", () => {
     expect(mocks.signInWithIdToken).not.toHaveBeenCalled();
     expect(result.handled).toBe(true);
     expect(result.error?.message).toBe("Login nativo não retornou token de identidade.");
+  });
+
+  it("releases the first login attempt when Google never completes after account selection", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("VITE_GOOGLE_WEB_CLIENT_ID", "web-client-id.apps.googleusercontent.com");
+    vi.stubEnv("VITE_GOOGLE_IOS_CLIENT_ID", "ios-client-id.apps.googleusercontent.com");
+    mocks.nativeGoogleSignIn.mockReturnValue(new Promise(() => undefined));
+    const { startNativeSocialSignIn } = await import("@/lib/nativeSocialAuth");
+    let result: Awaited<ReturnType<typeof startNativeSocialSignIn>> | undefined;
+    void startNativeSocialSignIn("google").then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(result, "O botão continua carregando porque o retorno do Google nunca encerra").toBeDefined();
+    expect(result?.authenticated).toBe(false);
+    expect(result?.error?.message).toContain("Google");
+    expect(mocks.signInWithIdToken).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("ignores a Google response that arrives after the attempt expired", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("VITE_GOOGLE_WEB_CLIENT_ID", "web-client-id.apps.googleusercontent.com");
+    vi.stubEnv("VITE_GOOGLE_IOS_CLIENT_ID", "ios-client-id.apps.googleusercontent.com");
+    let finish!: (value: { idToken: string }) => void;
+    mocks.nativeGoogleSignIn.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const { startNativeSocialSignIn } = await import("@/lib/nativeSocialAuth");
+    let result: Awaited<ReturnType<typeof startNativeSocialSignIn>> | undefined;
+    void startNativeSocialSignIn("google").then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(result).toBeDefined();
+    finish({ idToken: "late-google-token" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.signInWithIdToken).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("stops waiting and shows a useful error when the Supabase exchange hangs", async () => {

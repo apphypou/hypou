@@ -9,6 +9,19 @@
 
 ## Automated Gate
 
+### Regression tests and their limits
+
+Run `npm test -- src/test/profileSave.test.tsx src/test/matchService.test.ts src/test/tradeFlow.test.ts src/test/tradeAccess.test.ts` for the critical profile, proposal and chat checks. These also run in the full suite and the targeted mobile preflight.
+
+- `profileSave`: renders the real profile page and calls its real service through a simulated database transport. Checks atomic submission of name, location and bio, failure feedback, preservation of edits, retry and confirmation before success.
+- `matchService`: calls the production service and rejects failed or unacknowledged RPC responses before success analytics.
+- `tradeFlow`: calls production services through a local PostgreSQL RPC adapter. Executes functions and triggers read from the repository migrations, then independently reads stored rows for proposals, chat, double confirmation, item deactivation and competing-offer cancellation.
+- `tradeAccess`: executes the participant policies and guards in PostgreSQL under the `authenticated` role, including outsider access, forged confirmations, forged messages, blocking and suspended accounts.
+
+The PostgreSQL fixture contains only the schema and policies needed for these flows. It does not replay all migrations, verify all production grants or test Supabase HTTP transport, authentication, push delivery or real devices. Passing it is not an end-to-end mobile certification; the emulator and physical-device gates below remain necessary.
+
+Tests must call production code or execute production SQL. Fixed success flags and business rules reimplemented inside tests do not demonstrate application behavior.
+
 - [ ] Targeted Android unit tests pass.
 - [ ] Full Vitest suite passes.
 - [ ] TypeScript project build passes.

@@ -15,9 +15,11 @@ describe("isLocationResult", () => {
     expect(isLocationResult(feature("building", "yes"))).toBe(false);
   });
 
-  it("keeps geographic address results", () => {
+  it("keeps cities and districts but excludes street-level addresses", () => {
     expect(isLocationResult(feature("place", "city"))).toBe(true);
-    expect(isLocationResult(feature("highway", "residential"))).toBe(true);
-    expect(isLocationResult(feature("addr", "street"))).toBe(true);
+    expect(isLocationResult(feature("place", "suburb"))).toBe(true);
+    expect(isLocationResult(feature("highway", "residential"))).toBe(false);
+    expect(isLocationResult(feature("addr", "street"))).toBe(false);
+    expect(isLocationResult(feature("place", "house"))).toBe(false);
   });
 });

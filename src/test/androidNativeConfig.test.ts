@@ -1,10 +1,30 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import capacitorConfig from "../../capacitor.config";
 
 const readSource = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
 describe("Android native configuration", () => {
+  it("pins the native runtimes to the patched release and blocks proxy document navigation", () => {
+    const packageSource = JSON.parse(readSource("package.json")) as {
+      dependencies: Record<string, string>;
+    };
+    const bridge = readSource(
+      "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java",
+    );
+    for (const platform of ["core", "android", "ios"]) {
+      expect(packageSource.dependencies[`@capacitor/${platform}`]).toBe("8.5.2");
+    }
+    expect(bridge).toMatch(/path\.startsWith\(CAPACITOR_HTTP_INTERCEPTOR_START\)\)\s*\{[^}]*return true;/);
+  });
+
+  it("leaves keyboard space to SystemBars without shrinking the window twice", () => {
+    expect(capacitorConfig.plugins?.Keyboard?.resizeOnFullScreen).toBe(false);
+    expect(capacitorConfig.plugins?.SystemBars?.insetsHandling).not.toBe("disable");
+    expect(capacitorConfig.plugins?.Keyboard?.resize).toBe("native");
+  });
+
   it("uses the production Hypou package and Capacitor 8 SDK levels", () => {
     const appGradle = readSource("android/app/build.gradle");
     const variables = readSource("android/variables.gradle");
@@ -16,6 +36,16 @@ describe("Android native configuration", () => {
     expect(variables).toContain("compileSdkVersion = 36");
     expect(variables).toContain("targetSdkVersion = 36");
     expect(mainActivity).toContain("package app.hypou.mobile;");
+  });
+
+  it("prevents Android keyboards from opening a fullscreen extract editor", () => {
+    const webView = readSource("android/app/src/main/java/app/hypou/mobile/HypouWebView.java");
+    const bridgeLayout = readSource("android/app/src/main/res/layout/capacitor_bridge_layout_main.xml");
+
+    expect(webView).toContain("extends CapacitorWebView");
+    expect(webView).toContain("EditorInfo.IME_FLAG_NO_EXTRACT_UI");
+    expect(bridgeLayout).toContain("app.hypou.mobile.HypouWebView");
+    expect(bridgeLayout).toContain('android:id="@+id/webview"');
   });
 
   it("does not enable cleartext traffic in the release manifest", () => {

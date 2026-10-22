@@ -13,6 +13,7 @@ export const makeQueryBuilder = (data: any = null, error: any = null) => {
     upsert: vi.fn(() => builder),
     eq: vi.fn(() => builder),
     neq: vi.fn(() => builder),
+    gt: vi.fn(() => builder),
     in: vi.fn(() => builder),
     or: vi.fn(() => builder),
     order: vi.fn(() => builder),
@@ -26,8 +27,8 @@ export const makeQueryBuilder = (data: any = null, error: any = null) => {
 };
 
 export const mockSupabaseClient = {
-  from: vi.fn(() => makeQueryBuilder()),
-  rpc: vi.fn(() => Promise.resolve({ data: [], error: null })),
+  from: vi.fn((_table?: string) => makeQueryBuilder()),
+  rpc: vi.fn((): Promise<{ data: any; error: null }> => Promise.resolve({ data: [], error: null })),
   auth: {
     getUser: vi.fn(() => Promise.resolve({ data: { user: { id: "test-user-id" } }, error: null })),
     getSession: vi.fn(() => Promise.resolve({ data: { session: null }, error: null })),

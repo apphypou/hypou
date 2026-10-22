@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "14.1"
   }
   public: {
     Tables: {
@@ -65,6 +65,27 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_consent_receipts: {
+        Row: {
+          granted_at: string
+          purpose: string
+          user_id: string
+          version: string
+        }
+        Insert: {
+          granted_at?: string
+          purpose: string
+          user_id: string
+          version: string
+        }
+        Update: {
+          granted_at?: string
+          purpose?: string
+          user_id?: string
+          version?: string
+        }
+        Relationships: []
+      }
       ai_validation_throttle: {
         Row: {
           created_at: string
@@ -80,6 +101,51 @@ export type Database = {
           created_at?: string
           id?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      background_jobs: {
+        Row: {
+          attempts: number
+          available_at: string
+          created_at: string
+          dedupe_key: string
+          finished_at: string | null
+          id: string
+          kind: string
+          last_error: string | null
+          lock_token: string | null
+          locked_until: string | null
+          payload: Json
+          status: string
+        }
+        Insert: {
+          attempts?: number
+          available_at?: string
+          created_at?: string
+          dedupe_key: string
+          finished_at?: string | null
+          id?: string
+          kind: string
+          last_error?: string | null
+          lock_token?: string | null
+          locked_until?: string | null
+          payload: Json
+          status?: string
+        }
+        Update: {
+          attempts?: number
+          available_at?: string
+          created_at?: string
+          dedupe_key?: string
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          last_error?: string | null
+          lock_token?: string | null
+          locked_until?: string | null
+          payload?: Json
+          status?: string
         }
         Relationships: []
       }
@@ -441,50 +507,77 @@ export type Database = {
       }
       items: {
         Row: {
+          available_quantity: number | null
           category: string
           condition: string | null
           created_at: string
           deleted_at: string | null
           description: string | null
           id: string
+          latitude: number | null
           location: string | null
+          longitude: number | null
           margin_down: number
           margin_up: number
           market_value: number
+          moderated_at: string | null
+          moderation_model: string | null
+          moderation_reason: string | null
+          moderation_reason_code: string | null
           name: string
+          reserved_quantity: number
           status: string
+          stock_quantity: number
           updated_at: string
           user_id: string
         }
         Insert: {
+          available_quantity?: number | null
           category: string
           condition?: string | null
           created_at?: string
           deleted_at?: string | null
           description?: string | null
           id?: string
+          latitude?: number | null
           location?: string | null
+          longitude?: number | null
           margin_down?: number
           margin_up?: number
           market_value?: number
+          moderated_at?: string | null
+          moderation_model?: string | null
+          moderation_reason?: string | null
+          moderation_reason_code?: string | null
           name: string
+          reserved_quantity?: number
           status?: string
+          stock_quantity?: number
           updated_at?: string
           user_id: string
         }
         Update: {
+          available_quantity?: number | null
           category?: string
           condition?: string | null
           created_at?: string
           deleted_at?: string | null
           description?: string | null
           id?: string
+          latitude?: number | null
           location?: string | null
+          longitude?: number | null
           margin_down?: number
           margin_up?: number
           market_value?: number
+          moderated_at?: string | null
+          moderation_model?: string | null
+          moderation_reason?: string | null
+          moderation_reason_code?: string | null
           name?: string
+          reserved_quantity?: number
           status?: string
+          stock_quantity?: number
           updated_at?: string
           user_id?: string
         }
@@ -529,6 +622,7 @@ export type Database = {
           id: string
           item_id: string
           match_id: string
+          quantity: number
           side: string
           user_id: string
         }
@@ -537,6 +631,7 @@ export type Database = {
           id?: string
           item_id: string
           match_id: string
+          quantity?: number
           side: string
           user_id: string
         }
@@ -545,6 +640,7 @@ export type Database = {
           id?: string
           item_id?: string
           match_id?: string
+          quantity?: number
           side?: string
           user_id?: string
         }
@@ -576,7 +672,7 @@ export type Database = {
           confirmed_by_b: boolean | null
           created_at: string
           id: string
-          item_a_id: string
+          item_a_id: string | null
           item_b_id: string
           status: string
           updated_at: string
@@ -593,7 +689,7 @@ export type Database = {
           confirmed_by_b?: boolean | null
           created_at?: string
           id?: string
-          item_a_id: string
+          item_a_id?: string | null
           item_b_id: string
           status?: string
           updated_at?: string
@@ -610,7 +706,7 @@ export type Database = {
           confirmed_by_b?: boolean | null
           created_at?: string
           id?: string
-          item_a_id?: string
+          item_a_id?: string | null
           item_b_id?: string
           status?: string
           updated_at?: string
@@ -645,6 +741,7 @@ export type Database = {
           media_url: string | null
           message_type: string
           read_at: string | null
+          recipient_id: string | null
           sender_id: string
         }
         Insert: {
@@ -657,6 +754,7 @@ export type Database = {
           media_url?: string | null
           message_type?: string
           read_at?: string | null
+          recipient_id?: string | null
           sender_id: string
         }
         Update: {
@@ -669,6 +767,7 @@ export type Database = {
           media_url?: string | null
           message_type?: string
           read_at?: string | null
+          recipient_id?: string | null
           sender_id?: string
         }
         Relationships: [
@@ -831,6 +930,42 @@ export type Database = {
         }
         Relationships: []
       }
+      profile_directory: {
+        Row: {
+          avatar_url: string | null
+          bio: string | null
+          created_at: string | null
+          display_name: string | null
+          id: string
+          location: string | null
+          onboarding_completed: boolean | null
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          avatar_url?: string | null
+          bio?: string | null
+          created_at?: string | null
+          display_name?: string | null
+          id: string
+          location?: string | null
+          onboarding_completed?: boolean | null
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          avatar_url?: string | null
+          bio?: string | null
+          created_at?: string | null
+          display_name?: string | null
+          id?: string
+          location?: string | null
+          onboarding_completed?: boolean | null
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -890,6 +1025,32 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      push_delivery_receipts: {
+        Row: {
+          delivered_at: string
+          job_id: string
+          token_hash: string
+        }
+        Insert: {
+          delivered_at?: string
+          job_id: string
+          token_hash: string
+        }
+        Update: {
+          delivered_at?: string
+          job_id?: string
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_delivery_receipts_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "background_jobs"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       ratings: {
         Row: {
@@ -962,6 +1123,21 @@ export type Database = {
           resolution_notes?: string | null
           resolved_at?: string | null
           status?: string | null
+        }
+        Relationships: []
+      }
+      runtime_settings: {
+        Row: {
+          name: string
+          value: string
+        }
+        Insert: {
+          name: string
+          value: string
+        }
+        Update: {
+          name?: string
+          value?: string
         }
         Relationships: []
       }
@@ -1047,6 +1223,39 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      trade_item_reservations: {
+        Row: {
+          item_id: string
+          match_id: string
+          quantity: number
+        }
+        Insert: {
+          item_id: string
+          match_id: string
+          quantity?: number
+        }
+        Update: {
+          item_id?: string
+          match_id?: string
+          quantity?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trade_item_reservations_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "trade_item_reservations_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       uptime_checks: {
         Row: {
@@ -1215,6 +1424,78 @@ export type Database = {
         }
         Relationships: []
       }
+      wishlist_item_matches: {
+        Row: {
+          created_at: string
+          id: string
+          item_id: string
+          wish_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          item_id: string
+          wish_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          item_id?: string
+          wish_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wishlist_item_matches_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wishlist_item_matches_wish_id_fkey"
+            columns: ["wish_id"]
+            isOneToOne: false
+            referencedRelation: "wishlist_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      wishlist_items: {
+        Row: {
+          brand_model: string | null
+          category: string | null
+          created_at: string
+          details: string | null
+          id: string
+          is_active: boolean
+          name: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          brand_model?: string | null
+          category?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          brand_model?: string | null
+          category?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       public_profiles: {
@@ -1256,26 +1537,101 @@ export type Database = {
     }
     Functions: {
       accept_match: { Args: { p_match_id: string }; Returns: boolean }
+      adaptive_feed: {
+        Args: {
+          p_excluded?: string[]
+          p_filters?: Json
+          p_limit?: number
+          p_user_id: string
+        }
+        Returns: Json
+      }
       admin_set_user_suspension: {
         Args: { p_reason: string; p_suspended: boolean; p_user_id: string }
         Returns: undefined
       }
+      can_cleanup_item_video_upload: {
+        Args: { p_path: string }
+        Returns: boolean
+      }
+      can_cleanup_item_image_upload: {
+        Args: { p_path: string }
+        Returns: boolean
+      }
+      can_access_private_chat_media: {
+        Args: { p_name: string; p_require_owner?: boolean }
+        Returns: boolean
+      }
       cancel_match: { Args: { p_match_id: string }; Returns: boolean }
+      claim_background_jobs: {
+        Args: { p_limit?: number }
+        Returns: {
+          attempts: number
+          available_at: string
+          created_at: string
+          dedupe_key: string
+          finished_at: string | null
+          id: string
+          kind: string
+          last_error: string | null
+          lock_token: string | null
+          locked_until: string | null
+          payload: Json
+          status: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "background_jobs"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       confirm_trade_delivery: { Args: { p_match_id: string }; Returns: boolean }
-      create_proposal:
-        | {
-            Args: { p_my_item_ids: string[]; p_their_item_id: string }
-            Returns: string
-          }
-        | {
-            Args: {
-              p_cash_amount_cents?: number
-              p_my_item_ids: string[]
-              p_their_item_id: string
-            }
-            Returns: string
-          }
+      consume_ai_validation_quota: {
+        Args: { p_limit: number; p_user_id: string; p_window_seconds: number }
+        Returns: boolean
+      }
+      conversation_page: {
+        Args: {
+          p_before?: string
+          p_before_id?: string
+          p_limit?: number
+          p_mode?: string
+        }
+        Returns: Json[]
+      }
+      create_proposal: {
+        Args: {
+          p_cash_amount_cents?: number
+          p_my_item_ids: string[]
+          p_their_item_id: string
+        }
+        Returns: string
+      }
+      create_quantity_proposal: {
+        Args: {
+          p_cash_amount_cents?: number
+          p_my_item_ids: string[]
+          p_quantities?: number[]
+          p_their_item_id: string
+        }
+        Returns: string
+      }
+      dispatch_background_jobs: { Args: never; Returns: undefined }
+      enqueue_account_deletion: {
+        Args: { p_user_id: string }
+        Returns: undefined
+      }
       expire_ringing_calls: { Args: never; Returns: number }
+      finish_background_job: {
+        Args: {
+          p_error?: string
+          p_id: string
+          p_success: boolean
+          p_token: string
+        }
+        Returns: boolean
+      }
       get_my_matches: {
         Args: never
         Returns: {
@@ -1295,6 +1651,16 @@ export type Database = {
           updated_at: string
           user_a_id: string
           user_b_id: string
+        }[]
+      }
+      get_profile_wishlist: {
+        Args: { p_user_id: string }
+        Returns: {
+          brand_model: string
+          category: string
+          details: string
+          id: string
+          name: string
         }[]
       }
       get_user_ratings_with_items: {
@@ -1326,10 +1692,6 @@ export type Database = {
         Returns: boolean
       }
       increment_video_view: { Args: { p_video_id: string }; Returns: undefined }
-      join_waitlist: {
-        Args: { p_email: string; p_referred_by?: string | null }
-        Returns: Database["public"]["Tables"]["waitlist"]["Row"]
-      }
       is_conversation_blocked: {
         Args: { p_conversation_id: string }
         Returns: boolean
@@ -1340,8 +1702,18 @@ export type Database = {
       }
       is_item_owner: { Args: { _item_id: string }; Returns: boolean }
       is_match_participant: { Args: { _match_id: string }; Returns: boolean }
+      is_public_item_media: {
+        Args: { p_bucket: string; p_path: string }
+        Returns: boolean
+      }
       is_staff: { Args: { _user_id: string }; Returns: boolean }
       is_user_suspended: { Args: { _user_id: string }; Returns: boolean }
+      join_waitlist: {
+        Args: { p_email: string; p_referred_by?: string }
+        Returns: Json
+      }
+      my_match_counts: { Args: never; Returns: Json }
+      my_unread_count: { Args: never; Returns: number }
       nearby_items: {
         Args: {
           p_lat: number
@@ -1367,8 +1739,22 @@ export type Database = {
           user_id: string
         }[]
       }
+      normalize_item_media_url: {
+        Args: {
+          p_bucket: string
+          p_item: string
+          p_owner: string
+          p_url: string
+        }
+        Returns: string
+      }
+      normalize_wishlist_text: { Args: { value: string }; Returns: string }
       notify_push: {
         Args: { p_body: string; p_data?: Json; p_title: string; p_user: string }
+        Returns: undefined
+      }
+      process_wishlist_batch: {
+        Args: { p_after?: string; p_item_id: string; p_version: string }
         Returns: undefined
       }
       recommended_items: {
@@ -1404,20 +1790,50 @@ export type Database = {
         }
         Returns: undefined
       }
-      reject_match: { Args: { p_match_id: string }; Returns: boolean }
       register_device_token: {
         Args: { p_platform: string; p_token: string }
         Returns: undefined
       }
-      set_app_presence: { Args: { p_active: boolean }; Returns: undefined }
+      reject_match: { Args: { p_match_id: string }; Returns: boolean }
+      replace_user_categories: {
+        Args: { p_categories: string[]; p_user_id: string }
+        Returns: undefined
+      }
       send_message: {
         Args: {
           p_content: string
           p_conversation_id: string
-          p_media_url?: string | null
+          p_media_url?: string
           p_message_type?: string
         }
-        Returns: Database["public"]["Tables"]["messages"]["Row"]
+        Returns: {
+          content: string
+          conversation_id: string
+          created_at: string
+          deleted_at: string | null
+          deleted_by: string | null
+          id: string
+          media_url: string | null
+          message_type: string
+          read_at: string | null
+          recipient_id: string | null
+          sender_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "messages"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      set_app_presence: { Args: { p_active: boolean }; Returns: undefined }
+      set_staff_role: {
+        Args: {
+          p_actor: string
+          p_role: Database["public"]["Enums"]["app_role"]
+          p_user: string
+        }
+        Returns: undefined
       }
       soft_delete_item: { Args: { p_item_id: string }; Returns: undefined }
       soft_delete_message: {
@@ -1425,10 +1841,7 @@ export type Database = {
         Returns: undefined
       }
       toggle_video_like: { Args: { p_video_id: string }; Returns: boolean }
-      unregister_device_token: {
-        Args: { p_token: string }
-        Returns: undefined
-      }
+      unregister_device_token: { Args: { p_token: string }; Returns: undefined }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user"

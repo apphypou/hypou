@@ -11,6 +11,7 @@ recriado aqui.
 | Banco e contratos | [database/README.md](database/README.md) |
 | Release | [operations/release.md](operations/release.md) |
 | Diagnóstico de build | [operations/troubleshooting.md](operations/troubleshooting.md) |
+| Capacidade e recuperação | [operations/scaling.md](operations/scaling.md) |
 | Observabilidade | [operations/observability.md](operations/observability.md) |
 | Design | [product/design-system.md](product/design-system.md) |
 | QA móvel | [qa/mobile-smoke.md](qa/mobile-smoke.md) |

@@ -1,4 +1,3 @@
-import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 const AppleLogo = ({ className }: { className?: string }) => (
@@ -44,7 +43,7 @@ const GooglePlayLogo = ({ className }: { className?: string }) => (
 
 interface StoreBadgeProps {
   store: "apple" | "google";
-  href: string;
+  href: string | null;
   highlighted?: boolean;
   className?: string;
 }
@@ -52,39 +51,21 @@ interface StoreBadgeProps {
 const StoreBadge = ({ store, href, highlighted, className }: StoreBadgeProps) => {
   const isApple = store === "apple";
   const Icon = isApple ? AppleLogo : GooglePlayLogo;
-  const topLine = isApple ? "Baixar na" : "Disponível no";
-  const bottomLine = isApple ? "App Store" : "Google Play";
-  const ariaLabel = `Baixar Hypou na ${bottomLine}`;
+  const comingSoon = !isApple && !href;
+  const topLine = comingSoon ? "Google Play em breve" : isApple ? "Baixar na" : "Disponível no";
+  const bottomLine = comingSoon ? "Avise-me" : isApple ? "App Store" : "Google Play";
+  const ariaLabel = comingSoon ? "Avise-me quando o HYPOU chegar ao Android" : `Baixar HYPOU na ${bottomLine}`;
 
-  return (
-    <motion.a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={ariaLabel}
-      whileHover={{ scale: 1.04, y: -2 }}
-      whileTap={{ scale: 0.96 }}
-      transition={{ type: "spring", stiffness: 380, damping: 22 }}
-      className={cn(
-        "group relative inline-flex w-full max-w-[320px] items-center justify-center gap-3 rounded-2xl border px-5 py-3 backdrop-blur-2xl transition-colors sm:max-w-none sm:w-auto sm:justify-start",
-        highlighted
-          ? "border-primary/40 bg-primary/10 shadow-[0_0_40px_-10px_hsl(var(--primary)/0.5)]"
-          : "border-foreground/10 bg-foreground/5 hover:border-foreground/20",
-        className
-      )}
-    >
-      <Icon
-        className={cn("h-8 w-8 shrink-0", isApple && "text-foreground")}
-      />
-      <div className="text-left leading-tight">
-        <p className="text-[10px] uppercase tracking-widest text-muted-foreground">{topLine}</p>
-        <p className="text-base font-bold text-foreground">{bottomLine}</p>
-      </div>
-      {highlighted && (
-        <span className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-primary/30" />
-      )}
-    </motion.a>
-  );
+  return <a
+    href={href || "/teste"}
+    target={comingSoon ? undefined : "_blank"}
+    rel={comingSoon ? undefined : "noopener noreferrer"}
+    aria-label={ariaLabel}
+    className={cn("store-badge", highlighted && "store-badge--highlighted", comingSoon && "store-badge--soon", className)}
+  >
+    <Icon className="store-badge__icon" />
+    <span><span className="store-badge__label">{topLine}</span><span className="store-badge__name">{bottomLine}</span></span>
+  </a>;
 };
 
 export default StoreBadge;

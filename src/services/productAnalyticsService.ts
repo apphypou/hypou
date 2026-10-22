@@ -8,6 +8,7 @@ export const productEventNames = [
   "search_performed",
   "item_created",
   "item_viewed",
+  "feed_loaded",
   "swipe_created",
   "favorite_created",
   "trade_started",

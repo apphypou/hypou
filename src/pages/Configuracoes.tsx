@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, Loader2, Check, Trash2 } from "lucide-react";
+import { ArrowLeft, CaretRight as ChevronRight, CircleNotch as Loader2, Check, Trash as Trash2 } from "@phosphor-icons/react";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { useNavigate } from "react-router-dom";
@@ -34,7 +34,7 @@ import { getErrorMessage } from "@/lib/utils";
 
 const Configuracoes = () => {
   const navigate = useNavigate();
-  const { signOut, user } = useAuth();
+  const { signOut, deleteAccount, user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -92,22 +92,33 @@ const Configuracoes = () => {
     !!user
   );
 
-  const { data: blockedUsers = [], refetch: refetchBlocked } = useQuery({
+  const blockedQuery = useQuery({
     queryKey: ["blocked-users", user?.id],
     queryFn: () => getBlockedUsers(user!.id),
     enabled: !!user && blockedDialogOpen,
+    retry: false,
   });
+  const { data: blockedUsers = [], refetch: refetchBlocked } = blockedQuery;
 
-  useEffect(() => {
-    if (!categoriesDialogOpen || !user) return;
-    (async () => {
-      const { data } = await supabase
+  const categoriesQuery = useQuery({
+    queryKey: ["user-categories", user?.id],
+    enabled: categoriesDialogOpen && !!user,
+    staleTime: 0,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase
         .from("user_categories")
         .select("category")
-        .eq("user_id", user.id);
-      setSelectedCategories((data || []).map((r: any) => r.category));
-    })();
-  }, [categoriesDialogOpen, user]);
+        .eq("user_id", user!.id);
+      if (error) throw error;
+      return (data || []).map((row) => row.category);
+    },
+  });
+  const categoriesReady = categoriesQuery.isSuccess && !categoriesQuery.isFetching;
+
+  useEffect(() => {
+    if (categoriesDialogOpen && categoriesQuery.data) setSelectedCategories(categoriesQuery.data);
+  }, [categoriesDialogOpen, categoriesQuery.data]);
 
   const toggleCategory = (label: string) => {
     setSelectedCategories((prev) =>
@@ -116,7 +127,7 @@ const Configuracoes = () => {
   };
 
   const handleSaveCategories = async () => {
-    if (!user) return;
+    if (!user || !categoriesReady || savingCategories) return;
     setSavingCategories(true);
     try {
       await saveUserCategories(user.id, selectedCategories);
@@ -136,6 +147,8 @@ const Configuracoes = () => {
     try {
       await signOut();
       navigate("/");
+    } catch {
+      toast({ title: "Não foi possível sair da conta", description: "Verifique sua conexão e tente novamente.", variant: "destructive" });
     } finally {
       setLoggingOut(false);
     }
@@ -169,12 +182,10 @@ const Configuracoes = () => {
     if (!user) return;
     setDeleting(true);
     try {
-      const { data, error } = await supabase.functions.invoke("delete-account");
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      
-      toast({ title: "Conta excluída. Até logo! 👋" });
-      navigate("/");
+      await deleteAccount();
+      queryClient.clear();
+      toast({ title: "Exclusão solicitada. Seus dados serão removidos." });
+      navigate("/excluir-conta?solicitada=1", { replace: true });
     } catch (err: any) {
       toast({ title: "Erro ao excluir conta", description: getErrorMessage(err), variant: "destructive" });
     } finally {
@@ -210,7 +221,7 @@ const Configuracoes = () => {
 
   return (
     <ScreenLayout refreshable={false}>
-      <header className="flex shrink-0 items-center gap-2 px-4 py-3">
+      <header className="app-header">
         <button type="button" aria-label="Voltar" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => navigate(-1)}>
           <ArrowLeft className="h-5 w-5" aria-hidden />
         </button>
@@ -271,29 +282,29 @@ const Configuracoes = () => {
           </DialogHeader>
           <div className="flex flex-col gap-4 mt-2">
             <div>
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5 block">Nova Senha</label>
+              <label className="app-label">Nova Senha</label>
               <Input
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Mínimo 6 caracteres"
-                className="bg-background border-foreground/10"
+                className="app-field"
               />
             </div>
             <div>
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5 block">Confirmar Senha</label>
+              <label className="app-label">Confirmar Senha</label>
               <Input
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Repita a senha"
-                className="bg-background border-foreground/10"
+                className="app-field"
               />
             </div>
             <button
               onClick={handleChangePassword}
               disabled={changingPassword}
-              className="w-full py-3 rounded-full bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider disabled:opacity-50 flex items-center justify-center gap-2"
+              className="app-button-primary w-full"
             >
               {changingPassword && <Loader2 className="h-4 w-4 animate-spin" />}
               Salvar Nova Senha
@@ -309,12 +320,19 @@ const Configuracoes = () => {
             <DialogTitle className="text-foreground">Usuários Bloqueados</DialogTitle>
           </DialogHeader>
           <div className="mt-2 space-y-3 max-h-64 overflow-y-auto">
-            {blockedUsers.length === 0 ? (
+            {blockedQuery.isPending && <p role="status" className="py-8 text-center text-sm text-muted-foreground">Carregando usuários bloqueados...</p>}
+            {blockedQuery.isError && (
+              <div role="alert" className="text-center text-sm text-muted-foreground">
+                <p>Não foi possível carregar os usuários bloqueados.</p>
+                <button type="button" onClick={() => void refetchBlocked()} className="min-h-11 px-4 font-semibold text-primary">Tentar novamente</button>
+              </div>
+            )}
+            {blockedQuery.isSuccess && blockedUsers.length === 0 && (
               <p className="text-muted-foreground text-sm text-center py-8">
                 Nenhum usuário bloqueado
               </p>
-            ) : (
-              blockedUsers.map((blocked: any) => (
+            )}
+            {blockedUsers.map((blocked: any) => (
                 <div key={blocked.user_id} className="flex items-center gap-3 p-3 rounded-xl bg-background border border-foreground/5">
                   {blocked.avatar_url ? (
                     <img src={blocked.avatar_url} alt="" className="h-10 w-10 rounded-full object-cover" />
@@ -333,8 +351,7 @@ const Configuracoes = () => {
                     Desbloquear
                   </button>
                 </div>
-              ))
-            )}
+              ))}
           </div>
         </DialogContent>
       </Dialog>
@@ -351,6 +368,7 @@ const Configuracoes = () => {
             </p>
             <button
               type="button"
+              disabled={!categoriesReady || savingCategories}
               onClick={() =>
                 setSelectedCategories(
                   selectedCategories.length === ALL_CATEGORIES.length
@@ -367,7 +385,10 @@ const Configuracoes = () => {
             {ALL_CATEGORIES.map((cat) => {
               const isSelected = selectedCategories.includes(cat.label);
               return (
-                <div
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  disabled={!categoriesReady || savingCategories}
                   key={cat.label}
                   onClick={() => toggleCategory(cat.label)}
                   className={`group relative rounded-2xl bg-background cursor-pointer transition-all active:scale-95 flex items-center gap-2 px-3 py-3 overflow-hidden ${
@@ -382,17 +403,24 @@ const Configuracoes = () => {
                   </span>
                   {isSelected && (
                     <div className="h-4 w-4 rounded-full bg-primary flex items-center justify-center shrink-0">
-                      <Check className="h-2.5 w-2.5 text-primary-foreground" strokeWidth={3} />
+                      <Check weight="bold" className="h-2.5 w-2.5 text-primary-foreground" />
                     </div>
                   )}
-                </div>
+                </button>
               );
             })}
           </div>
+          {categoriesQuery.isFetching && <p role="status" className="text-sm text-muted-foreground">Carregando seus interesses...</p>}
+          {categoriesQuery.isError && (
+            <p role="alert" className="text-sm text-muted-foreground">
+              Não foi possível carregar seus interesses.{" "}
+              <button type="button" onClick={() => void categoriesQuery.refetch()} className="inline-flex min-h-11 items-center text-primary underline">Tentar novamente</button>
+            </p>
+          )}
           <button
             onClick={handleSaveCategories}
-            disabled={savingCategories}
-            className="w-full py-3 rounded-full bg-primary text-primary-foreground font-bold text-sm uppercase tracking-wider disabled:opacity-50 flex items-center justify-center gap-2"
+            disabled={savingCategories || !categoriesReady}
+            className="app-button-primary w-full"
           >
             {savingCategories && <Loader2 className="h-4 w-4 animate-spin" />}
             Salvar Preferências

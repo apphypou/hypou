@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { CheckCircle2, MessageCircle } from "lucide-react";
+import { CheckCircle as CheckCircle2, ChatCircle as MessageCircle } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePendingTradeConfirmations } from "@/hooks/usePendingTradeConfirmations";
 import { confirmTrade } from "@/services/matchService";

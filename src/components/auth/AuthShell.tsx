@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Capacitor } from "@capacitor/core";
 import { HYPOU_LOGO as logoHypou } from "@/config/brand";
 import authBackground from "@/assets/auth-marketplace-bg.webp";
 import { cn } from "@/lib/utils";
@@ -17,12 +18,13 @@ const AuthShell = ({ children, description, compact = false }: AuthShellProps) =
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 h-full w-full select-none object-cover object-center"
     />
-    <div className="pointer-events-none fixed inset-0 bg-black/35" aria-hidden="true" />
+    <div className="pointer-events-none fixed inset-0 bg-black/55" aria-hidden="true" />
 
     <div
       className={cn(
         "relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-[430px] flex-col justify-center overflow-y-auto px-6",
         "pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]",
+        Capacitor.getPlatform() === "android" && "auth-shell-android",
         compact ? "gap-5" : "gap-6",
       )}
     >

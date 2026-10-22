@@ -1,6 +1,8 @@
+import { validQuantity, type ItemQuantities } from "@/lib/inventory";
 import { supabase } from "@/integrations/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 import { trackProductEventSafely } from "@/services/productAnalyticsService";
+import { resolveItemsMedia } from "@/services/itemMediaService";
 
 export interface MatchWithDetails {
   id: string;
@@ -17,14 +19,16 @@ export interface MatchWithDetails {
     id: string;
     name: string;
     market_value: number;
+    quantity?: number;
     category: string;
     location: string | null;
     item_images: { image_url: string; position: number }[];
-  };
+  } | null;
   item_b: {
     id: string;
     name: string;
     market_value: number;
+    quantity?: number;
     category: string;
     location: string | null;
     item_images: { image_url: string; position: number }[];
@@ -33,6 +37,7 @@ export interface MatchWithDetails {
     id: string;
     name: string;
     market_value: number;
+    quantity?: number;
     category: string;
     location: string | null;
     item_images: { image_url: string; position: number }[];
@@ -41,6 +46,7 @@ export interface MatchWithDetails {
     id: string;
     name: string;
     market_value: number;
+    quantity?: number;
     category: string;
     location: string | null;
     item_images: { image_url: string; position: number }[];
@@ -54,21 +60,36 @@ export interface MatchWithDetails {
   my_item_side: "a" | "b";
 }
 
-export const getMatches = async (userId: string): Promise<MatchWithDetails[]> => {
-  const { data, error } = await supabase
+export const MATCH_PAGE_SIZE = 30;
+export type MatchScope = "all" | "received" | "sent" | "cancelled" | "completed";
+export type MatchCursor = { created_at: string; id: string };
+export type MatchPage = { items: MatchWithDetails[]; next: MatchCursor | null };
+
+export const getMatchesPage = async (userId: string, scope: MatchScope = "all", before?: MatchCursor): Promise<MatchPage> => {
+  let query = supabase
     .from("matches")
     .select(`
       id, status, created_at, updated_at, user_a_id, user_b_id, confirmed_by_a, confirmed_by_b, cash_amount_cents, cash_payer_user_id, cancelled_at, cancelled_by, cancellation_reason,
-      item_a:item_a_id (id, name, market_value, category, location, item_images (image_url, position)),
-      item_b:item_b_id (id, name, market_value, category, location, item_images (image_url, position))
+      item_a:items!matches_item_a_id_fkey (id, status, name, market_value, category, location, item_images (image_url, position)),
+      item_b:items!matches_item_b_id_fkey (id, status, name, market_value, category, location, item_images (image_url, position))
     `)
     .or(`user_a_id.eq.${userId},user_b_id.eq.${userId}`)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(MATCH_PAGE_SIZE + 1);
+
+  if (scope === "received" || scope === "sent") {
+    query = query.eq(scope === "received" ? "user_b_id" : "user_a_id", userId)
+      .not("status", "in", "(rejected,completed,cancelled)");
+  } else if (scope === "cancelled") query = query.in("status", ["rejected", "cancelled"]);
+  else if (scope === "completed") query = query.eq("status", "completed");
+  if (before) query = query.or(`created_at.lt.${JSON.stringify(before.created_at)},and(created_at.eq.${JSON.stringify(before.created_at)},id.lt.${JSON.stringify(before.id)})`);
+  const { data, error } = await query;
 
   if (error) throw error;
 
   // Conversations remain available after a block for safety, moderation and evidence.
-  const filteredData = data || [];
+  const filteredData = (data || []).slice(0, MATCH_PAGE_SIZE);
+  const last = filteredData.at(-1);
+  const next = data && data.length > MATCH_PAGE_SIZE && last ? { created_at: last.created_at, id: last.id } : null;
 
   const otherUserIds = filteredData.map((m: any) =>
     m.user_a_id === userId ? m.user_b_id : m.user_a_id
@@ -85,11 +106,13 @@ export const getMatches = async (userId: string): Promise<MatchWithDetails[]> =>
     matchIds.length > 0 ? supabase
       .from("match_items" as any)
       .select(`
-        match_id, side,
-        item:item_id (id, name, market_value, category, location, item_images (image_url, position))
+        match_id, side, quantity,
+        item:item_id (id, status, name, market_value, category, location, item_images (image_url, position))
       `)
       .in("match_id", matchIds) : Promise.resolve({ data: [] }),
   ]);
+  if ("error" in profilesResult && profilesResult.error) throw profilesResult.error;
+  if ("error" in matchItemsResult && matchItemsResult.error) throw matchItemsResult.error;
 
   const profilesMap: Record<string, any> = {};
   (((profilesResult as any).data || []) as any[]).forEach((p) => {
@@ -100,10 +123,10 @@ export const getMatches = async (userId: string): Promise<MatchWithDetails[]> =>
   const itemsBySideMap: Record<string, { a: any[]; b: any[] }> = {};
   ((((matchItemsResult as any).data || []) as any[])).forEach((row: any) => {
     const bucket = (itemsBySideMap[row.match_id] = itemsBySideMap[row.match_id] || { a: [], b: [] });
-    if (row.item) bucket[row.side as "a" | "b"].push(row.item);
+    if (row.item) bucket[row.side as "a" | "b"].push({ ...row.item, quantity: row.quantity ?? 1 });
   });
 
-  return filteredData.map((m: any) => {
+  const items: MatchWithDetails[] = filteredData.map((m: any) => {
     const isUserA = m.user_a_id === userId;
     const otherUserId = isUserA ? m.user_b_id : m.user_a_id;
     const buckets = itemsBySideMap[m.id] || { a: [], b: [] };
@@ -120,14 +143,31 @@ export const getMatches = async (userId: string): Promise<MatchWithDetails[]> =>
       cancellation_reason: m.cancellation_reason || null,
       confirmed_by_a: m.confirmed_by_a,
       confirmed_by_b: m.confirmed_by_b,
-      item_a: m.item_a,
-      item_b: m.item_b,
+      item_a: items_a.find(it => it.id === m.item_a?.id) || m.item_a,
+      item_b: items_b.find(it => it.id === m.item_b?.id) || m.item_b,
       items_a,
       items_b,
       other_user: profilesMap[otherUserId] || { user_id: otherUserId, display_name: null, avatar_url: null, location: null },
       my_item_side: isUserA ? "a" : "b",
     };
   });
+  const mediaItems = await resolveItemsMedia(items.flatMap(match => [...(match.items_a || []), ...(match.items_b || [])]));
+  const mediaById = new Map(mediaItems.map(item => [item.id, item]));
+  return { next, items: items.map(match => ({ ...match,
+    item_a: match.item_a ? { ...(mediaById.get(match.item_a.id) || match.item_a), quantity: match.item_a.quantity ?? 1 } : null,
+    item_b: match.item_b ? { ...(mediaById.get(match.item_b.id) || match.item_b), quantity: match.item_b.quantity ?? 1 } : match.item_b,
+    items_a: match.items_a?.map(item => ({ ...(mediaById.get(item.id) || item), quantity: item.quantity ?? 1 })),
+    items_b: match.items_b?.map(item => ({ ...(mediaById.get(item.id) || item), quantity: item.quantity ?? 1 })),
+  })) };
+};
+
+/** Compatibility for callers that only need the first page. */
+export const getMatches = async (userId: string) => (await getMatchesPage(userId)).items;
+
+export const getMatchCounts = async (): Promise<Record<MatchScope, number>> => {
+  const { data, error } = await supabase.rpc("my_match_counts" as any);
+  if (error) throw error;
+  return data as unknown as Record<MatchScope, number>;
 };
 
 export const createProposal = async (
@@ -135,19 +175,29 @@ export const createProposal = async (
   myItemIds: string | string[],
   theirItemId: string,
   _theirUserId: string,
-  cashAmountCents = 0
+  cashAmountCents = 0,
+  quantities: ItemQuantities = {}
 ) => {
   const ids = Array.isArray(myItemIds) ? myItemIds : [myItemIds];
-  if (ids.length === 0) throw new Error("Selecione ao menos 1 item");
+  if (!Number.isSafeInteger(cashAmountCents) || cashAmountCents < 0 || cashAmountCents > 2147483647) {
+    throw new Error("Valor em dinheiro inválido");
+  }
+  if (ids.length === 0 && cashAmountCents === 0) throw new Error("Selecione um item ou informe um valor em dinheiro");
   if (ids.length > 3) throw new Error("Máximo de 3 itens por proposta");
 
-  const { data, error } = await supabase.rpc("create_proposal" as any, {
+  const units = ids.map(id => quantities[id] ?? 1);
+  if (units.some(q => !validQuantity(q))) throw new Error("Quantidade inválida");
+  if (new Set(ids).size !== ids.length) throw new Error("Itens duplicados");
+  const multipleUnits = units.some(q => q > 1);
+  const { data, error } = await supabase.rpc(multipleUnits ? "create_quantity_proposal" : "create_proposal", {
     p_my_item_ids: ids,
     p_their_item_id: theirItemId,
-    p_cash_amount_cents: Math.max(0, cashAmountCents || 0),
+    p_cash_amount_cents: cashAmountCents,
+    ...(multipleUnits ? { p_quantities: units } : {}),
   });
   if (error) throw new Error(getProposalErrorMessage(error));
-  trackProductEventSafely("trade_started", userId, { item_count: ids.length, has_cash: cashAmountCents > 0 });
+  if (typeof data !== "string" || !data.trim()) throw new Error("Não foi possível enviar a proposta.");
+  trackProductEventSafely("trade_started", userId, { item_count: ids.length, has_cash: cashAmountCents > 0, offer_kind: ids.length === 0 ? "cash" : cashAmountCents > 0 ? "mixed" : "items" });
   return { id: data as unknown as string };
 };
 
@@ -197,8 +247,8 @@ export const getMatch = async (matchId: string, userId: string): Promise<MatchWi
     .from("matches")
     .select(`
       id, status, created_at, updated_at, user_a_id, user_b_id, confirmed_by_a, confirmed_by_b, cash_amount_cents, cash_payer_user_id, cancelled_at, cancelled_by, cancellation_reason,
-      item_a:item_a_id (id, name, market_value, category, location, item_images (image_url, position)),
-      item_b:item_b_id (id, name, market_value, category, location, item_images (image_url, position))
+      item_a:items!matches_item_a_id_fkey (id, status, name, market_value, category, location, item_images (image_url, position)),
+      item_b:items!matches_item_b_id_fkey (id, status, name, market_value, category, location, item_images (image_url, position))
     `)
     .eq("id", matchId)
     .single();
@@ -206,6 +256,11 @@ export const getMatch = async (matchId: string, userId: string): Promise<MatchWi
   if (error) return null;
 
   const isUserA = data.user_a_id === userId;
+  const { data: lines, error: linesError } = await supabase.from("match_items").select("quantity, side, item:items (id, name, market_value, category, location, item_images (image_url, position))").eq("match_id", matchId);
+  if (linesError) throw linesError;
+  const contractItems = (lines || []).filter(line => line.item).map(line => ({ ...line.item!, quantity: line.quantity ?? 1, side: line.side }));
+  const legacyItems = [data.item_a ? { ...data.item_a, quantity: 1, side: "a" } : null, data.item_b ? { ...data.item_b, quantity: 1, side: "b" } : null].filter(Boolean) as typeof contractItems;
+  const media = await resolveItemsMedia(contractItems.length ? contractItems : legacyItems);
   const otherUserId = isUserA ? data.user_b_id : data.user_a_id;
 
   const { data: profile } = await supabase
@@ -225,8 +280,10 @@ export const getMatch = async (matchId: string, userId: string): Promise<MatchWi
     cancellation_reason: (data as any).cancellation_reason || null,
     confirmed_by_a: (data as any).confirmed_by_a,
     confirmed_by_b: (data as any).confirmed_by_b,
-    item_a: data.item_a as any,
-    item_b: data.item_b as any,
+    items_a: media.filter(item => (item as any).side === "a") as any,
+    items_b: media.filter(item => (item as any).side === "b") as any,
+    item_a: media.find(item => item.id === data.item_a?.id) as any || null,
+    item_b: media.find(item => item.id === data.item_b?.id) as any || null,
     other_user: (profile as any) || { user_id: otherUserId, display_name: null, avatar_url: null, location: null },
     my_item_side: isUserA ? "a" : "b",
   };

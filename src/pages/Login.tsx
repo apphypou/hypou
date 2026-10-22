@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
-import { Mail, Lock, LogIn, Eye, EyeOff } from "lucide-react";
+import { useNavigate, useLocation, Link } from "react-router-dom";
+import { Envelope as Mail, Lock, SignIn as LogIn, Eye, EyeSlash as EyeOff } from "@phosphor-icons/react";
 import { useAuth } from "@/hooks/useAuth";
 import NeonButton from "@/components/NeonButton";
 import AuthShell from "@/components/auth/AuthShell";
@@ -8,7 +8,7 @@ import AuthSocialButtons from "@/components/auth/AuthSocialButtons";
 import { useToast } from "@/hooks/use-toast";
 import { startOAuthSignIn } from "@/lib/oauth";
 import { getErrorMessage } from "@/lib/utils";
-import { sanitizeInternalRedirect } from "@/lib/authRedirect";
+import { getNativeProfilePathFromUrl } from "@/lib/profileLinks";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -18,11 +18,14 @@ const Login = () => {
   const [socialLoading, setSocialLoading] = useState<"google" | "apple" | null>(null);
   const { signIn } = useAuth();
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const redirect = getNativeProfilePathFromUrl(`https://app.hypou.app${new URLSearchParams(search).get("redirect") || ""}`) || "/explorar";
   const { toast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    localStorage.setItem("postLoginRedirect", redirect);
     const { error } = await signIn(email, password);
     setLoading(false);
 
@@ -45,18 +48,15 @@ const Login = () => {
         variant: "destructive",
       });
     } else {
-      const params = new URLSearchParams(window.location.search);
-      navigate(sanitizeInternalRedirect(params.get("redirect")), { replace: true });
+      navigate(redirect, { replace: true });
     }
   };
 
   const handleSocialLogin = async (provider: "google" | "apple") => {
-    const params = new URLSearchParams(window.location.search);
-    const redirect = sanitizeInternalRedirect(params.get("redirect"));
     localStorage.setItem("postLoginRedirect", redirect);
     setSocialLoading(provider);
 
-    const { error, authenticated } = await startOAuthSignIn(provider, "/explorar").catch((error) => ({
+    const { error, authenticated } = await startOAuthSignIn(provider, redirect).catch((error) => ({
       error: error instanceof Error ? error : new Error("Falha ao iniciar login social."),
       authenticated: false,
     }));

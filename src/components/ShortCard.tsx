@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState, useCallback } from "react";
-import { Heart, Eye, ArrowLeftRight } from "lucide-react";
+import { Heart, Eye, ArrowsLeftRight as ArrowLeftRight } from "@phosphor-icons/react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { useNavigate } from "react-router-dom";
 import { toggleLike, incrementView, type ShortVideo } from "@/services/videoService";

@@ -1,4 +1,4 @@
-import { AlertCircle, Check, CheckCheck, Clock3, Loader2, Play } from "lucide-react";
+import { WarningCircle as AlertCircle, Check, Checks as CheckCheck, Clock as Clock3, CircleNotch as Loader2, Play } from "@phosphor-icons/react";
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { AudioPlayer } from "./AudioPlayer";
 import MediaViewerDialog, { type MediaViewerItem } from "@/components/MediaViewerDialog";
@@ -28,6 +28,10 @@ const renderMessageContent = (msg: Message, isMine: boolean, openMedia: (media: 
   const type = msg.message_type || "text";
   const mediaUrl = msg.media_url;
 
+  if ((type === "image" || type === "video" || type === "audio") && !mediaUrl) {
+    return <span className="text-sm italic text-current/60">Mídia indisponível</span>;
+  }
+
   if (type === "image" && mediaUrl) {
     return (
       <button type="button" onClick={() => openMedia({ url: mediaUrl, type: "image", alt: "Imagem do chat" })}>
@@ -49,7 +53,7 @@ const renderMessageContent = (msg: Message, isMine: boolean, openMedia: (media: 
         <video src={mediaUrl} muted playsInline className="rounded-xl max-w-full max-h-60" preload="metadata" />
         <span className="absolute inset-0 grid place-items-center bg-black/25">
           <span className="grid h-12 w-12 place-items-center rounded-full bg-white/18 text-white backdrop-blur-md">
-            <Play className="h-5 w-5 fill-current" />
+            <Play weight="fill" className="h-5 w-5" />
           </span>
         </span>
       </button>
@@ -65,6 +69,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
   ({ messages, isLoading, currentUserId, onDeleteMessage, hasOlderMessages, isLoadingOlder, onLoadOlder }, ref) => {
     const [mediaViewer, setMediaViewer] = useState<MediaViewerItem | null>(null);
     const deleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const followBottomRef = useRef(true);
 
     const clearDeleteTimer = () => {
       if (deleteTimerRef.current) {
@@ -77,7 +82,20 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
 
     return (
       <>
-        <div ref={ref} className="flex-1 overflow-y-auto no-scrollbar px-4 py-4 space-y-3">
+        <div
+          ref={ref}
+          className="flex-1 overflow-y-auto no-scrollbar px-4 py-4 space-y-3"
+          onScroll={(event) => {
+            const container = event.currentTarget;
+            followBottomRef.current = container.scrollHeight - container.scrollTop - container.clientHeight <= 32;
+          }}
+          onLoadCapture={(event) => {
+            if (followBottomRef.current) {
+              const container = event.currentTarget;
+              container.scrollTop = container.scrollHeight;
+            }
+          }}
+        >
           {isLoading ? (
             <div className="flex items-center justify-center py-20">
               <Loader2 className="h-8 w-8 text-primary animate-spin" />

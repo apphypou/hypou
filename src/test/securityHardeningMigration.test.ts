@@ -6,6 +6,10 @@ const migration = readFileSync(
   resolve(process.cwd(), "supabase/migrations/20260905120000_security_hardening.sql"),
   "utf8",
 );
+const staffMfaRemovalMigration = readFileSync(
+  resolve(process.cwd(), "supabase/migrations/20260906120000_remove_staff_mfa_requirement.sql"),
+  "utf8",
+);
 
 describe("security hardening migration", () => {
   it("makes public profiles read-only through an invoker view", () => {
@@ -30,7 +34,13 @@ describe("security hardening migration", () => {
     expect(migration).toContain("GRANT EXECUTE ON FUNCTION public.consume_ai_validation_quota(uuid, integer, integer) TO service_role");
   });
 
-  it("requires AAL2 for staff privileges from user sessions", () => {
+  it("records the original AAL2 hardening in immutable migration history", () => {
     expect(migration).toContain("NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal'");
+  });
+
+  it("removes the AAL2 requirement while retaining role lookup", () => {
+    expect(staffMfaRemovalMigration).toContain("CREATE OR REPLACE FUNCTION public.has_role");
+    expect(staffMfaRemovalMigration).toContain("FROM public.user_roles");
+    expect(staffMfaRemovalMigration).not.toContain("aal");
   });
 });

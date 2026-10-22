@@ -1,6 +1,7 @@
+import { MIN_PASSWORD_LENGTH, passwordValidationError } from "@/lib/passwordPolicy";
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
-import { Lock, Check, Eye, EyeOff, ArrowLeft, MailCheck } from "lucide-react";
+import { Lock, Check, Eye, EyeSlash as EyeOff, ArrowLeft, EnvelopeOpen as MailCheck } from "@phosphor-icons/react";
 import { HYPOU_LOGO as logoHypou } from "@/config/brand";
 import { supabase } from "@/integrations/supabase/client";
 import NeonButton from "@/components/NeonButton";
@@ -85,8 +86,9 @@ const ResetPassword = () => {
       toast({ title: "As senhas não coincidem", variant: "destructive" });
       return;
     }
-    if (password.length < 6) {
-      toast({ title: "A senha deve ter no mínimo 6 caracteres", variant: "destructive" });
+    const passwordError = passwordValidationError(password);
+    if (passwordError) {
+      toast({ title: passwordError, variant: "destructive" });
       return;
     }
     setLoading(true);
@@ -99,7 +101,7 @@ const ResetPassword = () => {
         msg.includes("different from the old password") || msg.includes("same as the old password") || msg.includes("same password")
           ? "A nova senha precisa ser diferente da atual."
         : msg.includes("at least") || msg.includes("weak") || msg.includes("short")
-          ? "Senha muito curta (mín. 6 caracteres)."
+          ? "Use no mínimo 12 caracteres, com letras e números."
         : msg.includes("rate limit")
           ? "Muitas tentativas, aguarde um momento."
         : "Não foi possível atualizar a senha. Tente novamente.";
@@ -190,11 +192,11 @@ const ResetPassword = () => {
           <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
           <input
             type={showPassword ? "text" : "password"}
-            placeholder="Nova senha (mín. 6 caracteres)"
+            placeholder="Nova senha (mín. 12 caracteres)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-            minLength={6}
+            minLength={MIN_PASSWORD_LENGTH}
             className="w-full h-14 pl-12 pr-12 rounded-xl bg-secondary border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
           />
           <button
@@ -213,7 +215,7 @@ const ResetPassword = () => {
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             required
-            minLength={6}
+            minLength={MIN_PASSWORD_LENGTH}
             className="w-full h-14 pl-12 pr-12 rounded-xl bg-secondary border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
           />
           <button

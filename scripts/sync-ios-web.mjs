@@ -1,6 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { ensureMobileNode } from "./mobile-node.mjs";
+import { loadConfig } from "@capacitor/cli/dist/config.js";
+import { getPlugins } from "@capacitor/cli/dist/plugin.js";
+import { getIOSPlugins } from "@capacitor/cli/dist/ios/common.js";
+import { findPluginClasses, getPluginFiles } from "@capacitor/cli/dist/util/iosplugin.js";
 
 ensureMobileNode();
 
@@ -51,14 +55,10 @@ if (!existsSync(distDir)) {
   process.exit(1);
 }
 
-let existingConfig = {};
-if (existsSync(nativeConfigPath)) {
-  existingConfig = JSON.parse(readFileSync(nativeConfigPath, "utf8"));
-}
-
+const capacitorConfig = await loadConfig();
+const installedPlugins = await getIOSPlugins(await getPlugins(capacitorConfig, "ios"));
 const packageClassList = Array.from(new Set([
-  ...(existingConfig.packageClassList || []).filter((plugin) => plugin !== "GoogleSignInPlugin"),
-  "SharePlugin",
+  ...(await findPluginClasses(await getPluginFiles(installedPlugins))).filter((plugin) => plugin !== "GoogleSignInPlugin"),
   "NativeGoogleSignInPlugin",
   "NativeAppleSignInPlugin",
 ]));
@@ -79,7 +79,7 @@ const config = {
     SplashScreen: {
       launchAutoHide: false,
       launchShowDuration: 3000,
-      backgroundColor: "#1C1C1C",
+      backgroundColor: "#000000",
       showSpinner: false,
     },
     StatusBar: {

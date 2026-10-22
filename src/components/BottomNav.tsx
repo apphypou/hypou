@@ -31,7 +31,8 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
   const navigate = useNavigate();
   const unreadCount = useUnreadCount();
   const tradeCount = useTradeBadgeCount();
-  const bottomOffset = Capacitor.isNativePlatform() ? "-0.5rem" : "0.75rem";
+  const platform = Capacitor.getPlatform();
+  const bottomOffset = platform === "ios" ? "-0.5rem" : platform === "android" ? "0rem" : "0.75rem";
   const pathname = typeof window === "undefined" ? "" : window.location.pathname;
 
   useEffect(() => {
@@ -89,7 +90,7 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
               {isActive && (
                 <motion.div
                   layoutId="nav-pill"
-                  className="absolute inset-0 rounded-full bg-primary shadow-[0_0_18px_hsl(var(--primary)/0.26)]"
+                  className="absolute inset-0 rounded-full bg-primary"
                   transition={{ type: "spring", stiffness: 400, damping: 30 }}
                 />
               )}

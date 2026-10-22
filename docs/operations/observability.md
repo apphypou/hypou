@@ -103,3 +103,18 @@ where created_at < now() - interval '30 days';
 Para um novo fluxo, gere um `traceId` no cliente com `createTraceId`, envie-o
 no cabeçalho `x-hypou-trace-id` para a função remota e use `edgeLog` com o mesmo
 identificador no backend.
+
+## Sonda externa
+
+```bash
+npm run ops:health
+npm run release:readiness
+```
+
+A sonda consulta a API usada pelo app. O teste de site só acontece quando
+`HYPOU_SITE_URL` é explicitamente configurada; site não é requisito para esta
+sonda. O workflow `External availability` pode executar a cada cinco minutos,
+mas depende de `HYPOU_MONITOR_ENABLED=true`, configuração pública do projeto e
+permissões do repositório. A existência do workflow não comprova que o monitor
+está ativado. `release:readiness` verifica funções, fila, cron e buckets; não
+valida capacidade de carga, entrega de notificações ou credenciais externas.

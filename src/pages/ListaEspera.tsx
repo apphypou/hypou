@@ -116,13 +116,7 @@ const useRotatingWord = () => {
 };
 
 // ── THANK YOU SCREEN ────────────────────────────────────────────────
-const ThankYouScreen = ({
-  position,
-  referralCode,
-}: {
-  position: number;
-  referralCode: string;
-}) => {
+const ThankYouScreen = () => {
   const { data: whatsappUrl } = useQuery({
     queryKey: ["site-settings", "whatsapp_group_url"],
     queryFn: async () => {
@@ -136,7 +130,7 @@ const ThankYouScreen = ({
     staleTime: 1000 * 60 * 5,
   });
   const [copied, setCopied] = useState(false);
-  const shareUrl = `${window.location.origin}/lista-espera?ref=${referralCode}`;
+  const shareUrl = `${window.location.origin}/lista-espera`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(shareUrl);
@@ -179,7 +173,7 @@ const ThankYouScreen = ({
           Você está dentro!
         </h2>
         <p className="text-sm text-muted-foreground">
-          Obrigado por se cadastrar. Você é o <span className="text-primary font-bold">#{position}</span> na fila.
+          Obrigado pelo interesse! Seu pedido de cadastro foi recebido.
         </p>
       </div>
 
@@ -217,10 +211,10 @@ const ThankYouScreen = ({
       >
         <div className="rounded-2xl border border-on-media/10 bg-on-media/5 p-4">
           <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
-            Suba na fila — compartilhe seu link
+            Convide seus amigos
           </p>
           <p className="text-[10px] text-muted-foreground mb-3">
-            Cada amigo que entra pelo seu link = <span className="text-primary font-bold">você sobe na fila</span>
+            Compartilhe o Hypou com quem também gosta de trocar.
           </p>
           <div className="flex items-center gap-2 p-2 rounded-xl bg-on-media/5 border border-on-media/10 text-xs text-muted-foreground font-mono overflow-hidden">
             <span className="truncate flex-1">{shareUrl}</span>
@@ -253,8 +247,6 @@ const ListaEspera = () => {
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [registered, setRegistered] = useState(false);
-  const [position, setPosition] = useState(0);
-  const [referralCode, setReferralCode] = useState("");
   const { toast } = useToast();
 
   const countdown = useCountdown(LAUNCH_DATE);
@@ -270,7 +262,7 @@ const ListaEspera = () => {
 
     setLoading(true);
     try {
-      const { data, error } = await supabase.rpc("join_waitlist", {
+      const { error } = await supabase.rpc("join_waitlist", {
         p_email: email,
         p_referred_by: new URLSearchParams(window.location.search).get("ref"),
       });
@@ -278,10 +270,8 @@ const ListaEspera = () => {
       if (error) {
         throw error;
       } else {
-        setPosition(data.position);
-        setReferralCode(data.referral_code);
         setRegistered(true);
-        toast({ title: "Você está dentro! 🚀", description: `Posição #${data.position} garantida.` });
+        toast({ title: "Pedido recebido!", description: "Obrigado pelo interesse no Hypou." });
       }
     } catch (err: any) {
       toast({ title: "Erro", description: getErrorMessage(err), variant: "destructive" });
@@ -430,7 +420,7 @@ const ListaEspera = () => {
               </motion.div>
             </motion.div>
           ) : (
-            <ThankYouScreen position={position} referralCode={referralCode} />
+            <ThankYouScreen />
           )}
         </AnimatePresence>
 

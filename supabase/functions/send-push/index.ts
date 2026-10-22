@@ -63,6 +63,7 @@ async function getAccessToken(serviceAccount: any): Promise<string> {
 
   const resp = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
+    signal: AbortSignal.timeout(15_000),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -70,7 +71,7 @@ async function getAccessToken(serviceAccount: any): Promise<string> {
     }),
   });
   const json = await resp.json();
-  if (!resp.ok) throw new Error(`OAuth error: ${JSON.stringify(json)}`);
+  if (!resp.ok) throw new Error(`OAuth error: ${resp.status}`);
   cachedToken = { token: json.access_token, expires: Date.now() + json.expires_in * 1000 };
   return cachedToken.token;
 }
@@ -96,8 +97,10 @@ async function sendFcm(opts: {
     data: dataStr,
     android: {
       priority: "HIGH",
+      ...(opts.data.delivery_id ? {collapse_key:opts.data.delivery_id} : {}),
       notification: {
         channel_id: "default",
+        ...(opts.data.delivery_id ? {tag:opts.data.delivery_id} : {}),
         sound: "default",
         priority: isIncomingCall ? "PRIORITY_MAX" : "PRIORITY_HIGH",
       },
@@ -122,6 +125,7 @@ async function sendFcm(opts: {
     `https://fcm.googleapis.com/v1/projects/${opts.projectId}/messages:send`,
     {
       method: "POST",
+    signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Bearer ${opts.accessToken}`,
         "Content-Type": "application/json",
@@ -187,9 +191,11 @@ async function sendApns(opts: {
   };
   const resp = await fetch(`https://api.push.apple.com/3/device/${opts.token}`, {
     method: "POST",
+    signal: AbortSignal.timeout(15_000),
     headers: {
       Authorization: `bearer ${opts.authToken}`,
       "apns-topic": opts.bundleId,
+      ...(opts.data.delivery_id ? {"apns-collapse-id":opts.data.delivery_id} : {}),
       "apns-push-type": "alert",
       "apns-priority": "10",
       "Content-Type": "application/json",
@@ -204,7 +210,7 @@ async function sendApns(opts: {
 
 // ───────────── main handler ─────────────
 
-Deno.serve(async (req) => {
+export async function handlePush(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const observation = createEdgeObservation(req, "send-push");
@@ -215,14 +221,15 @@ Deno.serve(async (req) => {
     // Validate caller: must include the push hook secret (triggers send it via pg_net)
     const auth = req.headers.get("Authorization") || "";
     const pushHookSecret = Deno.env.get("PUSH_HOOK_SECRET");
-    if (!pushHookSecret || auth !== `Bearer ${pushHookSecret}`) {
+    const workerSecret = Deno.env.get("BACKGROUND_WORKER_SECRET");
+    if ((!pushHookSecret || auth !== `Bearer ${pushHookSecret}`) && (!workerSecret || auth !== `Bearer ${workerSecret}`)) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const { user_id, title, body, data } = await req.json();
+    const { user_id, title, body, data, delivery_id } = await req.json();
     if (!user_id || !title) {
       return new Response(JSON.stringify({ error: "user_id + title required" }), {
         status: 400,
@@ -236,11 +243,21 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
 
-    const { data: tokens, error: tErr } = await supabase
+    const { data: allTokens, error: tErr } = await supabase
       .from("device_tokens")
       .select("token, platform")
       .eq("user_id", user_id);
     if (tErr) throw tErr;
+    const hashToken = async (token: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))))
+      .map(value => value.toString(16).padStart(2,"0")).join("");
+    let tokens = allTokens || [];
+    if (delivery_id) {
+      const {data: receipts,error: receiptError} = await supabase.from("push_delivery_receipts").select("token_hash").eq("job_id",delivery_id);
+      if (receiptError) throw receiptError;
+      const delivered = new Set((receipts || []).map((receipt: {token_hash:string})=>receipt.token_hash));
+      const pending = await Promise.all(tokens.map(async (token: {token:string;platform:string}) => ({...token,hash:await hashToken(token.token)})));
+      tokens = pending.filter(token => !delivered.has(token.hash));
+    }
     if (!tokens || tokens.length === 0) {
       edgeLog(observation, "warn", "push.no_device_tokens");
       await persistEdgeObservation(supabase, observation, "warn", "push.no_device_tokens", {
@@ -301,25 +318,36 @@ Deno.serve(async (req) => {
       accessToken = await getAccessToken(serviceAccount);
     }
 
-    const results = await Promise.all(
-      tokens.map((t: any) =>
+    const results: Array<{ok:boolean;status:number;body:any}> = [];
+    for (let offset=0; offset<tokens.length; offset+=4) {
+      results.push(...await Promise.all(
+      tokens.slice(offset,offset+4).map((t: any) =>
         t.platform === "ios"
           ? sendApns({
             token: t.token, authToken: apnsAuthToken, bundleId: "app.hypou.mobile",
-            title, body: body || "", data: dataStr,
+            title, body: body || "", data: { ...dataStr, ...(delivery_id ? {delivery_id} : {}) },
           }).catch((e) => ({ ok: false, status: 0, body: String(e) }))
           : sendFcm({
             projectId: serviceAccount.project_id, accessToken, token: t.token, platform: t.platform,
-            title, body: body || "", data: data || {},
+            title, body: body || "", data: { ...data, ...(delivery_id ? {delivery_id} : {}) },
           }).catch((e) => ({ ok: false, status: 0, body: String(e) })),
       ),
-    );
+    ));
+    }
+    if (delivery_id) {
+      const receipts = tokens.filter((_token: unknown,index: number)=>results[index].ok)
+        .map((token: {hash:string})=>({job_id:delivery_id,token_hash:token.hash}));
+      if (receipts.length) {
+        const {error: receiptError} = await supabase.from("push_delivery_receipts").upsert(receipts,{onConflict:"job_id,token_hash"});
+        if (receiptError) throw receiptError;
+      }
+    }
 
     // Cleanup invalid tokens (UNREGISTERED / INVALID_ARGUMENT)
     const toDelete: string[] = [];
     results.forEach((r, i) => {
       const errStr = JSON.stringify(r.body ?? "");
-      if (r.status === 400 || r.status === 404 || r.status === 410 || errStr.includes("UNREGISTERED") || errStr.includes("INVALID_ARGUMENT")) {
+      if (errStr.includes("UNREGISTERED") || ["BadDeviceToken", "Unregistered"].includes(r.body?.reason)) {
         toDelete.push(tokens[i].token);
       }
     });
@@ -344,9 +372,9 @@ Deno.serve(async (req) => {
       sent,
       total: tokens.length,
       removed: toDelete.length,
-      failures: results.filter((r) => !r.ok).map((r) => ({ status: r.status, body: r.body })),
+      failures: results.filter((r) => !r.ok).map((r) => ({ status: r.status })),
     }), {
-      status: sent > 0 ? 200 : 502,
+      status: failed === toDelete.length ? 200 : 502,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e: any) {
@@ -365,4 +393,6 @@ Deno.serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}
+
+if (import.meta.main) Deno.serve(handlePush);

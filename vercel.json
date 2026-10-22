@@ -15,9 +15,14 @@
     }
   ],
   "rewrites": [
+    { "source": "/.well-known/:file", "destination": "/.well-known/:file" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [
+    {
+      "source": "/.well-known/apple-app-site-association",
+      "headers": [{ "key": "Content-Type", "value": "application/json" }]
+    },
     {
       "source": "/(.*)",
       "headers": [

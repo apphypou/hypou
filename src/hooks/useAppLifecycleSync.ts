@@ -12,7 +12,7 @@ const PRESENCE_HEARTBEAT_MS = 15_000;
  * Garante que sempre que o app volta do background (visibilitychange, focus,
  * online ou Capacitor appStateChange) nós:
  *  1. Reconectamos o WebSocket Realtime
- *  2. Invalidamos todas as queries ativas (refetch sem reload)
+ *  2. Atualizamos queries ativas vencidas e reconciliamos chamadas
  *
  * Montado uma única vez perto da raiz (em <GlobalAlerts/>).
  */
@@ -47,7 +47,9 @@ export function useAppLifecycleSync() {
       if (now - lastSync < 1500) return;
       lastSync = now;
       forceReconnect();
-      queryClient.invalidateQueries();
+      window.dispatchEvent(new Event("hypou:app-resumed"));
+      // Active stale queries reconcile; fresh feed/media caches survive a resume.
+      void queryClient.refetchQueries({ type: "active", stale: true });
     };
 
     const onVisibility = () => {

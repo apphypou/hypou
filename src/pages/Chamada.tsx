@@ -10,7 +10,7 @@ import {
   VideoTrack,
 } from "@livekit/components-react";
 import { Track, Room, RoomEvent } from "livekit-client";
-import { Mic, MicOff, Video, VideoOff, PhoneOff, SwitchCamera, Loader2 } from "lucide-react";
+import { Microphone as Mic, MicrophoneSlash as MicOff, VideoCamera as Video, VideoCameraSlash as VideoOff, PhoneDisconnect as PhoneOff, CameraRotate as SwitchCamera, CircleNotch as Loader2 } from "@phosphor-icons/react";
 import { endCall, markMissed } from "@/services/callService";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -114,6 +114,16 @@ export default function Chamada() {
           if (row.status === "accepted") {
             updateCallStatus("accepted");
             clearMissedTimer();
+            // If the callee cannot obtain a room token, do not leave the caller
+            // waiting forever in the accepted state.
+            if (state.isCaller && !remoteJoinedRef.current) {
+              missedTimerRef.current = window.setTimeout(async () => {
+                if (remoteJoinedRef.current || sessionEndedRef.current) return;
+                sessionEndedRef.current = true;
+                try { await endCall(state.callSessionId); } catch {/* noop */}
+                navigate(-1);
+              }, 30000);
+            }
           }
           if (["ended", "declined", "missed"].includes(row.status) && !sessionEndedRef.current) {
             sessionEndedRef.current = true;
@@ -124,7 +134,7 @@ export default function Chamada() {
       )
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [state?.callSessionId, navigate]);
+  }, [state?.callSessionId, state?.isCaller, navigate]);
 
   if (!state?.token) return null;
 

@@ -8,6 +8,33 @@ const dumpPath = "/tmp/hypou-remote-schema.sql";
 // Keep remote checks pinned to Hypou's isolated CLI login; CI can override this.
 const supabaseCli = process.env.HYPOU_SUPABASE_CLI || "./scripts/supabase-hypou";
 const requiredRecentMigrations = [
+  "20261022060000",
+  "20261022050000",
+  "20261021230000",
+  "20261021233000",
+  "20261019120000",
+  "20261006120000",
+  "20261005120000",
+  "20261005121000",
+  "20261005122000",
+  "20260928120000",
+  "20260927135100",
+  "20260927120000",
+  "20260927121000",
+  "20260927122000",
+  "20260927123000",
+  "20260927124000",
+  "20260927125000",
+  "20260927125100",
+  "20260927125200",
+  "20260927125300",
+  "20260927125400",
+  "20260927130000",
+  "20260927131000",
+  "20260927132000",
+  "20260927133000",
+  "20260927134000",
+  "20260927135000",
   "20260616183000",
   "20260621190000",
   "20260625090000",
@@ -21,8 +48,18 @@ const requiredRecentMigrations = [
   "20260714090000",
   "20260905120000",
   "20260905130000",
+  "20260906120000",
+  "20260921120000",
+  "20260922120000",
+  "20260922150000",
+  "20260925120000",
+  "20260925130000",
+  "20260926140000",
 ];
 const requiredColumns = [
+  /"stock_quantity" integer DEFAULT 1 NOT NULL/,
+  /"reserved_quantity" integer DEFAULT 0 NOT NULL/,
+  /"available_quantity" integer GENERATED ALWAYS AS/,
   /"focal_x" numeric DEFAULT 50 NOT NULL/,
   /"focal_y" numeric DEFAULT 50 NOT NULL/,
   /"cash_amount_cents" integer DEFAULT 0 NOT NULL/,
@@ -32,6 +69,14 @@ const requiredColumns = [
   /"cancellation_reason" "text"/,
 ];
 const requiredFunctions = [
+  /CREATE OR REPLACE FUNCTION "public"\."can_cleanup_item_video_upload"\("p_path" "text"\) RETURNS boolean/,
+  /CREATE OR REPLACE FUNCTION "public"\."release_deleted_trade_inventory"\(\) RETURNS "trigger"/,
+  /CREATE OR REPLACE FUNCTION "public"\."create_quantity_proposal"\(/,
+  /CREATE OR REPLACE FUNCTION "public"\."conversation_page"\(/,
+  /CREATE OR REPLACE FUNCTION "public"\."my_unread_count"\(/,
+  /CREATE OR REPLACE FUNCTION "public"\."claim_background_jobs"\(/,
+  /CREATE OR REPLACE FUNCTION "public"\."enqueue_account_deletion"\(/,
+
   /CREATE OR REPLACE FUNCTION "public"\."create_proposal"\("p_my_item_ids" "uuid"\[\], "p_their_item_id" "uuid", "p_cash_amount_cents" integer DEFAULT 0\)/,
   /CREATE OR REPLACE FUNCTION "public"\."get_my_matches"\(\)/,
   /CREATE OR REPLACE FUNCTION "public"\."recommended_items"\(/,
@@ -53,12 +98,10 @@ const requiredFunctions = [
 ];
 const requiredStoragePolicies = [
   "Avatar images are publicly accessible",
-  "Item images are publicly accessible",
-  "Anyone can view item videos storage",
-  "Public can view chat media",
+  "Authorized item media readers",
+  "Item uploads must belong to an existing owned item",
   "Users can upload item images",
   "Users can upload own item videos",
-  "Users can upload own chat media",
   "Users can upload own avatar",
   "Participants can read private chat media",
   "Participants can upload own private chat media",
@@ -110,21 +153,14 @@ run("Supabase db lint", supabaseCli, [
   "lint",
   "--linked",
   "--schema",
-  "public,storage",
+  // Supabase owns storage functions; plpgsql_check flags their dynamic SQL
+  // records as unassigned even though the platform executes them normally.
+  "public",
   "--fail-on",
   "error",
 ]);
 
-run("Supabase schema dump", supabaseCli, [
-  "db",
-  "dump",
-  "--schema",
-  "public",
-  "--schema",
-  "storage",
-  "--file",
-  dumpPath,
-]);
+run("Supabase schema dump", process.execPath, ["scripts/db-dump.mjs", dumpPath]);
 
 if (!existsSync(dumpPath)) fail(`schema dump not found at ${dumpPath}`);
 const schema = readFileSync(dumpPath, "utf8");

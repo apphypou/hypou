@@ -1,5 +1,5 @@
 import { motion, useTransform, type MotionValue } from "framer-motion";
-import { ThumbsDown, ThumbsUp } from "lucide-react";
+import { Heart, X } from "lucide-react";
 
 interface SwipeActionButtonsProps {
   x: MotionValue<number>;
@@ -43,11 +43,11 @@ export const SwipeActionButtons = ({
         className={`swipe-action-button pointer-events-auto relative h-14 w-14 rounded-full flex items-center justify-center ${disabledClass}`}
       >
         <motion.span aria-hidden className="absolute inset-0 flex items-center justify-center rounded-full bg-flop text-flop-foreground" style={{ opacity: dislikeHighlight }}>
-          <ThumbsDown className="h-6 w-6" strokeWidth={2.4} />
+          <X className="h-6 w-6" strokeWidth={3.2} />
         </motion.span>
-        <ThumbsDown
+        <X
           className="h-6 w-6"
-          strokeWidth={2.4}
+          strokeWidth={3.2}
           fill="none"
         />
       </motion.button>
@@ -66,12 +66,12 @@ export const SwipeActionButtons = ({
         className={`swipe-action-button pointer-events-auto relative h-14 w-14 rounded-full flex items-center justify-center ${disabledClass}`}
       >
         <motion.span aria-hidden className="absolute inset-0 flex items-center justify-center rounded-full bg-hype text-white" style={{ opacity: likeHighlight }}>
-          <ThumbsUp className="h-6 w-6" strokeWidth={2.4} />
+          <Heart className="h-6 w-6" strokeWidth={2.4} fill="currentColor" />
         </motion.span>
-        <ThumbsUp
+        <Heart
           className="h-6 w-6"
           strokeWidth={2.4}
-          fill="none"
+          fill="currentColor"
         />
       </motion.button>
     </div>

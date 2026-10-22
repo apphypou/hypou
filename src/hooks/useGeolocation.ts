@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
+import { approximateCoordinates } from "@/lib/approximateLocation";
 
 interface GeoPosition {
   lat: number;
@@ -24,7 +25,7 @@ export const useGeolocation = (userId: string | undefined) => {
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        const coords = approximateCoordinates(pos.coords.latitude, pos.coords.longitude);
         setPosition(coords);
 
         // Save to profile
@@ -54,7 +55,7 @@ export const useGeolocation = (userId: string | undefined) => {
   useEffect(() => {
     if (!userId) return;
     navigator.geolocation?.getCurrentPosition(
-      (pos) => setPosition({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (pos) => setPosition(approximateCoordinates(pos.coords.latitude, pos.coords.longitude)),
       () => {},
       { enableHighAccuracy: false, timeout: 5000, maximumAge: 600000 }
     );

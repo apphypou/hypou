@@ -1,6 +1,7 @@
-import { MessageSquare, Loader2, MapPin, Tag, Star, ArrowRightLeft, Handshake, X as XIcon, Repeat2, ArrowLeft, Clock, Send, CheckCircle2, History, Banknote } from "lucide-react";
-import { useMemo, useEffect } from "react";
-import { SkeletonMatchCard } from "@/components/SkeletonCard";
+import { tradeItemLabel } from "@/lib/inventory";
+import { ChatTeardropText as MessageSquare, CircleNotch as Loader2, MapPin, Tag, Star, ArrowsLeftRight as ArrowRightLeft, Handshake, X as XIcon, ArrowsClockwise as Repeat2, ArrowLeft, Clock, PaperPlaneTilt as Send, CheckCircle as CheckCircle2, ClockCounterClockwise as History, Money as Banknote } from "@phosphor-icons/react";
+import { useMemo, useEffect, useRef } from "react";
+import { SkeletonItemCard } from "@/components/SkeletonCard";
 import ScreenLayout from "@/components/ScreenLayout";
 import BottomNav from "@/components/BottomNav";
 import GlassCard from "@/components/GlassCard";
@@ -21,7 +22,7 @@ import { useMatchRating } from "@/hooks/useRatings";
 import RatingDialog from "@/components/RatingDialog";
 import ItemPreviewDialog from "@/components/ItemPreviewDialog";
 import { getTradeConfirmationState } from "@/lib/tradeConfirmation";
-import { getTradeBadge } from "@/lib/tradeStatus";
+import { getTradeBadge, type TradeBadge } from "@/lib/tradeStatus";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,7 +35,6 @@ import {
 } from "@/components/ui/alert-dialog";
 
 const Matches = () => {
-  const { data: matches = [], isLoading } = useMatches();
   const { user } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -46,7 +46,9 @@ const Matches = () => {
   const [cancelling, setCancelling] = useState(false);
   const [confirmingTrade, setConfirmingTrade] = useState(false);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"received" | "sent" | "cancelled" | "completed">("received");
+  const [activeTab, setActiveTab] = useState<"all" | "received" | "sent" | "cancelled" | "completed">("received");
+  const { data: matches = [], isLoading, isError, refetch, counts, hasNextPage, fetchNextPage, isFetchingNextPage } = useMatches(activeTab);
+  const filterTabsRef = useRef<HTMLDivElement>(null);
   const [showRating, setShowRating] = useState(false);
   const [openingChatMatchId, setOpeningChatMatchId] = useState<string | null>(null);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
@@ -72,6 +74,11 @@ const Matches = () => {
       return () => clearTimeout(timer);
     }
   }, [selectedMatch?.status, existingRating, user]);
+
+  useEffect(() => {
+    filterTabsRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')
+      ?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+  }, [activeTab]);
 
 
   const handleRejectMatch = useCallback(async () => {
@@ -113,17 +120,17 @@ const Matches = () => {
       const updatedMatch = await getMatch(selectedMatch.id, user!.id);
       if (updatedMatch?.status === "completed") {
         setSelectedMatch(updatedMatch);
-        toast({ title: "Troca concluída! 🎉", description: "Avalie sua experiência." });
+        toast({ title: selectedMatch.item_a ? "Troca concluída! 🎉" : "Negociação concluída! 🎉", description: "Avalie sua experiência." });
         setTimeout(() => setShowRating(true), 600);
       } else if (updatedMatch) {
         setSelectedMatch(updatedMatch);
-        toast({ title: "Entrega confirmada! ✅", description: "Quando ambos confirmarem, a troca será concluída." });
+        toast({ title: "Conclusão confirmada! ✅", description: "Quando ambos confirmarem, a negociação será concluída." });
       } else {
         setSelectedMatch(null);
-        toast({ title: "Entrega confirmada! ✅" });
+        toast({ title: "Conclusão confirmada! ✅" });
       }
     } catch (error: unknown) {
-      toast({ title: "Erro ao confirmar troca", description: getErrorMessage(error), variant: "destructive" });
+      toast({ title: "Erro ao confirmar negociação", description: getErrorMessage(error), variant: "destructive" });
     } finally {
       setConfirmingTrade(false);
     }
@@ -153,13 +160,13 @@ const Matches = () => {
   const isSentProposal = (match: MatchWithDetails) =>
     match.status === "proposal" && match.my_item_side === "a";
 
-  const badgeStyles: Record<string, string> = {
-    new: "bg-primary text-primary-foreground border-primary/50",
-    accepted: "bg-success text-on-media border-success/50",
-    pending: "bg-black/70 text-white border-white/35 backdrop-blur-md shadow-lg",
-    sent: "bg-pink text-pink-foreground border-pink/80",
-    completed: "bg-success text-on-media border-success/50 shadow-lg",
-    cancelled: "bg-muted text-muted-foreground border-foreground/10",
+  const badgeStyles: Record<TradeBadge["tone"], string> = {
+    new: "text-primary",
+    accepted: "text-primary",
+    pending: "text-primary",
+    sent: "text-amber-500",
+    completed: "text-success",
+    cancelled: "text-flop",
   };
 
   const handleConfirmMatch = useCallback(async () => {
@@ -171,18 +178,18 @@ const Matches = () => {
       setSelectedMatch(null);
       navigate(`/match/${selectedMatch.id}`);
     } catch (error: unknown) {
-      toast({ title: "Erro ao confirmar troca", description: getErrorMessage(error), variant: "destructive" });
+      toast({ title: "Erro ao confirmar negociação", description: getErrorMessage(error), variant: "destructive" });
     } finally {
       setConfirming(false);
     }
   }, [selectedMatch, confirming, queryClient, navigate, toast, user]);
 
   const otherItem = selectedMatch
-    ? selectedMatch.my_item_side === "a" ? selectedMatch.item_b : selectedMatch.item_a
+    ? !selectedMatch.item_a ? selectedMatch.item_b : selectedMatch.my_item_side === "a" ? selectedMatch.item_b : selectedMatch.item_a
     : null;
 
   const myItem = selectedMatch
-    ? selectedMatch.my_item_side === "a" ? selectedMatch.item_a : selectedMatch.item_b
+    ? !selectedMatch.item_a ? null : selectedMatch.my_item_side === "a" ? selectedMatch.item_a : selectedMatch.item_b
     : null;
 
   const otherImages = otherItem?.item_images || [];
@@ -195,8 +202,8 @@ const Matches = () => {
   const otherItems = selectedMatch
     ? (selectedMatch.my_item_side === "a" ? selectedMatch.items_b : selectedMatch.items_a) || (otherItem ? [otherItem] : [])
     : [];
-  const myItemsTotal = myItems.reduce((s, it) => s + (it?.market_value || 0), 0);
-  const otherItemsTotal = otherItems.reduce((s, it) => s + (it?.market_value || 0), 0);
+  const myItemsTotal = myItems.reduce((s, it) => s + (it?.market_value || 0) * (it?.quantity ?? 1), 0);
+  const otherItemsTotal = otherItems.reduce((s, it) => s + (it?.market_value || 0) * (it?.quantity ?? 1), 0);
   const cashAmount = selectedMatch?.cash_amount_cents || 0;
   const cashPayerIsMe = !!selectedMatch && selectedMatch.cash_payer_user_id === user?.id;
 
@@ -216,7 +223,8 @@ const Matches = () => {
     [matches],
   );
   const displayedMatches =
-    activeTab === "received" ? receivedMatches
+    activeTab === "all" ? matches
+    : activeTab === "received" ? receivedMatches
     : activeTab === "sent" ? sentMatches
     : activeTab === "cancelled" ? cancelledMatches
     : completedMatches;
@@ -232,62 +240,79 @@ const Matches = () => {
   return (
     <ScreenLayout>
       {/* Header */}
-      <header className="relative z-40 flex w-full justify-between items-center px-6 pt-3 pb-2 shrink-0">
-        <h1 className="text-foreground text-3xl font-extrabold tracking-tight">
+      <header className="app-header justify-between">
+        <h1 className="app-page-title">
           Propostas
         </h1>
       </header>
 
       {/* Tabs */}
-      <div className="grid grid-cols-4 gap-1 px-3 pb-3 shrink-0">
+      <div
+        ref={filterTabsRef}
+        role="group"
+        aria-label="Filtros de propostas; deslize para ver mais"
+        className="flex w-full shrink-0 gap-2 overflow-x-auto px-5 pb-4 no-scrollbar"
+        style={{ maskImage: "linear-gradient(to right, black calc(100% - 2rem), transparent)" }}
+      >
+        <button
+          onClick={() => setActiveTab("all")}
+          aria-pressed={activeTab === "all"}
+          className={`h-11 shrink-0 rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
+            activeTab === "all"
+              ? "bg-primary text-primary-foreground"
+              : "bg-card border border-foreground/10 text-foreground/70"
+          }`}
+        >
+          Todos ({counts?.all ?? matches.length})
+        </button>
         <button
           onClick={() => setActiveTab("received")}
           aria-pressed={activeTab === "received"}
-          className={`h-10 min-w-0 rounded-full px-1 text-[10px] font-bold tracking-tight whitespace-nowrap transition-all ${
+          className={`h-11 shrink-0 rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
             activeTab === "received"
               ? "bg-primary text-primary-foreground"
-              : "bg-card border border-foreground/10 text-foreground/50"
+              : "bg-card border border-foreground/10 text-foreground/70"
           }`}
         >
-          Recebidas ({receivedMatches.length})
+          Recebidas ({counts?.received ?? receivedMatches.length})
         </button>
         <button
           onClick={() => setActiveTab("sent")}
           aria-pressed={activeTab === "sent"}
-          className={`h-10 min-w-0 rounded-full px-1 text-[10px] font-bold tracking-tight whitespace-nowrap transition-all ${
+          className={`h-11 shrink-0 rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
             activeTab === "sent"
               ? "bg-primary text-primary-foreground"
-              : "bg-card border border-foreground/10 text-foreground/50"
+              : "bg-card border border-foreground/10 text-foreground/70"
           }`}
         >
-          Enviadas ({sentMatches.length})
+          Enviadas ({counts?.sent ?? sentMatches.length})
         </button>
         <button
           onClick={() => setActiveTab("cancelled")}
           aria-pressed={activeTab === "cancelled"}
-          className={`h-10 min-w-0 rounded-full px-1 text-[10px] font-bold tracking-tight whitespace-nowrap transition-all ${
+          className={`h-11 shrink-0 rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
             activeTab === "cancelled"
               ? "bg-primary text-primary-foreground"
-              : "bg-card border border-foreground/10 text-foreground/50"
+              : "bg-card border border-foreground/10 text-foreground/70"
           }`}
         >
-          Canceladas ({cancelledMatches.length})
+          Canceladas ({counts?.cancelled ?? cancelledMatches.length})
         </button>
         <button
           onClick={() => setActiveTab("completed")}
           aria-pressed={activeTab === "completed"}
-          className={`h-10 min-w-0 rounded-full px-1 text-[10px] font-bold tracking-tight whitespace-nowrap transition-all ${
+          className={`h-11 shrink-0 rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
             activeTab === "completed"
               ? "bg-primary text-primary-foreground"
-              : "bg-card border border-foreground/10 text-foreground/50"
+              : "bg-card border border-foreground/10 text-foreground/70"
           }`}
         >
-          Concluídas ({completedMatches.length})
+          Concluídas ({counts?.completed ?? completedMatches.length})
         </button>
       </div>
 
       {/* Main Content */}
-      <main className="relative flex-1 w-full px-4 overflow-y-auto no-scrollbar z-10 pb-28">
+      <main className="relative flex-1 w-full px-5 overflow-y-auto no-scrollbar z-10 pb-28">
         {pendingMyConfirmationMatches.length > 0 && (
           <button
             type="button"
@@ -300,17 +325,19 @@ const Matches = () => {
             <span className="block text-sm font-bold text-primary">Aguardando sua confirmação</span>
             <span className="text-sm text-muted-foreground">
               {pendingMyConfirmationMatches.length === 1
-                ? "A outra pessoa marcou uma troca como concluída."
-                : `${pendingMyConfirmationMatches.length} trocas foram marcadas como concluídas pela outra pessoa.`}
+                ? "A outra pessoa marcou uma negociação como concluída."
+                : `${pendingMyConfirmationMatches.length} negociações foram marcadas como concluídas pela outra pessoa.`}
             </span>
           </button>
         )}
 
         {isLoading ? (
-          <div className="flex flex-col gap-4 py-2">
-            <SkeletonMatchCard />
-            <SkeletonMatchCard />
+          <div className="flex flex-col gap-3 py-2">
+            <SkeletonItemCard />
+            <SkeletonItemCard />
           </div>
+        ) : isError ? (
+          <div className="py-12 text-center"><p>Não foi possível carregar as propostas.</p><button className="mt-4 min-h-11 text-primary" onClick={() => void refetch()}>Tentar novamente</button></div>
         ) : displayedMatches.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center px-4">
             <div className="h-16 w-16 rounded-2xl bg-primary/8 border border-primary/10 flex items-center justify-center mb-5">
@@ -321,34 +348,36 @@ const Matches = () => {
               )}
             </div>
             <h2 className="text-xl font-bold text-foreground">
-              {activeTab === "received"
+              {activeTab === "all" || activeTab === "received"
                 ? "Nenhuma proposta por enquanto"
                 : activeTab === "sent"
                 ? "Nenhuma proposta enviada"
                 : activeTab === "cancelled"
                 ? "Nenhuma proposta cancelada"
-                : "Nenhuma troca concluída"}
+                : "Nenhuma negociação concluída"}
             </h2>
             <p className="mt-2 text-muted-foreground text-sm leading-relaxed mb-6 max-w-[280px]">
-              {activeTab === "received"
-                ? "Curta itens e monte uma oferta para iniciar sua primeira troca."
+              {activeTab === "all" || activeTab === "received"
+                ? "Curta itens e monte uma oferta para iniciar sua primeira negociação."
                 : activeTab === "sent"
                 ? "Explore itens e monte uma oferta para enviar sua primeira proposta."
                 : activeTab === "cancelled"
                 ? "Propostas canceladas ou recusadas aparecem aqui."
-                : "Suas trocas concluídas aparecem aqui."}
+                : "Suas negociações concluídas aparecem aqui."}
             </p>
-            {activeTab === "received" || activeTab === "sent" ? (
-              <Button onClick={() => navigate("/explorar")} className="rounded-full px-6">
+            {activeTab === "all" || activeTab === "received" || activeTab === "sent" ? (
+              <Button onClick={() => navigate("/explorar")} className="app-button-primary">
                 Explorar itens
               </Button>
             ) : null}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 pb-6">
+          <div className="flex flex-col gap-3 pb-6">
             {displayedMatches.map((match) => {
-              const otherItemCard = match.my_item_side === "a" ? match.item_b : match.item_a;
-              const mainImage = otherItemCard?.item_images?.[0]?.image_url;
+              const cashOnly = !match.item_a;
+              const offeredItems = match.items_a || (match.item_a ? [match.item_a] : []);
+              const mainImage = [...(match.item_b?.item_images || [])]
+                .sort((a, b) => a.position - b.position)[0]?.image_url;
               const badge = getTradeBadge({
                 status: match.status,
                 cancellationReason: match.cancellation_reason,
@@ -358,89 +387,101 @@ const Matches = () => {
               const needsMyConfirmation = getTradeConfirmationState(match).needsMyConfirmation;
 
               return (
-                <GlassCard
+                <div
                   key={match.id}
-                  hoverable
-                  className="cursor-pointer transition-transform active:scale-[0.98] shadow-sm"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Abrir proposta: ${match.item_b.name}, ${cashOnly ? `oferta em dinheiro de ${formatValue(match.cash_amount_cents || 0)}` : `oferta de ${offeredItems.map(tradeItemLabel).join(", ")}`}, com ${match.other_user.display_name || "usuário"}`}
+                  className="app-surface w-full cursor-pointer p-4 text-left transition-colors hover:bg-card/75 active:scale-[0.99]"
                   onClick={() => setSelectedMatch(match)}
+                  onKeyDown={(event) => {
+                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      setSelectedMatch(match);
+                    }
+                  }}
                 >
-                  {/* Image */}
-                  <div className="relative aspect-[4/3] w-full">
-                    {mainImage ? (
-                      <img alt={otherItemCard.name} className="h-full w-full object-cover" src={cdnMedium(mainImage)} />
-                    ) : (
-                      <div className="h-full w-full bg-muted flex items-center justify-center">
-                        <Repeat2 className="h-10 w-10 text-foreground/10" />
-                      </div>
-                    )}
-                    
+                  <div className="flex min-w-0 items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(`/usuario/${match.other_user.user_id}`);
+                      }}
+                      className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left hover:opacity-80 transition-opacity"
+                    >
+                      {match.other_user.avatar_url ? (
+                        <img
+                          alt={match.other_user.display_name || "Usuário"}
+                          className="h-9 w-9 shrink-0 rounded-full object-cover border border-primary/30"
+                          src={cdnThumb(match.other_user.avatar_url)}
+                        />
+                      ) : (
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
+                          {(match.other_user.display_name || "?")[0]}
+                        </div>
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                        {match.other_user.display_name || "Usuário"}
+                      </span>
+                    </button>
                     {badge && (
-                      <div className={`absolute top-3 right-3 px-2.5 py-1 rounded-full border text-xs font-bold tracking-wider uppercase ${badgeStyles[badge.tone]}`}>
-                        {needsMyConfirmation ? "Confirmar entrega" : badge.label}
-                      </div>
+                      <span className={`flex shrink-0 items-center gap-1.5 text-xs font-medium leading-snug ${badgeStyles[badge.tone]}`}>
+                        <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" aria-hidden="true" />
+                        {needsMyConfirmation ? "Confirmar conclusão" : badge.label}
+                      </span>
                     )}
-                  </div>
-
-                  {/* Info */}
-                  <div className="p-4 relative">
-                    <h3 className="text-foreground font-bold text-lg leading-tight mb-0.5">{otherItemCard.name}</h3>
-                    <p className="text-foreground font-semibold text-base mb-1.5">
-                      {formatValue(otherItemCard.market_value)}
-                    </p>
-                    <p className="text-foreground/60 text-xs flex items-center gap-1">
-                      <MapPin className="h-3 w-3" />
-                      {otherItemCard.location || match.other_user.location || "Sem localização"}
-                    </p>
-
-                    {/* Owner */}
-                    <div className="mt-3 pt-3 border-t border-foreground/8 flex items-center justify-between">
+                    {(match.status === "accepted" || match.status === "completed") && (
                       <button
-                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          navigate(`/usuario/${match.other_user.user_id}`);
+                          handleOpenChat(match.id);
                         }}
-                        className="flex items-center gap-2 hover:opacity-80 active:scale-95 transition-all"
+                        disabled={openingChatMatchId === match.id}
+                        aria-label={`Conversar com ${match.other_user.display_name || "usuário"}`}
+                        className="flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary/10 px-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/15"
                       >
-                        {match.other_user.avatar_url ? (
-                          <img
-                            alt={match.other_user.display_name || "Usuário"}
-                            className="h-7 w-7 rounded-full object-cover border-2 border-primary/30"
-                            src={cdnThumb(match.other_user.avatar_url)}
-                          />
+                        {openingChatMatchId === match.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <div className="h-7 w-7 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-xs font-bold text-primary">
-                            {(match.other_user.display_name || "?")[0]}
-                          </div>
+                          <MessageSquare weight="bold" className="h-4 w-4" />
                         )}
-                        <span className="text-xs font-medium text-foreground/70 underline-offset-2 hover:underline">
-                          {match.other_user.display_name || "Usuário"}
-                        </span>
+                        Chat
                       </button>
-                      {(match.status === "accepted" || match.status === "completed") && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenChat(match.id);
-                          }}
-                          disabled={openingChatMatchId === match.id}
-                          className="h-8 px-3 flex items-center justify-center gap-1.5 rounded-full bg-primary/10 text-primary text-xs font-semibold hover:bg-primary hover:text-primary-foreground transition-all"
-                        >
-                          {openingChatMatchId === match.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <MessageSquare className="h-3.5 w-3.5" />
-                          )}
-                          Conversar
-                        </button>
+                    )}
+                  </div>
+                  <div className="mt-3 flex items-center gap-3 border-t border-foreground/10 pt-3">
+                    <div className="h-[4.5rem] w-[4.5rem] shrink-0 overflow-hidden rounded-xl border border-foreground/10 bg-muted">
+                      {mainImage ? (
+                        <img alt={match.item_b.name} className="h-full w-full object-cover" src={cdnThumb(mainImage)} />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center">
+                          <Repeat2 className="h-7 w-7 text-foreground/20" />
+                        </div>
                       )}
                     </div>
+                    <div className="min-w-0 flex-1">
+                      <span className="text-xs font-medium text-foreground/65">{match.my_item_side === "a" ? "Você recebe" : "Seu produto"}</span>
+                      <h3 className="mt-0.5 truncate text-[15px] font-semibold leading-snug text-foreground">
+                        {match.item_b.name}
+                      </h3>
+                      <p className="mt-1 text-sm text-foreground/80">{formatValue(match.item_b.market_value)}</p>
+                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-foreground/65">
+                        {cashOnly
+                          ? `Oferta em dinheiro: ${formatValue(match.cash_amount_cents || 0)}`
+                          : `Oferta: ${offeredItems[0] ? tradeItemLabel(offeredItems[0]) : "Item"}${offeredItems.length > 1 ? ` +${offeredItems.length - 1}` : ""}${match.cash_amount_cents ? ` + ${formatValue(match.cash_amount_cents)}` : ""}`}
+                      </p>
+                    </div>
                   </div>
-                </GlassCard>
+                </div>
               );
             })}
           </div>
         )}
+        {hasNextPage && <button type="button" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}
+          className="my-5 min-h-12 w-full rounded-2xl border border-primary/30 text-sm font-semibold text-primary">
+          {isFetchingNextPage ? "Carregando…" : "Carregar mais"}
+        </button>}
       </main>
 
       {/* ===== FULLSCREEN ITEM DETAIL POPUP ===== */}
@@ -476,7 +517,7 @@ const Matches = () => {
                   >
                     <img
                       src={cdnMedium(otherImages[0].image_url)}
-                      alt={otherItem?.name || "Item"}
+                      alt={otherItem ? tradeItemLabel(otherItem) : "Item"}
                       className="w-full h-full object-cover"
                     />
                   </button>
@@ -514,10 +555,10 @@ const Matches = () => {
 
                 {/* Item name + value */}
                 <h2 className="text-2xl font-extrabold text-foreground tracking-tight mb-1 break-words">
-                  {otherItem?.name || "Item"}
+                  {otherItem ? tradeItemLabel(otherItem) : "Item"}
                 </h2>
                 <p className="text-primary text-2xl font-bold text-glow mb-4">
-                  {otherItem ? formatValue(otherItem.market_value) : "—"}
+                  {otherItem ? formatValue(otherItem.market_value * (otherItem.quantity ?? 1)) : "—"}
                 </p>
 
                 {/* Tags */}
@@ -539,8 +580,17 @@ const Matches = () => {
                 {/* Exchange visualization */}
                 <div className="rounded-2xl bg-foreground/[0.07] border border-foreground/10 p-5 mb-6 overflow-hidden">
                   <p className="text-xs uppercase tracking-widest text-foreground/40 font-bold mb-4 text-center">
-                    {selectedMatch.status === "completed" ? "Troca Concluída ✅" : "Proposta de Troca"}
+                    {selectedMatch.status === "completed" ? "Negociação concluída ✅" : selectedMatch.item_a ? "Proposta de troca" : "Oferta em dinheiro"}
                   </p>
+                  {!selectedMatch.item_a ? (
+                    <div className="text-center">
+                      <Banknote className="mx-auto mb-2 h-8 w-8 text-primary" />
+                      <p className="text-xl font-bold text-primary">{formatValue(cashAmount)}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {cashPayerIsMe ? "Você oferece este valor por" : "A outra pessoa oferece este valor por"} {selectedMatch.item_b.name}.
+                      </p>
+                    </div>
+                  ) : (
                   <div className="flex items-center gap-3">
                     {/* My side */}
                     <div className="flex-1 min-w-0 flex flex-col items-center text-center">
@@ -567,7 +617,7 @@ const Matches = () => {
                             })}
                           </div>
                           <p className="text-foreground/90 text-xs font-semibold w-full px-1">
-                            {myItems.length} itens
+                            {myItems.map(tradeItemLabel).join(" + ")}
                           </p>
                           <p className="text-primary text-xs font-bold mt-0.5">{formatValue(myItemsTotal)}</p>
                           <p className="text-foreground/30 text-xs mt-1">Sua oferta</p>
@@ -580,13 +630,13 @@ const Matches = () => {
                             className="w-20 h-20 flex-shrink-0 rounded-2xl overflow-hidden border border-foreground/10 mb-2.5 shadow-md"
                           >
                             {myImages[0]?.image_url ? (
-                              <img src={cdnMedium(myImages[0].image_url)} alt={myItem?.name || "Item"} className="w-full h-full object-cover" />
+                              <img src={cdnMedium(myImages[0].image_url)} alt={myItem ? tradeItemLabel(myItem) : "Item"} className="w-full h-full object-cover" />
                             ) : (
                               <div className="w-full h-full bg-muted flex items-center justify-center text-xl">📦</div>
                             )}
                           </button>
-                          <p className="text-foreground/90 text-xs font-semibold truncate w-full px-1">{myItem?.name || "Item"}</p>
-                          <p className="text-primary text-xs font-bold mt-0.5">{myItem ? formatValue(myItem.market_value) : "—"}</p>
+                          <p className="text-foreground/90 text-xs font-semibold truncate w-full px-1">{myItem ? tradeItemLabel(myItem) : "Item"}</p>
+                          <p className="text-primary text-xs font-bold mt-0.5">{myItem ? formatValue(myItem.market_value * (myItem.quantity ?? 1)) : "—"}</p>
                           <p className="text-foreground/30 text-xs mt-1">Seu item</p>
                         </>
                       )}
@@ -622,7 +672,7 @@ const Matches = () => {
                             })}
                           </div>
                           <p className="text-foreground/90 text-xs font-semibold w-full px-1">
-                            {otherItems.length} itens
+                            {otherItems.map(tradeItemLabel).join(" + ")}
                           </p>
                           <p className="text-primary text-xs font-bold mt-0.5">{formatValue(otherItemsTotal)}</p>
                           <p className="text-foreground/30 text-xs mt-1">Oferta deles</p>
@@ -635,19 +685,20 @@ const Matches = () => {
                             className="w-20 h-20 flex-shrink-0 rounded-2xl overflow-hidden border border-primary/20 mb-2.5 ring-2 ring-primary/20 shadow-md shadow-primary/10"
                           >
                             {otherImages[0]?.image_url ? (
-                              <img src={cdnMedium(otherImages[0].image_url)} alt={otherItem?.name || "Item"} className="w-full h-full object-cover" />
+                              <img src={cdnMedium(otherImages[0].image_url)} alt={otherItem ? tradeItemLabel(otherItem) : "Item"} className="w-full h-full object-cover" />
                             ) : (
                               <div className="w-full h-full bg-muted flex items-center justify-center text-xl">📦</div>
                             )}
                           </button>
-                          <p className="text-foreground/90 text-xs font-semibold truncate w-full px-1">{otherItem?.name || "Item"}</p>
-                          <p className="text-primary text-xs font-bold mt-0.5">{otherItem ? formatValue(otherItem.market_value) : "—"}</p>
+                          <p className="text-foreground/90 text-xs font-semibold truncate w-full px-1">{otherItem ? tradeItemLabel(otherItem) : "Item"}</p>
+                          <p className="text-primary text-xs font-bold mt-0.5">{otherItem ? formatValue(otherItem.market_value * (otherItem.quantity ?? 1)) : "—"}</p>
                           <p className="text-foreground/30 text-xs mt-1">Item deles</p>
                         </>
                       )}
                     </div>
                   </div>
-                  {cashAmount > 0 && (
+                  )}
+                  {cashAmount > 0 && selectedMatch.item_a && (
                     <div className="mt-4 rounded-xl border border-primary/20 bg-primary/[0.08] px-4 py-3">
                       <div className="flex items-center gap-2 text-sm font-bold text-foreground">
                         <Banknote className="h-4 w-4 text-primary" />
@@ -708,7 +759,7 @@ const Matches = () => {
                 <div className="space-y-3">
                   <div className="w-full h-14 rounded-2xl bg-emerald-600/10 border border-emerald-500/20 text-emerald-500 font-bold text-base flex items-center justify-center gap-2">
                     <CheckCircle2 className="h-5 w-5" />
-                    Troca Concluída
+                    Negociação concluída
                   </div>
                   {existingRating === null && (
                     <button
@@ -716,7 +767,7 @@ const Matches = () => {
                       className="w-full h-12 rounded-2xl bg-primary text-primary-foreground font-bold text-sm flex items-center justify-center gap-2 shadow-[0_0_20px_hsl(var(--primary)/0.3)]"
                     >
                       <Star className="h-4 w-4" />
-                      Avaliar troca
+                      Avaliar negociação
                     </button>
                   )}
                 </div>
@@ -746,7 +797,7 @@ const Matches = () => {
                         ) : (
                           <>
                             <CheckCircle2 className="h-5 w-5" />
-                            Confirmar Troca
+                            Confirmar conclusão
                           </>
                         )}
                       </button>

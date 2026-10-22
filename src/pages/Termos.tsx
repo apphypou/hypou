@@ -1,14 +1,15 @@
 import { ArrowLeft } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import ScreenLayout from "@/components/ScreenLayout";
+import DocumentLayout from "@/components/landing/DocumentLayout";
 
 const Termos = () => {
   const navigate = useNavigate();
 
   return (
-    <ScreenLayout>
+    <DocumentLayout>
       <header className="relative z-40 flex items-center gap-3 px-6 pt-6 pb-4">
         <button
+          aria-label="Voltar"
           onClick={() => navigate(-1)}
           className="h-10 w-10 rounded-full flex items-center justify-center bg-card border border-foreground/10 text-foreground/60 hover:text-foreground transition-all shrink-0"
         >
@@ -19,7 +20,7 @@ const Termos = () => {
 
       <main className="flex-1 w-full px-6 overflow-y-auto no-scrollbar pb-12">
         <div className="prose prose-sm dark:prose-invert max-w-none">
-          <p className="text-muted-foreground text-xs mb-4">Última atualização: 31 de março de 2026</p>
+          <p className="text-muted-foreground text-xs mb-4">Última atualização: 30 de setembro de 2026</p>
 
           <h2 className="text-foreground text-base font-bold mt-6 mb-2">1. Aceitação dos Termos</h2>
           <p className="text-foreground/80 text-sm leading-relaxed">
@@ -42,6 +43,9 @@ const Termos = () => {
           </p>
 
           <h2 className="text-foreground text-base font-bold mt-6 mb-2">5. Itens e Trocas</h2>
+          <p className="text-foreground/80 text-sm leading-relaxed">
+            Não são permitidos anúncios de animais vivos; conteúdo sexual, incluindo genitália e exploração sexual infantil; drogas; armas e munições; produtos químicos perigosos; órgãos e tecidos humanos; medicamentos; ou máquinas de jogos de azar. O airsoft é permitido somente quando a ponta laranja estiver claramente visível nas fotos. Produtos para pets, como ração e brinquedos, são permitidos.
+          </p>
           <p className="text-foreground/80 text-sm leading-relaxed">
             Os usuários são responsáveis pela veracidade das informações dos itens cadastrados, incluindo fotos, descrição, condição e valor de mercado. O Hypou não garante a qualidade, segurança ou legalidade dos itens.
           </p>
@@ -72,7 +76,7 @@ const Termos = () => {
           </p>
         </div>
       </main>
-    </ScreenLayout>
+    </DocumentLayout>
   );
 };
 

@@ -1,4 +1,4 @@
-import { MapPin, Package, Star, ChevronRight, Shield, Repeat } from "lucide-react";
+import { MapPin, Package, Star, CaretRight as ChevronRight, Shield, ArrowsClockwise as Repeat } from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
 import { useUserRating } from "@/hooks/useRatings";
 import { useQuery } from "@tanstack/react-query";
@@ -46,11 +46,11 @@ export const CardDetailContent = ({ item }: { item: any }) => {
         <span className="swipe-detail-price text-2xl font-extrabold tracking-tight">
           {formatValue(item.market_value)}
         </span>
-        <span className="swipe-detail-pill px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-[0.1em] uppercase">
+        <span className="swipe-detail-pill px-2.5 py-0.5 rounded-full text-xs font-medium">
           {item.category}
         </span>
         {conditionLabel && (
-          <span className="swipe-detail-pill flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase">
+          <span className="swipe-detail-pill flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium">
             <Package className="h-3 w-3" />
             {conditionLabel}
           </span>
@@ -66,7 +66,7 @@ export const CardDetailContent = ({ item }: { item: any }) => {
 
       {item.description && (
         <div>
-          <h3 className="swipe-detail-label text-[10px] font-bold uppercase tracking-widest mb-1.5">
+          <h3 className="swipe-detail-label text-xs font-semibold mb-1.5">
             Descrição
           </h3>
           <p className="swipe-detail-body text-sm leading-relaxed">{item.description}</p>
@@ -75,7 +75,7 @@ export const CardDetailContent = ({ item }: { item: any }) => {
 
       {(item.margin_down > 0 || item.margin_up > 0) && (
         <div>
-          <h3 className="swipe-detail-label text-[10px] font-bold uppercase tracking-widest mb-1.5">
+          <h3 className="swipe-detail-label text-xs font-semibold mb-1.5">
             Aceita trocar por
           </h3>
           <p className="swipe-detail-body text-sm">
@@ -86,7 +86,7 @@ export const CardDetailContent = ({ item }: { item: any }) => {
 
       {ownerProfile && (
         <div>
-          <h3 className="swipe-detail-label text-[10px] font-bold uppercase tracking-widest mb-2">
+          <h3 className="swipe-detail-label text-xs font-semibold mb-2">
             Anunciante
           </h3>
           <button
@@ -116,15 +116,15 @@ export const CardDetailContent = ({ item }: { item: any }) => {
               <div className="flex items-center gap-2 mt-1 flex-wrap">
                 {rating && (
                   <div className="flex items-center gap-1">
-                    <Star className="h-3 w-3 text-yellow-400 fill-yellow-400" />
+                    <Star weight="fill" className="h-3 w-3 text-yellow-400" />
                     <span className="text-xs font-semibold text-yellow-400">{rating.average}</span>
-                    <span className="swipe-detail-label text-[10px]">({rating.count})</span>
+                    <span className="swipe-detail-label text-xs">({rating.count})</span>
                   </div>
                 )}
                 {tradeCount > 0 && (
                   <div className="flex items-center gap-1">
                     <Repeat className="h-3 w-3 swipe-detail-icon" />
-                    <span className="swipe-detail-label text-[10px]">
+                    <span className="swipe-detail-label text-xs">
                       {tradeCount} {tradeCount === 1 ? "troca" : "trocas"}
                     </span>
                   </div>
@@ -132,7 +132,7 @@ export const CardDetailContent = ({ item }: { item: any }) => {
                 {memberSince && (
                   <div className="flex items-center gap-1">
                     <Shield className="h-3 w-3 swipe-detail-icon" />
-                    <span className="swipe-detail-label text-[10px]">{memberSince}</span>
+                    <span className="swipe-detail-label text-xs">{memberSince}</span>
                   </div>
                 )}
               </div>

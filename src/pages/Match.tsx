@@ -1,4 +1,4 @@
-import { X, Zap, MessageSquare, Star, Sparkles, Diamond, ArrowUpRight, Handshake, Loader2 } from "lucide-react";
+import { X, Lightning as Zap, ChatTeardropText as MessageSquare, Star, Diamond, ArrowUpRight, Handshake, CircleNotch as Loader2, Money as Banknote } from "@phosphor-icons/react";
 import NeonButton from "@/components/NeonButton";
 import { useMatch } from "@/hooks/useMatches";
 import { useParams, useNavigate } from "react-router-dom";
@@ -146,8 +146,9 @@ const Match = () => {
     );
   }
 
-  const myItem = match.my_item_side === "a" ? match.item_a : match.item_b;
-  const theirItem = match.my_item_side === "a" ? match.item_b : match.item_a;
+  const cashOnly = !match.item_a;
+  const myItem = cashOnly ? null : match.my_item_side === "a" ? match.item_a : match.item_b;
+  const theirItem = cashOnly ? match.item_b : match.my_item_side === "a" ? match.item_b : match.item_a;
   const myImage = myItem?.item_images?.[0]?.image_url;
   const theirImage = theirItem?.item_images?.[0]?.image_url;
 
@@ -161,10 +162,9 @@ const Match = () => {
 
       {/* Floating particles */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-60">
-        <Star className="absolute top-[15%] left-[10%] h-5 w-5 text-primary animate-float fill-primary" />
+        <Star weight="fill" className="absolute top-[15%] left-[10%] h-5 w-5 text-primary animate-float" />
         <Diamond className="absolute top-[25%] right-[15%] h-3 w-3 text-primary animate-float-delayed opacity-60" />
         <div className="absolute top-[10%] left-[50%] h-2 w-2 rounded-full bg-primary/40 animate-pulse" />
-        <Sparkles className="absolute bottom-[40%] left-[5%] h-4 w-4 text-primary/50 animate-float-delayed rotate-45" />
         <ArrowUpRight className="absolute bottom-[30%] right-[10%] h-3 w-3 text-primary animate-pulse" />
       </div>
 
@@ -177,7 +177,7 @@ const Match = () => {
           <X className="h-5 w-5" />
         </button>
         <div className="flex items-center gap-1 opacity-50">
-          <Zap className="h-4 w-4 text-primary fill-primary" />
+          <Zap weight="fill" className="h-4 w-4 text-primary" />
           <span className="text-primary text-xs font-bold tracking-widest uppercase">Hypou!</span>
         </div>
         <div className="h-10 w-10" />
@@ -194,9 +194,11 @@ const Match = () => {
           <div className="relative z-10 animate-float">
             <div className="w-32 h-32 rounded-full border-4 border-background overflow-hidden shadow-2xl ring-2 ring-primary/50 translate-x-4">
               {myImage ? (
-                <img src={cdnMedium(myImage)} alt={myItem.name} className="w-full h-full object-cover" />
+                <img src={cdnMedium(myImage)} alt={myItem?.name || "Item"} className="w-full h-full object-cover" />
               ) : (
-                <div className="w-full h-full bg-card flex items-center justify-center text-2xl">📦</div>
+                <div className="w-full h-full bg-card flex items-center justify-center text-primary">
+                  {cashOnly ? <Banknote className="h-12 w-12" /> : "📦"}
+                </div>
               )}
             </div>
           </div>
@@ -210,7 +212,7 @@ const Match = () => {
           <div className="relative z-20 animate-float-delayed">
             <div className="w-32 h-32 rounded-full border-4 border-background overflow-hidden shadow-2xl ring-2 ring-primary/50 -translate-x-4">
               {theirImage ? (
-                <img src={cdnMedium(theirImage)} alt={theirItem.name} className="w-full h-full object-cover" />
+                <img src={cdnMedium(theirImage)} alt={theirItem?.name || "Item"} className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full bg-card flex items-center justify-center text-2xl">📦</div>
               )}
@@ -224,15 +226,15 @@ const Match = () => {
             <span className="bg-gradient-to-r from-[hsl(184,85%,50%)] via-[hsl(184,60%,65%)] to-[hsl(184,85%,42%)] bg-clip-text text-transparent" style={{ filter: "drop-shadow(0 0 20px hsl(184 85% 50% / 0.5))" }}>Hypou!</span>
           </h1>
           <p className="text-foreground/70 text-base font-normal leading-relaxed max-w-xs mx-auto">
-            Você e <span className="text-primary font-semibold">{match.other_user.display_name || "alguém"}</span> têm interesse em trocar itens.
+            Você e <span className="text-primary font-semibold">{match.other_user.display_name || "alguém"}</span> {cashOnly ? "podem negociar este produto." : "têm interesse em trocar itens."}
           </p>
           {/* Matched Asset Detail */}
           <div className="inline-flex items-center gap-2 px-4 py-2 bg-foreground/5 rounded-full border border-foreground/5 mt-2">
-            <span className="text-foreground text-xs font-medium">{myItem.name}</span>
+            <span className="text-foreground text-xs font-medium">{cashOnly ? formatValue(match.cash_amount_cents || 0) : myItem?.name}</span>
             <svg className="h-3 w-3 text-primary mx-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M7 16l5-5-5-5M17 8l-5 5 5 5" />
             </svg>
-            <span className="text-foreground text-xs font-medium">{theirItem.name}</span>
+            <span className="text-foreground text-xs font-medium">{theirItem?.name}</span>
           </div>
         </div>
       </div>

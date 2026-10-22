@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Info } from "lucide-react";
+import { ArrowsLeftRight as ArrowLeftRight, Info } from "@phosphor-icons/react";
 import { Slider } from "@/components/ui/slider";
 import { motion } from "framer-motion";
 
@@ -38,11 +38,11 @@ const TradeRangeCard = ({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
-      className="rounded-2xl bg-card border border-foreground/5 p-6 mb-4"
+      className="app-surface p-4 mb-4"
     >
       <div className="flex items-center gap-2 mb-4">
         <ArrowLeftRight className="h-5 w-5 text-primary" />
-        <span className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
+        <span className="app-section-title">
           Faixa de Troca
         </span>
       </div>
@@ -84,7 +84,7 @@ const TradeRangeCard = ({
       </p>
 
       {/* Help text */}
-      <div className="flex items-start gap-3 rounded-xl bg-background/50 border border-foreground/5 p-3 mt-4">
+      <div className="mt-4 flex items-start gap-2 border-t border-foreground/10 pt-4">
         <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" />
         <p className="text-xs text-muted-foreground leading-relaxed">
           Você receberá propostas de troca apenas de itens dentro desta faixa de valor.

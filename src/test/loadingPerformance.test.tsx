@@ -16,6 +16,10 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "me" } }) }));
 vi.mock("@/hooks/useRealtimeInvalidate", () => ({ useRealtimeInvalidate: () => undefined }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
+    rpc: async (name: string) => {
+      trace.requests.push({table: name, start: Date.now()});
+      return {data: [], error: null};
+    },
     from: (table: string) => {
       const chain: any = new Proxy({}, {
         get: (_target, property) => property === "then"

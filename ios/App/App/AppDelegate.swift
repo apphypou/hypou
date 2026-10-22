@@ -13,7 +13,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
+        config.delegateClass = SceneDelegate.self
+        return config
+    }
+
     private func clearStaleWebViewCaches() {
+        let revision = "2"
+        let key = "hypou.webCacheRevision"
+        guard UserDefaults.standard.string(forKey: key) != revision else { return }
         var dataTypes: Set<String> = [
             WKWebsiteDataTypeDiskCache,
             WKWebsiteDataTypeMemoryCache,
@@ -30,7 +39,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         WKWebsiteDataStore.default().removeData(
             ofTypes: dataTypes,
             modifiedSince: Date(timeIntervalSince1970: 0)
-        ) {}
+        ) {
+            UserDefaults.standard.set(revision, forKey: key)
+        }
     }
 
     func applicationWillResignActive(_ application: UIApplication) {

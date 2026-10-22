@@ -1,4 +1,5 @@
 import type { CapacitorConfig } from '@capacitor/cli';
+import { KeyboardResize } from '@capacitor/keyboard';
 
 const devServerUrl = process.env.HYPOU_CAP_SERVER_URL;
 
@@ -18,7 +19,7 @@ const config: CapacitorConfig = {
     SplashScreen: {
       launchAutoHide: false,
       launchShowDuration: 3000,
-      backgroundColor: '#1C1C1C',
+      backgroundColor: '#000000',
       showSpinner: false,
     },
     StatusBar: {
@@ -26,8 +27,10 @@ const config: CapacitorConfig = {
       backgroundColor: '#1C1C1C',
     },
     Keyboard: {
-      resize: 'native',
-      resizeOnFullScreen: true,
+      resize: KeyboardResize.Native,
+      // Capacitor 8 SystemBars already applies IME insets on Android.
+      // A second window resize leaves a keyboard-sized blank area.
+      resizeOnFullScreen: false,
     },
   },
 };

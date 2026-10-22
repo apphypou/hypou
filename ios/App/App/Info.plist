@@ -43,26 +43,43 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>GIDClientID</key>
 	<string>186272894413-mri9jgicegl36bgh3g2lhigl2081d94v.apps.googleusercontent.com</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>O Hypou usa a camera para fotografar itens e atualizar fotos de perfil.</string>
+	<string>O Hypou usa a câmera para fotografar e gravar seus itens, atualizar a foto do perfil e participar de chamadas de vídeo.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>O Hypou usa sua localizacao para sugerir trocas proximas.</string>
+	<string>O Hypou usa sua localização aproximada para sugerir trocas próximas.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>O Hypou usa o microfone durante chamadas de video entre usuarios.</string>
+	<string>O Hypou usa o microfone para gravar vídeos dos itens e durante chamadas entre usuários.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>O Hypou pode salvar imagens relacionadas aos seus itens quando voce solicitar.</string>
+	<string>O Hypou pode salvar imagens relacionadas aos seus itens quando você solicitar.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>O Hypou acessa sua galeria para selecionar fotos de itens e perfil.</string>
+	<string>O Hypou acessa sua galeria para selecionar fotos e vídeos dos itens e a foto do perfil.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
-	<key>UIMainStoryboardFile</key>
-	<string>Main</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>armv7</string>

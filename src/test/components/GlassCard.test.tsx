@@ -8,9 +8,9 @@ describe("GlassCard", () => {
     expect(screen.getByText("conteúdo")).toBeInTheDocument();
   });
 
-  it("02 aplica classe glass-card base", () => {
+  it("02 aplica a superfície neutra do app", () => {
     const { container } = render(<GlassCard>x</GlassCard>);
-    expect(container.firstChild).toHaveClass("glass-card");
+    expect(container.firstChild).toHaveClass("app-surface");
   });
 
   it("03 hoverable adiciona estado hover", () => {
@@ -25,8 +25,8 @@ describe("GlassCard", () => {
     expect(fn).toHaveBeenCalled();
   });
 
-  it("05 mantém border-radius 2rem", () => {
+  it("05 não adiciona brilho de marca aos cards de conteúdo", () => {
     const { container } = render(<GlassCard>x</GlassCard>);
-    expect((container.firstChild as HTMLElement).className).toMatch(/rounded-\[2rem\]/);
+    expect(container.firstChild).not.toHaveClass("brand-card", "glass-card");
   });
 });

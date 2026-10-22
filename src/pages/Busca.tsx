@@ -1,4 +1,4 @@
-import { ArrowLeft, Search, SlidersHorizontal, X, ArrowUpDown, Loader2 } from "lucide-react";
+import { ArrowLeft, MagnifyingGlass as Search, SlidersHorizontal, X, ArrowsDownUp as ArrowUpDown, CircleNotch as Loader2 } from "@phosphor-icons/react";
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -29,14 +29,17 @@ const Busca = () => {
   const [condition, setCondition] = useState<string | null>(null);
   const [sort, setSort] = useState<"recent" | "price_asc" | "price_desc">("recent");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const debounceRef = useState<ReturnType<typeof setTimeout> | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleQueryChange = useCallback((val: string) => {
     setQuery(val);
-    if (debounceRef[0]) clearTimeout(debounceRef[0]);
-    const timeout = setTimeout(() => setDebouncedQuery(val), 400);
-    debounceRef[0] = timeout;
-  }, [debounceRef]);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => setDebouncedQuery(val), 400);
+  }, []);
+
+  useEffect(() => () => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+  }, []);
 
   const [page, setPage] = useState(0);
   const [allResults, setAllResults] = useState<any[]>([]);
@@ -52,6 +55,9 @@ const Busca = () => {
     page: 0,
     pageSize: PAGE_SIZE,
   }), [debouncedQuery, category, condition, sort]);
+  const filterKey = JSON.stringify(filters);
+  const currentFilterKey = useRef(filterKey);
+  currentFilterKey.current = filterKey;
 
   const hasFilters = !!debouncedQuery || !!category || !!condition;
 
@@ -73,6 +79,7 @@ const Busca = () => {
     setPage(0);
     setAllResults([]);
     setHasMore(true);
+    setLoadingMore(false);
   }, [debouncedQuery, category, condition, sort]);
 
   // Merge first page results
@@ -90,17 +97,19 @@ const Busca = () => {
     if (!user || !hasFilters || loadingMore || !hasMore) return;
     setLoadingMore(true);
     const nextPage = page + 1;
+    const requestedFilterKey = filterKey;
     try {
       const moreResults = await searchItems(user.id, { ...filters, page: nextPage, pageSize: PAGE_SIZE });
+      if (currentFilterKey.current !== requestedFilterKey) return;
       setAllResults((prev) => [...prev, ...moreResults]);
       setPage(nextPage);
       setHasMore(moreResults.length >= PAGE_SIZE);
     } catch {
       // silently fail
     } finally {
-      setLoadingMore(false);
+      if (currentFilterKey.current === requestedFilterKey) setLoadingMore(false);
     }
-  }, [user, hasFilters, loadingMore, hasMore, page, filters]);
+  }, [user, hasFilters, loadingMore, hasMore, page, filters, filterKey]);
 
   // Infinite scroll observer
   const sentinelRef = useRef<HTMLDivElement>(null);

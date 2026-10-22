@@ -1,8 +1,9 @@
-import { ArrowLeft, MapPin, Star, Ban, MoreVertical, Flag, Loader2, Repeat, ArrowLeftRight } from "lucide-react";
+import ProfileShareButton from "@/components/ProfileShareButton";
+import { ArrowLeft, MapPin, Star, Prohibit as Ban, DotsThreeVertical as MoreVertical, Flag, CircleNotch as Loader2, ArrowsClockwise as Repeat, ArrowsLeftRight as ArrowLeftRight } from "@phosphor-icons/react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { formatValue } from "@/lib/utils";
+import { formatValue, getErrorMessage } from "@/lib/utils";
 import ScreenLayout from "@/components/ScreenLayout";
 import GlassCard from "@/components/GlassCard";
 import { SkeletonProfile, SkeletonItemCard } from "@/components/SkeletonCard";
@@ -35,6 +36,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { getProfileWishlist } from "@/services/wishlistService";
 const PerfilUsuario = () => {
   const { userId } = useParams<{ userId: string }>();
   const navigate = useNavigate();
@@ -87,8 +89,8 @@ const PerfilUsuario = () => {
       setReportOpen(false);
       setReportReason("");
       setReportDesc("");
-    } catch {
-      toast({ title: "Erro ao enviar denúncia", variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Erro ao enviar denúncia", description: getErrorMessage(error, "Não foi possível confirmar o envio. Tente novamente."), variant: "destructive" });
     } finally {
       setReporting(false);
     }
@@ -113,9 +115,9 @@ const PerfilUsuario = () => {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("items")
-        .select("id, name, market_value, category, location, item_images (image_url, position)")
+        .select("id, name, market_value, stock_quantity, available_quantity, category, location, item_images (image_url, position)")
         .eq("user_id", userId!)
-        .eq("status", "active")
+        .eq("status", "active").gt("available_quantity",0)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data || [];
@@ -124,22 +126,28 @@ const PerfilUsuario = () => {
   });
 
   const isLoading = loadingProfile || loadingItems;
+  const { data: wishes = [], isLoading: loadingWishes, isError: wishesFailed, refetch: refetchWishes } = useQuery({
+    queryKey: ["profile-wishlist", userId, user?.id],
+    queryFn: () => getProfileWishlist(userId!),
+    enabled: !!userId && !!user,
+  });
 
   return (
     <ScreenLayout>
       {/* Header */}
-      <header className="relative z-40 flex items-center gap-3 px-6 pt-6 pb-4 shrink-0">
+      <header className="app-header">
         <button
           onClick={() => navigate(-1)}
-          className="h-10 w-10 flex items-center justify-center rounded-full text-foreground/60 hover:text-foreground hover:bg-foreground/10 transition-all"
+          className="h-11 w-11 flex items-center justify-center rounded-full text-foreground/60 hover:text-foreground hover:bg-foreground/10 transition-all"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
         <h1 className="text-foreground text-lg font-bold tracking-tight flex-1">Perfil</h1>
+        {userId && profile && <ProfileShareButton userId={userId} name={profile.display_name} own={isOwnProfile} />}
         {!isOwnProfile && user && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="h-10 w-10 flex items-center justify-center rounded-full text-foreground/40 hover:text-foreground hover:bg-foreground/10 transition-all">
+              <button className="h-11 w-11 flex items-center justify-center rounded-full text-foreground/65 hover:text-foreground hover:bg-foreground/10 transition-all">
                 <MoreVertical className="h-5 w-5" />
               </button>
             </DropdownMenuTrigger>
@@ -179,20 +187,20 @@ const PerfilUsuario = () => {
                 <img
                   src={profile.avatar_url}
                   alt={profile.display_name || ""}
-                  className="h-24 w-24 rounded-full object-cover border-2 border-primary/30 mb-4"
+                  className="h-24 w-24 rounded-full object-cover border border-foreground/15 mb-4"
                 />
               ) : (
-                <div className="h-24 w-24 rounded-full bg-card border-2 border-primary/30 flex items-center justify-center mb-4">
+                <div className="h-24 w-24 rounded-full bg-card border border-foreground/15 flex items-center justify-center mb-4">
                   <span className="text-3xl font-bold text-foreground/30">
                     {(profile.display_name || "?")[0].toUpperCase()}
                   </span>
                 </div>
               )}
-              <h2 className="text-2xl font-extrabold text-foreground tracking-tight">
+              <h2 className="text-2xl font-bold text-foreground tracking-tight">
                 {profile.display_name || "Usuário"}
               </h2>
               {profile.location && (
-                <div className="flex items-center gap-1 mt-1 text-foreground/50">
+                <div className="flex items-center gap-1 mt-1 text-foreground/65">
                   <MapPin className="h-3 w-3" />
                   <span className="text-xs">{profile.location}</span>
                 </div>
@@ -202,7 +210,7 @@ const PerfilUsuario = () => {
               )}
               <div className="flex items-center gap-2 mt-3 flex-wrap justify-center">
                 <div className="flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 border border-primary/20 rounded-full">
-                  <Star className={`h-4 w-4 text-primary ${rating ? "fill-primary" : ""}`} />
+                  <Star weight={rating ? "fill" : "regular"} className="h-4 w-4 text-primary" />
                   {rating ? (
                     <>
                       <span className="text-sm font-bold text-primary">{rating.average}</span>
@@ -223,7 +231,7 @@ const PerfilUsuario = () => {
             {/* Items Section */}
             <div className="mb-4">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-bold text-foreground/90 uppercase tracking-widest">
+                <h3 className="app-section-title">
                   Anúncios Ativos
                 </h3>
                 <span className="text-primary text-xs font-semibold">
@@ -250,13 +258,12 @@ const PerfilUsuario = () => {
                               <span className="text-3xl">📦</span>
                             </div>
                           )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-background/80 via-transparent to-transparent" />
                         </div>
                         <div className="p-3">
                           <p className="text-foreground font-bold text-sm truncate">{item.name}</p>
-                          <p className="text-primary text-xs font-semibold text-glow">{formatValue(item.market_value)}</p>
+                          <p className="text-foreground text-sm font-semibold">{formatValue(item.market_value)}</p>
                           {item.category && (
-                            <p className="text-foreground/40 text-[10px] mt-1">{item.category}</p>
+                            <p className="text-foreground/65 text-xs mt-1">{item.category}</p>
                           )}
                         </div>
                       </GlassCard>
@@ -266,10 +273,40 @@ const PerfilUsuario = () => {
               )}
             </div>
 
+            <section className="mt-8 mb-8" aria-label="Itens desejados">
+              <h3 className="app-section-title mb-4">Itens desejados</h3>
+              {!user ? (
+                <p className="text-sm text-muted-foreground">Entre na sua conta para ver os itens desejados.</p>
+              ) : loadingWishes ? (
+                <SkeletonItemCard />
+              ) : wishesFailed ? (
+                <div role="alert" className="text-sm text-muted-foreground">
+                  <p>Não foi possível carregar os itens desejados.</p>
+                  <button type="button" onClick={() => void refetchWishes()} className="mt-2 font-semibold text-primary">Tentar novamente</button>
+                </div>
+              ) : wishes.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nenhum desejo ativo no momento.</p>
+              ) : (
+                <GlassCard>
+                  <ul className="divide-y divide-foreground/10 px-4">
+                    {wishes.map((wish) => (
+                      <li key={wish.id} className="py-4">
+                        <h4 className="text-sm font-semibold text-foreground break-words">{wish.name}</h4>
+                        {[wish.category, wish.brand_model].filter(Boolean).length > 0 && (
+                          <p className="mt-1 text-xs text-foreground/65 break-words">{[wish.category, wish.brand_model].filter(Boolean).join(" · ")}</p>
+                        )}
+                        {wish.details && <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground break-words">{wish.details}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </GlassCard>
+              )}
+            </section>
+
             {/* Comentários / Avaliações */}
             <div className="mb-4 mt-8">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-bold text-foreground/90 uppercase tracking-widest">
+                <h3 className="app-section-title">
                   Comentários
                 </h3>
                 <span className="text-primary text-xs font-semibold">
@@ -295,7 +332,7 @@ const PerfilUsuario = () => {
                           />
                         ) : (
                           <div className="h-10 w-10 rounded-full bg-foreground/5 border border-foreground/10 flex items-center justify-center shrink-0">
-                            <span className="text-sm font-bold text-foreground/40">
+                            <span className="text-sm font-bold text-foreground/65">
                               {(r.rater?.display_name || "?")[0].toUpperCase()}
                             </span>
                           </div>
@@ -309,14 +346,15 @@ const PerfilUsuario = () => {
                               {[1, 2, 3, 4, 5].map((n) => (
                                 <Star
                                   key={n}
+                                  weight={n <= r.score ? "fill" : "regular"}
                                   className={`h-3.5 w-3.5 ${
-                                    n <= r.score ? "text-primary fill-primary" : "text-foreground/20"
+                                    n <= r.score ? "text-primary" : "text-foreground/20"
                                   }`}
                                 />
                               ))}
                             </div>
                           </div>
-                          <p className="text-foreground/40 text-[10px] mt-0.5">
+                          <p className="text-foreground/65 text-xs mt-0.5">
                             {new Date(r.created_at).toLocaleDateString("pt-BR", {
                               day: "2-digit",
                               month: "short",

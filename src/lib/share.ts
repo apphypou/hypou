@@ -12,9 +12,19 @@ type ShareContent = {
 export const buildPublicItemUrl = (itemId: string) =>
   `${PUBLIC_APP_URL}/item/${encodeURIComponent(itemId)}`;
 
+export const buildPublicProfileUrl = (userId: string) =>
+  `${PUBLIC_APP_URL}/usuario/${encodeURIComponent(userId)}`;
+
 export const shareContent = async ({ title, text, url }: ShareContent) => {
   if (Capacitor.isNativePlatform()) {
-    await Share.share({ title, text, url, dialogTitle: title });
+    try {
+      await Share.share({ title, text, url, dialogTitle: title });
+    } catch (error) {
+      if (error && typeof error === "object" && "message" in error && error.message === "Share canceled") {
+        throw new DOMException("Compartilhamento cancelado", "AbortError");
+      }
+      throw error;
+    }
     return;
   }
 

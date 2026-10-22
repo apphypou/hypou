@@ -4,6 +4,8 @@
 <dict>
 	<key>destination</key>
 	<string>export</string>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
 	<key>method</key>
 	<string>app-store-connect</string>
 	<key>provisioningProfiles</key>
@@ -19,6 +21,8 @@
 	<true/>
 	<key>teamID</key>
 	<string>6HAUN2YAYN</string>
+	<key>testFlightInternalTestingOnly</key>
+	<false/>
 	<key>uploadSymbols</key>
 	<true/>
 </dict>

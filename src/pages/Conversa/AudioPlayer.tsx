@@ -1,4 +1,4 @@
-import { Play, Pause } from "lucide-react";
+import { Play, Pause } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 
 interface AudioPlayerProps {

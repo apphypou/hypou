@@ -1,9 +1,10 @@
+import type { ItemQuantities } from "@/lib/inventory";
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchShortsFeed, type SortMode, type ShortVideo } from "@/services/videoService";
 import ShortCard from "@/components/ShortCard";
 import SelectItemDialog from "@/components/SelectItemDialog";
-import { Loader2, Clapperboard, SlidersHorizontal, ArrowLeft } from "lucide-react";
+import { CircleNotch as Loader2, FilmSlate as Clapperboard, SlidersHorizontal, ArrowLeft } from "@phosphor-icons/react";
 import { useAuth } from "@/hooks/useAuth";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -18,7 +19,6 @@ import {
 } from "@/components/ui/sheet";
 
 import { categories as allCategories } from "@/constants/categories";
-import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
 import { getErrorMessage } from "@/lib/utils";
 
 const CATEGORIES = [
@@ -41,19 +41,25 @@ const Shorts = () => {
   const queryClient = useQueryClient();
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Live: novos vídeos / curtidas refletem sem reload
-  useRealtimeInvalidate(
-    [
-      { table: "item_videos", invalidateKeys: [["shorts-feed"]] },
-      { table: "video_likes", invalidateKeys: [["shorts-feed"]] },
-    ],
-    true
-  );
-
-  const { data: videos = [], isLoading } = useQuery({
-    queryKey: ["shorts-feed", sort, category],
-    queryFn: () => fetchShortsFeed(0, 20, sort, category || undefined, user?.id),
+  const { data: videos = [], isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ["shorts-feed", sort, category, user?.id],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => fetchShortsFeed(pageParam, 20, sort, category || undefined, user?.id),
+    getNextPageParam: (page, _pages, pageNumber) => page.length === 20 ? pageNumber + 1 : undefined,
+    select: data => [...new Map(data.pages.flat().map(video => [video.id, video])).values()],
+    staleTime: 60_000,
   });
+  useEffect(() => { setVisibleIndex(0); }, [sort, category, user?.id]);
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && visibleIndex >= videos.length - 3) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, visibleIndex, videos.length, fetchNextPage]);
+
+  // Realtime and filters can remove the card currently on screen. Clamp during
+  // render as well as updating state, so there is no invalid intermediate frame.
+  const currentIndex = Math.min(visibleIndex, Math.max(0, videos.length - 1));
+  useEffect(() => {
+    if (visibleIndex !== currentIndex) setVisibleIndex(currentIndex);
+  }, [visibleIndex, currentIndex]);
 
   const goTo = useCallback((idx: number) => {
     if (isAnimating || idx < 0 || idx >= videos.length || idx === visibleIndex) return;
@@ -111,7 +117,7 @@ const Shorts = () => {
     setTradeDialogOpen(true);
   }, [user, navigate]);
 
-  const handleProposalConfirm = useCallback(async (myItemIds: string[], cashAmountCents = 0) => {
+  const handleProposalConfirm = useCallback(async (myItemIds: string[], cashAmountCents = 0, quantities?: ItemQuantities) => {
     if (!user || !pendingTradeVideo?.item) return;
     setProposalLoading(true);
     try {
@@ -120,7 +126,8 @@ const Shorts = () => {
         myItemIds,
         pendingTradeVideo.item.id,
         pendingTradeVideo.user_id,
-        cashAmountCents
+        cashAmountCents,
+        quantities
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["matches", user.id] }),
@@ -288,7 +295,7 @@ const Shorts = () => {
       <div ref={containerRef} className="h-full w-full relative">
         <AnimatePresence initial={false} custom={direction} mode="popLayout" onExitComplete={() => setIsAnimating(false)}>
           <motion.div
-            key={visibleIndex}
+            key={videos[currentIndex].id}
             custom={direction}
             variants={slideVariants}
             initial="enter"
@@ -301,7 +308,7 @@ const Shorts = () => {
             className="absolute inset-0"
           >
             <ShortCard
-              video={videos[visibleIndex]}
+              video={videos[currentIndex]}
               isVisible={true}
               onLikeUpdate={handleLikeUpdate}
               onTradePress={handleTradePress}

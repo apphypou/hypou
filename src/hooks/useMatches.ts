@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import { getMatches, getMatch } from "@/services/matchService";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { getMatchesPage, getMatchCounts, getMatch, type MatchScope, type MatchCursor } from "@/services/matchService";
 import { useAuth } from "@/hooks/useAuth";
 import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
 
-export const useMatches = () => {
+export const useMatches = (scope: MatchScope = "all") => {
   const { user } = useAuth();
 
   // Realtime: any change on matches/match_items where user is involved
@@ -15,14 +15,18 @@ export const useMatches = () => {
     !!user
   );
 
-  return useQuery({
-    queryKey: ["matches", user?.id],
-    queryFn: () => getMatches(user!.id),
+  const counts = useQuery({ queryKey: ["matches", user?.id, "counts"], queryFn: getMatchCounts, enabled: !!user, staleTime: 30_000 });
+  const query = useInfiniteQuery({
+    queryKey: ["matches", user?.id, "pages", scope],
+    initialPageParam: undefined as MatchCursor | undefined,
+    queryFn: ({ pageParam }) => getMatchesPage(user!.id, scope, pageParam),
+    getNextPageParam: lastPage => lastPage.next ?? undefined,
     enabled: !!user,
     staleTime: 30_000,
     refetchOnMount: true,
     refetchOnReconnect: true,
   });
+  return { ...query, data: query.data?.pages.flatMap(page => page.items), counts: counts.data };
 };
 
 export const useMatch = (matchId: string | null) => {

@@ -68,6 +68,8 @@ export default function AdminMfaGate({ children }: { children: ReactNode }) {
       return;
     }
     setCode("");
+    setSecret(null);
+    setQrCode(null);
     setState("verified");
   };
 

@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, Loader2, Phone, Video, MoreVertical, Flag, Ban, Star } from "lucide-react";
+import { Archive, ArrowLeft, CircleNotch as Loader2, Phone, VideoCamera as Video, DotsThreeVertical as MoreVertical, Flag, Prohibit as Ban, Star } from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
 import {
   DropdownMenu,
@@ -13,6 +13,8 @@ interface ChatHeaderProps {
     other_user: { display_name: string | null; avatar_url: string | null };
     my_item?: { name?: string };
     other_item?: { name?: string };
+    cash_amount_cents?: number;
+    cash_only?: boolean;
   } | null | undefined;
   loading?: boolean;
   callingKind: "video" | "audio" | null;
@@ -43,7 +45,7 @@ export const ChatHeader = ({
 
   return (
     <header
-      className="relative z-40 flex items-center gap-3 px-4 pb-3 border-b border-foreground/5 bg-background/80 backdrop-blur-xl shrink-0"
+      className="relative z-40 flex items-center gap-3 px-4 pb-3 border-b border-foreground/5 bg-background shrink-0"
       style={{ paddingTop: "calc(var(--safe-area-top) + 0.75rem)" }}
     >
       <button
@@ -83,8 +85,10 @@ export const ChatHeader = ({
             ) : (
               <>
                 <p className="font-bold text-sm text-foreground truncate">{userName}</p>
-                <p className="text-xs text-foreground/40 truncate">
-                  {details?.my_item?.name || details?.other_item?.name
+                <p className="text-xs text-foreground/65 truncate">
+                  {details?.cash_only
+                    ? `Oferta em dinheiro por ${details?.other_item?.name || "item"}`
+                    : (details?.my_item?.name || details?.other_item?.name)
                     ? `${details?.my_item?.name || "Seu item"} ↔ ${details?.other_item?.name || "Item"}`
                     : "Conversa ativa"}
                 </p>
@@ -97,7 +101,7 @@ export const ChatHeader = ({
       {!loading && !details && (
         <div className="flex-1 min-w-0">
           <p className="font-bold text-sm text-foreground truncate">Conversa</p>
-          <p className="text-xs text-foreground/40 truncate">Não foi possível carregar os dados</p>
+          <p className="text-xs text-foreground/65 truncate">Não foi possível carregar os dados</p>
         </div>
       )}
 

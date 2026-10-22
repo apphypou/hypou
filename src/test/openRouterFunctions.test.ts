@@ -11,12 +11,13 @@ describe("OpenRouter AI functions", () => {
   const priceValidator = functionSource("validate-item-price");
   const adminChat = functionSource("admin-ai-chat");
 
-  it("uses OpenRouter and the configured Nemotron model", () => {
+  it("uses OpenRouter with Luna for prices and Nemotron for admin chat", () => {
     for (const source of [priceValidator, adminChat]) {
       expect(source).toContain("https://openrouter.ai/api/v1/chat/completions");
       expect(source).toContain("OPENROUTER_API_KEY");
-      expect(source).toContain("nvidia/nemotron-3-ultra-550b-a55b:free");
     }
+    expect(priceValidator).toContain('const OPENROUTER_MODEL = "openai/gpt-6-luna"');
+    expect(adminChat).toContain("nvidia/nemotron-3-ultra-550b-a55b:free");
   });
 
   it("keeps Tavily as the price research source", () => {
@@ -32,7 +33,9 @@ describe("OpenRouter AI functions", () => {
   it("uses the tested parser for the model JSON response", () => {
     expect(priceValidator).toContain("parsePriceValidationArguments(rawArguments)");
     expect(priceValidator).toContain("Responda exclusivamente com um objeto JSON válido");
-    expect(priceValidator).toContain("reasoning: { enabled: false }");
+    expect(priceValidator).toContain('reasoning: { effort: "medium", exclude: true }');
+    expect(priceValidator).toContain("max_tokens: 4096");
+    expect(priceValidator).not.toContain("temperature:");
   });
 
   it("uses an authentication method available in the function's Supabase client version", () => {

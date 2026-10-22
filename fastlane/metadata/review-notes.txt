@@ -1,0 +1,5 @@
+HYPOU is a peer-to-peer item exchange app for adults. Users browse listings, publish their items, create exchange proposals and communicate by chat. There is no in-app checkout or paid digital content.
+
+To delete an account: Profile > Settings > Delete account. Reporting and blocking are available in the item/profile/chat menus. Listing moderation analyzes the description, photos and a video's thumbnail; it does not analyze video contents.
+
+Before submission, provide the reviewer with a dedicated working demo account and contact details through App Store Connect. Never use a real user's account or include credentials in this file.

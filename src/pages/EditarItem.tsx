@@ -1,8 +1,11 @@
-import { ArrowLeft, Camera, Plus, Loader2, Check, Trash2, AlertTriangle, X, Sparkles, Video } from "lucide-react";
+import QuantityField from "@/components/QuantityField";
+import { validQuantity } from "@/lib/inventory";
+import { ArrowLeft, Camera, Plus, CircleNotch as Loader2, Check, Trash as Trash2, Warning as AlertTriangle, X, ChartLineUp, VideoCamera as Video } from "@phosphor-icons/react";
 import { useState, useRef, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { updateItem, uploadItemImage, getItemById, deleteItemImage, validateItemPrice } from "@/services/itemService";
+import { ItemModerationRejectedError, moderateItem, updateItem, uploadItemImage, getItemById, deleteItemImage, nextItemImagePosition, validateItemPrice } from "@/services/itemService";
+import { deleteVideo, uploadVideo } from "@/services/videoService";
 import { choosePhotosFromGallery, isNativePlatform, takePhoto } from "@/lib/nativeCamera";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -57,6 +60,7 @@ const EditarItem = () => {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const videoCameraInputRef = useRef<HTMLInputElement>(null);
+  const initializedItemId = useRef<string | null>(null);
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [videoMenuOpen, setVideoMenuOpen] = useState(false);
 
@@ -66,15 +70,20 @@ const EditarItem = () => {
     enabled: !!itemId,
   });
 
+  const aiConsent = true;
   const [itemName, setItemName] = useState("");
   const [itemValue, setItemValue] = useState("");
+  const [stockQuantity, setStockQuantity] = useState(1);
   const [itemDesc, setItemDesc] = useState("");
   const [category, setCategory] = useState("");
   const [condition, setCondition] = useState("used");
   const [location, setLocation] = useState("");
+  const [locationCoords, setLocationCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [valorization, setValorization] = useState(15);
   const [devalorization, setDevalorization] = useState(10);
   const [existingImages, setExistingImages] = useState<any[]>([]);
+  const [removedImageIds, setRemovedImageIds] = useState<string[]>([]);
+  const [removedVideoId, setRemovedVideoId] = useState<string | null>(null);
   const [newPhotos, setNewPhotos] = useState<File[]>([]);
   const [newPreviews, setNewPreviews] = useState<string[]>([]);
   const [editingNewPhotoIndex, setEditingNewPhotoIndex] = useState<number | null>(null);
@@ -87,33 +96,44 @@ const EditarItem = () => {
   const [mediaViewer, setMediaViewer] = useState<MediaViewerItem | null>(null);
   const [priceAlert, setPriceAlert] = useState<{
     open: boolean;
+    unavailable?: boolean;
     reason: string;
     suggestedMin: number;
     suggestedMax: number;
   }>({ open: false, reason: "", suggestedMin: 0, suggestedMax: 0 });
 
   useEffect(() => {
-    if (item) {
+    if (item && initializedItemId.current !== item.id) {
+      initializedItemId.current = item.id;
+      setRemovedImageIds([]);
+      setRemovedVideoId(null);
       setItemName(item.name);
       setItemValue(centsToFormatted(item.market_value));
+      setStockQuantity(Math.max(1, item.stock_quantity ?? 1));
       setItemDesc(item.description || "");
       setCategory(item.category);
       setCondition(item.condition || "used");
       setLocation(item.location || "");
+      setLocationCoords(item.latitude != null && item.longitude != null ? { lat: item.latitude, lng: item.longitude } : null);
       setValorization(item.margin_up);
       setDevalorization(item.margin_down);
       setExistingImages((item.item_images || []).sort((a: any, b: any) => a.position - b.position));
       // Fetch existing video
-      supabase
+      Promise.resolve(supabase
         .from("item_videos")
         .select("id, video_url, thumbnail_url")
         .eq("item_id", item.id)
-        .limit(1)
-        .then(({ data }) => {
-          if (data && data.length > 0) setExistingVideo(data[0]);
+        .limit(1))
+        .then(async ({ data, error }) => {
+          if (error) throw error;
+          const video = data?.[0];
+          const preview = video ? { ...video, video_url: await previewItemMedia(video.video_url) } : null;
+          if (initializedItemId.current === item.id) setExistingVideo(preview);
+        }).catch(() => {
+          toast({ title: "Não foi possível carregar o vídeo", variant: "destructive" });
         });
     }
-  }, [item]);
+  }, [item, toast]);
 
   const handleVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -127,9 +147,9 @@ const EditarItem = () => {
     setVideoPreview(URL.createObjectURL(file));
   };
 
-  const removeVideo = async () => {
+  const removeVideo = () => {
     if (existingVideo) {
-      await supabase.from("item_videos").delete().eq("id", existingVideo.id);
+      setRemovedVideoId(existingVideo.id);
       setExistingVideo(null);
     }
     if (videoPreview) URL.revokeObjectURL(videoPreview);
@@ -177,13 +197,9 @@ const EditarItem = () => {
     itemInputRef.current?.click();
   };
 
-  const handleRemoveExistingImage = async (imageId: string) => {
-    try {
-      await deleteItemImage(imageId);
-      setExistingImages((prev) => prev.filter((img) => img.id !== imageId));
-    } catch {
-      toast({ title: "Erro ao remover foto", variant: "destructive" });
-    }
+  const handleRemoveExistingImage = (imageId: string) => {
+    setRemovedImageIds((prev) => [...prev, imageId]);
+    setExistingImages((prev) => prev.filter((img) => img.id !== imageId));
   };
 
   const handleCurrencyChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -199,7 +215,7 @@ const EditarItem = () => {
     }
     setSuggestingPrice(true);
     try {
-      const result = await validateItemPrice(itemName.trim(), category, condition, 0, itemDesc.trim() || undefined);
+      const result = await validateItemPrice(itemName.trim(), category, condition, 0, itemDesc.trim().slice(0, 2000) || undefined, aiConsent);
       if (result.suggestedMin > 0 && result.suggestedMax > 0) {
         const avg = Math.round((result.suggestedMin + result.suggestedMax) / 2);
         setItemValue(formatCurrency(String(avg)));
@@ -222,57 +238,63 @@ const EditarItem = () => {
     if (!user || !itemId) return;
     setSaving(true);
     try {
+      if (!validQuantity(stockQuantity, Math.max(1, item?.reserved_quantity ?? 0))) throw new Error("Informe uma quantidade inteira de 1 a 9999, incluindo as unidades já reservadas.");
       await updateItem(itemId, {
         name: itemName.trim(),
-        description: itemDesc.trim().slice(0, 500) || null,
+        description: itemDesc.trim().slice(0, 5000) || null,
         category,
         condition,
         location: location.trim() || null,
+          latitude: locationCoords?.lat ?? null,
+          longitude: locationCoords?.lng ?? null,
         market_value: valueCents,
+        stock_quantity: stockQuantity,
+        ...(item?.status === "inactive" && item.stock_quantity === 0 ? { status: "pending_moderation" as const } : {}),
         margin_up: valorization,
         margin_down: devalorization,
       });
 
       for (let i = 0; i < newPhotos.length; i++) {
-        const position = existingImages.length + i;
+        const position = nextItemImagePosition(item?.item_images || existingImages) + i;
         await uploadItemImage(user.id, itemId, newPhotos[i], position);
       }
 
-      // Upload new video if selected
       if (videoFile) {
-        const ext = videoFile.name.split(".").pop();
-        const videoPath = `${user.id}/${itemId}/video.${ext}`;
-        const { error: vUpErr } = await supabase.storage.from("item-videos").upload(videoPath, videoFile, { upsert: true });
-        if (!vUpErr) {
-          const { data: vUrl } = supabase.storage.from("item-videos").getPublicUrl(videoPath);
-          const { data: imgs } = await supabase.from("item_images").select("image_url").eq("item_id", itemId).order("position").limit(1);
-          const thumbnail = imgs?.[0]?.image_url || null;
-          // Remove old video entry if exists
-          if (existingVideo) {
-            await supabase.from("item_videos").delete().eq("id", existingVideo.id);
-          }
-          await supabase.from("item_videos").insert({
-            item_id: itemId,
-            user_id: user.id,
-            video_url: vUrl.publicUrl,
-            thumbnail_url: thumbnail,
-          });
-        }
+        const thumbnail = existingImages[0]?.image_url || null;
+        await uploadVideo(user.id, itemId, videoFile, thumbnail);
+      }
+
+      // Persist removals only after Save, and after replacement uploads succeed.
+      for (const imageId of removedImageIds) await deleteItemImage(imageId);
+      setRemovedImageIds([]);
+      if (removedVideoId && !videoFile) await deleteVideo(removedVideoId);
+      setRemovedVideoId(null);
+
+      if ((["active", "rejected", "pending_moderation"].includes(item?.status || "") || (item?.stock_quantity === 0 && stockQuantity > 0 && item?.status === "inactive"))) {
+        const moderation = await moderateItem(itemId, aiConsent);
+        if (!moderation.approved && !moderation.queued) throw new ItemModerationRejectedError(moderation.reason);
       }
 
       await queryClient.refetchQueries({ queryKey: ["my-items", user.id], exact: true });
       queryClient.invalidateQueries({ queryKey: ["item-detail", itemId] });
       queryClient.invalidateQueries({ queryKey: ["shorts-feed"] });
-      toast({ title: "Item atualizado com sucesso!" });
+      toast({ title: "Alterações salvas. Confira o status do anúncio." });
       navigate("/meu-perfil");
     } catch (err: any) {
-      toast({ title: "Erro ao atualizar item", description: getErrorMessage(err), variant: "destructive" });
+      toast({
+        title: err instanceof ItemModerationRejectedError ? "Anúncio não aprovado" : "Erro ao atualizar item",
+        description: err instanceof ItemModerationRejectedError
+          ? `${err.message} Corrija o anúncio e tente novamente.`
+          : getErrorMessage(err, "O anúncio continuará fora do Explorar."),
+        variant: "destructive",
+      });
     } finally {
       setSaving(false);
     }
   };
 
   const handleSubmit = async () => {
+    if (!validQuantity(stockQuantity, Math.max(1, item?.reserved_quantity ?? 0))) { toast({ title: "Informe uma quantidade inteira de 1 a 9999, incluindo as unidades já reservadas.", variant: "destructive" }); return; }
     if (!user || !itemId) return;
     const totalImgs = existingImages.length + newPhotos.length;
     if (totalImgs === 0) {
@@ -306,10 +328,11 @@ const EditarItem = () => {
 
     setValidating(true);
     try {
-      const validation = await validateItemPrice(itemName.trim(), category, condition, valueCents);
+      const validation = await validateItemPrice(itemName.trim(), category, condition, valueCents, undefined, aiConsent);
       if (validation.unavailable) {
         setPriceAlert({
           open: true,
+          unavailable: true,
           reason: "Não conseguimos validar este preço agora. Confirme que ele reflete o mercado para prosseguir.",
           suggestedMin: 0,
           suggestedMax: 0,
@@ -320,6 +343,7 @@ const EditarItem = () => {
       if (!validation.valid) {
         setPriceAlert({
           open: true,
+          unavailable: false,
           reason: validation.reason,
           suggestedMin: validation.suggestedMin,
           suggestedMax: validation.suggestedMax,
@@ -330,6 +354,7 @@ const EditarItem = () => {
     } catch {
       setPriceAlert({
         open: true,
+        unavailable: true,
         reason: "Não conseguimos validar este preço agora. Confirme que ele reflete o mercado para prosseguir.",
         suggestedMin: 0,
         suggestedMax: 0,
@@ -374,14 +399,14 @@ const EditarItem = () => {
             <button
               type="button"
               onClick={handleTakePhoto}
-              className="w-full py-4 rounded-2xl bg-primary text-primary-foreground font-bold flex items-center justify-center gap-2"
+              className="app-button-primary w-full"
             >
               <Camera className="h-5 w-5" /> Tirar foto
             </button>
             <button
               type="button"
               onClick={handleChoosePhotos}
-              className="w-full py-4 rounded-2xl bg-secondary text-foreground font-bold flex items-center justify-center gap-2 border border-foreground/10"
+              className="app-button-secondary w-full"
             >
               <Plus className="h-5 w-5" /> Escolher da galeria
             </button>
@@ -398,14 +423,14 @@ const EditarItem = () => {
             <button
               type="button"
               onClick={() => { setVideoMenuOpen(false); videoCameraInputRef.current?.click(); }}
-              className="w-full py-4 rounded-2xl bg-primary text-primary-foreground font-bold flex items-center justify-center gap-2"
+              className="app-button-primary w-full"
             >
               <Video className="h-5 w-5" /> Gravar vídeo
             </button>
             <button
               type="button"
               onClick={() => { setVideoMenuOpen(false); videoInputRef.current?.click(); }}
-              className="w-full py-4 rounded-2xl bg-secondary text-foreground font-bold flex items-center justify-center gap-2 border border-foreground/10"
+              className="app-button-secondary w-full"
             >
               <Plus className="h-5 w-5" /> Escolher da galeria
             </button>
@@ -418,20 +443,20 @@ const EditarItem = () => {
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2 text-foreground">
               <AlertTriangle className="h-5 w-5 text-yellow-500" />
-              Valor suspeito
+              {priceAlert.unavailable ? "Consulta de preço indisponível" : "Valor fora da faixa sugerida"}
             </AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground space-y-3">
-              <p>{priceAlert.reason}</p>
+              <span className="block">{priceAlert.reason}</span>
               {priceAlert.suggestedMin > 0 && priceAlert.suggestedMax > 0 && (
-                <p className="font-medium text-foreground/80">
+                <span className="block font-medium text-foreground/80">
                   Faixa sugerida: {formatCentsDisplay(priceAlert.suggestedMin)} — {formatCentsDisplay(priceAlert.suggestedMax)}
-                </p>
+                </span>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="bg-primary text-primary-foreground hover:bg-primary/90">
-              Corrigir valor
+              {priceAlert.unavailable ? "Voltar ao anúncio" : "Corrigir valor"}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={handleForceSubmit}
@@ -443,18 +468,18 @@ const EditarItem = () => {
         </AlertDialogContent>
       </AlertDialog>
 
-      <header className="relative z-40 flex w-full items-center gap-3 px-6 pt-6 pb-4">
+      <header className="app-header">
         <IconButton icon={ArrowLeft} size="sm" onClick={() => navigate(-1)} />
-        <span className="text-sm font-bold tracking-wider uppercase text-foreground/80">Editar Item</span>
+        <span className="text-xl font-semibold tracking-tight text-foreground">Editar Item</span>
       </header>
 
       <main
-        className="item-form-scroll flex-1 w-full px-6 overflow-y-auto no-scrollbar pb-[calc(7.5rem+var(--safe-area-bottom))]"
+        className="item-form-scroll flex-1 w-full px-5 overflow-y-auto no-scrollbar pb-[calc(7.5rem+var(--safe-area-bottom))]"
         style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
       >
         {/* Photos */}
         <div className="mb-6">
-          <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-3 pl-1">
+          <label className="app-label mb-3">
             Fotos do Item
           </label>
           <div className="flex gap-3 overflow-x-auto no-scrollbar px-1 pt-1">
@@ -470,6 +495,7 @@ const EditarItem = () => {
                 <button
                   type="button"
                   onClick={() => handleRemoveExistingImage(img.id)}
+                  aria-label="Remover foto"
                   className="absolute -top-1 -right-1 h-6 w-6 rounded-full bg-destructive flex items-center justify-center shadow-md z-10"
                 >
                   <X className="h-3 w-3 text-destructive-foreground" />
@@ -504,7 +530,7 @@ const EditarItem = () => {
                 <button
                   type="button"
                   onClick={() => setEditingNewPhotoIndex(i)}
-                  className="absolute bottom-1 left-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md"
+                  className="absolute bottom-1 left-1 rounded-full bg-black/55 px-2 py-0.5 text-xs font-bold text-white backdrop-blur-md"
                 >
                   Ajustar
                 </button>
@@ -523,8 +549,8 @@ const EditarItem = () => {
 
         {/* Video (optional) */}
         <div className="mb-6">
-          <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-3 pl-1">
-            Vídeo do item <span className="text-foreground/30 normal-case">(opcional)</span>
+          <label className="app-label mb-3">
+            Vídeo do item <span className="text-foreground/65 normal-case">(opcional)</span>
           </label>
           {videoPreview || existingVideo ? (
             <div className="relative w-full aspect-video rounded-2xl overflow-hidden border border-primary/30">
@@ -544,6 +570,7 @@ const EditarItem = () => {
               <button
                 type="button"
                 onClick={removeVideo}
+                aria-label="Remover vídeo"
                 className="absolute top-2 right-2 h-8 w-8 rounded-full bg-destructive flex items-center justify-center shadow-md z-10"
               >
                 <X className="h-4 w-4 text-destructive-foreground" />
@@ -560,7 +587,7 @@ const EditarItem = () => {
               </div>
               <div className="text-left">
                 <span className="text-sm font-bold text-primary block">Adicionar vídeo</span>
-                <span className="text-[11px] text-muted-foreground">Apenas 1 vídeo por item  ·  Até 50MB</span>
+                <span className="text-xs text-muted-foreground">Apenas 1 vídeo por item  ·  Até 50MB</span>
               </div>
             </button>
           )}
@@ -569,44 +596,44 @@ const EditarItem = () => {
         {/* Form */}
         <div className="flex flex-col gap-5 mb-6">
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Nome do Item</label>
+            <label className="app-label">Nome do Item</label>
             <input
               type="text"
               value={itemName}
               onChange={(e) => setItemName(e.target.value)}
               placeholder="Ex: iPhone 14 Pro Max 256GB"
               maxLength={120}
-              className="w-full bg-card/50 border border-foreground/10 text-foreground rounded-xl px-5 py-4 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all placeholder:text-foreground/20"
+              className="app-field"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Categoria</label>
+            <label className="app-label">Categoria</label>
             <div className="flex flex-wrap gap-2">
               {categories.map((cat) => (
                 <button
                   key={cat.label}
                   onClick={() => setCategory(cat.label)}
-                  className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
+                  className={`min-h-11 rounded-full px-3.5 py-2 text-sm font-medium transition-colors ${
                     category === cat.label
                       ? "bg-primary text-primary-foreground"
                       : "bg-card border border-foreground/10 text-foreground/60 hover:border-foreground/20"
                   }`}
                 >
-                  {cat.emoji} {cat.label}
+                  {cat.label}
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Condição</label>
+            <label className="app-label">Condição</label>
             <div className="flex flex-wrap gap-2">
               {conditions.map((c) => (
                 <button
                   key={c.value}
                   onClick={() => setCondition(c.value)}
-                  className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
+                  className={`min-h-11 rounded-full px-3.5 py-2 text-sm font-medium transition-colors ${
                     condition === c.value
                       ? "bg-primary text-primary-foreground"
                       : "bg-card border border-foreground/10 text-foreground/60 hover:border-foreground/20"
@@ -619,25 +646,27 @@ const EditarItem = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Descrição</label>
+            <label className="app-label">Descrição</label>
             <textarea
               value={itemDesc}
               onChange={(e) => setItemDesc(e.target.value)}
               placeholder="Detalhes sobre tempo de uso, acessórios inclusos, etc..."
               rows={3}
-              maxLength={500}
-              className="w-full bg-card/50 border border-foreground/10 text-foreground rounded-xl px-5 py-4 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all placeholder:text-foreground/20 resize-none"
+              maxLength={5000}
+              className="app-field resize-none"
             />
-            <span className="text-xs text-muted-foreground mt-1 block text-right">{itemDesc.length}/500</span>
+            <span className="text-xs text-muted-foreground mt-1 block text-right">{itemDesc.length}/5000</span>
           </div>
 
           <div className="relative z-30">
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Localização</label>
-            <LocationSearch value={location} onChange={setLocation} />
+            <label className="app-label">Localização</label>
+            <LocationSearch value={location} onChange={(value) => { setLocation(value); setLocationCoords(null); }} onSelect={(_, coords) => setLocationCoords(coords)} />
           </div>
 
+          <QuantityField label="Quantidade em estoque" value={stockQuantity} onChange={setStockQuantity} min={Math.max(1, item?.reserved_quantity ?? 0)} description="Inclua as unidades reservadas no total. Unidades iguais deste item. O valor informado é por unidade. O saldo diminui quando a troca é concluída." />
+
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Valor de Mercado</label>
+            <label className="app-label">Valor de mercado por unidade</label>
             <div className="flex gap-2">
               <input
                 type="text"
@@ -645,18 +674,18 @@ const EditarItem = () => {
                 value={itemValue}
                 onChange={handleCurrencyChange}
                 placeholder="R$ 0,00"
-                className="flex-1 bg-card/50 border border-foreground/10 text-foreground rounded-xl px-5 py-4 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all placeholder:text-foreground/20"
+                className="app-field min-w-0 flex-1"
               />
               <button
                 type="button"
                 onClick={handleSuggestPrice}
                 disabled={suggestingPrice || !itemName.trim() || !category}
-                className="px-4 py-3 rounded-xl bg-primary/10 border border-primary/30 text-primary text-xs font-bold uppercase tracking-wider hover:bg-primary/20 transition-all disabled:opacity-30 flex items-center gap-1.5 shrink-0"
+                className="app-button-secondary shrink-0 px-3"
               >
                 {suggestingPrice ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Sparkles className="h-4 w-4" />
+                  <ChartLineUp weight="bold" className="h-4 w-4" />
                 )}
                 Sugerir
               </button>
@@ -700,11 +729,14 @@ const EditarItem = () => {
       <MediaViewerDialog media={mediaViewer} onOpenChange={(open) => !open && setMediaViewer(null)} />
 
       {/* Submit */}
-      <div className="item-form-submit keyboard-dismiss-on-input relative z-50 w-full p-6 pb-10 bg-gradient-to-t from-background via-background to-transparent shrink-0">
+      <div className="item-form-submit keyboard-dismiss-on-input relative z-50 w-full px-5 pt-3 pb-[calc(0.5rem+var(--safe-area-bottom))] bg-background border-t border-foreground/10 shrink-0">
+        <p className="mb-2 text-center text-xs text-muted-foreground">
+          Não anuncie itens proibidos. Airsoft exige ponta laranja visível. <a href="/termos" className="underline">Ver regras</a>
+        </p>
         <button
           onClick={handleSubmit}
           disabled={isSubmitting}
-          className="w-full h-14 rounded-full bg-primary text-primary-foreground font-bold text-lg uppercase tracking-wider hover:opacity-90 transition-all active:scale-[0.98] neon-glow flex items-center justify-center gap-2 disabled:opacity-50"
+          className="app-button-primary w-full"
         >
           {validating ? (
             <><Loader2 className="h-5 w-5 animate-spin" /><span>Verificando valor...</span></>
@@ -720,3 +752,4 @@ const EditarItem = () => {
 };
 
 export default EditarItem;
+import { previewItemMedia } from "@/services/itemMediaService";

@@ -1,90 +1,62 @@
-import { describe, it, expect } from "vitest";
-import { getProposalErrorMessage } from "@/services/matchService";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { acceptProposal, cancelProposal, confirmTrade, createProposal, getProposalErrorMessage, rejectProposal } from "@/services/matchService";
 
-// Test proposal validation logic
-describe("Proposal validation", () => {
-  it("should explain when the remote proposal schema is missing cash support", () => {
-    const message = getProposalErrorMessage({
-      code: "PGRST202",
-      message: "Could not find the function public.create_proposal(p_cash_amount_cents, p_my_item_ids, p_their_item_id) in the schema cache",
+const { rpc, track } = vi.hoisted(() => ({ rpc: vi.fn(), track: vi.fn() }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
+vi.mock("@/services/productAnalyticsService", () => ({ trackProductEventSafely: track }));
+
+beforeEach(() => { vi.resetAllMocks(); });
+
+describe("proposal persistence", () => {
+  it("explains missing server support for cash proposals", () => {
+    expect(getProposalErrorMessage({ code: "PGRST202", message: "create_proposal(p_cash_amount_cents) missing" }))
+      .toContain("banco do Hypou precisa ser atualizado");
+  });
+
+  it.each([null, "", undefined, false, {}])("rejects an unconfirmed proposal response: %j", async data => {
+    rpc.mockResolvedValue({ data, error: null });
+    await expect(createProposal("a", ["item-a"], "item-b", "b")).rejects.toThrow("Não foi possível enviar a proposta");
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("returns the persisted identifier and records success only after the RPC succeeds", async () => {
+    rpc.mockResolvedValue({ data: "match-1", error: null });
+    await expect(createProposal("a", [], "item-b", "b", 15000)).resolves.toEqual({ id: "match-1" });
+    expect(rpc).toHaveBeenCalledWith("create_proposal", {
+      p_my_item_ids: [], p_their_item_id: "item-b", p_cash_amount_cents: 15000,
     });
-
-    expect(message).toContain("banco do Hypou precisa ser atualizado");
+    expect(track).toHaveBeenCalledWith("trade_started", "a", { item_count: 0, has_cash: true, offer_kind: "cash" });
   });
 
-  it("should reject if current user is not user_b", () => {
-    const match = { user_b_id: "user-b", status: "proposal" };
-    const currentUserId = "user-a";
-    const canAccept = match.user_b_id === currentUserId && match.status === "proposal";
-    expect(canAccept).toBe(false);
+  it("propagates a database rejection without recording success", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "Item alvo indisponível" } });
+    await expect(createProposal("a", "item-a", "item-b", "b")).rejects.toThrow("Item alvo indisponível");
+    expect(track).not.toHaveBeenCalled();
   });
 
-  it("should allow user_b to accept proposal", () => {
-    const match = { user_b_id: "user-b", status: "proposal" };
-    const currentUserId = "user-b";
-    const canAccept = match.user_b_id === currentUserId && match.status === "proposal";
-    expect(canAccept).toBe(true);
-  });
-
-  it("should reject if status is not proposal", () => {
-    const match = { user_b_id: "user-b", status: "accepted" };
-    const currentUserId = "user-b";
-    const canAccept = match.user_b_id === currentUserId && match.status === "proposal";
-    expect(canAccept).toBe(false);
+  it.each([-1, 0.5, NaN, 2147483648])("rejects invalid cash before contacting the server: %s", async cash => {
+    await expect(createProposal("a", ["item-a"], "item-b", "b", cash)).rejects.toThrow("Valor em dinheiro inválido");
+    expect(rpc).not.toHaveBeenCalled();
   });
 });
 
-// Test trade confirmation logic
-describe("Trade confirmation", () => {
-  const checkCompletion = (confirmedA: boolean, confirmedB: boolean, status: string) => {
-    if (confirmedA && confirmedB && status === "accepted") return "completed";
-    return status;
-  };
-
-  it("should complete when both parties confirm", () => {
-    expect(checkCompletion(true, true, "accepted")).toBe("completed");
+describe.each([
+  ["accept_match", acceptProposal], ["reject_match", rejectProposal],
+  ["cancel_match", cancelProposal], ["confirm_trade_delivery", confirmTrade],
+] as const)("trade action %s", (name, action) => {
+  it("propagates server errors", async () => {
+    rpc.mockResolvedValue({ data: null, error: new Error("not authorized") });
+    await expect(action("match-1")).rejects.toThrow("not authorized");
+    expect(track).not.toHaveBeenCalled();
   });
-
-  it("should not complete when only one party confirms", () => {
-    expect(checkCompletion(true, false, "accepted")).toBe("accepted");
-    expect(checkCompletion(false, true, "accepted")).toBe("accepted");
+  it("rejects a false success response", async () => {
+    rpc.mockResolvedValue({ data: false, error: null });
+    await expect(action("match-1")).rejects.toThrow();
+    expect(track).not.toHaveBeenCalled();
   });
-
-  it("should not complete if status is not accepted", () => {
-    expect(checkCompletion(true, true, "proposal")).toBe("proposal");
-  });
-});
-
-// Test badge logic
-describe("Match badge logic", () => {
-  type Badge = { label: string; color: string } | null;
-
-  const getBadge = (status: string, mySide: "a" | "b", createdAt: string): Badge => {
-    if (status === "completed") return { label: "Concluída", color: "completed" };
-    if (status === "accepted") return { label: "Aceita", color: "accepted" };
-    if (status === "proposal" && mySide === "a") return { label: "Enviada", color: "sent" };
-    const age = Date.now() - new Date(createdAt).getTime();
-    if (age < 24 * 60 * 60 * 1000) return { label: "Nova Proposta", color: "new" };
-    return { label: "Pendente", color: "pending" };
-  };
-
-  it("should show Concluída for completed", () => {
-    expect(getBadge("completed", "a", "2024-01-01")?.label).toBe("Concluída");
-  });
-
-  it("should show Aceita for accepted", () => {
-    expect(getBadge("accepted", "a", "2024-01-01")?.label).toBe("Aceita");
-  });
-
-  it("should show Enviada for sent proposals", () => {
-    expect(getBadge("proposal", "a", "2024-01-01")?.label).toBe("Enviada");
-  });
-
-  it("should show Nova Proposta for recent proposals to user_b", () => {
-    expect(getBadge("proposal", "b", new Date().toISOString())?.label).toBe("Nova Proposta");
-  });
-
-  it("should show Pendente for old proposals to user_b", () => {
-    expect(getBadge("proposal", "b", "2020-01-01")?.label).toBe("Pendente");
+  it("waits for an acknowledged state change", async () => {
+    rpc.mockResolvedValue({ data: true, error: null });
+    await expect(action("match-1")).resolves.toBeUndefined();
+    expect(rpc).toHaveBeenCalledWith(name, { p_match_id: "match-1" });
   });
 });

@@ -23,27 +23,30 @@ const AdminLogin = () => {
     setError("");
     setIsSubmitting(true);
 
-    const { error: signInError } = await signIn(email, password);
-    if (signInError) {
-      setError(getErrorMessage(signInError, "Não foi possível entrar no painel."));
+    try {
+      const { error: signInError } = await signIn(email, password);
+      if (signInError) throw signInError;
+
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      const { data: role, error: roleError } = user
+        ? await supabase.from("user_roles").select("role").eq("user_id", user.id).eq("role", "admin").maybeSingle()
+        : { data: null, error: null };
+      if (roleError) throw roleError;
+
+      if (!role) {
+        await signOut();
+        setError("Este login é reservado a administradores do Hypou.");
+        return;
+      }
+
+      const redirect = new URLSearchParams(location.search).get("redirect");
+      navigate(redirect && isAdminPath(redirect) ? redirect : "/admin", { replace: true });
+    } catch (error) {
+      setError(getErrorMessage(error, "Não foi possível entrar no painel. Tente novamente."));
+    } finally {
       setIsSubmitting(false);
-      return;
     }
-
-    const { data: { user } } = await supabase.auth.getUser();
-    const { data: role, error: roleError } = user
-      ? await supabase.from("user_roles").select("role").eq("user_id", user.id).eq("role", "admin").maybeSingle()
-      : { data: null, error: null };
-
-    if (roleError || !role) {
-      await signOut();
-      setError("Este login é reservado a administradores do Hypou.");
-      setIsSubmitting(false);
-      return;
-    }
-
-    const redirect = new URLSearchParams(location.search).get("redirect");
-    navigate(redirect && isAdminPath(redirect) ? redirect : "/admin", { replace: true });
   };
 
   return (

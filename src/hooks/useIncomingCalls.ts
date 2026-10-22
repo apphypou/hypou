@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -23,10 +23,23 @@ export function useIncomingCalls() {
   const { user } = useAuth();
   const userId = user?.id;
   const [incoming, setIncoming] = useState<IncomingCall | null>(null);
+  const revision = useRef(0);
+
+  const clear = () => {
+    revision.current += 1;
+    setIncoming(null);
+  };
 
   useEffect(() => {
+    revision.current += 1;
+    setIncoming(null);
     if (!userId) return;
     let cancelled = false;
+    let refreshing = false;
+    let refreshQueued = false;
+    let healthy = false;
+    let retryDelay = 3_000;
+    let retryTimer: number | undefined;
 
     const fetchProfile = async (userId: string) => {
       const { data } = await supabase
@@ -38,39 +51,68 @@ export function useIncomingCalls() {
     };
 
     const setWithProfile = async (row: any) => {
-      const caller = await fetchProfile(row.caller_id);
-      if (cancelled) return;
+      const requestRevision = revision.current;
+      const caller = await fetchProfile(row.caller_id).catch(() => null);
+      if (cancelled || requestRevision !== revision.current) return;
       setIncoming({ ...row, caller });
     };
 
     const loadLatestRinging = async () => {
-      const { data, error } = await supabase
-        .from("call_sessions")
-        .select("*")
-        .eq("callee_id", userId)
-        .eq("status", "ringing")
-        .order("started_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (cancelled) return;
-      if (error) {
-        console.warn("[call] incoming-call-refresh-failed", {
-          code: error.code,
-          message: error.message,
-        });
-        return;
-      }
-      if (data) {
-        await setWithProfile(data);
-      } else {
-        setIncoming((cur) => (cur?.status === "ringing" ? null : cur));
+      if (cancelled || document.visibilityState === "hidden") return;
+      if (refreshing) { refreshQueued = true; return; }
+      refreshing = true;
+      try {
+        const requestRevision = revision.current;
+        const { data, error } = await supabase
+          .from("call_sessions")
+          .select("*")
+          .eq("callee_id", userId)
+          .eq("status", "ringing")
+          .order("started_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (cancelled || requestRevision !== revision.current) return;
+        if (error) {
+          console.warn("[call] incoming-call-refresh-failed", {
+            code: error.code,
+            message: error.message,
+          });
+          return;
+        }
+        if (data) {
+          await setWithProfile(data);
+        } else {
+          setIncoming((cur) => (cur?.status === "ringing" ? null : cur));
+        }
+      } catch {
+        console.warn("[call] incoming-call-refresh-failed");
+      } finally {
+        refreshing = false;
+        if (refreshQueued) { refreshQueued = false; void loadLatestRinging(); }
       }
     };
 
-    // Realtime is the fast path; polling covers iOS foreground sessions where
-    // the websocket event can be missed while both users stay on chat screens.
+    // Reconcile on subscribe/resume/push. Poll only while the socket is degraded.
+    const scheduleRetry = () => {
+      window.clearTimeout(retryTimer);
+      if (cancelled || healthy || document.visibilityState === "hidden") return;
+      retryTimer = window.setTimeout(async () => {
+        await loadLatestRinging();
+        retryDelay = Math.min(retryDelay * 2, 30_000);
+        scheduleRetry();
+      }, retryDelay);
+    };
+    const onResume = () => {
+      if (document.visibilityState === "hidden") { window.clearTimeout(retryTimer); return; }
+      retryDelay = 3_000;
+      void loadLatestRinging();
+      scheduleRetry();
+    };
     void loadLatestRinging();
-    const pollTimer = window.setInterval(loadLatestRinging, 3000);
+    scheduleRetry();
+    document.addEventListener("visibilitychange", onResume);
+    window.addEventListener("online", onResume);
+    window.addEventListener("hypou:app-resumed", onResume);
     const onIncomingCallPush = () => {
       void loadLatestRinging();
     };
@@ -83,7 +125,7 @@ export function useIncomingCalls() {
         { event: "INSERT", schema: "public", table: "call_sessions", filter: `callee_id=eq.${userId}` },
         (payload) => {
           const row: any = payload.new;
-          if (row.status === "ringing") setWithProfile(row);
+          if (row.status === "ringing") { revision.current += 1; void setWithProfile(row); }
         },
       )
       .on(
@@ -92,6 +134,7 @@ export function useIncomingCalls() {
         (payload) => {
           const row: any = payload.new;
           // If the active incoming call moved to non-ringing, clear it
+          if (row.status !== "ringing") revision.current += 1;
           setIncoming((cur) => {
             if (cur && cur.id === row.id && row.status !== "ringing") return null;
             return cur;
@@ -99,6 +142,14 @@ export function useIncomingCalls() {
         },
       )
       .subscribe((status, error) => {
+        healthy = status === "SUBSCRIBED";
+        window.clearTimeout(retryTimer);
+        if (healthy) {
+          retryDelay = 3_000;
+          void loadLatestRinging();
+        } else {
+          scheduleRetry();
+        }
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           console.warn("[call] incoming-call-realtime-unavailable", {
             status,
@@ -109,11 +160,15 @@ export function useIncomingCalls() {
 
     return () => {
       cancelled = true;
-      window.clearInterval(pollTimer);
+      revision.current += 1;
+      window.clearTimeout(retryTimer);
+      document.removeEventListener("visibilitychange", onResume);
+      window.removeEventListener("online", onResume);
+      window.removeEventListener("hypou:app-resumed", onResume);
       window.removeEventListener("hypou:incoming-call-push", onIncomingCallPush);
       supabase.removeChannel(channel);
     };
   }, [userId]);
 
-  return { incoming, clear: () => setIncoming(null) };
+  return { incoming, clear };
 }

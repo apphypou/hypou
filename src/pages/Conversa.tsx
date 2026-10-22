@@ -13,7 +13,7 @@ import { startCall } from "@/services/callService";
 import { cancelProposal, confirmTrade, getMatch } from "@/services/matchService";
 import { describeCallError, getCallRuntimeDiagnostics, preflightCallMedia } from "@/lib/callDiagnostics";
 import { getErrorMessage } from "@/lib/utils";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle as CheckCircle2, CircleNotch as Loader2 } from "@phosphor-icons/react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,8 +52,9 @@ const useConversationDetails = (conversationId: string | null) => {
       if (!match) throw new Error("Troca da conversa não encontrada");
 
       const isUserA = match.my_item_side === "a";
-      const myItem = isUserA ? match.item_a : match.item_b;
-      const otherItem = isUserA ? match.item_b : match.item_a;
+      const cashOnly = !match.item_a;
+      const myItem = cashOnly ? null : isUserA ? match.item_a : match.item_b;
+      const otherItem = cashOnly ? match.item_b : isUserA ? match.item_b : match.item_a;
 
       return {
         match_id: match.id,
@@ -70,6 +71,7 @@ const useConversationDetails = (conversationId: string | null) => {
         other_confirmed: isUserA ? !!match.confirmed_by_b : !!match.confirmed_by_a,
         cash_amount_cents: match.cash_amount_cents || 0,
         cash_payer_user_id: match.cash_payer_user_id || null,
+        cash_only: cashOnly,
       };
     },
     enabled: !!conversationId && !!user,
@@ -101,7 +103,7 @@ const Conversa = () => {
     isFetchingNextPage,
   } = useMessages(conversationId || null);
   const { data: details, isLoading: detailsLoading } = useConversationDetails(conversationId || null);
-  const { mutate: send, isPending: sending } = useSendMessage(conversationId || null);
+  const { mutateAsync: send, isPending: sending } = useSendMessage(conversationId || null);
   const { mutateAsync: uploadMedia } = useUploadChatMedia(conversationId || null);
   const archiveMutation = useArchiveConversation();
   const { mutate: markHypeOpened } = useMarkConversationHypeOpened();
@@ -119,6 +121,7 @@ const Conversa = () => {
   const [text, setText] = useState("");
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const sendInFlightRef = useRef(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isRecordingLocked, setIsRecordingLocked] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -156,15 +159,15 @@ const Conversa = () => {
       await queryClient.invalidateQueries({ queryKey: ["matches", user.id] });
       const bothDone = details.other_confirmed;
       toast({
-        title: bothDone ? "Troca concluída! ✅" : "Entrega confirmada! ✅",
+        title: bothDone ? "Negociação concluída! ✅" : "Conclusão confirmada! ✅",
         description: bothDone
-          ? "Os dois confirmaram. Avalie seu trocador!"
+          ? "Os dois confirmaram. Avalie sua experiência!"
           : "Aguardando o outro lado confirmar para concluir.",
       });
       setConfirmTradeOpen(false);
       if (bothDone) setRateOpen(true);
     } catch (error: unknown) {
-      toast({ title: "Erro ao confirmar troca", description: getErrorMessage(error), variant: "destructive" });
+      toast({ title: "Erro ao confirmar negociação", description: getErrorMessage(error), variant: "destructive" });
     } finally {
       setConfirmingTrade(false);
     }
@@ -186,8 +189,24 @@ const Conversa = () => {
     }
   }, [user, details, conversationId, queryClient]);
 
+  const { data: chatTermsAccepted, isError: termsError, refetch: refetchTerms } = useQuery({
+    queryKey: ["chat-terms", user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("chat_terms_accepted_at")
+        .eq("user_id", user!.id)
+        .single();
+      if (error) throw error;
+      return !!data?.chat_terms_accepted_at;
+    },
+    enabled: !!user,
+  });
+
+  const showSafetyDialog = chatTermsAccepted === false;
+
   const handleStartCall = useCallback(async (kind: "video" | "audio") => {
-    if (!conversationId || callingKind) return;
+    if (!conversationId || callingKind || chatTermsAccepted !== true) return;
     setCallingKind(kind);
     try {
       console.info("[call] start-request", {
@@ -227,22 +246,7 @@ const Conversa = () => {
     } finally {
       setCallingKind(null);
     }
-  }, [conversationId, callingKind, navigate]);
-
-  const { data: chatTermsAccepted } = useQuery({
-    queryKey: ["chat-terms", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("profiles")
-        .select("chat_terms_accepted_at")
-        .eq("user_id", user!.id)
-        .single();
-      return !!data?.chat_terms_accepted_at;
-    },
-    enabled: !!user,
-  });
-
-  const showSafetyDialog = chatTermsAccepted === false;
+  }, [conversationId, callingKind, navigate, chatTermsAccepted]);
 
   const latestMessageId = messages[messages.length - 1]?.id;
 
@@ -261,23 +265,35 @@ const Conversa = () => {
     });
   }, [fetchNextPage]);
 
-  const handleSend = () => {
-    const trimmed = text.trim();
-    if (!trimmed || sending) return;
-    send({ content: trimmed });
-    setText("");
+  const handleSend = async () => {
+    const draft = text;
+    const trimmed = draft.trim();
+    if (!trimmed || sendInFlightRef.current) return;
+    sendInFlightRef.current = true;
+    setShowAttachMenu(false);
+    try {
+      await send({ content: trimmed });
+      setText((current) => current === draft ? "" : current);
+    } catch {
+      toast({ title: "Não foi possível enviar a mensagem", description: "Seu texto foi mantido. Tente novamente.", variant: "destructive" });
+    } finally {
+      sendInFlightRef.current = false;
+    }
   };
 
   const handleFileSelect = useCallback(async (file: File, type: MessageType) => {
+    if (sendInFlightRef.current) return;
+    sendInFlightRef.current = true;
     setShowAttachMenu(false);
     setUploading(true);
     try {
       const mediaUrl = await uploadMedia({ file, type });
       const label = type === "image" ? "📷 Imagem" : type === "video" ? "🎬 Vídeo" : "🎤 Áudio";
-      send({ content: label, messageType: type, mediaUrl });
+      await send({ content: label, messageType: type, mediaUrl });
     } catch {
       toast({ title: "Erro", description: "Falha ao enviar mídia.", variant: "destructive" });
     } finally {
+      sendInFlightRef.current = false;
       setUploading(false);
     }
   }, [uploadMedia, send]);
@@ -397,8 +413,8 @@ const Conversa = () => {
       setReportOpen(false);
       setReportReason("");
       setReportDesc("");
-    } catch {
-      toast({ title: "Erro ao enviar denúncia", variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Erro ao enviar denúncia", description: getErrorMessage(error, "Não foi possível confirmar o envio. Tente novamente."), variant: "destructive" });
     } finally {
       setReporting(false);
     }
@@ -479,7 +495,7 @@ const Conversa = () => {
         onOpenRate={details?.match_status === "completed" ? () => setRateOpen(true) : undefined}
         onArchiveConversation={handleArchiveConversation}
         archiving={archiveMutation.isPending}
-        locked={chatLocked}
+        locked={chatLocked || chatTermsAccepted !== true}
       />
 
       {details && user && (
@@ -499,7 +515,10 @@ const Conversa = () => {
           otherItem={details.other_item}
           matchStatus={details.match_status}
           cashAmountCents={details.cash_amount_cents}
-          cashPayerLabel={details.cash_payer_user_id === user?.id ? "Você completa" : "A outra pessoa completa"}
+          cashPayerLabel={details.cash_only
+            ? details.cash_payer_user_id === user?.id ? "Você oferece" : "A outra pessoa oferece"
+            : details.cash_payer_user_id === user?.id ? "Você completa" : "A outra pessoa completa"}
+          cashOnly={details.cash_only}
         />
       )}
 
@@ -516,7 +535,7 @@ const Conversa = () => {
               className="w-full flex items-center justify-center gap-2 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-bold active:scale-[0.98] transition neon-glow"
             >
               <CheckCircle2 className="h-4 w-4" />
-              {details.other_confirmed ? "Concluir troca" : "Já troquei, confirmar entrega"}
+              {details.cash_only ? (details.other_confirmed ? "Concluir negociação" : "Confirmar negociação concluída") : (details.other_confirmed ? "Concluir troca" : "Já troquei, confirmar entrega")}
             </button>
           )}
           <button
@@ -532,15 +551,17 @@ const Conversa = () => {
       <AlertDialog open={confirmTradeOpen} onOpenChange={setConfirmTradeOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirmar entrega da troca?</AlertDialogTitle>
+            <AlertDialogTitle>{details?.cash_only ? "Confirmar conclusão da negociação?" : "Confirmar entrega da troca?"}</AlertDialogTitle>
             <AlertDialogDescription>
-              Confirme apenas se vocês já trocaram os itens pessoalmente. Quando os dois confirmarem, a troca será concluída, mas a conversa continuará disponível.
+              {details?.cash_only
+                ? "Confirme apenas quando a entrega e o pagamento tiverem sido combinados e realizados fora do Hypou. O app não processa pagamentos. A conversa continuará disponível."
+                : "Confirme apenas se vocês já trocaram os itens pessoalmente. Quando os dois confirmarem, a troca será concluída, mas a conversa continuará disponível."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={confirmingTrade}>Ainda não</AlertDialogCancel>
             <AlertDialogAction onClick={handleConfirmTrade} disabled={confirmingTrade}>
-              {confirmingTrade ? <Loader2 className="h-4 w-4 animate-spin" /> : "Sim, já troquei"}
+              {confirmingTrade ? <Loader2 className="h-4 w-4 animate-spin" /> : details?.cash_only ? "Sim, concluímos" : "Sim, já troquei"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -587,7 +608,20 @@ const Conversa = () => {
         </div>
       )}
 
-      {!chatLocked && chatTermsAccepted !== false && (
+      {!chatLocked && chatTermsAccepted === undefined && (
+        <div className="shrink-0 border-t border-foreground/5 px-4 py-4 text-center text-sm text-muted-foreground">
+          {termsError ? (
+            <div role="alert">
+              <p>Não foi possível verificar os termos do chat.</p>
+              <button onClick={() => void refetchTerms()} className="mt-2 min-h-11 px-4 font-semibold text-primary">
+                Tentar novamente
+              </button>
+            </div>
+          ) : <p role="status">Verificando acesso ao chat...</p>}
+        </div>
+      )}
+
+      {!chatLocked && chatTermsAccepted === true && (
         <MessageInput
           text={text}
           setText={setText}

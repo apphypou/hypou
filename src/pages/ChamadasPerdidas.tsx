@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Phone, Video, PhoneMissed, PhoneOff } from "lucide-react";
+import { ArrowLeft, Phone, VideoCamera as Video, PhoneX as PhoneMissed, PhoneDisconnect as PhoneOff } from "@phosphor-icons/react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useQuery } from "@tanstack/react-query";

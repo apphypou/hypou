@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 import { useRealtimeInvalidate } from "./useRealtimeInvalidate";
 import { isTradedProfileItem, sortProfileItemsByTradeStatus } from "@/lib/profileItems";
+import { resolveItemsMedia } from "@/services/itemMediaService";
 
 export const useProfile = () => {
   const { user } = useAuth();
@@ -50,7 +51,7 @@ export const useProfile = () => {
   const itemsQuery = useQuery({
     queryKey: ["my-items", user?.id],
     queryFn: async () => {
-      const [{ data, error }, { data: completedMatches }] = await Promise.all([
+      const [{ data, error }, { data: completedMatches, error: completedError }] = await Promise.all([
         supabase
           .from("items")
           .select("*, item_images(*)")
@@ -64,8 +65,9 @@ export const useProfile = () => {
           .eq("status", "completed"),
       ]);
       if (error) throw error;
+      if (completedError) throw completedError;
 
-      const items = data || [];
+      const items = await resolveItemsMedia(data || []);
       if (items.length === 0) return items;
 
       const itemIds = new Set(items.map((item) => item.id));
@@ -78,10 +80,11 @@ export const useProfile = () => {
       }
 
       if (completedMatchIds.length > 0) {
-        const { data: matchItems } = await (supabase as any)
+        const { data: matchItems, error: matchItemsError } = await (supabase as any)
           .from("match_items")
           .select("item_id,match_id")
           .in("match_id", completedMatchIds);
+        if (matchItemsError) throw matchItemsError;
 
         for (const row of (matchItems || []) as Array<{ item_id: string }>) {
           if (itemIds.has(row.item_id)) completedMatchItemIds.add(row.item_id);
@@ -116,6 +119,9 @@ export const useProfile = () => {
           .select("score")
           .eq("rated_id", user!.id),
       ]);
+      for (const result of [proposalsResult, tradesResult, ratingsResult]) {
+        if (result.error) throw result.error;
+      }
       const totalProposals = proposalsResult.count;
       const totalTrades = tradesResult.count;
       const ratings = ratingsResult.data;
@@ -142,6 +148,8 @@ export const useProfile = () => {
     isLoading: profileQuery.isLoading,
     isItemsLoading: itemsQuery.isLoading,
     isStatsLoading: statsQuery.isLoading,
+    isStatsError: statsQuery.isError,
+    refetchStats: statsQuery.refetch,
     refetchProfile: profileQuery.refetch,
     refetchItems: itemsQuery.refetch,
   };

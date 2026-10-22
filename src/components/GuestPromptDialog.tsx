@@ -6,7 +6,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { LogIn, UserPlus } from "lucide-react";
+import { SignIn as LogIn, UserPlus } from "@phosphor-icons/react";
 import { useAuth } from "@/hooks/useAuth";
 import { useEffect } from "react";
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Star, Loader2 } from "lucide-react";
+import { Star, CircleNotch as Loader2 } from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "framer-motion";
 import { submitRating } from "@/hooks/useRatings";
 import { useToast } from "@/hooks/use-toast";
@@ -102,9 +102,10 @@ const RatingDialog = ({ open, onClose, matchId, raterId, ratedId, ratedName }: R
                   className="transition-transform active:scale-90"
                 >
                   <Star
+                    weight={s <= (hovered || score) ? "fill" : "regular"}
                     className={`h-10 w-10 transition-colors ${
                       s <= (hovered || score)
-                        ? "text-primary fill-primary"
+                        ? "text-primary"
                         : "text-foreground/15"
                     }`}
                   />

@@ -41,12 +41,10 @@ export const uploadAvatar = async (userId: string, file: File): Promise<string> 
 };
 
 export const saveUserCategories = async (userId: string, categories: string[]) => {
-  await supabase.from("user_categories").delete().eq("user_id", userId);
-  
-  if (categories.length === 0) return;
-  
-  const rows = categories.map((category) => ({ user_id: userId, category }));
-  const { error } = await supabase.from("user_categories").insert(rows);
+  const { error } = await supabase.rpc("replace_user_categories", {
+    p_user_id: userId,
+    p_categories: categories,
+  });
   if (error) throw error;
 };
 

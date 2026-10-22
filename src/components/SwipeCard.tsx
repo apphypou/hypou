@@ -24,18 +24,20 @@ import {
   MapPin,
   Image,
   Package,
-  ChevronDown,
+  CaretDown as ChevronDown,
+  CaretRight as ChevronRight,
   Star,
-  Repeat,
-} from "lucide-react";
+  ArrowsClockwise as Repeat,
+} from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
 import { useUserRating } from "@/hooks/useRatings";
 import { formatValue, translateCondition } from "@/lib/utils";
 import { cdnFull, cdnBlur, cdnThumb } from "@/lib/imageUrl";
-import { preloadImage, preloadVideo } from "@/lib/mediaPreload";
+import { getDecodedImage, preloadImage, preloadVideo } from "@/lib/mediaPreload";
 import { measureImageTone, type MediaTone } from "@/lib/mediaContrast";
 import { getMediaObjectPosition, getMediaScale } from "@/lib/mediaFrame";
 import { haptic } from "@/lib/haptics";
+import { GalleryPhoto } from "./SwipeCard/GalleryPhoto";
 import { CardDetailContent } from "./SwipeCard/CardDetailContent";
 import { SwipeActionButtons } from "./SwipeCard/SwipeActionButtons";
 import { SwipeOverlays } from "./SwipeCard/SwipeOverlays";
@@ -156,6 +158,7 @@ const SwipeCard = memo(
       const slideRequestRef = useRef(0);
       const [galleryStatus, setGalleryStatus] = useState<"idle" | "loading" | "error">("idle");
       const [imageRevision, setImageRevision] = useState(0);
+      const [showLoadingIndicator, setShowLoadingIndicator] = useState(false);
       const mediaRef = useRef<HTMLDivElement>(null);
       const compactInfoRef = useRef<HTMLDivElement>(null);
       const [compactInfoHeight, setCompactInfoHeight] = useState(260);
@@ -221,11 +224,20 @@ const SwipeCard = memo(
             ? videos[0]?.video_url
             : null;
 
+          if (!nextVideo) setActiveImageIndex(normalizedIndex);
+
           const nextMediaReady = nextVideo
             ? preloadVideo(nextVideo)
-            : preloadImage(nextImage ? cdnFull(nextImage) : null, "anonymous");
+            : preloadImage(nextImage ? cdnFull(nextImage) : null, "anonymous", "high");
           void nextMediaReady.then(() => {
             if (request !== slideRequestRef.current) return;
+            const source = nextImage ? cdnFull(nextImage) : null;
+            const decoded = getDecodedImage(source, "anonymous");
+            if (decoded && source && decoded.naturalWidth && decoded.naturalHeight) {
+              const ratio = decoded.naturalWidth / decoded.naturalHeight;
+              setImageRatios(previous => previous[source] === ratio ? previous : { ...previous, [source]: ratio });
+              setMediaTone(measureImageTone(decoded));
+            }
             setActiveImageIndex(normalizedIndex);
             setImageRevision((revision) => revision + 1);
             setGalleryStatus("idle");
@@ -235,6 +247,13 @@ const SwipeCard = memo(
         },
         [images, totalSlides, videos]
       );
+
+      useEffect(() => {
+        setShowLoadingIndicator(false);
+        if (galleryStatus !== "loading") return;
+        const timer = window.setTimeout(() => setShowLoadingIndicator(true), 300);
+        return () => window.clearTimeout(timer);
+      }, [galleryStatus, item?.id]);
 
       const handleImageTap = useCallback(
         (e: React.MouseEvent<HTMLDivElement>) => {
@@ -346,7 +365,7 @@ const SwipeCard = memo(
 
       const handleImageLoad = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
         const image = event.currentTarget;
-        const source = image.getAttribute("src") || image.currentSrc || image.src;
+        const source = image.getAttribute("data-media-source") || image.getAttribute("src") || image.currentSrc || image.src;
         if (!source || !image.naturalWidth || !image.naturalHeight) return;
         const ratio = image.naturalWidth / image.naturalHeight;
         setImageRatios((previous) => (
@@ -387,7 +406,7 @@ const SwipeCard = memo(
           if (media) setMediaSize({
             width: media.clientWidth,
             height: media.clientHeight,
-            centerY: (media.clientHeight + (expanded ? 0 : 44)) / 2,
+            centerY: (media.parentElement?.clientHeight ?? media.clientHeight) / 2 - media.offsetTop,
           });
           if (info) setCompactInfoHeight(info.offsetHeight);
         };
@@ -428,13 +447,15 @@ const SwipeCard = memo(
       useEffect(() => {
         if (standby) return;
 
+        // Prepare every allowed preview before the larger gallery downloads.
+        for (let offset = 1; offset <= Math.min(9, images.length - 1); offset++) {
+          const index = (activeImageIndex + offset) % images.length;
+          preloadImage(images[index]?.image_url ? cdnThumb(images[index].image_url) : null, "anonymous", offset === 1 ? "high" : "low").catch(() => undefined);
+        }
         preloadImage(backgroundImage ? cdnBlur(backgroundImage) : null, "anonymous").catch(() => undefined);
-        // Prepare both directions, without retaining every photo of every item.
-        for (const offset of [-1, 1]) {
+        for (const offset of [1, -1]) {
           const index = (activeImageIndex + offset + totalSlides) % totalSlides;
-          if (index === images.length && hasVideo) {
-            preloadVideo(videos[0]?.video_url).catch(() => undefined);
-          } else {
+          if (index < images.length) {
             preloadImage(images[index]?.image_url ? cdnFull(images[index].image_url) : null, "anonymous").catch(() => undefined);
           }
         }
@@ -518,7 +539,7 @@ const SwipeCard = memo(
       const fittedHeight = imageRatio ? Math.min(mediaSize.height, fittedWidth / imageRatio) : 0;
       const imageMaskSize = fittedWidth && fittedHeight ? `${fittedWidth}px ${fittedHeight}px` : "100% 100%";
       const freeHeight = mediaSize.height - fittedHeight;
-      // Balance the photo between the 44px header controls and product information.
+      // Center shorter photos on the card, while keeping them above the product information.
       const centeredY = fittedHeight && freeHeight > 0
         ? Math.max(0, Math.min(100, (mediaSize.centerY - fittedHeight / 2) / freeHeight * 100))
         : 50;
@@ -535,7 +556,7 @@ const SwipeCard = memo(
         {backgroundImage && (
           <motion.div
             aria-hidden
-            className="swipe-card-backdrop pointer-events-none absolute inset-0 overflow-hidden rounded-[1.75rem] bg-background"
+            className="swipe-card-backdrop pointer-events-none absolute inset-0 overflow-hidden rounded-none bg-background"
             style={{ zIndex: standby ? 1 : 0, opacity: standby ? standbyOpacity : 1, willChange: "opacity" }}
           >
             <div className={`swipe-media-stage ${backgroundAspectClass}`}>
@@ -547,7 +568,7 @@ const SwipeCard = memo(
         <motion.div
           aria-hidden={standby || undefined}
           data-media-tone={mediaTone}
-          className={`swipe-card-shell absolute inset-0 h-full w-full overflow-hidden rounded-[1.75rem] ${
+          className={`swipe-card-shell absolute inset-0 h-full w-full overflow-hidden rounded-none ${
             standby ? "pointer-events-none" : expanded ? "" : "touch-none"
           }`}
           style={{
@@ -559,7 +580,7 @@ const SwipeCard = memo(
             zIndex: standby ? 9 : expanded ? 80 : 60,
             willChange: "transform, opacity",
             transformOrigin: "50% 80%",
-            borderRadius: "1.75rem",
+            borderRadius: 0,
             ...(standby ? { opacity: standbyOpacity } : {}),
           }}
           drag={!(disabled || standby || expanded || isMediaGestureActive || mediaZoom.scale > 1.01)}
@@ -637,6 +658,7 @@ const SwipeCard = memo(
                       bottom: expanded ? 0 : compactInfoHeight + 8,
                     }}
                   >
+                  <GalleryPhoto key={item.id} previewSrc={galleryStatus === "loading" ? cdnThumb(currentImage) : undefined}>
                   <img
                     key={`${activeImageIndex}-${imageRevision}`}
                     alt={item.name}
@@ -664,6 +686,7 @@ const SwipeCard = memo(
                     }}
                     draggable={false}
                   />
+                  </GalleryPhoto>
                   </div>
                 </div>
               ) : (
@@ -673,15 +696,13 @@ const SwipeCard = memo(
               )}
             </div>
 
-            {!standby && !expanded && galleryStatus !== "idle" && (
+            {!standby && !expanded && galleryStatus === "error" && (
               <div className="absolute inset-x-4 z-30 flex justify-center" style={{ top: "calc(var(--safe-area-top) + 5.5rem)" }}>
-                {galleryStatus === "error" ? (
-                  <button type="button" className="min-h-11 rounded-full bg-black/80 px-4 text-xs text-white"
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() => showSlide(activeImageIndexRef.current)}>
-                    Não foi possível carregar. Tentar novamente
-                  </button>
-                ) : <span role="status" className="rounded-full bg-black/80 px-3 py-2 text-xs text-white">Carregando foto…</span>}
+                <button type="button" className="min-h-11 rounded-full bg-black/80 px-4 text-xs text-white"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => showSlide(activeImageIndexRef.current)}>
+                  Não foi possível carregar. Tentar novamente
+                </button>
               </div>
             )}
 
@@ -695,7 +716,7 @@ const SwipeCard = memo(
                   e.stopPropagation();
                   navigate(`/usuario/${ownerProfile.user_id}`);
                 }}
-                className="swipe-owner-button absolute left-4 z-30 flex items-center gap-1.5 max-w-[calc(50%-4.5rem)] pl-1 pr-2.5 py-1 rounded-full bg-scrim/65 border border-on-media/10 hover:border-on-media/30 active:scale-95 transition-all cursor-pointer"
+                className="swipe-owner-button absolute left-4 z-30 flex items-center gap-1.5 max-w-[calc(50%-4.5rem)] pl-1 pr-2.5 py-1 rounded-full bg-scrim/45 backdrop-blur-sm border border-on-media/20 hover:border-on-media/30 active:scale-95 transition-all cursor-pointer"
                 style={{ top: "calc(var(--safe-area-top) + 0.75rem)" }}
               >
                 {ownerProfile.avatar_url ? (
@@ -709,12 +730,12 @@ const SwipeCard = memo(
                     {(ownerProfile.display_name || "?")[0]?.toUpperCase()}
                   </div>
                 )}
-                <span className="text-on-media text-[11px] font-semibold drop-shadow-md truncate min-w-0">
+                <span className="text-on-media text-xs font-semibold truncate min-w-0">
                   {(ownerProfile.display_name || "Usuário").trim().split(/\s+/)[0]}
                 </span>
                 {rating && (
                   <div className="flex items-center gap-0.5 shrink-0">
-                    <Star className="h-2.5 w-2.5 text-yellow-400 fill-yellow-400" />
+                    <Star weight="fill" className="h-2.5 w-2.5 text-yellow-400" />
                     <span className="text-yellow-400 text-[10px] font-bold">
                       {Number(rating.average).toFixed(1)}
                     </span>
@@ -740,6 +761,9 @@ const SwipeCard = memo(
                 style={{ top: "calc(var(--safe-area-top) + 0.3rem)" }}
               >
                 <span aria-hidden className="pointer-events-none absolute inset-x-0 top-[17px] h-2.5 rounded-full bg-black/40" />
+                {!standby && showLoadingIndicator && galleryStatus === "loading" && (
+                  <span role="status" aria-label="Carregando próxima foto" className="gallery-loading-indicator absolute -right-3 h-2 w-2 rounded-full bg-on-media/70" />
+                )}
                 {Array.from({ length: totalSlides }).map((_, i) => (
                   <span
                     key={i}
@@ -782,7 +806,7 @@ const SwipeCard = memo(
                     className="w-full flex justify-center items-center gap-1 pt-4 pb-2 text-white/72 shrink-0"
                   >
                     <ChevronDown className="h-4 w-4" />
-                    <span className="text-[10px] font-bold uppercase tracking-widest">
+                    <span className="text-xs font-semibold">
                       Recolher
                     </span>
                   </button>
@@ -841,7 +865,7 @@ const SwipeCard = memo(
                 className="swipe-compact-info absolute bottom-0 inset-x-0 z-30 pointer-events-none"
                 onPointerDown={(e) => e.stopPropagation()}
               >
-                <div className="relative z-10 px-5 pb-[calc(var(--safe-area-bottom)+4.25rem)] pointer-events-none">
+                <div className="relative z-10 px-5 pb-[calc(var(--safe-area-bottom)+6rem)] pointer-events-none">
                   {matchedOwnItem && (
                     <div className="flex items-center gap-1.5 mb-2">
                       <Repeat className="h-3 w-3 text-primary shrink-0" />
@@ -856,7 +880,7 @@ const SwipeCard = memo(
                           <Package className="h-2 w-2 text-primary" />
                         </div>
                       )}
-                      <span className="text-on-media/70 text-[10px] font-medium truncate">
+                      <span className="text-on-media/80 text-xs font-medium truncate">
                         Compatível com{" "}
                         <span className="text-primary font-semibold">
                           {matchedOwnItem.name}
@@ -882,30 +906,32 @@ const SwipeCard = memo(
                       <h2 className="swipe-compact-title min-w-0 line-clamp-2 break-words text-[24px] font-bold tracking-tight leading-[1.12]">
                         {item.name}
                       </h2>
-                      <span className="swipe-compact-price break-words text-[22px] font-semibold leading-tight tracking-tight">
-                        {formatValue(item.market_value)}
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-3">
+                        <span className="swipe-compact-price break-words min-w-0 text-[22px] font-semibold leading-tight tracking-tight">
+                          {formatValue(item.market_value)}
+                        </span>
+                        <span className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs font-medium text-on-media">
+                          Detalhes <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
                       </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 mt-1.5 mb-1.5">
-                      <span className="swipe-compact-chip max-w-full break-words px-2 py-0.5 rounded-full text-[11px] font-medium uppercase">
+                      <span className="swipe-compact-chip max-w-full break-words px-2 py-0.5 rounded-full text-xs font-medium">
                         {item.category}
                       </span>
                       {conditionLabel && (
-                        <span className="swipe-compact-chip px-2 py-0.5 rounded-full text-[11px] font-medium uppercase flex items-center gap-1">
+                        <span className="swipe-compact-chip px-2 py-0.5 rounded-full text-xs font-medium flex items-center gap-1">
                           <Package className="h-2.5 w-2.5" /> {conditionLabel}
                         </span>
                       )}
                       {compactLocation && (
-                        <span className="swipe-compact-chip max-w-full px-2 py-0.5 rounded-full text-[11px] font-medium uppercase flex items-center gap-1 min-w-0">
+                        <span className="swipe-compact-chip max-w-full px-2 py-0.5 rounded-full text-xs font-medium flex items-center gap-1 min-w-0">
                           <MapPin className="h-2.5 w-2.5 shrink-0" />{" "}
                           <span className="truncate">{compactLocation}</span>
                         </span>
                       )}
                     </div>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-black/65 px-2 py-1 text-[11px] font-medium text-white">
-                      Ver detalhes <ChevronDown className="h-3 w-3" aria-hidden="true" />
-                    </span>
                   </button>
 
                   <div className="mt-3 h-14" aria-hidden />
@@ -915,7 +941,7 @@ const SwipeCard = memo(
           </div>
         </motion.div>
         {!standby && !expanded && (
-          <div className="swipe-fixed-actions absolute inset-x-0 bottom-[calc(var(--safe-area-bottom)+4.25rem)] z-[70] pointer-events-none" onPointerDown={(event) => event.stopPropagation()}>
+          <div className="swipe-fixed-actions absolute inset-x-0 bottom-[calc(var(--safe-area-bottom)+5.25rem)] z-[70] pointer-events-none" onPointerDown={(event) => event.stopPropagation()}>
             <SwipeActionButtons
               x={x}
               disabled={disabled || mediaZoom.scale > 1.01}

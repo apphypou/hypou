@@ -1,4 +1,4 @@
-import { Image as ImageIcon, Video, Mic, Loader2, Send, Trash2, Plus, X } from "lucide-react";
+import { Image as ImageIcon, VideoCamera as Video, Microphone as Mic, CircleNotch as Loader2, PaperPlaneTilt as Send, Trash as Trash2, Plus, X } from "@phosphor-icons/react";
 import { useRef, useState, useEffect } from "react";
 import type { MessageType } from "@/services/messageService";
 import { getRecordingGestureIntent } from "@/lib/recordingGesture";
@@ -151,7 +151,7 @@ export const MessageInput = ({
       />
 
       <div
-        className="shrink-0 px-4 pt-3 border-t border-foreground/5 bg-background/80 backdrop-blur-xl"
+        className="shrink-0 px-4 pt-3 border-t border-foreground/5 bg-background"
         style={{
           paddingBottom: "max(1rem, var(--safe-area-bottom))",
         }}
@@ -190,7 +190,7 @@ export const MessageInput = ({
 
         {isRecording ? (
           <div className="flex items-center gap-3">
-            <div className="flex-1 flex items-center gap-3 bg-card/60 backdrop-blur-xl border border-destructive/30 rounded-full pl-5 pr-3 h-11 overflow-hidden">
+            <div className="flex-1 flex items-center gap-3 bg-card border border-destructive/30 rounded-full pl-5 pr-3 h-11 overflow-hidden">
               <div className="h-2.5 w-2.5 rounded-full bg-destructive animate-pulse" />
               <span className="text-sm font-mono text-foreground/80 tabular-nums">{formatDuration(duration)}</span>
               {isRecordingLocked ? (
@@ -211,7 +211,7 @@ export const MessageInput = ({
                 <button
                   type="button"
                   onClick={() => onStopRecording(true)}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-destructive/90 text-destructive-foreground shadow-lg active:scale-95"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-destructive/90 text-destructive-foreground  active:scale-95"
                   aria-label="Cancelar gravação"
                 >
                   <Trash2 className="h-5 w-5" />
@@ -219,7 +219,7 @@ export const MessageInput = ({
                 <button
                   type="button"
                   onClick={() => onStopRecording(false)}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg active:scale-95"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground  active:scale-95"
                   aria-label="Enviar áudio"
                 >
                   <Send className="h-5 w-5" />
@@ -232,7 +232,7 @@ export const MessageInput = ({
                 onPointerUp={handleHoldEnd}
                 onPointerCancel={handleHoldEnd}
                 style={{ transform: `translateX(${slideOffset}px) scale(${willCancel ? 0.9 : 1.15})` }}
-                className={`h-11 w-11 shrink-0 rounded-full text-primary-foreground flex items-center justify-center shadow-lg transition-transform select-none touch-none ${willCancel ? "bg-destructive" : "bg-primary"}`}
+                className={`h-11 w-11 shrink-0 rounded-full text-primary-foreground flex items-center justify-center  transition-transform select-none touch-none ${willCancel ? "bg-destructive" : "bg-primary"}`}
                 aria-label="Solte para enviar, arraste para cima para travar ou para esquerda para cancelar"
               >
                 {willCancel ? <Trash2 className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
@@ -241,7 +241,7 @@ export const MessageInput = ({
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            <div className="flex-1 relative flex items-center bg-card/60 backdrop-blur-xl border border-foreground/10 rounded-full pl-5 pr-2 py-1.5 shadow-sm">
+            <div className="flex-1 relative flex items-center bg-card border border-foreground/10 rounded-full pl-5 pr-2 py-1.5 ">
               <textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -249,14 +249,14 @@ export const MessageInput = ({
                 placeholder="Digite sua mensagem..."
                 rows={1}
                 disabled={uploading}
-                className="flex-1 bg-transparent border-0 text-foreground focus:outline-none placeholder:text-foreground/30 resize-none max-h-32 disabled:opacity-50 py-2"
+                className="flex-1 bg-transparent border-0 text-foreground focus:outline-none placeholder:text-foreground/60 resize-none max-h-32 disabled:opacity-50 py-2"
                 style={{ minHeight: "28px", fontSize: "16px" }}
               />
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowAttachMenu(!showAttachMenu)}
-                  disabled={uploading}
+                  disabled={uploading || sending}
                   className="h-11 w-11 rounded-full bg-background/60 border border-foreground/10 text-foreground/70 hover:text-primary flex items-center justify-center transition-all active:scale-90 disabled:opacity-30"
                   aria-label={showAttachMenu ? "Fechar anexos" : "Anexar mídia"}
                 >
@@ -268,7 +268,7 @@ export const MessageInput = ({
               <button
                 onClick={onSend}
                 disabled={sending || uploading}
-                className="h-11 w-11 shrink-0 rounded-full text-primary-foreground flex items-center justify-center transition-all active:scale-90 disabled:opacity-30 disabled:active:scale-100 shadow-lg bg-primary"
+                className="h-11 w-11 shrink-0 rounded-full text-primary-foreground flex items-center justify-center transition-all active:scale-90 disabled:opacity-30 disabled:active:scale-100  bg-primary"
                 aria-label="Enviar"
               >
                 {sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
@@ -279,8 +279,8 @@ export const MessageInput = ({
                 onPointerMove={handleHoldMove}
                 onPointerUp={handleHoldEnd}
                 onPointerCancel={handleHoldEnd}
-                disabled={uploading}
-                className="h-11 w-11 shrink-0 rounded-full text-primary-foreground flex items-center justify-center transition-all active:scale-110 disabled:opacity-30 shadow-lg bg-primary select-none touch-none"
+                disabled={uploading || sending}
+                className="h-11 w-11 shrink-0 rounded-full text-primary-foreground flex items-center justify-center transition-all active:scale-110 disabled:opacity-30  bg-primary select-none touch-none"
                 aria-label="Segure para gravar áudio"
               >
                 <Mic className="h-5 w-5" />

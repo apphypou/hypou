@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Mail, ArrowLeft, Send } from "lucide-react";
+import { Envelope as Mail, ArrowLeft, PaperPlaneTilt as Send } from "@phosphor-icons/react";
 import { HYPOU_LOGO as logoHypou } from "@/config/brand";
 import { supabase } from "@/integrations/supabase/client";
 import NeonButton from "@/components/NeonButton";

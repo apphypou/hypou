@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { preloadImage, preloadVideo } from "@/lib/mediaPreload";
+import { getDecodedImage, preloadImage, preloadVideo } from "@/lib/mediaPreload";
 
 describe("mediaPreload", () => {
   const originalImage = globalThis.Image;
@@ -7,6 +7,28 @@ describe("mediaPreload", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     globalThis.Image = originalImage;
+  });
+
+  it("promotes a pending neighbor without duplicating it and only exposes decoded pixels", async () => {
+    let finishDecode!: () => void;
+    const created: MockImage[] = [];
+    class MockImage {
+      fetchPriority = "auto";
+      src = "";
+      constructor() { created.push(this); }
+      decode = () => new Promise<void>(resolve => { finishDecode = resolve; });
+    }
+    globalThis.Image = MockImage as unknown as typeof Image;
+    const source = "https://cdn.example.com/promoted-neighbor.jpg";
+    const pending = preloadImage(source, "anonymous", "low");
+    expect(getDecodedImage(source, "anonymous")).toBeUndefined();
+    expect(preloadImage(source, "anonymous", "high")).toBe(pending);
+    expect(created).toHaveLength(1);
+    expect(created[0].fetchPriority).toBe("high");
+    finishDecode();
+    await pending;
+    expect(getDecodedImage(source, "anonymous")).toBe(created[0]);
+    expect(getDecodedImage(source)).toBeUndefined();
   });
 
   it("decodes an image before resolving so gallery slide changes can be instant", async () => {

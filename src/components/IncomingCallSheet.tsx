@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Phone, PhoneOff, Video } from "lucide-react";
+import { Phone, PhoneDisconnect as PhoneOff, VideoCamera as Video } from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useIncomingCalls } from "@/hooks/useIncomingCalls";
-import { acceptCall, declineCall, joinCall } from "@/services/callService";
+import { acceptCall, declineCall, endCall, joinCall } from "@/services/callService";
 import { toast } from "@/hooks/use-toast";
 import { describeCallError, getCallRuntimeDiagnostics, preflightCallMedia } from "@/lib/callDiagnostics";
 import { startCallRingtone } from "@/lib/callRingtone";
@@ -29,6 +29,7 @@ export default function IncomingCallSheet() {
   const onAccept = async () => {
     if (!incoming || busy) return;
     setBusy(true);
+    let accepted = false;
     try {
       console.info("[call] incoming-accept-request", {
         callSessionId: incoming.id,
@@ -43,6 +44,7 @@ export default function IncomingCallSheet() {
         media,
       });
       await acceptCall(incoming.id);
+      accepted = true;
       const tk = await joinCall(incoming.id);
       console.info("[call] incoming-token-created", {
         callSessionId: tk.call_session_id,
@@ -64,6 +66,11 @@ export default function IncomingCallSheet() {
         },
       });
     } catch (e: any) {
+      if (accepted) {
+        try { await endCall(incoming.id); } catch (endError) {
+          console.error("[call] incoming-cleanup-failed", describeCallError(endError));
+        }
+      }
       console.error("[call] incoming-accept-failed", {
         callSessionId: incoming.id,
         kind: incoming.kind,

@@ -1,9 +1,12 @@
-import { ArrowLeft, Camera, Plus, Loader2, Check, AlertTriangle, X, Sparkles, Video } from "lucide-react";
+import QuantityField from "@/components/QuantityField";
+import { validQuantity } from "@/lib/inventory";
+import { ArrowLeft, Camera, Plus, CircleNotch as Loader2, Check, Warning as AlertTriangle, X, ChartLineUp, VideoCamera as Video } from "@phosphor-icons/react";
+import { Capacitor } from "@capacitor/core";
 import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { createItem, uploadItemImage, validateItemPrice } from "@/services/itemService";
-import { uploadVideo } from "@/services/videoService";
+import { createItem, deleteItemImagesFromPosition, ItemModerationRejectedError, moderateItem, updateItem, uploadItemImage, validateItemPrice } from "@/services/itemService";
+import { deleteItemVideo, uploadVideo } from "@/services/videoService";
 import {
   choosePhotosFromGallery,
   chooseVideoFromGallery,
@@ -59,6 +62,7 @@ const formatCentsDisplay = (cents: number): string => {
 };
 
 const NovoItem = () => {
+  const isAndroid = Capacitor.getPlatform() === "android";
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -70,12 +74,15 @@ const NovoItem = () => {
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [videoMenuOpen, setVideoMenuOpen] = useState(false);
 
+  const aiConsent = true;
   const [itemName, setItemName] = useState("");
   const [itemValue, setItemValue] = useState("");
+  const [stockQuantity, setStockQuantity] = useState(1);
   const [itemDesc, setItemDesc] = useState("");
   const [category, setCategory] = useState("");
   const [condition, setCondition] = useState("used");
   const [location, setLocation] = useState("");
+  const [locationCoords, setLocationCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [valorization, setValorization] = useState(15);
   const [devalorization, setDevalorization] = useState(10);
   const [itemPhotos, setItemPhotos] = useState<File[]>([]);
@@ -95,6 +102,7 @@ const NovoItem = () => {
 
   const [priceAlert, setPriceAlert] = useState<{
     open: boolean;
+    unavailable?: boolean;
     reason: string;
     suggestedMin: number;
     suggestedMax: number;
@@ -362,7 +370,7 @@ const NovoItem = () => {
     }
     setSuggestingPrice(true);
     try {
-      const result = await validateItemPrice(itemName.trim(), category, condition, 0, itemDesc.trim() || undefined);
+      const result = await validateItemPrice(itemName.trim(), category, condition, 0, itemDesc.trim().slice(0, 2000) || undefined, aiConsent);
       if (result.suggestedMin > 0 && result.suggestedMax > 0) {
         const avg = Math.round((result.suggestedMin + result.suggestedMax) / 2);
         setItemValue(formatCurrency(String(avg)));
@@ -395,20 +403,39 @@ const NovoItem = () => {
       if (!itemId) {
         logMediaDiagnostic("item.create_started", undefined, mediaTraceId);
         // H6: condition no payload original (sem UPDATE separado)
+        if (!validQuantity(stockQuantity)) throw new Error("Informe uma quantidade inteira entre 1 e 9999.");
         const item = await createItem({
           user_id: user.id,
           name: itemName.trim(),
-          description: itemDesc.trim().slice(0, 500) || undefined,
+          description: itemDesc.trim().slice(0, 5000) || undefined,
           category,
           condition,
           market_value: valueCents,
+          stock_quantity: stockQuantity,
           margin_up: valorization,
           margin_down: devalorization,
           location: location.trim() || undefined,
+          latitude: locationCoords?.lat ?? null,
+          longitude: locationCoords?.lng ?? null,
         });
         itemId = item.id;
         createdItemIdRef.current = itemId;
         logMediaDiagnostic("item.create_completed", undefined, mediaTraceId);
+      } else {
+        if (!validQuantity(stockQuantity)) throw new Error("Informe uma quantidade inteira entre 1 e 9999.");
+      await updateItem(itemId, {
+          name: itemName.trim(),
+          description: itemDesc.trim().slice(0, 5000) || null,
+          category,
+          condition,
+          market_value: valueCents,
+          stock_quantity: stockQuantity,
+          margin_up: valorization,
+          margin_down: devalorization,
+          location: location.trim() || null,
+          latitude: locationCoords?.lat ?? null,
+          longitude: locationCoords?.lng ?? null,
+        });
       }
 
       const uploadedImageUrls: string[] = [];
@@ -424,23 +451,33 @@ const NovoItem = () => {
         logMediaDiagnostic("item.image_upload_completed", { position: i }, mediaTraceId);
       }
 
+      await deleteItemImagesFromPosition(itemId, itemPhotos.length);
+
       if (videoFile) {
         setUploadStatus("Enviando vídeo...");
         logMediaDiagnostic("item.video_upload_started", describeMediaFile(videoFile), mediaTraceId);
         await uploadVideo(user.id, itemId, videoFile, uploadedImageUrls[0] ?? null, mediaTraceId);
         logMediaDiagnostic("item.video_upload_completed", undefined, mediaTraceId);
+      } else {
+        await deleteItemVideo(itemId, user.id);
       }
+
+      setUploadStatus("Analisando o anúncio...");
+      const moderation = await moderateItem(itemId, aiConsent);
+      if (!moderation.approved && !moderation.queued) throw new ItemModerationRejectedError(moderation.reason);
 
       await queryClient.refetchQueries({ queryKey: ["my-items", user.id], exact: true });
       queryClient.invalidateQueries({ queryKey: ["profile-stats", user.id] });
       logMediaDiagnostic("item.save_completed", undefined, mediaTraceId);
-      toast({ title: "Item cadastrado com sucesso!" });
+      toast({ title: "Item enviado para análise!" });
       navigate("/meu-perfil");
     } catch (err: any) {
       logMediaError("item.save_failed", err, { uploadStatus: uploadStatus || "not_started" }, mediaTraceId);
       toast({
-        title: "Não foi possível enviar as mídias",
-        description: getErrorMessage(err, "Tente novamente. O item não será concluído sem as mídias."),
+        title: err instanceof ItemModerationRejectedError ? "Anúncio não aprovado" : "Não foi possível publicar o anúncio",
+        description: err instanceof ItemModerationRejectedError
+          ? `${err.message} Corrija o anúncio e tente novamente.`
+          : getErrorMessage(err, "Tente novamente. O anúncio continuará fora do Explorar."),
         variant: "destructive",
       });
     } finally {
@@ -450,6 +487,7 @@ const NovoItem = () => {
   };
 
   const handleSubmit = async () => {
+    if (!validQuantity(stockQuantity)) { toast({ title: "Informe uma quantidade inteira entre 1 e 9999.", variant: "destructive" }); return; }
     if (!user) return;
     if (itemPhotos.length === 0) {
       toast({ title: "Adicione pelo menos uma foto", variant: "destructive" });
@@ -486,11 +524,12 @@ const NovoItem = () => {
 
     setValidating(true);
     try {
-      const validation = await validateItemPrice(itemName.trim(), category, condition, valueCents);
+      const validation = await validateItemPrice(itemName.trim(), category, condition, valueCents, undefined, aiConsent);
       if (validation.unavailable) {
         // C4: validador indisponível → exigir confirmação explícita
         setPriceAlert({
           open: true,
+          unavailable: true,
           reason: "Não conseguimos validar este preço agora. Confirme que ele reflete o mercado para prosseguir.",
           suggestedMin: 0,
           suggestedMax: 0,
@@ -501,6 +540,7 @@ const NovoItem = () => {
       if (!validation.valid) {
         setPriceAlert({
           open: true,
+          unavailable: false,
           reason: validation.reason,
           suggestedMin: validation.suggestedMin,
           suggestedMax: validation.suggestedMax,
@@ -512,6 +552,7 @@ const NovoItem = () => {
       // Erro inesperado: tratar como indisponível
       setPriceAlert({
         open: true,
+        unavailable: true,
         reason: "Não conseguimos validar este preço agora. Confirme que ele reflete o mercado para prosseguir.",
         suggestedMin: 0,
         suggestedMax: 0,
@@ -547,14 +588,14 @@ const NovoItem = () => {
             <button
               type="button"
               onClick={handleTakePhoto}
-              className="w-full py-4 rounded-2xl bg-primary text-primary-foreground font-bold flex items-center justify-center gap-2"
+              className="app-button-primary w-full"
             >
               <Camera className="h-5 w-5" /> Tirar foto
             </button>
             <button
               type="button"
               onClick={handleChoosePhotos}
-              className="w-full py-4 rounded-2xl bg-secondary text-foreground font-bold flex items-center justify-center gap-2 border border-foreground/10"
+              className="app-button-secondary w-full"
             >
               <Plus className="h-5 w-5" /> Escolher da galeria
             </button>
@@ -571,14 +612,14 @@ const NovoItem = () => {
             <button
               type="button"
               onClick={handleRecordVideo}
-              className="w-full py-4 rounded-2xl bg-primary text-primary-foreground font-bold flex items-center justify-center gap-2"
+              className="app-button-primary w-full"
             >
               <Video className="h-5 w-5" /> Gravar vídeo
             </button>
             <button
               type="button"
               onClick={handleChooseVideo}
-              className="w-full py-4 rounded-2xl bg-secondary text-foreground font-bold flex items-center justify-center gap-2 border border-foreground/10"
+              className="app-button-secondary w-full"
             >
               <Plus className="h-5 w-5" /> Escolher da galeria
             </button>
@@ -591,20 +632,20 @@ const NovoItem = () => {
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2 text-foreground">
               <AlertTriangle className="h-5 w-5 text-yellow-500" />
-              Valor suspeito
+              {priceAlert.unavailable ? "Consulta de preço indisponível" : "Valor fora da faixa sugerida"}
             </AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground space-y-3">
-              <p>{priceAlert.reason}</p>
+              <span className="block">{priceAlert.reason}</span>
               {priceAlert.suggestedMin > 0 && priceAlert.suggestedMax > 0 && (
-                <p className="font-medium text-foreground/80">
+                <span className="block font-medium text-foreground/80">
                   Faixa sugerida: {formatCentsDisplay(priceAlert.suggestedMin)} — {formatCentsDisplay(priceAlert.suggestedMax)}
-                </p>
+                </span>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="bg-primary text-primary-foreground hover:bg-primary/90">
-              Corrigir valor
+              {priceAlert.unavailable ? "Voltar ao anúncio" : "Corrigir valor"}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={handleForceSubmit}
@@ -616,18 +657,18 @@ const NovoItem = () => {
         </AlertDialogContent>
       </AlertDialog>
 
-      <header className="relative z-40 flex w-full items-center gap-3 px-6 pt-6 pb-4">
+      <header className="app-header">
         <IconButton icon={ArrowLeft} size="sm" onClick={() => navigate(-1)} />
-        <span className="text-sm font-bold tracking-wider uppercase text-foreground/80">Cadastrar Item</span>
+        <span className="text-xl font-semibold tracking-tight text-foreground">Cadastrar Item</span>
       </header>
 
       <main
-        className="item-form-scroll h-0 min-h-0 flex-1 w-full px-6 overflow-y-auto no-scrollbar pb-[calc(7.5rem+var(--safe-area-bottom))]"
+        className="item-form-scroll h-0 min-h-0 flex-1 w-full px-5 overflow-y-auto no-scrollbar pb-[calc(7.5rem+var(--safe-area-bottom))]"
         style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
       >
         {/* Photos */}
         <div className="mb-6">
-          <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-3 pl-1">
+          <label className="app-label mb-3">
             Fotos do Item
           </label>
           <div className="mb-3">
@@ -661,7 +702,7 @@ const NovoItem = () => {
                   <button
                     type="button"
                     onClick={() => setEditingPhotoIndex(i)}
-                    className="absolute bottom-1 left-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md"
+                    className="absolute bottom-1 left-1 rounded-full bg-black/55 px-2 py-0.5 text-xs font-bold text-white backdrop-blur-md"
                   >
                     Ajustar
                   </button>
@@ -679,7 +720,7 @@ const NovoItem = () => {
           ) : (
             <div
               onClick={() => setPhotoMenuOpen(true)}
-              className="relative w-full h-44 rounded-2xl border border-dashed border-primary/45 bg-card/70 flex flex-col items-center justify-center gap-3 cursor-pointer transition-all hover:bg-card/85"
+              className="relative w-full h-44 rounded-2xl border border-dashed border-foreground/25 bg-card/70 flex flex-col items-center justify-center gap-3 cursor-pointer transition-all hover:bg-card/85"
             >
               <div className="h-14 w-14 rounded-full bg-secondary flex items-center justify-center">
                 <Camera className="h-7 w-7 text-primary/60" />
@@ -692,13 +733,13 @@ const NovoItem = () => {
 
         {/* Video (optional) */}
         <div className="mb-6">
-          <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-3 pl-1">
-            Vídeo do item <span className="text-foreground/30 normal-case">(opcional)</span>
+          <label className="app-label mb-3">
+            Vídeo do item <span className="text-foreground/65 normal-case">(opcional)</span>
           </label>
           {videoPreview ? (
             <div className="relative w-full aspect-video rounded-2xl overflow-hidden border border-primary/30">
               <video src={videoPreview} poster={videoThumb || undefined} className="w-full h-full object-cover bg-black" controls preload="metadata" playsInline />
-              <div className="absolute top-2 left-2 px-2 py-1 rounded-full bg-primary/90 text-primary-foreground text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
+              <div className="absolute top-2 left-2 px-2 py-1 rounded-full bg-primary/90 text-primary-foreground text-xs font-bold uppercase tracking-wider flex items-center gap-1">
                 <Check className="h-3 w-3" /> Vídeo pronto
               </div>
               <button
@@ -720,7 +761,7 @@ const NovoItem = () => {
               </div>
               <div className="text-left">
                 <span className="text-sm font-bold text-foreground block">Adicionar vídeo</span>
-                <span className="text-[11px] text-muted-foreground">Apenas 1 vídeo por item  ·  Até 50MB</span>
+                <span className="text-xs text-muted-foreground">Apenas 1 vídeo por item  ·  Até 50MB</span>
               </div>
             </button>
           )}
@@ -729,44 +770,44 @@ const NovoItem = () => {
         {/* Form */}
         <div className="flex flex-col gap-5 mb-6">
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Nome do Item</label>
+            <label className="app-label">Nome do Item</label>
             <input
               type="text"
               value={itemName}
               onChange={(e) => setItemName(e.target.value)}
               placeholder="Ex: iPhone 14 Pro Max 256GB"
               maxLength={120}
-              className="w-full bg-card/50 border border-foreground/10 text-foreground rounded-xl px-5 py-4 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all placeholder:text-foreground/20"
+              className="app-field"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Categoria</label>
+            <label className="app-label">Categoria</label>
             <div className="flex flex-wrap gap-2">
               {categories.map((cat) => (
                 <button
                   key={cat.label}
                   onClick={() => setCategory(cat.label)}
-                  className={`h-10 rounded-full px-4 text-sm font-semibold transition-all ${
+                  className={`min-h-11 rounded-full px-3.5 py-2 text-sm font-medium transition-colors ${
                     category === cat.label
                       ? "bg-primary text-primary-foreground shadow-[0_0_18px_hsl(var(--primary)/0.22)]"
                       : "bg-card/80 text-foreground/70 border border-foreground/10"
                   }`}
                 >
-                  {cat.emoji} {cat.label}
+                  {cat.label}
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Condição</label>
+            <label className="app-label">Condição</label>
             <div className="flex flex-wrap gap-2">
               {conditions.map((c) => (
                 <button
                   key={c.value}
                   onClick={() => setCondition(c.value)}
-                  className={`h-10 rounded-full px-4 text-sm font-semibold transition-all ${
+                  className={`min-h-11 rounded-full px-3.5 py-2 text-sm font-medium transition-colors ${
                     condition === c.value
                       ? "bg-primary text-primary-foreground shadow-[0_0_18px_hsl(var(--primary)/0.22)]"
                       : "bg-card/80 text-foreground/70 border border-foreground/10"
@@ -779,25 +820,27 @@ const NovoItem = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Descrição</label>
+            <label className="app-label">Descrição</label>
             <textarea
               value={itemDesc}
               onChange={(e) => setItemDesc(e.target.value)}
               placeholder="Detalhes sobre tempo de uso, acessórios inclusos, etc..."
               rows={3}
-              maxLength={500}
-              className="w-full bg-card/50 border border-foreground/10 text-foreground rounded-xl px-5 py-4 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all placeholder:text-foreground/20 resize-none"
+              maxLength={5000}
+              className="app-field resize-none"
             />
-            <span className="text-xs text-muted-foreground mt-1 block text-right">{itemDesc.length}/500</span>
+            <span className="text-xs text-muted-foreground mt-1 block text-right">{itemDesc.length}/5000</span>
           </div>
 
           <div className="relative z-30">
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Localização</label>
-            <LocationSearch value={location} onChange={setLocation} />
+            <label className="app-label">Localização</label>
+            <LocationSearch value={location} onChange={(value) => { setLocation(value); setLocationCoords(null); }} onSelect={(_, coords) => setLocationCoords(coords)} />
           </div>
 
+          <QuantityField label="Quantidade em estoque" value={stockQuantity} onChange={setStockQuantity} min={1} description="Unidades iguais deste item. O valor informado é por unidade. O saldo diminui quando a troca é concluída." />
+
           <div>
-            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-2 pl-1">Valor de Mercado</label>
+            <label className="app-label">Valor de mercado por unidade</label>
             <div className="flex gap-2 items-stretch">
               <input
                 type="text"
@@ -805,19 +848,19 @@ const NovoItem = () => {
                 value={itemValue}
                 onChange={handleCurrencyChange}
                 placeholder="R$ 0,00"
-                className="min-w-0 flex-1 bg-card/50 border border-foreground/10 text-foreground rounded-xl px-4 py-3.5 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all placeholder:text-foreground/20"
+                className="app-field min-w-0 flex-1"
               />
               <button
                 type="button"
                 onClick={handleSuggestPrice}
                 disabled={suggestingPrice || !itemName.trim() || !category}
-                className="px-3 rounded-xl bg-primary/10 border border-primary/30 text-primary text-[10px] font-bold uppercase tracking-wider hover:bg-primary/20 transition-all disabled:opacity-30 shrink-0 flex flex-col items-center justify-center gap-0.5"
+                className="app-button-secondary shrink-0 px-3"
               >
                 {suggestingPrice ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <>
-                    <Sparkles className="h-4 w-4" />
+                    <ChartLineUp weight="bold" className="h-4 w-4" />
                     <span>Sugerir</span>
                   </>
                 )}
@@ -864,11 +907,18 @@ const NovoItem = () => {
       <MediaViewerDialog media={mediaViewer} onOpenChange={(open) => !open && setMediaViewer(null)} />
 
       {/* Submit */}
-      <div className="item-form-submit keyboard-dismiss-on-input fixed inset-x-0 bottom-0 z-50 bg-background/92 px-6 pb-[calc(0.5rem+var(--safe-area-bottom))] pt-3 backdrop-blur-xl border-t border-foreground/8">
+      <div
+        className={`item-form-submit keyboard-dismiss-on-input fixed inset-x-0 bottom-0 z-50 bg-background px-5 pt-3 border-t border-foreground/8 ${
+          isAndroid ? "pb-2" : "pb-[calc(0.5rem+var(--safe-area-bottom))]"
+        }`}
+      >
+        <p className="mx-auto mb-2 max-w-md text-center text-xs text-muted-foreground">
+          Não anuncie itens proibidos. Airsoft exige ponta laranja visível. <a href="/termos" className="underline">Ver regras</a>
+        </p>
         <button
           onClick={handleSubmit}
           disabled={isSubmitting}
-          className="mx-auto w-full max-w-md h-14 rounded-2xl bg-primary text-primary-foreground font-extrabold text-base uppercase tracking-wide hover:opacity-90 transition-all active:scale-[0.99] shadow-[0_8px_24px_hsl(var(--primary)/0.18)] flex items-center justify-center gap-2 disabled:opacity-50"
+          className="app-button-primary mx-auto w-full max-w-md"
         >
           {validating ? (
             <><Loader2 className="h-5 w-5 animate-spin" /><span>Verificando valor...</span></>

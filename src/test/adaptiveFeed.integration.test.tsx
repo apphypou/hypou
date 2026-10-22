@@ -1,0 +1,41 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { forwardRef } from 'react';
+import { it, expect, vi } from 'vitest';
+import Explorar from '@/pages/Explorar';
+import { renderWithProviders } from './helpers/renderWithProviders';
+const { load, swipe } = vi.hoisted(() => ({ load: vi.fn(), swipe: vi.fn() }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'buyer' } }) }));
+vi.mock('@/hooks/useRealtimeInvalidate', () => ({ useRealtimeInvalidate: vi.fn() }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock('@/components/OnboardingTour', () => ({ default: () => null }));
+vi.mock('@/components/BottomNav', () => ({ default: () => null }));
+vi.mock('@/components/SelectItemDialog', () => ({ default: () => null }));
+vi.mock('@/components/SwipeCard', () => ({ default: forwardRef((props: any, _ref) => props.standby ? null : <button onClick={() => props.onSwipeComplete('dislike')}>Pular {props.item.name}</button>) }));
+vi.mock('@/services/exploreService', () => ({ EXPLORE_PAGE_SIZE: 30, getAdaptiveExploreItems: load }));
+vi.mock('@/services/swipeService', () => ({ createSwipe: swipe }));
+vi.mock('@/services/favoriteService', () => ({ getFavoriteItemIds: async () => [] }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { onboarding_completed: true }, error: null }) }) }) }) } }));
+it('loads every page before automatically replaying and keeps server filters', async () => {
+ localStorage.clear();
+ localStorage.setItem('hypou:explore-filters',JSON.stringify({categories:['Eletrônicos'],valueRange:[0,null]}));
+ swipe.mockResolvedValue(undefined);
+ const rows = (start: number, count: number) => Array.from({length:count},(_,n)=>({id:`id-${start+n}`,name:`Produto ${start+n}`,category:'Eletrônicos',market_value:10000,item_images:[]}));
+ load.mockImplementation(async (_u, _f, excluded) => ({ items: excluded.length ? rows(6,2) : rows(1,5), has_more: !excluded.length, expanded: true, location_known: true }));
+ renderWithProviders(<Explorar />);
+ expect(await screen.findByText('Ampliamos a região para encontrar mais produtos.')).toBeInTheDocument();
+ fireEvent.click(await screen.findByRole('button',{name:'Pular Produto 1'}));
+ await waitFor(()=>expect(load).toHaveBeenCalledWith('buyer',{categories:['Eletrônicos'],valueRange:[0,null]},['id-1','id-2','id-3','id-4','id-5'],false));
+ for(let n=2;n<=7;n++) fireEvent.click(await screen.findByRole('button',{name:`Pular Produto ${n}`}));
+ expect(await screen.findByRole('button',{name:'Pular Produto 1'})).toBeInTheDocument();
+ await waitFor(()=>expect(load).toHaveBeenCalledWith('buyer',{categories:['Eletrônicos'],valueRange:[0,null]},[],true));
+ expect(screen.queryByText('Você já viu tudo!')).not.toBeInTheDocument();
+});
+
+it('automatically revisits historical swipes but stops when there are no eligible products', async () => {
+ localStorage.clear(); load.mockClear();
+ load.mockResolvedValue({items:[],has_more:false,expanded:false,location_known:true});
+ renderWithProviders(<Explorar />);
+ expect(await screen.findByText('Ainda não há itens por aqui')).toBeInTheDocument();
+ await waitFor(()=>expect(load).toHaveBeenCalledWith('buyer',{categories:[],valueRange:[0,null]},[],true));
+ expect(load).toHaveBeenCalledTimes(2);
+});

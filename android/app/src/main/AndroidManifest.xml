@@ -41,6 +41,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="hypou" android:host="auth-callback" />
+                <data android:scheme="hypou" android:host="usuario" />
+            </intent-filter>
+
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:pathPrefix="/usuario/" />
+                <data android:host="app.hypou.app" />
+                <data android:host="hypou.app" />
             </intent-filter>
 
         </activity>

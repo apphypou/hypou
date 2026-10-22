@@ -29,6 +29,7 @@ const ListaEspera = lazy(() => import("@/pages/ListaEspera"));
 const Baixar = lazy(() => import("@/pages/Baixar"));
 const Termos = lazy(() => import("@/pages/Termos"));
 const Privacidade = lazy(() => import("@/pages/Privacidade"));
+const ExcluirConta = lazy(() => import("@/pages/ExcluirConta"));
 const Chamada = lazy(() => import("@/pages/Chamada"));
 const ChamadasPerdidas = lazy(() => import("@/pages/ChamadasPerdidas"));
 
@@ -56,6 +57,7 @@ export default function ProductRoutes() {
           <Route path="/reset-password" element={<PageTransition><ResetPassword /></PageTransition>} />
           <Route path="/termos" element={<PageTransition><Termos /></PageTransition>} />
           <Route path="/privacidade" element={<PageTransition><Privacidade /></PageTransition>} />
+          <Route path="/excluir-conta" element={<PageTransition><ExcluirConta /></PageTransition>} />
           <Route path="/onboarding" element={<ProtectedRoute requireOnboarding={false}><PageTransition><Perfil /></PageTransition></ProtectedRoute>} />
           <Route path="/explorar" element={<PageTransition><Explorar /></PageTransition>} />
           <Route path="/item/:itemId" element={<ItemRedirect />} />

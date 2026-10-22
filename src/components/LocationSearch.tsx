@@ -1,6 +1,7 @@
-import { MapPin, Loader2 } from "lucide-react";
+import { MapPin, CircleNotch as Loader2 } from "@phosphor-icons/react";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { formatLocationFeature, isLocationResult, type PhotonFeature } from "@/lib/locationSearch";
+import { approximateCoordinates } from "@/lib/approximateLocation";
 
 interface LocationSearchProps {
   value: string;
@@ -86,7 +87,7 @@ const LocationSearch = ({ value, onChange, onSelect, placeholder = "Cidade, Esta
     setQuery(label);
     onChange(label);
     if (onSelect) {
-      onSelect(label, { lat, lng });
+      onSelect(label, approximateCoordinates(lat, lng));
     }
     setIsOpen(false);
   };
@@ -110,7 +111,7 @@ const LocationSearch = ({ value, onChange, onSelect, placeholder = "Cidade, Esta
         onFocus={handleFocus}
         placeholder={placeholder}
         maxLength={100}
-        className="w-full bg-card/50 border border-foreground/10 text-foreground rounded-xl pl-12 pr-5 py-4 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all placeholder:text-foreground/20"
+        className="location-search-input w-full bg-card/50 border border-foreground/10 text-foreground rounded-xl pl-12 pr-5 py-4 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition-all placeholder:text-foreground/20"
       />
 
       {isOpen && (
@@ -142,7 +143,7 @@ const LocationSearch = ({ value, onChange, onSelect, placeholder = "Cidade, Esta
           })}
           {hasSearched && results.length === 0 && !loading && (
             <p className="px-4 py-3 text-sm text-muted-foreground">
-              Nenhum endereco encontrado. Tente informar cidade, bairro, rua ou CEP.
+              Nenhuma região encontrada. Tente informar a cidade ou o bairro.
             </p>
           )}
         </div>

@@ -1,3 +1,4 @@
+import AppErrorBoundary from "@/components/AppErrorBoundary";
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
 import { configureNativeKeyboardResize } from "@/lib/nativeKeyboard";
@@ -51,4 +52,4 @@ if (Capacitor.isNativePlatform()) {
   document.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<AppErrorBoundary><App /></AppErrorBoundary>);

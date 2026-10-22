@@ -55,6 +55,7 @@ const NativeGoogleSignIn = registerPlugin<NativeGoogleSignInPlugin>("NativeGoogl
 
 let initialized = false;
 const AUTH_EXCHANGE_TIMEOUT_MS = 20_000;
+const GOOGLE_PROVIDER_TIMEOUT_MS = 120_000;
 
 const googleWebClientId = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID;
 const googleIOSClientId = import.meta.env.VITE_GOOGLE_IOS_CLIENT_ID;
@@ -114,7 +115,9 @@ const initializeGoogleSignIn = async () => {
 
   await GoogleSignIn.initialize({
     clientId: googleWebClientId,
-    scopes: ["email", "profile"],
+    // The ID token already identifies the user. Extra scopes trigger a second
+    // Android AuthorizationClient request and offline access we do not use.
+    scopes: [],
   });
 
   initialized = true;
@@ -126,10 +129,16 @@ const signInWithNativeProvider = async (provider: NativeProvider): Promise<Nativ
     const scopes = ["email", "profile"];
 
     if (platform === "ios") {
-      const result = await NativeGoogleSignIn.signIn({
-        clientId: googleWebClientId,
-        scopes,
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error(
+          "O Google não concluiu o login. Feche a tela de autorização e tente novamente.",
+        )), GOOGLE_PROVIDER_TIMEOUT_MS);
       });
+      const result = await Promise.race([
+        NativeGoogleSignIn.signIn({ clientId: googleWebClientId, scopes }),
+        timeout,
+      ]).finally(() => clearTimeout(timeoutId));
       const tokenNonce = decodeJwtPayload(result.idToken)?.nonce;
 
       return {
@@ -203,7 +212,7 @@ export const startNativeSocialSignIn = async (provider: NativeProvider): Promise
     ]).finally(() => clearTimeout(timeoutId));
 
     const sessionError = error
-      ? new Error(error.message)
+      ? error
       : data.session
         ? null
         : new Error("O provedor autorizou o acesso, mas a sessão não foi criada. Tente novamente.");
@@ -222,6 +231,17 @@ export const startNativeSocialSignIn = async (provider: NativeProvider): Promise
     };
   } catch (error) {
     const nativeError = error as NativeError;
+    if (provider === "google" && Capacitor.getPlatform() === "android" && stage === "provider") {
+      if (nativeError.code === "SIGN_IN_CANCELED") {
+        return { handled: true, authenticated: false, error: null };
+      }
+      // Keep browser OAuth available when Credential Manager cannot serve this
+      // device or APK signature. Never retry a rejected Supabase token here.
+      if (/no credentials|developer console|developer[_ ]error|28444/i.test(nativeError.message ?? "") || nativeError.code === "UNIMPLEMENTED") {
+        logError("auth.native_fallback", stage, traceId, error, { provider, platform: "android" });
+        return { handled: false, authenticated: false, error: null };
+      }
+    }
     if (provider === "apple" && nativeError.code === "APPLE_SIGN_IN_UNAVAILABLE") {
       return { handled: false, authenticated: false, error: null };
     }
@@ -238,3 +258,13 @@ export const startNativeSocialSignIn = async (provider: NativeProvider): Promise
     };
   }
 };
+
+/** A fresh Apple code also supports accounts created before token revocation existed. */
+export async function authorizeAppleAccountDeletion(): Promise<string> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "ios") {
+    throw new Error("Confirme a exclusão da conta Apple no app para iOS.");
+  }
+  const result = await NativeAppleSignIn.authorize({ clientId: appleClientId, scopes: "email name" });
+  if (!result.authorizationCode) throw new Error("A Apple não retornou a confirmação de exclusão.");
+  return result.authorizationCode;
+}

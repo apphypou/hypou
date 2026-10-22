@@ -1,9 +1,14 @@
 import { supabase } from "@/integrations/supabase/client";
+import { FunctionsFetchError } from "@supabase/supabase-js";
 import { getBlockedUserIds } from "@/services/reportService";
 import { validateImageFile, prepareImageForUpload } from "@/lib/fileValidation";
 import { describeMediaFile, logMediaDiagnostic, logMediaError } from "@/lib/mediaDiagnostics";
 import { createTraceId, logError, logInfo, logWarn } from "@/lib/observability";
 import { trackProductEventSafely } from "@/services/productAnalyticsService";
+import { previewItemMedia, resolveItemMedia, storedItemMediaUrl } from "@/services/itemMediaService";
+
+const normalizeItemVideos = (videos: any) =>
+  Array.isArray(videos) ? videos : videos ? [videos] : [];
 
 export const createItem = async (data: {
   user_id: string;
@@ -12,7 +17,10 @@ export const createItem = async (data: {
   category: string;
   condition?: string;
   market_value: number;
+  stock_quantity?: number;
   location?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   margin_up: number;
   margin_down: number;
 }) => {
@@ -32,7 +40,11 @@ export const updateItem = async (itemId: string, data: {
   category?: string;
   condition?: string | null;
   location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   market_value?: number;
+  stock_quantity?: number;
+  status?: "pending_moderation";
   margin_up?: number;
   margin_down?: number;
 }) => {
@@ -43,14 +55,77 @@ export const updateItem = async (itemId: string, data: {
   if (error) throw error;
 };
 
-export const getItemById = async (itemId: string) => {
-  const { data, error } = await supabase
+export type ItemModerationResult = {
+  queued?: boolean;
+  approved: boolean;
+  reason: string;
+  reasonCode: string;
+};
+
+export class ItemModerationRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ItemModerationRejectedError";
+  }
+}
+
+export const moderateItem = async (itemId: string, aiConsent = false): Promise<ItemModerationResult> => {
+  if (!aiConsent) throw new Error("Autorize o envio dos dados do anúncio para análise por IA.");
+  const { error: queueError } = await supabase
     .from("items")
-    .select(`*, item_images (id, image_url, position, focal_x, focal_y, focal_scale)`)
-    .eq("id", itemId)
-    .single();
+    .update({ status: "pending_moderation" })
+    .eq("id", itemId);
+  if (queueError) throw queueError;
+
+  const { data, error } = await supabase.functions.invoke("moderate-item", {
+    body: { item_id: itemId, ai_consent_version: "2026-09-27" },
+  });
+  if (error) {
+    const context = (error as { context?: Response }).context;
+    let message = "Não foi possível analisar o anúncio agora. Tente novamente.";
+    if (context instanceof Response) {
+      try {
+        const body = await context.clone().json();
+        if (typeof body?.error === "string") message = body.error;
+      } catch {
+        // Network and gateway errors are not guaranteed to contain JSON.
+      }
+    }
+    throw new Error(message);
+  }
+  if (typeof data?.approved !== "boolean" || typeof data?.reason !== "string") {
+    throw new Error("A moderação retornou uma resposta inválida. Tente novamente.");
+  }
+  return {
+    approved: data.approved,
+    queued: data.queued === true,
+    reason: data.reason,
+    reasonCode: typeof data.reason_code === "string" ? data.reason_code : "other_policy_violation",
+  };
+};
+
+export const getItemById = async (itemId: string, activeOnly = false) => {
+  let query = supabase
+    .from("items")
+    .select(`*, item_images (id, image_url, position, focal_x, focal_y, focal_scale), item_videos (id, video_url, thumbnail_url)`)
+    .eq("id", itemId);
+  if (activeOnly) query = query.eq("status", "active").gt("available_quantity", 0);
+  const { data, error } = activeOnly ? await query.maybeSingle() : await query.single();
   if (error) throw error;
-  return data;
+  if (!data) return data;
+
+  const { data: profile, error: profileError } = await supabase
+    .from("public_profiles" as any)
+    .select("user_id, display_name, avatar_url, location, created_at")
+    .eq("user_id", data.user_id)
+    .maybeSingle();
+  if (profileError) throw profileError;
+
+  return resolveItemMedia({
+    ...data,
+    item_videos: normalizeItemVideos(data.item_videos),
+    profiles: profile || {},
+  });
 };
 
 export const deleteItemImage = async (imageId: string) => {
@@ -60,6 +135,15 @@ export const deleteItemImage = async (imageId: string) => {
     .eq("id", imageId);
   if (error) throw error;
 };
+
+export const deleteItemImagesFromPosition = async (itemId: string, position: number) => {
+  const { error } = await supabase.from("item_images")
+    .delete().eq("item_id", itemId).gte("position", position);
+  if (error) throw error;
+};
+
+export const nextItemImagePosition = (images: Array<{ position: number }>) =>
+  Math.max(-1, ...images.map((image) => image.position)) + 1;
 
 export const softDeleteItem = async (itemId: string) => {
   const { error } = await supabase.rpc("soft_delete_item" as any, { p_item_id: itemId });
@@ -91,20 +175,28 @@ export const uploadItemImage = async (
     throw error;
   }
   const ext = finalFile.name.split(".").pop();
-  const path = `${userId}/${itemId}/${position}.${ext}`;
+  const path = `${userId}/${itemId}/${crypto.randomUUID()}.${ext}`;
 
   logMediaDiagnostic("storage.image.upload_started", { position, extension: ext || "unknown" }, traceId);
   const { error: uploadError } = await supabase.storage
     .from("item-images")
-    .upload(path, finalFile, { upsert: true, contentType: finalFile.type });
+    .upload(path, finalFile, { upsert: false, contentType: finalFile.type });
   if (uploadError) {
     logMediaError("storage.image.upload_failed", uploadError, { position }, traceId);
     throw uploadError;
   }
   logMediaDiagnostic("storage.image.upload_completed", { position }, traceId);
 
-  const { data } = supabase.storage.from("item-images").getPublicUrl(path);
-  const imageUrl = data.publicUrl;
+  const removeUnreferencedUpload = async () => {
+    try {
+      const { error } = await supabase.storage.from("item-images").remove([path]);
+      if (error) throw error;
+    } catch (error) {
+      logMediaError("storage.image.rollback_failed", error, { position }, traceId);
+    }
+  };
+
+  const imageUrl = storedItemMediaUrl("item-images", path);
 
   const imageData = {
     item_id: itemId,
@@ -121,6 +213,7 @@ export const uploadItemImage = async (
     .eq("position", position)
     .maybeSingle();
   if (lookupError) {
+    await removeUnreferencedUpload();
     logMediaError("storage.image.record_lookup_failed", lookupError, { position }, traceId);
     throw lookupError;
   }
@@ -131,11 +224,21 @@ export const uploadItemImage = async (
     : await supabase.from("item_images").insert(imageData);
   if (dbError) {
     logMediaError("storage.image.record_write_failed", dbError, { position }, traceId);
+    // A lost response can hide a committed write; never delete its photo without a successful readback.
+    try {
+      const { data: persisted, error: readbackError } = await supabase.from("item_images")
+        .select("id").eq("item_id", itemId).eq("image_url", imageUrl).maybeSingle();
+      if (readbackError) throw readbackError;
+      if (persisted) return previewItemMedia(imageUrl);
+      await removeUnreferencedUpload();
+    } catch (readbackError) {
+      logMediaError("storage.image.record_readback_failed", readbackError, { position }, traceId);
+    }
     throw dbError;
   }
   logMediaDiagnostic("storage.image.record_write_completed", { position }, traceId);
 
-  return imageUrl;
+  return previewItemMedia(imageUrl);
 };
 
 export const validateItemPrice = async (
@@ -143,7 +246,8 @@ export const validateItemPrice = async (
   category: string,
   condition: string,
   valueCents: number,
-  description?: string
+  description?: string,
+  aiConsent = false,
 ): Promise<{
   valid: boolean;
   reason: string;
@@ -153,15 +257,24 @@ export const validateItemPrice = async (
   unavailable?: boolean;
   traceId: string;
 }> => {
+  if (!aiConsent) throw new Error("Autorize o envio dos dados do anúncio para análise por IA.");
   const traceId = createTraceId("price");
   const startedAt = performance.now();
   logInfo("price.suggestion_started", "price_suggestion", traceId, { category, condition });
 
   try {
-    const { data, error } = await supabase.functions.invoke("validate-item-price", {
-      body: { name, category, condition, value_cents: valueCents, description },
+    const options = {
+      body: { name, category, condition, value_cents: valueCents, description, ai_consent_version: "2026-09-27" },
       headers: { "x-hypou-trace-id": traceId },
-    });
+      timeout: 90_000,
+    };
+    let response = await supabase.functions.invoke("validate-item-price", options);
+    if (response.error instanceof FunctionsFetchError && response.error.context?.name !== "AbortError") {
+      logWarn("price.transport_retry", "price_suggestion", traceId, { durationMs: Math.round(performance.now() - startedAt) });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      response = await supabase.functions.invoke("validate-item-price", options);
+    }
+    const { data, error } = response;
     if (error) {
       const context = (error as { context?: Response }).context;
       let reason = "Validação indisponível";
@@ -176,7 +289,7 @@ export const validateItemPrice = async (
           // A function response is not guaranteed to be JSON on network failures.
         }
       }
-      logError("price.suggestion_failed", "price_suggestion", traceId, error, { status });
+      logError("price.suggestion_failed", "price_suggestion", traceId, error, { status, durationMs: Math.round(performance.now() - startedAt) });
       return { valid: true, reason, suggestedMin: 0, suggestedMax: 0, unavailable: true, traceId };
     }
 
@@ -217,7 +330,7 @@ export const getRecommendedItems = async (userId: string, limit = 50) => {
     const { data: fallback } = await supabase
       .from("items")
       .select("*, item_images!inner(id)")
-      .eq("status", "active")
+      .eq("status", "active").gt("available_quantity", 0)
       .neq("user_id", userId)
       .order("created_at", { ascending: false })
       .limit(limit);
@@ -298,7 +411,7 @@ export const getRecommendedItems = async (userId: string, limit = 50) => {
         .from("items")
         .select("*")
         .in("id", swipedIds)
-        .eq("status", "active");
+        .eq("status", "active").gt("available_quantity", 0);
       const seenRows = ((seen || []) as any[]).filter(
         (i) => !blockedIds.includes(i.user_id) && i.user_id !== userId
       );
@@ -310,16 +423,19 @@ export const getRecommendedItems = async (userId: string, limit = 50) => {
 };
 
 /** Public version for guest mode - no user filtering */
-export const getPublicExploreItems = async (page = 0, pageSize = 50) => {
+export const getPublicExploreItems = async (page = 0, pageSize = 50, filters?: { categories: string[]; valueRange: [number, number | null] }) => {
   const from = page * pageSize;
   const to = from + pageSize - 1;
 
-  const { data, error } = await supabase
-    .from("items")
-    .select(`*, item_images (id, image_url, position, focal_x, focal_y, focal_scale), item_videos (id, video_url, thumbnail_url)`)
-    .eq("status", "active")
-    .order("created_at", { ascending: false })
-    .range(from, to);
+  let query = supabase.from("items")
+    .select(`*, item_images!inner (id, image_url, position, focal_x, focal_y, focal_scale), item_videos (id, video_url, thumbnail_url)`)
+    .eq("status", "active").gt("available_quantity", 0);
+  if (filters?.categories.length) query = query.in("category", filters.categories);
+  if (filters) {
+    query = query.gte("market_value", filters.valueRange[0]);
+    if (filters.valueRange[1] !== null) query = query.lte("market_value", filters.valueRange[1]);
+  }
+  const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
   if (error) throw error;
 
   const ownerIds = [...new Set((data || []).map((i) => i.user_id))];
@@ -336,6 +452,7 @@ export const getPublicExploreItems = async (page = 0, pageSize = 50) => {
     .filter((item) => item.item_images && item.item_images.length > 0)
     .map((item) => ({
       ...item,
+      item_videos: normalizeItemVideos(item.item_videos),
       profiles: profileMap[item.user_id] || { display_name: null, avatar_url: null, location: null },
       matched_own_item: null,
     }));

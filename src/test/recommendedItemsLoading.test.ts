@@ -6,12 +6,14 @@ const rpc = vi.fn();
 const query = {
   select: vi.fn(),
   eq: vi.fn(),
+  gt: vi.fn(),
   neq: vi.fn(),
   order: vi.fn(),
   limit: vi.fn(),
 };
 query.select.mockReturnValue(query);
 query.eq.mockReturnValue(query);
+query.gt.mockReturnValue(query);
 query.neq.mockReturnValue(query);
 query.order.mockReturnValue(query);
 query.limit.mockReturnValue(query);

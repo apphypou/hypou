@@ -1,4 +1,5 @@
-import { MapPin, Package, Star, ChevronRight, ChevronDown } from "lucide-react";
+import { availableStock, quantityLabel } from "@/lib/inventory";
+import { MapPin, Package, Star, CaretRight as ChevronRight, CaretDown as ChevronDown } from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
 import { useUserRating } from "@/hooks/useRatings";
 import { motion, type PanInfo } from "framer-motion";
@@ -44,13 +45,14 @@ const ItemDetailPanel = ({ item, onCollapse }: ItemDetailPanelProps) => {
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
+      {(item.stock_quantity ?? 1) > 1 && <p className="mb-3 text-sm text-muted-foreground">{quantityLabel(availableStock(item))} disponíveis</p>}
       {/* Collapse handle */}
       <button
         onClick={onCollapse}
         className="w-full flex justify-center items-center gap-1 py-3 text-muted-foreground"
       >
         <ChevronDown className="h-4 w-4" />
-        <span className="text-[10px] font-bold uppercase tracking-widest">Recolher</span>
+        <span className="text-xs font-semibold">Recolher</span>
       </button>
 
       <div className="swipe-detail-surface-card rounded-2xl backdrop-blur-2xl border p-4 space-y-5">
@@ -58,13 +60,13 @@ const ItemDetailPanel = ({ item, onCollapse }: ItemDetailPanelProps) => {
         {/* Price + tags */}
         <div className="flex items-center gap-3 flex-wrap">
           <span className="swipe-detail-price text-2xl font-extrabold tracking-tight">
-            {formatValue(item.market_value)}
+            {formatValue(item.market_value)}{(item.stock_quantity ?? 1) > 1 ? " por unidade" : ""}
           </span>
-          <span className="swipe-detail-pill px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-[0.1em] uppercase">
+          <span className="swipe-detail-pill px-2.5 py-0.5 rounded-full text-xs font-medium">
             {item.category}
           </span>
           {conditionLabel && (
-            <span className="swipe-detail-pill flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase">
+            <span className="swipe-detail-pill flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium">
               <Package className="h-3 w-3" />
               {conditionLabel}
             </span>
@@ -82,7 +84,7 @@ const ItemDetailPanel = ({ item, onCollapse }: ItemDetailPanelProps) => {
         {/* Description */}
         {item.description && (
           <div>
-            <h3 className="swipe-detail-label text-xs font-bold uppercase tracking-widest mb-2">
+            <h3 className="swipe-detail-label text-xs font-semibold mb-2">
               Descrição
             </h3>
             <p className="swipe-detail-body text-sm leading-relaxed">
@@ -94,7 +96,7 @@ const ItemDetailPanel = ({ item, onCollapse }: ItemDetailPanelProps) => {
         {/* Margin info */}
         {(item.margin_down > 0 || item.margin_up > 0) && (
           <div>
-            <h3 className="swipe-detail-label text-xs font-bold uppercase tracking-widest mb-2">
+            <h3 className="swipe-detail-label text-xs font-semibold mb-2">
               Faixa de Troca
             </h3>
             <p className="swipe-detail-body text-sm">
@@ -106,7 +108,7 @@ const ItemDetailPanel = ({ item, onCollapse }: ItemDetailPanelProps) => {
         {/* Owner profile section */}
         {ownerProfile && (
           <div>
-            <h3 className="swipe-detail-label text-xs font-bold uppercase tracking-widest mb-3">
+            <h3 className="swipe-detail-label text-xs font-semibold mb-3">
               Anunciante
             </h3>
             <button
@@ -137,9 +139,9 @@ const ItemDetailPanel = ({ item, onCollapse }: ItemDetailPanelProps) => {
                 )}
                 {rating && (
                   <div className="flex items-center gap-1 mt-0.5">
-                    <Star className="h-3 w-3 text-primary fill-primary" />
+                    <Star weight="fill" className="h-3 w-3 text-primary" />
                     <span className="text-xs font-semibold text-primary">{rating.average}</span>
-                    <span className="swipe-detail-label text-[10px]">({rating.count})</span>
+                    <span className="swipe-detail-label text-xs">({rating.count})</span>
                   </div>
                 )}
               </div>

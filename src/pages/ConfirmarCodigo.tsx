@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { ArrowLeft, MailCheck } from "lucide-react";
+import { ArrowLeft, EnvelopeOpen as MailCheck } from "@phosphor-icons/react";
 import { HYPOU_LOGO as logoHypou } from "@/config/brand";
 import NeonButton from "@/components/NeonButton";
 import { useToast } from "@/hooks/use-toast";

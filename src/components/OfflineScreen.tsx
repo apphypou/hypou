@@ -1,4 +1,4 @@
-import { WifiOff, RefreshCw } from "lucide-react";
+import { WifiSlash as WifiOff, ArrowClockwise as RefreshCw } from "@phosphor-icons/react";
 
 const OfflineScreen = () => {
   const handleRetry = () => {

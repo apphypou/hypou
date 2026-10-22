@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Shield, MapPin, AlertTriangle, UserCheck, Ban } from "lucide-react";
+import { Shield, MapPin, Warning as AlertTriangle, UserCircleCheck as UserCheck, Prohibit as Ban } from "@phosphor-icons/react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -29,17 +29,24 @@ const ChatSafetyDialog = ({ open, userId, onAccepted }: ChatSafetyDialogProps) =
   const [step, setStep] = useState<1 | 2>(1);
   const [accepted, setAccepted] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
   const handleAccept = async () => {
     if (!accepted || saving) return;
     setSaving(true);
+    setSaveError(false);
     try {
-      await supabase
+      const { data, error } = await supabase
         .from("profiles")
         .update({ chat_terms_accepted_at: new Date().toISOString() } as any)
-        .eq("user_id", userId);
+        .eq("user_id", userId)
+        .select("chat_terms_accepted_at")
+        .single();
+      if (error || !data?.chat_terms_accepted_at) throw error || new Error("Acceptance not saved");
       onAccepted();
     } catch {
+      setSaveError(true);
+    } finally {
       setSaving(false);
     }
   };
@@ -148,6 +155,12 @@ const ChatSafetyDialog = ({ open, userId, onAccepted }: ChatSafetyDialogProps) =
                   Li e aceito os termos de uso
                 </span>
               </label>
+
+              {saveError && (
+                <p role="alert" className="mb-3 text-sm text-destructive">
+                  Não foi possível salvar seu aceite. Tente novamente.
+                </p>
+              )}
 
               <button
                 onClick={handleAccept}

@@ -1,20 +1,45 @@
 // Retain a bounded set of decoded images, not just resolved promises. Otherwise
 // WebKit may discard the pixels before the next card is mounted.
-const imagePreloadCache = new Map<string, { image: HTMLImageElement; promise: Promise<void> }>();
+const imagePreloadCache = new Map<string, { image: HTMLImageElement; promise: Promise<void>; ready: boolean }>();
 const videoPreloadCache = new Map<string, Promise<void>>();
+const isSmallImage = (src: string) => /[?&](?:variant=(?:thumb|blur)|width=(?:64|240))(?:&|$)/.test(src);
 
-export function preloadImage(src: string | null | undefined, crossOrigin?: "anonymous"): Promise<void> {
+export function getDecodedImage(src: string | null | undefined, crossOrigin?: "anonymous"): HTMLImageElement | undefined {
+  const cached = imagePreloadCache.get(`${crossOrigin ?? "default"}:${src}`);
+  return cached?.ready ? cached.image : undefined;
+}
+
+// The protected gateway returns no-store redirects. Reusing its URL in a second
+// img can repeat authorization and transfer on WebKit. Keep the already fetched
+// bytes with the decoded image; the same bounded in-memory cache owns both.
+async function preparedImageSource(src: string, crossOrigin: "anonymous", priority: "high" | "low" | "auto"): Promise<string> {
+  if (crossOrigin !== "anonymous" || !src.includes("/functions/v1/item-media/item-images/")) return src;
+  const response = await fetch(src, { credentials: "omit", priority });
+  if (!response.ok) throw new Error(`Image request failed (${response.status})`);
+  const blob = await response.blob();
+  if (!blob.type.startsWith("image/")) throw new Error("Invalid image response");
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Invalid image bytes"));
+    reader.onerror = () => reject(new Error("Unable to prepare image"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function preloadImage(src: string | null | undefined, crossOrigin?: "anonymous", priority: "high" | "low" | "auto" = "auto"): Promise<void> {
   if (!src) return Promise.resolve();
 
   const key = `${crossOrigin ?? "default"}:${src}`;
   const cached = imagePreloadCache.get(key);
   if (cached) {
+    if (priority === "high") cached.image.fetchPriority = priority;
     imagePreloadCache.delete(key);
     imagePreloadCache.set(key, cached);
     return cached.promise;
   }
 
   const img = new Image();
+  img.fetchPriority = priority;
   if (crossOrigin) img.crossOrigin = crossOrigin;
   const preload = new Promise<void>((resolve, reject) => {
     let loaded = false;
@@ -25,19 +50,30 @@ export function preloadImage(src: string | null | undefined, crossOrigin?: "anon
     };
     img.onerror = () => reject(new Error(`Failed to preload image: ${src}`));
 
-    img.src = src;
-
-    if (typeof img.decode === "function") {
-      img.decode().then(resolve).catch(() => {
-        decodeFailed = true;
-        if (loaded) resolve();
-      });
+    const load = (source: string) => {
+      img.src = source;
+      if (typeof img.decode === "function") {
+        img.decode().then(resolve).catch(() => {
+          decodeFailed = true;
+          if (loaded) resolve();
+        });
+      }
+    };
+    if (crossOrigin === "anonymous" && src.includes("/functions/v1/item-media/item-images/")) {
+      void preparedImageSource(src, crossOrigin, priority).then(load, reject);
+    } else {
+      load(src);
     }
   });
 
-  imagePreloadCache.set(key, { image: img, promise: preload });
-  if (imagePreloadCache.size > 16) {
-    imagePreloadCache.delete(imagePreloadCache.keys().next().value!);
+  const entry = { image: img, promise: preload, ready: false };
+  imagePreloadCache.set(key, entry);
+  void preload.then(() => { entry.ready = true; }, () => undefined);
+  const small = isSmallImage(src);
+  const sameSizeKeys = [...imagePreloadCache.keys()].filter((cachedKey) =>
+    isSmallImage(cachedKey.slice(cachedKey.indexOf(":") + 1)) === small);
+  if (sameSizeKeys.length > (small ? 24 : 16)) {
+    imagePreloadCache.delete(sameSizeKeys[0]);
   }
   preload.catch(() => {
     if (imagePreloadCache.get(key)?.promise === preload) imagePreloadCache.delete(key);

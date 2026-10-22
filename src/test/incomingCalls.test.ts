@@ -5,12 +5,13 @@ import { describe, expect, it } from "vitest";
 const readSource = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
 describe("incoming calls", () => {
-  it("keeps a polling fallback when realtime misses a ringing call", () => {
+  it("keeps a bounded fallback only while realtime is degraded", () => {
     const source = readSource("src/hooks/useIncomingCalls.ts");
 
     expect(source).toContain('table: "call_sessions"');
-    expect(source).toContain("window.setInterval(loadLatestRinging, 3000)");
-    expect(source).toContain("window.clearInterval(pollTimer)");
+    expect(source).not.toContain("window.setInterval(loadLatestRinging, 3000)");
+    expect(source).toContain("cancelled || healthy || document.visibilityState");
+    expect(source).toContain("window.clearTimeout(retryTimer)");
     expect(source).toContain('.eq("status", "ringing")');
     expect(source).toContain('window.addEventListener("hypou:incoming-call-push", onIncomingCallPush)');
     expect(source).toContain('window.removeEventListener("hypou:incoming-call-push", onIncomingCallPush)');

@@ -1,0 +1,25 @@
+name: External availability
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/5 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: external-health
+  cancel-in-progress: true
+jobs:
+  probe:
+    if: vars.HYPOU_MONITOR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VITE_SUPABASE_URL: ${{ vars.HYPOU_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.HYPOU_SUPABASE_PUBLISHABLE_KEY }}
+      HYPOU_SITE_URL: ${{ vars.HYPOU_SITE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/health-check.mjs
