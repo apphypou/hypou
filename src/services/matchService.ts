@@ -66,6 +66,7 @@ export type MatchCursor = { created_at: string; id: string };
 export type MatchPage = { items: MatchWithDetails[]; next: MatchCursor | null };
 
 export const getMatchesPage = async (userId: string, scope: MatchScope = "all", before?: MatchCursor): Promise<MatchPage> => {
+  const signal = AbortSignal.timeout(8000);
   let query = supabase
     .from("matches")
     .select(`
@@ -74,7 +75,7 @@ export const getMatchesPage = async (userId: string, scope: MatchScope = "all", 
       item_b:items!matches_item_b_id_fkey (id, status, name, market_value, category, location, item_images (image_url, position))
     `)
     .or(`user_a_id.eq.${userId},user_b_id.eq.${userId}`)
-    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(MATCH_PAGE_SIZE + 1);
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(MATCH_PAGE_SIZE + 1).abortSignal(signal);
 
   if (scope === "received" || scope === "sent") {
     query = query.eq(scope === "received" ? "user_b_id" : "user_a_id", userId)
@@ -102,14 +103,14 @@ export const getMatchesPage = async (userId: string, scope: MatchScope = "all", 
     uniqueIds.length > 0 ? supabase
       .from("public_profiles" as any)
       .select("user_id, display_name, avatar_url, location")
-      .in("user_id", uniqueIds) : Promise.resolve({ data: [] }),
+      .in("user_id", uniqueIds).abortSignal(signal) : Promise.resolve({ data: [] }),
     matchIds.length > 0 ? supabase
       .from("match_items" as any)
       .select(`
         match_id, side, quantity,
         item:item_id (id, status, name, market_value, category, location, item_images (image_url, position))
       `)
-      .in("match_id", matchIds) : Promise.resolve({ data: [] }),
+      .in("match_id", matchIds).abortSignal(signal) : Promise.resolve({ data: [] }),
   ]);
   if ("error" in profilesResult && profilesResult.error) throw profilesResult.error;
   if ("error" in matchItemsResult && matchItemsResult.error) throw matchItemsResult.error;
@@ -165,7 +166,7 @@ export const getMatchesPage = async (userId: string, scope: MatchScope = "all", 
 export const getMatches = async (userId: string) => (await getMatchesPage(userId)).items;
 
 export const getMatchCounts = async (): Promise<Record<MatchScope, number>> => {
-  const { data, error } = await supabase.rpc("my_match_counts" as any);
+  const { data, error } = await supabase.rpc("my_match_counts" as any).abortSignal(AbortSignal.timeout(8000));
   if (error) throw error;
   return data as unknown as Record<MatchScope, number>;
 };
@@ -202,6 +203,7 @@ export const createProposal = async (
 };
 
 export const getProposalErrorMessage = (error: { code?: string; message?: string }) => {
+  if (error.code === "23505") return "Você já tem uma proposta em andamento para este item. Confira a aba Trocas.";
   const message = error.message || "";
   if (
     error.code === "PGRST202" &&

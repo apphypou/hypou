@@ -48,6 +48,7 @@ describe("auditNineFixes editor and video feed",()=>{
     state.validatePrice.mockResolvedValue({valid:true,unavailable:true});
     const view=render(<EditarItem/>);
     await screen.findByRole("button",{name:"Remover vídeo"});
+    fireEvent.change(screen.getByDisplayValue("Celular"), {target:{value:"Celular atualizado"}});
     fireEvent.click(screen.getByRole("button",{name:/Salvar Alterações/}));
     expect(await screen.findByText("Consulta de preço indisponível")).toBeInTheDocument();
     expect(screen.queryByText("Valor suspeito")).toBeNull();
@@ -56,9 +57,18 @@ describe("auditNineFixes editor and video feed",()=>{
     state.validatePrice.mockResolvedValue({valid:false,reason:"Fora da faixa",suggestedMin:100,suggestedMax:200});
     render(<EditarItem/>);
     await screen.findByRole("button",{name:"Remover vídeo"});
+    fireEvent.change(screen.getByDisplayValue("Celular"), {target:{value:"Celular atualizado"}});
     fireEvent.click(screen.getByRole("button",{name:/Salvar Alterações/}));
     expect(await screen.findByText("Valor fora da faixa sugerida")).toBeInTheDocument();
     expect(screen.queryByText("Consulta de preço indisponível")).toBeNull();
+  });
+  it("saves a quantity-only edit without price AI or moderation",async()=>{
+    render(<EditarItem/>);
+    await screen.findByRole("button",{name:"Remover vídeo"});
+    fireEvent.change(screen.getByRole("spinbutton"), {target:{value:"4"}});
+    fireEvent.click(screen.getByRole("button",{name:/Salvar Alterações/}));
+    await waitFor(()=>expect(state.update).toHaveBeenCalledWith("item",expect.objectContaining({stock_quantity:4})));
+    expect(state.validatePrice).not.toHaveBeenCalled();expect(state.moderate).not.toHaveBeenCalled();
   });
   async function removeMedia(){
     await screen.findByRole("button",{name:"Remover vídeo"});

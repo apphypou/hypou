@@ -32,10 +32,9 @@ export function forceReconnect() {
   if (now - lastReconnect < 2000) return;
   lastReconnect = now;
   try {
-    // Reinicia a conexão WebSocket: o cliente reassina automaticamente
-    // todos os canais já registrados via supabase.channel().
-    supabase.realtime.disconnect();
-    supabase.realtime.connect();
+    // disconnect() tears down channel callbacks; let the SDK recover the socket.
+    if (!supabase.realtime.isConnected()) supabase.realtime.connect();
+    else void supabase.realtime.sendHeartbeat();
   } catch {
     /* noop */
   }

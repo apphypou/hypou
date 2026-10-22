@@ -111,12 +111,14 @@ const Conversa = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: conversationBlocked = false } = useQuery({
-    queryKey: ["conversation-blocked", conversationId],
+  const blockQuery = useQuery({
+    queryKey: ["conversation-blocked", conversationId, user?.id],
     queryFn: () => isConversationBlocked(conversationId!),
     enabled: !!conversationId && !!user,
     refetchInterval: 15_000,
   });
+
+  const conversationBlocked = blockQuery.data !== false || blockQuery.isError;
 
   const [text, setText] = useState("");
   const [showAttachMenu, setShowAttachMenu] = useState(false);
@@ -595,7 +597,9 @@ const Conversa = () => {
         onLoadOlder={handleLoadOlderMessages}
       />
 
-      {chatLocked && (
+      {blockQuery.isError && <div role="alert" className="px-4 py-3 text-center text-sm text-destructive">Não foi possível verificar o acesso à conversa.<button type="button" onClick={() => void blockQuery.refetch()} className="block mx-auto min-h-11 px-4 font-semibold">Tentar novamente</button></div>}
+
+      {chatLocked && !blockQuery.isError && (
         <div className="shrink-0 px-4 py-5 border-t border-foreground/5 bg-card/50 backdrop-blur-xl text-center">
           <p className="text-sm font-semibold text-foreground/80">
             {conversationBlocked ? "Conversa indisponível 🔒" : "Conversa encerrada 🔒"}

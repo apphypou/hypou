@@ -17,4 +17,14 @@ describe("ringing call expiry migration", () => {
     expect(sql).toContain("'type', 'missed_call'");
     expect(sql).toContain("hypou-expire-ringing-calls");
   });
+
+  it("keeps the global maintenance RPC private to the worker", () => {
+    const sql = readFileSync(
+      join(process.cwd(), "supabase/migrations/20261022080000_restrict_call_expiry_rpc.sql"),
+      "utf8",
+    );
+
+    expect(sql).toContain("REVOKE ALL ON FUNCTION public.expire_ringing_calls() FROM PUBLIC, anon, authenticated");
+    expect(sql).toContain("GRANT EXECUTE ON FUNCTION public.expire_ringing_calls() TO service_role");
+  });
 });

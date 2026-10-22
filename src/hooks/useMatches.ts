@@ -15,13 +15,15 @@ export const useMatches = (scope: MatchScope = "all") => {
     !!user
   );
 
-  const counts = useQuery({ queryKey: ["matches", user?.id, "counts"], queryFn: getMatchCounts, enabled: !!user, staleTime: 30_000 });
+  const counts = useQuery({ queryKey: ["matches", user?.id, "counts"], queryFn: getMatchCounts, enabled: !!user, networkMode: "always", retry: false, staleTime: 30_000 });
   const query = useInfiniteQuery({
     queryKey: ["matches", user?.id, "pages", scope],
     initialPageParam: undefined as MatchCursor | undefined,
     queryFn: ({ pageParam }) => getMatchesPage(user!.id, scope, pageParam),
     getNextPageParam: lastPage => lastPage.next ?? undefined,
     enabled: !!user,
+    retry: false,
+    networkMode: "always",
     staleTime: 30_000,
     refetchOnMount: true,
     refetchOnReconnect: true,

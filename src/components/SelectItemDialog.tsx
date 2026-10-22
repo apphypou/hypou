@@ -65,10 +65,11 @@ const SelectItemDialog = ({
         .select("id, name, market_value, stock_quantity, reserved_quantity, available_quantity, category, item_images (image_url, position)")
         .eq("user_id", user!.id)
         .eq("status", "active").gt("available_quantity", 0)
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false }).abortSignal(AbortSignal.timeout(8000));
       if (error) throw error;
       return data || [];
     },
+    retry: false,
     enabled: !!user && open,
   });
 
@@ -82,6 +83,7 @@ const SelectItemDialog = ({
       if (error) throw error;
       return count || 0;
     },
+    retry: false,
     enabled: !!user && open,
   });
 
@@ -230,7 +232,7 @@ const SelectItemDialog = ({
                     <div className="flex-1 min-w-0">
                       <p className="text-foreground font-semibold text-sm truncate">{item.name}</p>
                       <p className="text-foreground text-xs font-semibold">{formatValue(item.market_value)} por unidade</p>
-                      <p className="text-muted-foreground text-xs">{availableStock(item)} disponíveis</p>
+                      <p className="text-muted-foreground text-xs">{availableStock(item)} {availableStock(item) === 1 ? "disponível" : "disponíveis"}</p>
                     </div>
                     <div className={`h-5 w-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${
                       isSelected ? "border-primary bg-primary" : "border-foreground/20"

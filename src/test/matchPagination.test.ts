@@ -3,6 +3,7 @@ const state = vi.hoisted(() => ({ rows: [] as any[], queries: [] as any[] }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: (table: string) => {
   const query: any = { orders: [], filters: [], max: 1000,
     select: () => query,
+    abortSignal: () => query,
     or: (value: string) => { query.filters.push(["or", value]); return query; },
     eq: (column: string, value: string) => { query.filters.push(["eq", column, value]); return query; },
     not: (column: string, _op: string, value: string) => { query.filters.push(["not", column, value]); return query; },

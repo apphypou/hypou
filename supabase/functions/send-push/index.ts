@@ -243,6 +243,10 @@ export async function handlePush(req: Request): Promise<Response> {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
 
+    const { data: eligible, error: eligibilityError } = await supabase.rpc("push_is_current", { p_user_id: user_id, p_data: data || {} });
+    if (eligibilityError) throw eligibilityError;
+    if (!eligible) return new Response(JSON.stringify({ sent: 0, skipped: "obsolete" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
     const { data: allTokens, error: tErr } = await supabase
       .from("device_tokens")
       .select("token, platform")

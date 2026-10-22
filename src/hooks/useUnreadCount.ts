@@ -48,5 +48,5 @@ export const useUnreadCount = () => {
     return trackChannel(channel);
   }, [user, queryClient]);
 
-  return query.data || 0;
+  return query.isError ? null : query.data || 0;
 };

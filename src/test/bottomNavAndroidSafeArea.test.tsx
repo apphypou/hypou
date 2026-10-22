@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Capacitor } from "@capacitor/core";
@@ -15,7 +16,7 @@ describe("BottomNav system navigation clearance", () => {
     vi.spyOn(Capacitor, "getPlatform").mockReturnValue(platform);
     vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(platform !== "web");
     // Server rendering preserves CSS variables that JSDOM's CSS parser drops.
-    const html = renderToStaticMarkup(<MemoryRouter><BottomNav activeTab="perfil" /></MemoryRouter>);
+    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><MemoryRouter><BottomNav activeTab="perfil" /></MemoryRouter></QueryClientProvider>);
     const offset = platform === "ios" ? "-0.5rem" : platform === "android" ? "0rem" : "0.75rem";
     expect(html.includes(`bottom:calc(${offset} + var(--safe-area-bottom))`)).toBe(true);
   });

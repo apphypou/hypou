@@ -14,6 +14,9 @@ interface ProfileUpdate {
 }
 
 export const updateProfile = async (userId: string, data: ProfileUpdate) => {
+  if (data.display_name !== undefined && (!data.display_name.trim() || data.display_name.trim().length > 80)) throw new Error("Informe um nome de até 80 caracteres.");
+  if ((data.bio?.length ?? 0) > 500) throw new Error("A bio deve ter até 500 caracteres.");
+  if (data.display_name !== undefined) data = { ...data, display_name: data.display_name.trim() };
   const { data: persistedProfile, error } = await supabase
     .from("profiles")
     .upsert({ user_id: userId, ...data }, { onConflict: "user_id" })

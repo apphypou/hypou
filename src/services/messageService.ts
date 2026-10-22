@@ -177,7 +177,19 @@ export const sendMessage = async (
     p_media_url: mediaUrl,
   });
 
-  if (error) throw error;
+  if (error) {
+    if (mediaUrl?.startsWith(`chat-media-private:${conversationId}/${senderId}/`)) {
+      try {
+        const { data: saved, error: readError } = await supabase.from("messages").select("*")
+          .eq("conversation_id", conversationId).eq("sender_id", senderId).eq("media_url", mediaUrl).limit(1).maybeSingle();
+        if (readError) throw readError;
+        if (saved) return resolveMessageMedia({ ...saved, message_type: saved.message_type as MessageType });
+        const { error: cleanupError } = await supabase.storage.from("chat-media-private").remove([mediaUrl.slice("chat-media-private:".length)]);
+        if (cleanupError) throw cleanupError;
+      } catch (cleanupError) { console.error("Chat upload recovery failed", cleanupError); }
+    }
+    throw error;
+  }
   trackProductEventSafely("message_sent", senderId, { type: messageType });
   return resolveMessageMedia(data as Message);
 };

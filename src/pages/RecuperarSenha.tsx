@@ -29,7 +29,7 @@ const RecuperarSenha = () => {
       toast({ title: "Erro", description: getErrorMessage(error, "Não foi possível enviar o código."), variant: "destructive" });
     } else {
       setSent(true);
-      toast({ title: "Código enviado!", description: "Confira seu e-mail." });
+      toast({ title: "Confira seu e-mail", description: "Se houver uma conta com esse endereço, você receberá as instruções." });
       setTimeout(() => navigate(`/reset-password?email=${encodeURIComponent(email)}`), 600);
     }
   };
@@ -43,7 +43,7 @@ const RecuperarSenha = () => {
         </h1>
         <p className="text-muted-foreground text-sm mt-2 text-center">
           {sent
-            ? "Enviamos um link para seu e-mail. Verifique sua caixa de entrada."
+            ? "Se houver uma conta com esse endereço, enviaremos as instruções. Confira também o spam."
             : "Digite seu e-mail e enviaremos um link para redefinir sua senha."}
         </p>
       </div>

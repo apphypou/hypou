@@ -54,14 +54,14 @@ const TradeRangeCard = ({
       {/* Values display */}
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="text-center min-w-0 flex-1">
-          <span className="text-xl font-bold text-foreground truncate block">{formatCentsDisplay(minValue)}</span>
+          <span className="text-base font-bold text-foreground break-words [overflow-wrap:anywhere] block">{formatCentsDisplay(minValue)}</span>
           <p className="text-xs text-muted-foreground mt-1">mínimo</p>
         </div>
         <div className="flex items-center justify-center shrink-0 px-1">
           <ArrowLeftRight className="h-4 w-4 text-primary" />
         </div>
         <div className="text-center min-w-0 flex-1">
-          <span className="text-xl font-bold text-foreground truncate block">{formatCentsDisplay(maxValue)}</span>
+          <span className="text-base font-bold text-foreground break-words [overflow-wrap:anywhere] block">{formatCentsDisplay(maxValue)}</span>
           <p className="text-xs text-muted-foreground mt-1">máximo</p>
         </div>
       </div>

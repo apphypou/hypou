@@ -1,3 +1,4 @@
+import { firstGrapheme } from "@/lib/profileText";
 import ProfileShareButton from "@/components/ProfileShareButton";
 import { ArrowLeft, MapPin, Star, Prohibit as Ban, DotsThreeVertical as MoreVertical, Flag, CircleNotch as Loader2, ArrowsClockwise as Repeat, ArrowsLeftRight as ArrowLeftRight } from "@phosphor-icons/react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -192,11 +193,11 @@ const PerfilUsuario = () => {
               ) : (
                 <div className="h-24 w-24 rounded-full bg-card border border-foreground/15 flex items-center justify-center mb-4">
                   <span className="text-3xl font-bold text-foreground/30">
-                    {(profile.display_name || "?")[0].toUpperCase()}
+                    {firstGrapheme(profile.display_name || "?").toUpperCase()}
                   </span>
                 </div>
               )}
-              <h2 className="text-2xl font-bold text-foreground tracking-tight">
+              <h2 className="text-2xl font-bold text-foreground tracking-tight max-w-full break-words [overflow-wrap:anywhere] text-center">
                 {profile.display_name || "Usuário"}
               </h2>
               {profile.location && (
@@ -206,7 +207,7 @@ const PerfilUsuario = () => {
                 </div>
               )}
               {profile.bio && (
-                <p className="text-sm text-foreground/60 mt-3 max-w-xs leading-relaxed">{profile.bio}</p>
+                <p className="text-sm text-foreground/60 mt-3 max-w-xs break-words [overflow-wrap:anywhere] leading-relaxed">{profile.bio}</p>
               )}
               <div className="flex items-center gap-2 mt-3 flex-wrap justify-center">
                 <div className="flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 border border-primary/20 rounded-full">
@@ -333,7 +334,7 @@ const PerfilUsuario = () => {
                         ) : (
                           <div className="h-10 w-10 rounded-full bg-foreground/5 border border-foreground/10 flex items-center justify-center shrink-0">
                             <span className="text-sm font-bold text-foreground/65">
-                              {(r.rater?.display_name || "?")[0].toUpperCase()}
+                              {firstGrapheme(r.rater?.display_name || "?").toUpperCase()}
                             </span>
                           </div>
                         )}

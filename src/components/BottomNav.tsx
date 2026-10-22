@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Compass, Handshake, MessageSquare, UserCircle } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useUnreadCount } from "@/hooks/useUnreadCount";
@@ -29,6 +30,7 @@ const prefetch = (path: string) => {
 
 const BottomNav = ({ activeTab }: BottomNavProps) => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const unreadCount = useUnreadCount();
   const tradeCount = useTradeBadgeCount();
   const platform = Capacitor.getPlatform();
@@ -44,7 +46,7 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
 
   if (shouldHideBottomNav(pathname, false)) return null;
 
-  const navItems: { icon: typeof Compass; label: string; id: TabId; path: string; unreadCount?: number }[] = [
+  const navItems: { icon: typeof Compass; label: string; id: TabId; path: string; unreadCount?: number | null }[] = [
     { icon: Compass, label: "Explorar", id: "explorar", path: "/explorar" },
     { icon: Handshake, label: "Trocas", id: "trocas", path: "/partidas", unreadCount: tradeCount },
     { icon: MessageSquare, label: "Chat", id: "chat", path: "/chat", unreadCount },
@@ -81,6 +83,7 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
+                if (item.unreadCount === null) void queryClient.refetchQueries({ queryKey: [item.id === "trocas" ? "trade-badge" : "unread-count"] });
                 if (!isActive) {
                   navigate(item.path);
                 }
@@ -106,9 +109,10 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
               >
                 {item.label}
               </span>
+              {item.unreadCount === null && <span role="status" aria-label={`Contagem de ${item.label.toLowerCase()} indisponível`} className="absolute top-1 right-4 text-destructive text-xs">!</span>}
               {item.unreadCount && item.unreadCount > 0 ? (
                 <span
-                  aria-label={`${item.unreadCount} novas mensagens`}
+                  aria-label={`${item.unreadCount} ${item.id === "trocas" ? "trocas pendentes" : "novas mensagens"}`}
                   className="absolute top-1 right-[calc(50%-18px)] min-w-[18px] h-[18px] px-1 rounded-full bg-pink text-pink-foreground text-xs font-bold leading-none flex items-center justify-center border-2 border-background z-20"
                 >
                   {formatBadge(item.unreadCount)}

@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      video_viewers: {
+        Row: { video_id: string; user_id: string }
+        Insert: { video_id: string; user_id: string }
+        Update: { video_id?: string; user_id?: string }
+        Relationships: [{ foreignKeyName: "video_viewers_video_id_fkey"; columns: ["video_id"]; isOneToOne: false; referencedRelation: "item_videos"; referencedColumns: ["id"] }]
+      }
       acquisition_attribution: {
         Row: {
           campaign: string | null
@@ -1536,6 +1542,8 @@ export type Database = {
       }
     }
     Functions: {
+      push_is_current: { Args: { p_user_id: string; p_data: Json }; Returns: boolean }
+      media_is_referenced: { Args: { p_bucket: string; p_path: string }; Returns: boolean }
       accept_match: { Args: { p_match_id: string }; Returns: boolean }
       adaptive_feed: {
         Args: {

@@ -1,3 +1,4 @@
+import { firstGrapheme } from "@/lib/profileText";
 import ProfileShareButton from "@/components/ProfileShareButton";
 import LocationSearch from "@/components/LocationSearch";
 import { GearSix as Settings, MapPin, PencilSimple as Pencil, PlusCircle, Camera, CircleNotch as Loader2, Trash as Trash2, Warning as AlertTriangle, NotePencil as Edit3, DotsThreeVertical, Star, CheckCircle as CheckCircle2, Pause, Play } from "@phosphor-icons/react";
@@ -282,7 +283,7 @@ const MeuPerfil = () => {
                 <Avatar className="h-full w-full">
                   <AvatarImage alt="Foto de perfil" src={cdnThumb(profile?.avatar_url) || undefined} />
                   <AvatarFallback className="bg-secondary text-2xl font-semibold">
-                    {(profile?.display_name || "Usuário").split(/\s+/).filter(Boolean).slice(0, 2).map((name) => name[0]).join("").toUpperCase()}
+                    {(profile?.display_name || "Usuário").split(/\s+/).filter(Boolean).slice(0, 2).map((name) => firstGrapheme(name)).join("").toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
               </div>
@@ -296,7 +297,7 @@ const MeuPerfil = () => {
               <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
             </div>
 
-            <h1 className="text-2xl font-bold text-foreground tracking-tight mb-1">
+            <h1 className="text-2xl font-bold text-foreground tracking-tight max-w-full break-words [overflow-wrap:anywhere] text-center mb-1">
               {profile?.display_name || "Sem nome"}
             </h1>
             {profile?.location && (
@@ -306,7 +307,7 @@ const MeuPerfil = () => {
               </div>
             )}
             {profile?.bio && (
-              <p className="text-foreground/65 text-sm mb-4 max-w-xs">{profile.bio}</p>
+              <p className="text-foreground/65 text-sm mb-4 max-w-xs break-words [overflow-wrap:anywhere]">{profile.bio}</p>
             )}
 
             <button
@@ -427,7 +428,7 @@ const MeuPerfil = () => {
                           {[wish.category, wish.brand_model].filter(Boolean).length > 0 && (
                             <p className="mt-1 text-xs text-foreground/65 truncate">{[wish.category, wish.brand_model].filter(Boolean).join(" · ")}</p>
                           )}
-                          {wish.details && <p className="mt-1 text-xs text-foreground/65 line-clamp-2">{wish.details}</p>}
+                          {wish.details && <p className="mt-1 text-xs text-foreground/65 line-clamp-2 break-words [overflow-wrap:anywhere]">{wish.details}</p>}
                         </div>
                         <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-bold ${wish.is_active ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
                           {wish.is_active ? "Aviso ativo" : "Pausado"}
@@ -543,7 +544,7 @@ const MeuPerfil = () => {
                             {item.status === "pending_moderation" && <span className="text-xs font-bold text-amber-400">EM ANÁLISE</span>}
                             {item.status === "rejected" && <span className="text-xs font-bold text-destructive">NÃO APROVADO</span>}
                           </div>
-                          <h3 className="text-base font-semibold text-foreground leading-snug line-clamp-2">{item.name}</h3>
+                          <h3 className="text-base font-semibold text-foreground leading-snug line-clamp-2 break-words [overflow-wrap:anywhere]">{item.name}</h3>
                           <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                             <span className="text-foreground/65 text-xs">Valor de mercado</span>
                             <span className="text-foreground text-sm font-semibold">{formatValue(item.market_value)}</span>
@@ -666,7 +667,7 @@ const MeuPerfil = () => {
           <div className="flex flex-col gap-4">
             <div>
               <label className="app-label">Nome</label>
-              <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Seu nome" className="app-field" />
+              <Input maxLength={80} value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Seu nome" className="app-field" />
             </div>
             <div>
               <label className="app-label">Localização</label>
@@ -674,7 +675,7 @@ const MeuPerfil = () => {
             </div>
             <div>
               <label className="app-label">Bio</label>
-              <Textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} placeholder="Conte um pouco sobre você..." rows={3} className="app-field resize-none" />
+              <Textarea maxLength={500} value={editBio} onChange={(e) => setEditBio(e.target.value)} placeholder="Conte um pouco sobre você..." rows={3} className="app-field resize-none" />
             </div>
             <button
               onClick={handleSaveProfile}

@@ -36,8 +36,8 @@ export const searchItems = async (userId: string, filters: SearchFilters) => {
   if (filters.query && filters.query.trim()) {
     // PostgREST logic uses commas and parentheses as syntax. Quote the value,
     // including escaped quotes/backslashes, rather than interpolating raw text.
-    const term = JSON.stringify(`%${filters.query.trim()}%`);
-    q = q.or(`name.ilike.${term},description.ilike.${term}`);
+    const term = JSON.stringify(`%${filters.query.trim().replace(/[\\%_]/g, "\\$&")}%`);
+    q = q.or(`name.ilike.${term},description.ilike.${term},location.ilike.${term},category.ilike.${term}`);
   }
 
   if (filters.category) {
@@ -81,10 +81,11 @@ export const searchItems = async (userId: string, filters: SearchFilters) => {
   const ownerIds = [...new Set((data || []).map((i) => i.user_id))];
   let profileMap: Record<string, any> = {};
   if (ownerIds.length > 0) {
-    const { data: profiles } = await supabase
+    const { data: profiles, error: profilesError } = await supabase
       .from("public_profiles" as any)
       .select("user_id, display_name, avatar_url, location")
       .in("user_id", ownerIds);
+    if (profilesError) throw profilesError;
     (profiles || []).forEach((p: any) => { profileMap[p.user_id] = p; });
   }
 

@@ -65,7 +65,6 @@ export async function deleteUserData(adminClient: SupabaseClient, userId: string
     const deletions = [
       // Signup events have no anonymous identity, so SET NULL cannot satisfy their check constraint.
       adminClient.from("product_events").delete().eq("user_id", userId),
-      adminClient.from("background_jobs").delete().eq("payload->>user_id",userId).neq("kind","account_deletion"),
       adminClient.from("ratings").delete().or(`rater_id.eq.${userId},rated_id.eq.${userId}`),
       adminClient.from("reports").delete().or(`reporter_id.eq.${userId},reported_user_id.eq.${userId}`),
       adminClient.from("notifications").delete().eq("user_id", userId),
@@ -84,6 +83,8 @@ export async function deleteUserData(adminClient: SupabaseClient, userId: string
       adminClient.from("items").delete().eq("user_id", userId),
       adminClient.from("ai_validation_throttle").delete().eq("user_id", userId),
       adminClient.from("profiles").delete().eq("user_id", userId),
+      // Media deletion triggers can enqueue cleanup while rows are removed.
+      adminClient.from("background_jobs").delete().eq("payload->>user_id",userId).neq("kind","account_deletion"),
     ];
     for (const deletion of deletions) {
       const { error } = await deletion;

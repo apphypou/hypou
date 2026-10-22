@@ -95,14 +95,15 @@ const Match = () => {
   const { data: existingRating } = useMatchRating(matchId || undefined, user?.id);
 
   // Get conversation ID for this match
-  const { data: convData } = useQuery({
+  const { data: convData, isError: conversationError, isFetching: conversationLoading, refetch: retryConversation } = useQuery({
     queryKey: ["match-conversation", matchId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("conversations")
         .select("id")
         .eq("match_id", matchId!)
-        .single();
+        .abortSignal(AbortSignal.timeout(8000)).single();
+      if (error) throw error;
       return data;
     },
     enabled: !!matchId,
@@ -123,7 +124,7 @@ const Match = () => {
     if (convData?.id) {
       navigate(`/chat/${convData.id}`);
     } else {
-      navigate("/chat");
+      void retryConversation();
     }
   };
 
@@ -241,7 +242,8 @@ const Match = () => {
 
       {/* Footer Actions */}
       <div className="p-6 pb-8 w-full max-w-md mx-auto relative z-10 flex flex-col gap-4">
-        <NeonButton variant="primary" icon={MessageSquare} iconPosition="left" onClick={handleStartChat} className="shadow-[0_0_20px_hsl(var(--primary)/0.4)] hover:shadow-[0_0_30px_hsl(var(--primary)/0.6)]">
+        {conversationError && <p role="alert" className="text-sm text-destructive">Não foi possível abrir a conversa. Toque abaixo para tentar novamente.</p>}
+        <NeonButton variant="primary" icon={MessageSquare} iconPosition="left" onClick={handleStartChat} disabled={conversationLoading} className="shadow-[0_0_20px_hsl(var(--primary)/0.4)] hover:shadow-[0_0_30px_hsl(var(--primary)/0.6)]">
           Iniciar conversa
         </NeonButton>
         <NeonButton variant="ghost" size="sm" onClick={() => navigate("/explorar")}>

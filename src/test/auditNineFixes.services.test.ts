@@ -13,8 +13,8 @@ describe("auditNineFixes services", () => {
   beforeEach(()=>vi.clearAllMocks());
   it.each(["mesa, cadeira", 'iPhone "novo"', "cabo\\adaptador", "mesa (nova)"])("quotes PostgREST term: %s", async term=>{
     await searchItems("me",{query:term});
-    const quoted=JSON.stringify(`%${term}%`);
-    expect(state.or).toHaveBeenCalledWith(`name.ilike.${quoted},description.ilike.${quoted}`);
+    const quoted=JSON.stringify(`%${term.replace(/[\\%_]/g, "\\$&")}%`);
+    expect(state.or).toHaveBeenCalledWith(`name.ilike.${quoted},description.ilike.${quoted},location.ilike.${quoted},category.ilike.${quoted}`);
   });
   it("reports replacement errors, including clearing all interests", async()=>{
     state.rpc.mockResolvedValue({error:new Error("network unavailable")});

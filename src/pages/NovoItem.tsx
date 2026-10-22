@@ -509,8 +509,8 @@ const NovoItem = () => {
       toast({ title: "Selecione a condição do item", variant: "destructive" });
       return;
     }
-    if (valueCents < 100) {
-      toast({ title: "Valor mínimo de R$ 1,00", variant: "destructive" });
+    if (!Number.isSafeInteger(valueCents) || valueCents < 100 || valueCents > 2147483647) {
+      toast({ title: "Informe um valor de R$ 1,00 a R$ 21.474.836,47", variant: "destructive" });
       return;
     }
     if (!location.trim()) {

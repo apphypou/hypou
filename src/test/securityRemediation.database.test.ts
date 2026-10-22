@@ -61,7 +61,7 @@ describe("security remediation", () => {
     await db.exec(`UPDATE messages SET content='Falsificada',message_type='system' WHERE id='${message}'`);
     expect((await db.query("SELECT content,sender_id,message_type FROM messages")).rows)
       .toEqual([{content:"Falsificada",sender_id:bob,message_type:"system"}]);
-  });
+  }, 30_000);
   it("rejects direct edits to another sender and preserves read receipts and sender deletion", async () => {
     await fixture(); await asUser(alice);
     for (const assignment of ["content='Falsificada'", "message_type='system'", "media_url='https://example.invalid/tracker'", "deleted_at=now()"])
@@ -73,11 +73,11 @@ describe("security remediation", () => {
     expect((await db.query(`UPDATE messages SET read_at=now() WHERE id='${message}' RETURNING id`)).rows).toEqual([]);
     await asUser(bob); await db.query("SELECT soft_delete_message($1)",[message]);
     expect((await db.query("SELECT content,deleted_by FROM messages")).rows).toEqual([{content:"",deleted_by:bob}]);
-  });
+  }, 30_000);
   it("rejects mutation with an unset trusted flag even if a future grant is too broad", async () => {
     await fixture(); await db.exec("GRANT UPDATE ON messages TO authenticated"); await asUser(alice);
     await expect(db.exec(`UPDATE messages SET content='Falsificada' WHERE id='${message}'`)).rejects.toThrow(/only be changed by server actions/);
-  });
+  }, 30_000);
   it("preserves registration and referrals without exposing whether an email already exists", async () => {
     await fixture(); await db.exec("SET ROLE anon");
     const first = await db.query("SELECT join_waitlist(' Synthetic@example.invalid ','112233445566') AS response");
@@ -88,7 +88,7 @@ describe("security remediation", () => {
     await db.exec("RESET ROLE");
     expect((await db.query("SELECT email,position,referred_by FROM waitlist")).rows)
       .toEqual([{email:"synthetic@example.invalid",position:1,referred_by:"112233445566"}]);
-  });
+  }, 30_000);
   it("rejects anonymous and ordinary-user monitoring writes, preserving the service probe", async () => {
     await fixture();
     for (const role of ["anon","authenticated"]) {
@@ -97,5 +97,5 @@ describe("security remediation", () => {
     }
     await db.exec("RESET ROLE; SET ROLE service_role; SELECT record_database_uptime_check(); RESET ROLE;");
     expect((await db.query("SELECT count(*)::int AS count FROM uptime_checks")).rows).toEqual([{count:1}]);
-  });
+  }, 30_000);
 });

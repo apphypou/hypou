@@ -19,6 +19,7 @@ export const makeQueryBuilder = (data: any = null, error: any = null) => {
     order: vi.fn(() => builder),
     limit: vi.fn(() => builder),
     range: vi.fn(() => builder),
+    abortSignal: vi.fn(() => builder),
     single: vi.fn(() => Promise.resolve({ data, error })),
     maybeSingle: vi.fn(() => Promise.resolve({ data, error })),
     then: (resolve: any) => Promise.resolve({ data, error }).then(resolve),

@@ -24,6 +24,7 @@ export const createItem = async (data: {
   margin_up: number;
   margin_down: number;
 }) => {
+  if (!Number.isSafeInteger(data.market_value) || data.market_value < 100 || data.market_value > 2147483647) throw new Error("Valor deve ser entre R$ 1,00 e R$ 21.474.836,47.");
   const { data: item, error } = await supabase
     .from("items")
     .insert(data)
@@ -48,6 +49,7 @@ export const updateItem = async (itemId: string, data: {
   margin_up?: number;
   margin_down?: number;
 }) => {
+  if (data.market_value !== undefined && (!Number.isSafeInteger(data.market_value) || data.market_value < 100 || data.market_value > 2147483647)) throw new Error("Valor deve ser entre R$ 1,00 e R$ 21.474.836,47.");
   const { error } = await supabase
     .from("items")
     .update(data)
@@ -120,6 +122,7 @@ export const getItemById = async (itemId: string, activeOnly = false) => {
     .eq("user_id", data.user_id)
     .maybeSingle();
   if (profileError) throw profileError;
+  if (activeOnly && !profile) return null;
 
   return resolveItemMedia({
     ...data,

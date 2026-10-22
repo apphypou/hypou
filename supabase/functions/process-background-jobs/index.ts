@@ -1,3 +1,4 @@
+import { cleanupReplacedMedia } from "./mediaCleanup.ts";
 import { deleteUserData } from "../delete-account/cleanup.ts";
 import { handlePush } from "../send-push/index.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
@@ -11,13 +12,16 @@ Deno.serve(async req => {
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, key, {auth:{persistSession:false,autoRefreshToken:false}});
   const {data:jobs,error} = await admin.rpc("claim_background_jobs",{p_limit:3});
   if (error) return new Response("Queue unavailable",{status:503});
-  const results = await Promise.all((jobs || []).map(async (job: {id:string;kind:string;lock_token:string;payload:{item_id:string;user_id?:string;item_version:string;after?:string;media_path?:string;conversation_id?:string}}) => {
+  const results = await Promise.all((jobs || []).map(async (job: {id:string;kind:string;lock_token:string;payload:{item_id:string;user_id?:string;item_version:string;after?:string;media_path?:string;bucket?:string;conversation_id?:string}}) => {
     let success = false;
     let errorCode = "worker_failure";
     try {
       if (job.kind === "account_deletion") {
         if (!job.payload.user_id) throw new Error("missing_user");
         await deleteUserData(admin, job.payload.user_id);
+        success = true;
+      } else if (job.kind === "media_cleanup") {
+        await cleanupReplacedMedia(admin, job.payload.bucket, job.payload.media_path);
         success = true;
       } else if (job.kind === "chat_media_cleanup") {
         const {media_path,user_id,conversation_id} = job.payload;

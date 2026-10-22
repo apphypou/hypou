@@ -37,7 +37,7 @@ const AuthRedirectHandler = () => {
 
     const parseAuthCallback = async (url: string) => {
       const profilePath = getNativeProfilePathFromUrl(url);
-      if (profilePath && !cancelled) { navigate(profilePath); return; }
+      if (profilePath && !cancelled) { navigate(profilePath, { replace: true }); return; }
       const route = getNativeAuthPathFromUrl(url);
       if (!route || cancelled) {
         return;
@@ -64,8 +64,9 @@ const AuthRedirectHandler = () => {
 
     const setupListener = async () => {
       if (!handledLaunchUrlRef.current) {
-        handledLaunchUrlRef.current = true;
         const launchUrl = await CapacitorApp.getLaunchUrl();
+        if (cancelled) return;
+        handledLaunchUrlRef.current = true;
         if (launchUrl?.url) {
           void parseAuthCallback(launchUrl.url).catch((error) => {
             toast({
@@ -125,9 +126,10 @@ const AuthRedirectHandler = () => {
         localStorage.removeItem(POST_LOGIN_KEY);
       }
       // Defer to next tick so AuthProvider state is updated
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         navigate(decision.to, { replace: true });
       }, 0);
+      return () => clearTimeout(timer);
     }
   }, [navigate, location.pathname, user]);
 

@@ -159,6 +159,11 @@ const EditarItem = () => {
 
   const totalImages = existingImages.length + newPhotos.length;
   const valueCents = parseCurrencyToCents(itemValue);
+  const contentChanged = !!item && (itemName.trim() !== item.name || (itemDesc.trim() || null) !== (item.description || null)
+    || category !== item.category || condition !== item.condition || (location.trim() || null) !== (item.location || null)
+    || valueCents !== item.market_value || valorization !== item.margin_up || devalorization !== item.margin_down
+    || newPhotos.length > 0 || removedImageIds.length > 0 || !!videoFile || !!removedVideoId);
+
 
   const addNewPhotoResults = (results: { file: File; previewUrl: string }[]) => {
     const photosToAdd = results.slice(0, Math.max(0, 10 - totalImages));
@@ -270,7 +275,7 @@ const EditarItem = () => {
       if (removedVideoId && !videoFile) await deleteVideo(removedVideoId);
       setRemovedVideoId(null);
 
-      if ((["active", "rejected", "pending_moderation"].includes(item?.status || "") || (item?.stock_quantity === 0 && stockQuantity > 0 && item?.status === "inactive"))) {
+      if (((contentChanged || item?.status !== "active") && ["active", "rejected", "pending_moderation"].includes(item?.status || "") || (item?.stock_quantity === 0 && stockQuantity > 0 && item?.status === "inactive"))) {
         const moderation = await moderateItem(itemId, aiConsent);
         if (!moderation.approved && !moderation.queued) throw new ItemModerationRejectedError(moderation.reason);
       }
@@ -313,8 +318,8 @@ const EditarItem = () => {
       toast({ title: "Selecione a condição do item", variant: "destructive" });
       return;
     }
-    if (valueCents < 100) {
-      toast({ title: "Valor mínimo de R$ 1,00", variant: "destructive" });
+    if (!Number.isSafeInteger(valueCents) || valueCents < 100 || valueCents > 2147483647) {
+      toast({ title: "Informe um valor de R$ 1,00 a R$ 21.474.836,47", variant: "destructive" });
       return;
     }
     if (!location.trim()) {
@@ -326,6 +331,7 @@ const EditarItem = () => {
       return;
     }
 
+    if (!contentChanged && item?.status === "active") { await saveItem(); return; }
     setValidating(true);
     try {
       const validation = await validateItemPrice(itemName.trim(), category, condition, valueCents, undefined, aiConsent);

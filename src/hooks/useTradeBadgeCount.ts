@@ -11,7 +11,7 @@ export const useTradeBadgeCount = () => {
     !!user,
   );
 
-  const { data = 0 } = useQuery({
+  const { data = 0, isError } = useQuery({
     queryKey: ["trade-badge", user?.id],
     queryFn: async () => {
       const { data: matches, error } = await supabase
@@ -35,5 +35,5 @@ export const useTradeBadgeCount = () => {
     staleTime: 30_000,
   });
 
-  return data;
+  return isError ? null : data;
 };

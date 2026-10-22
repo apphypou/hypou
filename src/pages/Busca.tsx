@@ -301,7 +301,7 @@ const Busca = () => {
           </div>
         ) : (
           <>
-            <p className="text-xs text-muted-foreground mt-3 mb-2">{allResults.length}+ resultado{allResults.length !== 1 ? "s" : ""}</p>
+            <p className="text-xs text-muted-foreground mt-3 mb-2">{allResults.length}{hasMore ? "+" : ""} resultado{allResults.length !== 1 ? "s" : ""}</p>
             <div className="grid grid-cols-2 gap-3">
               {allResults.map((item: any) => {
                 const mainImage = item.item_images?.sort((a: any, b: any) => a.position - b.position)[0];
@@ -311,7 +311,7 @@ const Busca = () => {
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     className="rounded-2xl bg-card border border-foreground/5 overflow-hidden cursor-pointer hover:border-primary/30 transition-all"
-                    onClick={() => navigate(`/usuario/${item.profiles?.user_id || item.user_id}`)}
+                    onClick={() => navigate(`/explorar?item=${item.id}`)}
                   >
                     <div className="aspect-square relative">
                       {mainImage ? (

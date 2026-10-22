@@ -1,3 +1,4 @@
+import { passwordValidationError } from "@/lib/passwordPolicy";
 import { ArrowLeft, CaretRight as ChevronRight, CircleNotch as Loader2, Check, Trash as Trash2 } from "@phosphor-icons/react";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
@@ -153,8 +154,9 @@ const Configuracoes = () => {
   };
 
   const handleChangePassword = async () => {
-    if (newPassword.length < 6) {
-      toast({ title: "Senha deve ter pelo menos 6 caracteres", variant: "destructive" });
+    const passwordError = passwordValidationError(newPassword);
+    if (passwordError) {
+      toast({ title: passwordError, variant: "destructive" });
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -285,7 +287,7 @@ const Configuracoes = () => {
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Mínimo 6 caracteres"
+                placeholder="Mínimo 12 caracteres, com letras e números"
                 className="app-field"
               />
             </div>
