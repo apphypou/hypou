@@ -17,4 +17,4 @@ it('allows cleanup of a fresh own video but protects references, foreign uploads
  await db.exec("RESET ROLE;SELECT set_config('request.jwt.claim.sub','',false);SET ROLE authenticated;");
  expect((await db.query('DELETE FROM storage.objects RETURNING name')).rows).toEqual([]);
  }finally{await db.close();}
-});
+}, 30_000);

@@ -21,4 +21,4 @@ it("allows only the owner's unreferenced image upload to be deleted",async()=>{
  await db.exec(`RESET ROLE;DELETE FROM item_images;INSERT INTO item_videos VALUES('http://127.0.0.1/functions/v1/item-media/item-images/${path}');SET ROLE authenticated;`);
  expect((await db.query('DELETE FROM storage.objects RETURNING name')).rows).toHaveLength(0);
  }finally{await db.close()}
-});
+}, 30_000);

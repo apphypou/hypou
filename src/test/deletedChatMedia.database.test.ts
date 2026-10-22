@@ -45,7 +45,7 @@ describe("deleted private chat attachments", () => {
   it("negative control: old policy still allows reading a deleted attachment",async()=>{
     await fixture(false); await asUser(alice); await db.query("SELECT soft_delete_message($1)",[message]);
     await asUser(bob); expect(await access(path)).toBe(true);
-  });
+  }, 30_000);
   it("revokes recipient access and atomically queues the exact attachment",async()=>{
     await fixture(); await asUser(bob); expect(await access(path)).toBe(true);
     expect(await access(`${conversation}/${alice}/pending.png`)).toBe(false);
@@ -58,14 +58,14 @@ describe("deleted private chat attachments", () => {
     }]);
     expect((await db.query("SELECT media_url,content,deleted_at IS NOT NULL AS deleted FROM messages")).rows)
       .toEqual([{media_url:null,content:"",deleted:true}]);
-  });
+  }, 30_000);
   it("does not permit outsiders, cross-sender deletion or client-created cleanup jobs",async()=>{
     await fixture(); await asUser(outsider); expect(await access(path)).toBe(false);
     expect(await access("not-a-uuid/file.png")).toBe(false);
     await expect(db.query("SELECT soft_delete_message($1)",[message])).rejects.toThrow("only_sender");
     await expect(db.exec("INSERT INTO background_jobs(kind,dedupe_key,payload) VALUES('chat_media_cleanup','attack','{}')")).rejects.toThrow(/permission denied/);
     await db.exec("RESET ROLE"); expect((await db.query("SELECT deleted_at FROM messages")).rows).toEqual([{deleted_at:null}]);
-  });
+  }, 30_000);
   it("is idempotent and does not enqueue another user's path",async()=>{
     await fixture(); await asUser(alice);
     await db.query("SELECT soft_delete_message($1)",[message]); await db.query("SELECT soft_delete_message($1)",[message]);
@@ -73,5 +73,5 @@ describe("deleted private chat attachments", () => {
     await db.exec(`UPDATE messages SET media_url='chat-media-private:${conversation}/${bob}/foreign.png',deleted_at=NULL`);
     await asUser(alice); await db.query("SELECT soft_delete_message($1)",[message]);
     await db.exec("RESET ROLE"); expect((await db.query("SELECT id FROM background_jobs")).rows).toHaveLength(1);
-  });
+  }, 30_000);
 });

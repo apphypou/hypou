@@ -244,6 +244,7 @@ export const MessageInput = ({
             <div className="flex-1 relative flex items-center bg-card border border-foreground/10 rounded-full pl-5 pr-2 py-1.5 ">
               <textarea
                 value={text}
+                maxLength={4000}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Digite sua mensagem..."

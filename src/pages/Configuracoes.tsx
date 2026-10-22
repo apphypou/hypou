@@ -82,7 +82,7 @@ const Configuracoes = () => {
 
   // Categories preferences state
   const [categoriesDialogOpen, setCategoriesDialogOpen] = useState(false);
-  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedCategoriesDraft, setSelectedCategoriesDraft] = useState<string[] | null>(null);
   const [savingCategories, setSavingCategories] = useState(false);
 
   useRealtimeInvalidate(
@@ -115,15 +115,13 @@ const Configuracoes = () => {
     },
   });
   const categoriesReady = categoriesQuery.isSuccess && !categoriesQuery.isFetching;
-
-  useEffect(() => {
-    if (categoriesDialogOpen && categoriesQuery.data) setSelectedCategories(categoriesQuery.data);
-  }, [categoriesDialogOpen, categoriesQuery.data]);
+  const selectedCategories = selectedCategoriesDraft ?? categoriesQuery.data ?? [];
 
   const toggleCategory = (label: string) => {
-    setSelectedCategories((prev) =>
-      prev.includes(label) ? prev.filter((c) => c !== label) : [...prev, label]
-    );
+    setSelectedCategoriesDraft((prev) => {
+      const selected = prev ?? categoriesQuery.data ?? [];
+      return selected.includes(label) ? selected.filter((c) => c !== label) : [...selected, label];
+    });
   };
 
   const handleSaveCategories = async () => {
@@ -210,7 +208,7 @@ const Configuracoes = () => {
       { label: "Pessoas bloqueadas", onClick: () => setBlockedDialogOpen(true) },
     ] },
     { title: "Preferências", items: [
-      { label: "Interesses", onClick: () => setCategoriesDialogOpen(true) },
+      { label: "Interesses", onClick: () => { setSelectedCategoriesDraft(null); setCategoriesDialogOpen(true); } },
     ] },
     { title: "Informações", items: [
       { label: "Termos de uso", onClick: () => navigate("/termos") },
@@ -370,7 +368,7 @@ const Configuracoes = () => {
               type="button"
               disabled={!categoriesReady || savingCategories}
               onClick={() =>
-                setSelectedCategories(
+                setSelectedCategoriesDraft(
                   selectedCategories.length === ALL_CATEGORIES.length
                     ? []
                     : ALL_CATEGORIES.map((c) => c.label)
