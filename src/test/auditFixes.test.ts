@@ -22,6 +22,7 @@ vi.mock("@/integrations/supabase/client", () => ({
         eq: () => query,
         order: () => query,
         limit: () => query,
+        abortSignal: () => query,
         update: (value: any) => { state.imageWrite = value; return query; },
         insert: (value: any) => { state.imageWrite = value; return query; },
         maybeSingle: async () => ({ data: state.image, error: null }),

@@ -7,7 +7,7 @@ const state=vi.hoisted(()=>({user:{id:'me'},page:vi.fn(),sign:vi.fn(),listener:n
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:state.user})}));
 vi.mock('@/services/productAnalyticsService',()=>({trackProductEventSafely:()=>{}}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{
- from:()=>{const q={select:()=>q,eq:()=>q,neq:()=>q,is:()=>q,order:()=>q,limit:()=>q,or:(cursor:string)=>{state.cursors.push(cursor);return q;},update:()=>Promise.resolve({error:null}),then:(resolve:(v:unknown)=>unknown)=>state.page().then(resolve)};return {...q,update:()=>({eq:()=>({neq:()=>({is:async()=>({error:null})})})})};},
+ from:()=>{const q={select:()=>q,eq:()=>q,neq:()=>q,is:()=>q,order:()=>q,limit:()=>q,abortSignal:()=>q,or:(cursor:string)=>{state.cursors.push(cursor);return q;},update:()=>Promise.resolve({error:null}),then:(resolve:(v:unknown)=>unknown)=>state.page().then(resolve)};return {...q,update:()=>({eq:()=>({neq:()=>({is:async()=>({error:null})})})})};},
  channel:()=>{const q={on:(_event:string,_filter:unknown,fn:any)=>{state.listener=fn;return q;},subscribe:()=>q};return q;},removeChannel:vi.fn(),
  storage:{from:()=>({createSignedUrl:()=>state.sign()})},
 }}));
