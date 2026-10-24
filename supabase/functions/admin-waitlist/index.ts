@@ -1,6 +1,6 @@
 import { hasAal2 } from "../_shared/mfa.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { z } from "npm:zod@4.6.7";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

@@ -10,6 +10,7 @@ interface AuthContextType {
   user: User | null;
   session: Session | null;
   loading: boolean;
+  accountDeletionRequested: boolean;
   signUp: (email: string, password: string, displayName: string) => Promise<{ error: Error | null; user: User | null; emailAlreadyRegistered: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
@@ -22,9 +23,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [accountDeletionRequested, setAccountDeletionRequested] = useState(false);
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" && session?.user) setAccountDeletionRequested(false);
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
@@ -107,6 +110,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (error) throw error;
     if (data?.error) throw new Error(data.error);
     if (data?.success !== true) throw new Error("Não foi possível confirmar a exclusão da conta");
+    setAccountDeletionRequested(true);
 
     try {
       const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
@@ -125,7 +129,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signOut, deleteAccount }}>
+    <AuthContext.Provider value={{ user, session, loading, accountDeletionRequested, signUp, signIn, signOut, deleteAccount }}>
       {children}
     </AuthContext.Provider>
   );

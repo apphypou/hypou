@@ -5,7 +5,7 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { AccessToken } from "npm:livekit-server-sdk@2";
-import { z } from "npm:zod@3";
+import { z } from "npm:zod@4.6.7";
 import { createEdgeObservation, edgeLog, persistEdgeObservation } from "../_shared/observability.ts";
 
 const BodySchema = z.object({

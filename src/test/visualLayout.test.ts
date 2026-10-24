@@ -249,7 +249,7 @@ describe("mobile visual layout", () => {
     expect(main).toContain("KeyboardResize.Native");
     expect(main).toContain('Keyboard.addListener("keyboardDidShow", showKeyboard)');
     expect(css).toContain("body.keyboard-visible .proposal-drawer");
-    expect(css).toContain("body.keyboard-visible .proposal-item-list");
+    expect(css).toContain("body.keyboard-visible .proposal-item-list:not(:focus-within)");
     expect(css).toContain("max-height: calc(100dvh - var(--safe-area-top));");
     expect(css).toContain("-webkit-text-size-adjust: 100%;");
     expect(css).toContain("input,");
@@ -282,8 +282,8 @@ describe("mobile visual layout", () => {
     expect(css).toContain("body.keyboard-visible .keyboard-dismiss-on-input");
     expect(css).toContain("padding-bottom: calc(1rem + var(--safe-area-bottom));");
     expect(perfil).toContain("keyboard-dismiss-on-input");
-    expect(novo).toContain('Capacitor.getPlatform() === "android"');
-    expect(novo).toContain('isAndroid ? "pb-2" : "pb-[calc(0.5rem+var(--safe-area-bottom))]"');
+    expect(novo).not.toContain('isAndroid ? "pb-2"');
+    expect(novo).toContain('pb-[calc(0.5rem+var(--safe-area-bottom))]');
   });
 
   it("keeps form dialogs scrollable inside the resized viewport", () => {

@@ -3,7 +3,12 @@ import { ensureMobileNode } from "./mobile-node.mjs";
 
 ensureMobileNode();
 
+if (process.argv.slice(2).some(arg => !["--android", "--skip-remote-db"].includes(arg))) {
+  console.error("Unknown mobile preflight option. Supported: --android, --skip-remote-db.");
+  process.exit(1);
+}
 const android = process.argv.includes("--android");
+const skipRemoteDb = process.argv.includes("--skip-remote-db");
 const steps = [
   ["mobile doctor", "npm", ["run", android ? "mobile:doctor:android" : "mobile:doctor"]],
   ["TypeScript", "npx", ["tsc", "-p", "tsconfig.app.json", "--noEmit"]],
@@ -35,7 +40,7 @@ const steps = [
       "src/test/messageDeliveryStatus.test.ts",
     ],
   ],
-  ["remote DB contracts", "npm", ["run", "db:contracts"]],
+  ...(skipRemoteDb ? [] : [["remote DB contracts", "npm", ["run", "db:contracts"]]]),
 ];
 
 for (const [label, cmd, args] of steps) {
@@ -47,4 +52,6 @@ for (const [label, cmd, args] of steps) {
   }
 }
 
-console.log("\nOK: mobile preflight passed.");
+console.log(skipRemoteDb
+  ? "\nOK: local-only mobile preflight passed. Remote DB contracts were not run; validate the isolated database separately."
+  : "\nOK: mobile preflight passed.");

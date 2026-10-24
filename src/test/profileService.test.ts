@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const rpc = vi.fn();
 const single = vi.fn();
 const select = vi.fn(() => ({ single }));
 const upsert = vi.fn(() => ({ select }));
-const from = vi.fn(() => ({ upsert }));
+const eq = vi.fn(() => ({ select }));
+const update = vi.fn(() => ({ eq }));
+const from = vi.fn(() => ({ upsert, update }));
 
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { from },
+  supabase: { from, rpc },
 }));
 
 describe("profile service", () => {
@@ -46,4 +49,32 @@ describe("profile service", () => {
     await expect(updateProfile("user-1", { onboarding_completed: true }))
       .rejects.toThrow("profile persistence failed");
   });
+
+  it.each([
+    { onboarding_completed: true },
+    { product_tour_completed_at: "2026-10-23T00:00:00Z" },
+    { avatar_url: "https://example.test/avatar.png" },
+  ])("saves a partial profile without attempting an invalid insertion: %j", async (patch) => {
+    const persisted = { user_id: "user-1", display_name: "Nome existente", ...patch };
+    // PostgreSQL runs the INSERT name guard before resolving an upsert conflict.
+    single.mockImplementation(async () => upsert.mock.calls.length
+      ? { data: null, error: new Error("invalid_profile_fields") }
+      : { data: persisted, error: null });
+
+    const { updateProfile } = await import("@/services/profileService");
+    await expect(updateProfile("user-1", patch)).resolves.toEqual(persisted);
+    expect(eq).toHaveBeenCalledWith("user_id", "user-1");
+  });
+});
+
+it("reads only the public completed-trade aggregate and propagates failures", async () => {
+  const abortSignal = vi.fn().mockResolvedValue({ data: 1, error: null });
+  rpc.mockReturnValue({ abortSignal });
+  const { getProfileCompletedTrades } = await import("@/services/profileService");
+  await expect(getProfileCompletedTrades("other-user")).resolves.toBe(1);
+  expect(rpc).toHaveBeenCalledWith("get_profile_completed_trades", { p_user_id: "other-user" });
+  expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+  const error = new Error("offline");
+  abortSignal.mockResolvedValue({ data: null, error });
+  await expect(getProfileCompletedTrades("other-user")).rejects.toBe(error);
 });

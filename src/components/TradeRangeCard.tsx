@@ -1,3 +1,4 @@
+import { getTradeRange } from "@/lib/tradeRange";
 import { ArrowsLeftRight as ArrowLeftRight, Info } from "@phosphor-icons/react";
 import { Slider } from "@/components/ui/slider";
 import { motion } from "framer-motion";
@@ -21,8 +22,7 @@ const TradeRangeCard = ({
   onMarginDownChange,
   onMarginUpChange,
 }: TradeRangeCardProps) => {
-  const minValue = Math.round(valueCents * (1 - marginDown / 100));
-  const maxValue = Math.round(valueCents * (1 + marginUp / 100));
+  const { min: minValue, max: maxValue } = getTradeRange(valueCents, marginDown, marginUp);
 
   const sliderValue = [50 - marginDown, 50 + marginUp];
 

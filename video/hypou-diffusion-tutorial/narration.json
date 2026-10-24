@@ -1,0 +1,55 @@
+{
+  "model": "gpt-realtime-2.1",
+  "voice": "marin",
+  "instructions": "Você é uma narradora feminina brasileira, jovem adulta. Fale em português brasileiro natural, caloroso e claro, com sorriso leve. Tutorial de aplicativo, não propaganda gritada. Ritmo ágil de cerca de 165 palavras por minuto, pausas breves entre frases. Mantenha voz feminina suave consistente. Leia exatamente o texto, sem introdução, sem palavras extras, sem cantar. HYPOU se pronuncia ráipou.",
+  "clips": [
+    {
+      "id": "intro",
+      "text": "No ráipou, você encontra pessoas para trocar o que tem pelo que quer. Vamos do primeiro item até a troca?"
+    },
+    {
+      "id": "profile",
+      "text": "Depois de entrar na sua conta, abra Perfil. Confira seu nome, sua foto e sua localização."
+    },
+    {
+      "id": "publish",
+      "text": "Toque em Cadastrar novo item. Adicione fotos nítidas, nome, categoria e condição. Descreva os detalhes, informe o valor e a localização. Depois, revise e cadastre."
+    },
+    {
+      "id": "wishes",
+      "text": "Em Meus desejos, conte o que está procurando. Seus anúncios ficam em Meus Itens, e os favoritos, em Itens Salvos."
+    },
+    {
+      "id": "explore",
+      "text": "Na tela Explorar, navegue pelos anúncios. Deslize para ver outro item. Toque nas laterais da foto para ver mais imagens, quando disponíveis."
+    },
+    {
+      "id": "filters",
+      "text": "Use os filtros para refinar a busca por categoria e faixa de valor."
+    },
+    {
+      "id": "offer",
+      "text": "Gostou de um item? Toque no coração. Escolha o que quer oferecer. A proposta pode incluir um item seu, dinheiro, ou os dois."
+    },
+    {
+      "id": "send",
+      "text": "Confira os itens e os valores. Se estiver tudo certo, toque em Enviar."
+    },
+    {
+      "id": "status",
+      "text": "Em Trocas, acompanhe suas propostas. Aguarde a resposta da outra pessoa. Quando ela aceitar, vocês podem continuar a negociação."
+    },
+    {
+      "id": "chat",
+      "text": "Abra o chat da troca. Tire dúvidas sobre o item e combine onde e quando vocês vão se encontrar."
+    },
+    {
+      "id": "safety",
+      "text": "Prefira um local público. Confira os itens pessoalmente. Só confirme a conclusão no aplicativo depois que a troca realmente acontecer."
+    },
+    {
+      "id": "outro",
+      "text": "Agora é com você. Cadastre seu primeiro item e encontre sua próxima troca no ráipou."
+    }
+  ]
+}

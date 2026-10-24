@@ -1,0 +1,64 @@
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import Preview from '@/components/OnboardingTourPreview';
+const settings=vi.hoisted(()=>({reduce:false}));
+vi.mock('framer-motion',()=>({useReducedMotion:()=>settings.reduce}));
+let play: ReturnType<typeof vi.spyOn>;
+beforeEach(()=>{
+ settings.reduce=false;
+ play=vi.spyOn(HTMLMediaElement.prototype,'play').mockResolvedValue();
+ vi.spyOn(HTMLMediaElement.prototype,'pause').mockImplementation(()=>{});
+});
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
+it('reproduz a captura local silenciosa uma vez, permite repetir e não avança a etapa',async()=>{
+ render(<Preview step={1}/>);
+ const video=document.querySelector('video')!;
+ expect(video).not.toBeNull();
+ expect(video).toHaveAttribute('src','/onboarding/gestures.mp4');
+ expect(video.muted).toBe(true);
+ expect(video.playsInline).toBe(true);
+ expect(video.loop).toBe(false);
+ expect(video.controls).toBe(false);
+ expect(video).toHaveAttribute('poster','/onboarding/gestures-poster.webp');
+ expect(play).toHaveBeenCalledTimes(1);
+ const replay=screen.getByRole('button',{name:'Repetir demonstração'});
+ fireEvent.play(video);
+ expect(replay).toBeDisabled();
+ fireEvent.ended(video);
+ expect(replay).toBeEnabled();
+ video.currentTime=3;
+ fireEvent.click(replay);
+ expect(video.currentTime).toBe(0);
+ expect(play).toHaveBeenCalledTimes(2);
+ expect(replay).toBeDisabled();
+ expect(document.querySelector('video')).toBe(video);
+});
+it('mantém a captura e as instruções estáticas ao reduzir movimento',()=>{
+ settings.reduce=true;
+ render(<Preview step={1}/>);
+ expect(document.querySelector('video')).toBeNull();
+ expect(play).not.toHaveBeenCalled();
+ expect(screen.getByRole('img')).toHaveAttribute('src','/onboarding/gestures-poster.webp');
+ expect(screen.queryByRole('button')).toBeNull();
+ expect(screen.getByText(/esquerda para passar/i)).toBeInTheDocument();
+});
+it('permite iniciar manualmente quando o autoplay é recusado',async()=>{
+ play.mockRejectedValueOnce(new Error('NotAllowedError'));
+ render(<Preview step={1}/>);
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Repetir demonstração'})).toBeEnabled());
+ fireEvent.click(screen.getByRole('button',{name:'Repetir demonstração'}));
+ expect(play).toHaveBeenCalledTimes(2);
+});
+it('preserva uma captura real se o vídeo falhar e libera mídia ao sair',()=>{
+ const {rerender}=render(<Preview step={1}/>);
+ const video=document.querySelector('video')!;
+ fireEvent.error(video);
+ expect(document.querySelector('video')).toBeNull();
+ expect(screen.getByRole('img')).toHaveAttribute('src','/onboarding/gestures-poster.webp');
+ expect(screen.queryByRole('button')).toBeNull();
+ rerender(<Preview step={2}/>);
+ expect(screen.getByRole('img',{name:/tela de proposta/i})).toBeVisible();
+ rerender(<Preview step={1}/>);
+ expect(document.querySelector('video')).not.toBeNull();
+ expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+});

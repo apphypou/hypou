@@ -1,0 +1,52 @@
+[
+  {
+    "file": "assets/logo.png",
+    "source": "public/logo-hypou.png",
+    "sha256": "6fffe2c4da3b29bd054cb5aa28490b24f50b85a605422af16ca8e82624728572"
+  },
+  {
+    "file": "assets/headphones.png",
+    "source": "src/assets/headphones-hero.png",
+    "sha256": "47caf42239d1685f16a1d438b0b589f8fc1727b520d75151e1a6c2abc250cf05"
+  },
+  {
+    "file": "assets/camera.png",
+    "source": "src/assets/camera-hero.png",
+    "sha256": "1f0303e0d243d9f5e5709b5b9ffada27e72b21730837e67e65c1cebcaaa0d0c9"
+  },
+  {
+    "file": "assets/sneakers.png",
+    "source": "src/assets/sneaker-hero.png",
+    "sha256": "255ecdd083672d38222f5995da93edb8fb3f0cce83f2bd868ee109cc87f7e5b5"
+  },
+  {
+    "file": "assets/explore.png",
+    "source": "build/appstore-submission/vitrine/01-explorar-luxo.png",
+    "sha256": "034e5e2ce9b1eaa7e083da1882e9c5d63fc93a953f04a51ce692d891de22894d"
+  },
+  {
+    "file": "assets/search.png",
+    "source": "build/appstore-submission/vitrine/02-busca-luxo.png",
+    "sha256": "72d1051e6ab8b00d7730c018b49a2d6745c5adc87fa6cff993d69e5980db1cbc"
+  },
+  {
+    "file": "assets/chat.png",
+    "source": "build/appstore-submission/vitrine/03-conversa-luxo-corrigido.png",
+    "sha256": "adef9d3e64e36ea1df7d68008476930ebabb0b7e6d3066b84ebbac111f147d7a"
+  },
+  {
+    "file": "assets/proposals.png",
+    "source": "build/appstore-submission/vitrine/04-propostas-luxo-corrigido.png",
+    "sha256": "e7c7d7d23cf6861547cd2859f68622905662fbc3c743b6a936207ec39e4c55ed"
+  },
+  {
+    "file": "assets/Jakarta.ttf",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf",
+    "sha256": "89b3fb38aa0d275d7a731d0d817a4f1622b316b4d7fbdedcf02ee9099ff68bc8"
+  },
+  {
+    "file": "assets/OFL.txt",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/OFL.txt",
+    "sha256": "995c7199cab65954f545996326755daee7b63cc6b42b06c13da1f9502ab08a99"
+  }
+]

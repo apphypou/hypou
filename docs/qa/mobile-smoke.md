@@ -9,6 +9,11 @@
 
 ## Automated Gate
 
+For local-only homologation, run `npm run mobile:preflight -- --android --skip-remote-db`.
+This excludes the linked remote database check; validate migrations, RLS and
+stored results against the isolated local Supabase separately. The normal
+release preflight still checks the remote database and is not replaced by this mode.
+
 ### Regression tests and their limits
 
 Run `npm test -- src/test/profileSave.test.tsx src/test/matchService.test.ts src/test/tradeFlow.test.ts src/test/tradeAccess.test.ts` for the critical profile, proposal and chat checks. These also run in the full suite and the targeted mobile preflight.

@@ -141,6 +141,16 @@ const Conversa = () => {
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => () => {
+    recordingSessionRef.current += 1;
+    cancelRecordingRef.current = true;
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    recordingStreamRef.current = null;
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+  }, [conversationId]);
+
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState("");
   const [reportDesc, setReportDesc] = useState("");
@@ -312,11 +322,16 @@ const Conversa = () => {
   }, [uploadMedia, send]);
 
   const startRecording = useCallback(async () => {
+    const sessionId = ++recordingSessionRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (sessionId !== recordingSessionRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       recordingStreamRef.current = stream;
       recordingStartedAtRef.current = Date.now();
-      const sessionId = ++recordingSessionRef.current;
+      cancelRecordingRef.current = false;
 
       const isAppleBrowser = /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent) && "ontouchend" in document;
       const candidates = isAppleBrowser
@@ -392,6 +407,7 @@ const Conversa = () => {
       setIsRecording(true);
       setShowAttachMenu(false);
     } catch (error: unknown) {
+      if (sessionId !== recordingSessionRef.current) return;
       console.error("[audio] startRecording error", error);
       let description = "Não foi possível acessar o microfone.";
       const errorName = error instanceof DOMException ? error.name : "";
@@ -406,6 +422,7 @@ const Conversa = () => {
     setIsRecordingLocked(false);
     cancelRecordingRef.current = cancel;
     const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === "inactive") recordingSessionRef.current += 1;
     if (recorder && recorder.state !== "inactive") {
       try {
         // H12: não chama requestData() — deixa o navegador entregar o último chunk no onstop

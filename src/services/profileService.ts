@@ -17,9 +17,12 @@ export const updateProfile = async (userId: string, data: ProfileUpdate) => {
   if (data.display_name !== undefined && (!data.display_name.trim() || data.display_name.trim().length > 80)) throw new Error("Informe um nome de até 80 caracteres.");
   if ((data.bio?.length ?? 0) > 500) throw new Error("A bio deve ter até 500 caracteres.");
   if (data.display_name !== undefined) data = { ...data, display_name: data.display_name.trim() };
-  const { data: persistedProfile, error } = await supabase
-    .from("profiles")
-    .upsert({ user_id: userId, ...data }, { onConflict: "user_id" })
+  const profiles = supabase.from("profiles");
+  // Partial writes must not trigger INSERT validation for a missing display name.
+  const write = data.display_name === undefined
+    ? profiles.update(data).eq("user_id", userId)
+    : profiles.upsert({ user_id: userId, ...data }, { onConflict: "user_id" });
+  const { data: persistedProfile, error } = await write
     .select("*")
     .single();
   if (error) throw error;
@@ -57,6 +60,13 @@ export const getProfile = async (userId: string) => {
     .select("*")
     .eq("user_id", userId)
     .single();
+  if (error) throw error;
+  return data;
+};
+
+export const getProfileCompletedTrades = async (userId: string) => {
+  const { data, error } = await supabase.rpc("get_profile_completed_trades", { p_user_id: userId })
+    .abortSignal(AbortSignal.timeout(8000));
   if (error) throw error;
   return data;
 };

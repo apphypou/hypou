@@ -102,7 +102,7 @@ export const fetchShortsFeed = async (
 };
 
 export const toggleLike = async (videoId: string): Promise<boolean> => {
-  const { data, error } = await supabase.rpc("toggle_video_like", { p_video_id: videoId });
+  const { data, error } = await supabase.rpc("toggle_video_like", { p_video_id: videoId }).abortSignal(AbortSignal.timeout(8000));
   if (error) throw error;
   return data as boolean;
 };

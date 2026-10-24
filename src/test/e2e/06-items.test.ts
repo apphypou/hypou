@@ -1,3 +1,4 @@
+import { getTradeRange } from "@/lib/tradeRange";
 /**
  * E2E #6 — Items Management (15 tests)
  */
@@ -11,10 +12,7 @@ const parseCents = (formatted: string) => {
   const d = formatted.replace(/\D/g, "");
   return d ? parseInt(d, 10) : 0;
 };
-const tradeRange = (value: number, marginDown: number, marginUp: number) => ({
-  min: Math.round(value * (1 - marginDown / 100)),
-  max: Math.round(value * (1 + marginUp / 100)),
-});
+const tradeRange = getTradeRange;
 const validatePhotos = (n: number) => n >= 1 && n <= 10;
 const validateVideo = (bytes: number) => bytes <= 50 * 1024 * 1024;
 const validateMargin = (m: number) => m >= 1 && m <= 100;

@@ -40,10 +40,19 @@ import { useUserRatingsList } from "@/hooks/useRatings";
 import { cdnThumb } from "@/lib/imageUrl";
 import { createWishlistItem, deleteWishlistItem, getWishlistItems, updateWishlistItem, type WishlistInput } from "@/services/wishlistService";
 
+const ProfileLoadError = ({ message, onRetry }: { message: string; onRetry: () => unknown }) => (
+  <div role="alert" className="w-full rounded-2xl border border-destructive/30 p-4 text-base">
+    <p>{message}</p>
+    <button type="button" onClick={() => void onRetry()} className="app-button-secondary mt-3 min-h-11 px-4">
+      Tentar novamente
+    </button>
+  </div>
+);
+
 const MeuPerfil = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { profile, items, stats, isLoading, isItemsLoading, isStatsLoading, isStatsError, refetchStats, refetchProfile, refetchItems } = useProfile();
+  const { profile, items, stats, isLoading, isProfileError, isItemsLoading, isItemsError, isStatsLoading, isStatsError, refetchStats, refetchProfile, refetchItems } = useProfile();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -82,7 +91,7 @@ const MeuPerfil = () => {
       : [],
     !!user
   );
-  const { data: favorites = [], isLoading: loadingFavorites } = useQuery({
+  const { data: favorites = [], isLoading: loadingFavorites, isError: favoritesFailed, refetch: refetchFavorites } = useQuery({
     queryKey: ["my-favorites", user?.id],
     queryFn: () => getFavorites(user!.id),
     enabled: !!user,
@@ -244,21 +253,28 @@ const MeuPerfil = () => {
     { value: stats ? String(stats.totalProposals) : "--", label: "Propostas", highlight: false },
   ];
 
-  if (isLoading) {
+  if (isLoading || (isProfileError && !profile)) {
     return (
       <ScreenLayout>
         <header className="flex h-14 w-full shrink-0 items-center justify-between px-5">
           <h1 className="app-page-title">Perfil</h1>
+          {!isLoading && <IconButton icon={Settings} size="sm" variant="ghost" aria-label="Configurações" onClick={() => navigate("/configuracoes")} />}
         </header>
         <main className="flex-1 w-full px-5 flex flex-col items-center gap-4 pt-8">
-          <Skeleton className="h-32 w-32 rounded-full" />
-          <Skeleton className="h-6 w-48" />
-          <Skeleton className="h-4 w-32" />
-          <div className="w-full grid grid-cols-3 gap-3 mt-4">
-            <Skeleton className="h-20 rounded-2xl" />
-            <Skeleton className="h-20 rounded-2xl" />
-            <Skeleton className="h-20 rounded-2xl" />
-          </div>
+          {isLoading ? (
+            <>
+              <Skeleton className="h-32 w-32 rounded-full" />
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-32" />
+              <div className="w-full grid grid-cols-3 gap-3 mt-4">
+                <Skeleton className="h-20 rounded-2xl" />
+                <Skeleton className="h-20 rounded-2xl" />
+                <Skeleton className="h-20 rounded-2xl" />
+              </div>
+            </>
+          ) : (
+            <ProfileLoadError message="Não foi possível carregar seu perfil." onRetry={refetchProfile} />
+          )}
         </main>
         <BottomNav activeTab="perfil" />
       </ScreenLayout>
@@ -409,10 +425,7 @@ const MeuPerfil = () => {
                     Adicionar desejo
                   </button>
                   {wishesFailed ? (
-                    <div role="alert" className="rounded-2xl border border-destructive/30 p-4 text-sm">
-                      <p>Não foi possível carregar seus desejos.</p>
-                      <button type="button" onClick={() => void refetchWishes()} className="mt-2 font-semibold text-primary">Tentar novamente</button>
-                    </div>
+                    <ProfileLoadError message="Não foi possível carregar seus desejos." onRetry={refetchWishes} />
                   ) : wishes.length === 0 ? (
                     <GlassCard className="p-5 flex flex-col items-center gap-2.5 text-center">
                       <h3 className="text-base font-bold text-foreground">O que você procura?</h3>
@@ -451,6 +464,8 @@ const MeuPerfil = () => {
                   <Skeleton className="h-28 rounded-2xl" />
                   <Skeleton className="h-28 rounded-2xl" />
                 </div>
+              ) : favoritesFailed && favorites.length === 0 ? (
+                <div className="pb-24"><ProfileLoadError message="Não foi possível carregar seus itens salvos." onRetry={refetchFavorites} /></div>
               ) : favorites.length === 0 ? (
                 <GlassCard className="mb-24 p-5 flex flex-col items-center gap-2.5 text-center">
                   <h3 className="text-base font-bold text-foreground">Nenhum item salvo</h3>
@@ -493,6 +508,8 @@ const MeuPerfil = () => {
                   <Skeleton className="h-28 rounded-2xl" />
                   <Skeleton className="h-28 rounded-2xl" />
                 </div>
+            ) : isItemsError && items.length === 0 ? (
+                <div className="pb-24"><ProfileLoadError message="Não foi possível carregar seus itens." onRetry={refetchItems} /></div>
             ) : items.length === 0 ? (
                 <GlassCard className="mb-24 p-5 flex flex-col items-center gap-2.5 text-center">
                   <h3 className="text-base font-bold text-foreground">Seu primeiro item muda tudo</h3>

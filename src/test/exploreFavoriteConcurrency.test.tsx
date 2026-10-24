@@ -34,3 +34,10 @@ it('does not restore the previous account private favorite ids after a late fail
  act(()=>{state.user={id:'other'};view.queryClient.clear();view.rerender(<Explorar/>);});await screen.findByRole('button',{name:'Salvar item'});await act(async()=>reject(new Error('Late failure')));
  expect(view.queryClient.getQueryState(['favorite-item-ids','buyer'])).toBeUndefined();expect(view.queryClient.getQueryData(['favorite-item-ids','other'])).toEqual([]);
 });
+it('keeps disabled search and showcase modes out of Explore while retaining interests', async()=>{
+ renderWithProviders(<Explorar/>);
+ await screen.findByRole('button',{name:'Salvar item'});
+ expect(screen.queryByRole('button',{name:'Buscar itens'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Ver vitrine em vídeo'})).not.toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Configurar interesses'})).toBeEnabled();
+});

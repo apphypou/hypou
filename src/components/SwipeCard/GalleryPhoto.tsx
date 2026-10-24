@@ -19,7 +19,10 @@ export function GalleryPhoto({ children, previewSrc }: { children: Photo; previe
   const imageRef = useRef<HTMLImageElement>(null);
   if (identity !== frame.identity) {
     const prepared = prepareSource();
-    setFrame({ identity, source: prepared.source, previous: frame.ready ? lastPhoto.current : frame.previous, ready: prepared.decoded });
+    const previous = frame.ready ? lastPhoto.current : frame.previous;
+    const returning = previous && `${previous.photo.props.src}:${previous.photo.key ?? ""}` === identity;
+    // Reuse the visible layer when returning before the next photo has loaded.
+    setFrame({ identity, source: returning ? previous.source : prepared.source, previous: returning ? null : previous, ready: !!returning || prepared.decoded });
   }
   // Snapshot the last rendered framing as well as the source for the outgoing layer.
   useLayoutEffect(() => {

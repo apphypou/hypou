@@ -6,6 +6,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import AuthRedirectHandler from "@/components/AuthRedirectHandler";
+import AndroidBackHandler from "@/components/AndroidBackHandler";
 import IncomingCallSheet from "@/components/IncomingCallSheet";
 import OfflineScreen from "@/components/OfflineScreen";
 import PendingTradeConfirmationDialog from "@/components/PendingTradeConfirmationDialog";
@@ -73,6 +74,7 @@ function HostRoutes() {
   return (
     <AuthProvider>
       <AuthRedirectHandler />
+      <AndroidBackHandler />
       <GlobalAlerts />
       <IncomingCallSheet />
       <PendingTradeConfirmationDialog />

@@ -70,6 +70,17 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
     const [mediaViewer, setMediaViewer] = useState<MediaViewerItem | null>(null);
     const deleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const followBottomRef = useRef(true);
+    const containerRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+      const container = containerRef.current;
+      if (!container || typeof ResizeObserver === "undefined") return;
+      const observer = new ResizeObserver(() => {
+        if (followBottomRef.current) container.scrollTop = container.scrollHeight;
+      });
+      observer.observe(container);
+      return () => observer.disconnect();
+    }, []);
 
     const clearDeleteTimer = () => {
       if (deleteTimerRef.current) {
@@ -83,7 +94,11 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
     return (
       <>
         <div
-          ref={ref}
+          ref={(container) => {
+            containerRef.current = container;
+            if (typeof ref === "function") ref(container);
+            else if (ref) ref.current = container;
+          }}
           className="flex-1 overflow-y-auto no-scrollbar px-4 py-4 space-y-3"
           onScroll={(event) => {
             const container = event.currentTarget;
@@ -166,7 +181,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
                   >
                     {renderMessageContent(msg, isMine, setMediaViewer)}
                     <div className={`flex items-center gap-1 mt-1 ${isMine ? "justify-end" : "justify-start"}`}>
-                      <span className={`text-xs ${isMine ? "text-primary-foreground/60" : "text-foreground/30"}`}>
+                      <span className={`text-xs ${isMine ? "text-primary-foreground/60" : "text-muted-foreground"}`}>
                         {formatTime(msg.created_at)}
                       </span>
                       {deliveryStatus === "read" && (

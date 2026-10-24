@@ -1,0 +1,14 @@
+{
+  "model": "gpt-4o-mini-tts",
+  "voice": "marin",
+  "instructions": "Fale em português brasileiro, com voz natural, jovem adulta, calorosa e divertida. Ritmo ágil de campanha de aplicativo, sorriso sutil na voz, sem gritar e sem teatralizar. Pausas curtas. Pronuncie HYPOU como ráipou, em duas sílabas. Não leia estas instruções.",
+  "clips": [
+    {"id":"intro","at":0.25,"max":2.65,"text":"Bora descobrir sua próxima troca?"},
+    {"id":"explore","at":3.1,"max":3.8,"text":"Deslize, explore e encontre do seu jeito."},
+    {"id":"proposals","at":8.15,"max":3.5,"text":"Suas propostas, todas em um lugar."},
+    {"id":"chat","at":12.15,"max":3.5,"text":"Abra o chat e combine os detalhes."},
+    {"id":"details","at":16.15,"max":2.6,"text":"Uma boa troca começa com uma conversa."},
+    {"id":"outro","at":19.15,"max":4.6,"text":"HYPOU. Troque o que tem. Encontre o que quer."},
+    {"id":"short","at":0.2,"max":7.5,"text":"Deslize. Explore. Combine. HYPOU. Troque o que tem. Encontre o que quer."}
+  ]
+}

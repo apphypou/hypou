@@ -1,0 +1,36 @@
+{
+  "name": "hypou-appstore-preview",
+  "displayName": "HYPOU · App Store Preview · 20s",
+  "private": true,
+  "type": "module",
+  "main": "index.tsx",
+  "scripts": {
+    "open": "diffusion open --background .",
+    "check": "diffusion check hypou-appstore-preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@diffusionstudio/jsx": "0.210.0",
+    "solid-js": "1.9.17",
+    "typescript": "5.9.3"
+  },
+  "diffusion": {
+    "export": {
+      "hypou-appstore-preview": {
+        "format": "mp4",
+        "video": {
+          "codec": "avc",
+          "fps": 30,
+          "resolution": 886,
+          "bitrate": 12000000
+        },
+        "audio": {
+          "codec": "aac",
+          "sampleRate": 48000,
+          "bitrate": 256000
+        }
+      }
+    }
+  },
+  "projectId": "bgmssdcpyykLhYQS0BN9T"
+}

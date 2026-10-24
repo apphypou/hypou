@@ -74,7 +74,7 @@
     "@capacitor/core": "8.5.2",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/ios": "8.5.2",
-    "@capacitor/keyboard": "^8.0.2",
+    "@capacitor/keyboard": "8.0.6",
     "@capacitor/push-notifications": "^8.1.1",
     "@capacitor/share": "^8.0.1",
     "@capacitor/splash-screen": "^8.0.1",
@@ -117,7 +117,7 @@
     "sonner": "^1.7.4",
     "tailwind-merge": "^2.6.0",
     "vaul": "^0.9.9",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@capacitor/cli": "8.5.2",
@@ -141,7 +141,14 @@
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.38.0",
-    "vite": "^7.3.6",
-    "vitest": "^5.0.0"
+    "vite": "^7.3.7",
+    "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "source-map-js": "1.2.2",
+    "postcss-selector-parser": "7.1.6",
+    "xcode": {
+      "uuid": "11.1.1"
+    }
   }
 }

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeQueryBuilder, mockSupabaseClient } from "./helpers/mockSupabase";
 import SelectItemDialog from "@/components/SelectItemDialog";
 import { getConversations } from "@/services/messageService";
+import { Capacitor } from "@capacitor/core";
 
 const queryState = vi.hoisted(() => ({ items: [] as Array<{ id: string; name: string; market_value: number; category: string; item_images: [] }> }));
 const navigate = vi.hoisted(() => vi.fn());
@@ -16,7 +17,7 @@ vi.mock("@tanstack/react-query", () => ({
     queryKey[0] === "my-active-items" ? { data: queryState.items, isLoading: false } : { data: queryState.items.length },
 }));
 vi.mock("@/components/ui/drawer", () => ({
-  Drawer: ({ children }: any) => <div>{children}</div>,
+  Drawer: ({ children, repositionInputs }: any) => <div data-testid="proposal-drawer" data-reposition-inputs={String(repositionInputs)}>{children}</div>,
   DrawerContent: ({ children }: any) => <div>{children}</div>,
   DrawerHeader: ({ children }: any) => <div>{children}</div>,
   DrawerTitle: ({ children }: any) => <h2>{children}</h2>,
@@ -25,6 +26,13 @@ vi.mock("@/components/ui/drawer", () => ({
 
 describe("cash-only offer flow", () => {
   beforeEach(() => { vi.clearAllMocks(); queryState.items = []; });
+
+  it.each([true, false])("avoids duplicate viewport resizing on native=%s", (native) => {
+    const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(native);
+    render(<SelectItemDialog open onClose={vi.fn()} onConfirm={vi.fn()} />);
+    expect(screen.getByTestId("proposal-drawer")).toHaveAttribute("data-reposition-inputs", String(!native));
+    platform.mockRestore();
+  });
 
   it("lets a buyer with no items enter and submit money", () => {
     const onConfirm = vi.fn();
@@ -53,6 +61,24 @@ describe("cash-only offer flow", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Valor da oferta em dinheiro" }), { target: { value: "1000" } });
     expect(screen.getByRole("button", { name: /Valor mínimo/ })).toBeDisabled();
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it.each([[5000, 5751], [3333, 3833]])("blocks cash above the database ceiling for %i cents", (value, cash) => {
+    const onConfirm = vi.fn();
+    render(<SelectItemDialog open onClose={vi.fn()} onConfirm={onConfirm} targetItemValue={value} targetMarginUp={15} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Valor da oferta em dinheiro" }), { target: { value: String(cash) } });
+    const submit = screen.getByRole("button", { name: /Valor máximo/ });
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it.each([[10000, 11500], [3333, 3832]])("accepts the exact integer ceiling for %i cents", (value, cash) => {
+    const onConfirm = vi.fn();
+    render(<SelectItemDialog open onClose={vi.fn()} onConfirm={onConfirm} targetItemValue={value} targetMarginUp={15} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Valor da oferta em dinheiro" }), { target: { value: String(cash) } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar oferta em dinheiro" }));
+    expect(onConfirm).toHaveBeenCalledWith([], cash);
   });
 
   it("allows a cash-only offer even when the buyer has an item", () => {

@@ -7,14 +7,10 @@ const config: CapacitorConfig = {
   appId: 'app.hypou.mobile',
   appName: 'Hypou',
   webDir: 'dist',
-  ...(devServerUrl
-    ? {
-        server: {
-          url: devServerUrl,
-          cleartext: true,
-        },
-      }
-    : {}),
+  server: {
+    errorPath: 'webview-update.html',
+    ...(devServerUrl ? { url: devServerUrl, cleartext: true } : {}),
+  },
   plugins: {
     SplashScreen: {
       launchAutoHide: false,

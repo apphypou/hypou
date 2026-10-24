@@ -1,5 +1,5 @@
 import type { ItemQuantities } from "@/lib/inventory";
-import { MagnifyingGlass, Play, BookmarkSimple as Bookmark, PlusCircle, ShareNetwork as Share2, SlidersHorizontal } from "@phosphor-icons/react";
+import { BookmarkSimple as Bookmark, PlusCircle, ShareNetwork as Share2, SlidersHorizontal } from "@phosphor-icons/react";
 import emptyChestImg from "@/assets/empty-chest.png";
 import { SkeletonSwipeCard } from "@/components/SkeletonCard";
 import ScreenLayout from "@/components/ScreenLayout";
@@ -605,8 +605,6 @@ const Explorar = () => {
                   >
                     <Share2 className="h-4 w-4 text-on-media" />
                   </button>
-                  <button type="button" onClick={() => navigate("/busca")} aria-label="Buscar itens" className="swipe-toolbar-button h-11 w-11 rounded-full bg-scrim/45 border border-on-media/20 flex items-center justify-center text-on-media"><MagnifyingGlass size={18} /></button>
-                  <button type="button" onClick={() => navigate("/shorts")} aria-label="Ver vitrine em vídeo" className="swipe-toolbar-button h-11 w-11 rounded-full bg-scrim/45 border border-on-media/20 flex items-center justify-center text-on-media"><Play size={18} /></button>
                   <button
                     type="button"
                     onClick={() => setFiltersOpen(true)}

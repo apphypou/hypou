@@ -1,0 +1,13 @@
+{
+  "native_bundle": "app.hypou.tutorialpreview",
+  "reference_source": "build/appstore-submission/vitrine/referencias/iphone-18-pro-max-traseira-apple.jpg",
+  "capture": "iPhone 17 Pro Max / iOS 26.5 / local fixture",
+  "method": "Original JPEG embedded in iphone.svg in the native capture bundle; simulator screenshot without retouching. Real application UI unchanged.",
+  "files": {
+    "iphone-reference.jpg": "1b150e11dea3ad76c6c03ce1a6d4ea1845881c3c96e626d17a91def2ec52c24c",
+    "mix.wav": "6246c0f97a1f857db9147bb8895401253e3a81f314b9871346addd8778ba789f",
+    "voice-timing.json": "b35b211f5e664a47fa130403686dbc68a27ac9af0f224a8e375d74ab11c5aeeb",
+    "iphone-native.svg": "c9501f865f8638042d268dfdcc8bd26291ea7c2712212e087cdded8914d2a62e",
+    "explore-hq.png": "479ccd7627a854dea42f553c85a5ed304f5af9fe8aa5f6fdbe48d7b9724ea8a8"
+  }
+}

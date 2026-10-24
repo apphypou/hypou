@@ -1,3 +1,4 @@
+import { getTradeRange } from "@/lib/tradeRange";
 import { describe, it, expect } from "vitest";
 
 const formatCurrency = (value: string): string => {
@@ -16,10 +17,7 @@ const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 
 const isMarginValid = (m: number) => m >= 1 && m <= 100;
 
-const tradeRange = (cents: number, marginUp: number, marginDown: number) => ({
-  min: Math.round(cents * (1 - marginDown / 100)),
-  max: Math.round(cents * (1 + marginUp / 100)),
-});
+const tradeRange = (value: number, marginUp: number, marginDown: number) => getTradeRange(value, marginDown, marginUp);
 
 const itemHasImage = (images: { image_url: string }[]) => images.length > 0;
 

@@ -1,0 +1,35 @@
+{
+  "visual_checked": true,
+  "audio_checked": true,
+  "coherent_products": true,
+  "native_screens": true,
+  "duration_seconds": 112.866667,
+  "visual_evidence": [
+    "overview-1/01s15f-01m13s.png",
+    "overview-2/01m19s-01m49s.png",
+    "revised/28s-01m43s.png"
+  ],
+  "review": "Todos os capítulos e os pontos de toque foram inspecionados. Corrigidos enquadramento do cadastro/valor, alinhamento dos botões, recorte dos desejos, legendas fora da forma ciano, deslize do cartão e navegação para o chat. Proposta MacBook/iPhone consistente; iate/casa usados apenas em Explorar. Aceite identificado como exemplo posterior à resposta. Toque final de conclusão não é realizado antes da entrega. O áudio foi transcrito e analisado pelo Diffusion listen: voz feminina consistente, sem palavras/frases cortadas, repetições ou quedas de volume. A duração foi medida no WAV.",
+  "audio_model": "gpt-realtime-2.1",
+  "voice": "marin",
+  "checks": {
+    "composition": "247 nodes, no structural issues",
+    "project_typecheck": "passed",
+    "root_typecheck": "passed",
+    "root_lint": "0 errors, 15 existing warnings",
+    "root_tests": "959 passed, 1 pre-existing 5000ms timeout in securityRemediation.database.test.ts (same as preview baseline)"
+  },
+  "source_sha256": "06faa1c807bd8dbd0948bbe02e52274340d1956041dad37425e29d01c9f8c3cc",
+  "export": {
+    "file": "HYPOU-tutorial-completo.mp4",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "duration": 112.93866666666666,
+    "size": 23970372,
+    "audio_peak_db": -3.1,
+    "audio_mean_db": -20.4,
+    "decoded_frames": "export-check/01s15f-01m43s.png",
+    "verification": "H.264 video and stereo AAC audio present; decoded exported frames match the composition across six chapters."
+  }
+}

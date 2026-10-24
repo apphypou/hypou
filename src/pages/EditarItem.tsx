@@ -475,7 +475,7 @@ const EditarItem = () => {
       </AlertDialog>
 
       <header className="app-header">
-        <IconButton icon={ArrowLeft} size="sm" onClick={() => navigate(-1)} />
+        <IconButton icon={ArrowLeft} size="sm" aria-label="Voltar" onClick={() => navigate(-1)} />
         <span className="text-xl font-semibold tracking-tight text-foreground">Editar Item</span>
       </header>
 
@@ -529,6 +529,7 @@ const EditarItem = () => {
                       return current > i ? current - 1 : current;
                     });
                   }}
+                  aria-label={`Remover nova foto ${i + 1}`}
                   className="absolute -top-1 -right-1 h-6 w-6 rounded-full bg-destructive flex items-center justify-center shadow-md z-10"
                 >
                   <X className="h-3 w-3 text-destructive-foreground" />
@@ -543,12 +544,14 @@ const EditarItem = () => {
               </div>
             ))}
             {totalImages < 10 && (
-              <div
+              <button
+                type="button"
+                aria-label="Adicionar fotos"
                 onClick={() => setPhotoMenuOpen(true)}
                 className="w-24 h-24 rounded-2xl bg-card border border-foreground/10 border-dashed flex items-center justify-center shrink-0 cursor-pointer hover:bg-card/80 transition-all"
               >
                 <Plus className="h-6 w-6 text-primary/50" />
-              </div>
+              </button>
             )}
           </div>
         </div>

@@ -1,0 +1,92 @@
+[
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 0.0,
+    "start": 0.0,
+    "speed": 1.792,
+    "level_db": -18,
+    "visual_action": "transição Explorar"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 0.225,
+    "start": 0.1957,
+    "speed": 1.232,
+    "level_db": -24,
+    "visual_action": "instrução deslize"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 0.7,
+    "start": 0.5309,
+    "speed": 1.232,
+    "level_db": -18,
+    "visual_action": "deslize iate para casa"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 1.4583,
+    "start": 1.3346,
+    "speed": 1.68,
+    "level_db": -26,
+    "visual_action": "painel de filtros abre"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2580",
+    "name": "Light button",
+    "peak_time": 1.9667,
+    "start": 1.9566,
+    "speed": 1.232,
+    "level_db": -19,
+    "visual_action": "seleção Imóveis"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2580",
+    "name": "Light button",
+    "peak_time": 3.1802,
+    "start": 3.1702,
+    "speed": 1.232,
+    "level_db": -19,
+    "visual_action": "toque no Chat"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 3.2,
+    "start": 2.7776,
+    "speed": 1.68,
+    "level_db": -18,
+    "visual_action": "encerramento"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 3.6446,
+    "start": 3.6125,
+    "speed": 1.12,
+    "level_db": -23,
+    "visual_action": "logo Hypou"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "951",
+    "name": "Positive notification",
+    "peak_time": 4.2148,
+    "start": 4.0827,
+    "speed": 1.12,
+    "level_db": -26,
+    "visual_action": "assinatura final"
+  }
+]

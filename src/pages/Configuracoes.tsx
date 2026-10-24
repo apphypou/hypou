@@ -95,7 +95,7 @@ const Configuracoes = () => {
 
   const blockedQuery = useQuery({
     queryKey: ["blocked-users", user?.id],
-    queryFn: () => getBlockedUsers(user!.id),
+    queryFn: () => getBlockedUsers(),
     enabled: !!user && blockedDialogOpen,
     retry: false,
   });

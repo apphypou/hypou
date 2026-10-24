@@ -29,7 +29,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
     throw new Error(`Unexpected table ${table}`);
   },
   rpc: (name: string, args: unknown) => {
-    if (name === "send_message") return state.send(args);
+    if (name === "send_message") return { abortSignal: () => state.send(args) };
     throw new Error(`Unexpected RPC ${name}`);
   },
   storage: { from: () => ({ upload: (...args: unknown[]) => state.upload(...args), createSignedUrl: async () => ({ data: { signedUrl: "http://127.0.0.1:55531/photo.png" }, error: null }) }) },

@@ -1,6 +1,8 @@
 // Public configuration is supplied per environment; never use a service-role key.
-import { createClient } from '@supabase/supabase-js';
+import { createClient, processLock } from '@supabase/supabase-js';
+import { Capacitor } from '@capacitor/core';
 import type { Database } from './types';
+import { fetchWithUploadTimeout } from '@/lib/supabaseFetch';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -15,7 +17,10 @@ if (import.meta.env.VITE_APP_ENV === "staging" && new URL(SUPABASE_URL).hostname
 // import { supabase } from "@/integrations/supabase/client";
 
 export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  global: { fetch: fetchWithUploadTimeout },
   auth: {
+    // The native app has one WebView; retain serialization without browser IPC locks.
+    ...(Capacitor.isNativePlatform() ? { lock: processLock } : {}),
     storage: localStorage,
     persistSession: true,
     autoRefreshToken: true,

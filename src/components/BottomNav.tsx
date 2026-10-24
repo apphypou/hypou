@@ -4,7 +4,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { useUnreadCount } from "@/hooks/useUnreadCount";
 import { useTradeBadgeCount } from "@/hooks/useTradeBadgeCount";
 import { motion } from "framer-motion";
-import { Capacitor } from "@capacitor/core";
 import { shouldHideBottomNav } from "@/lib/bottomNavVisibility";
 import { useEffect } from "react";
 
@@ -33,8 +32,6 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
   const queryClient = useQueryClient();
   const unreadCount = useUnreadCount();
   const tradeCount = useTradeBadgeCount();
-  const platform = Capacitor.getPlatform();
-  const bottomOffset = platform === "ios" ? "-0.5rem" : platform === "android" ? "0rem" : "0.75rem";
   const pathname = typeof window === "undefined" ? "" : window.location.pathname;
 
   useEffect(() => {
@@ -58,7 +55,7 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
     <div
       className="hypou-bottom-nav-wrapper fixed left-4 right-4 flex justify-center pointer-events-none"
       style={{
-        bottom: `calc(${bottomOffset} + var(--safe-area-bottom))`,
+        bottom: "calc(0.75rem + var(--safe-area-bottom))",
         zIndex: 40,
         transform: "translateZ(0)",
         WebkitTransform: "translateZ(0)",

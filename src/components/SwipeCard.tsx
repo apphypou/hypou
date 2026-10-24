@@ -802,6 +802,7 @@ const SwipeCard = memo(
                   className="swipe-detail-glass-panel absolute inset-x-3 bottom-[calc(var(--safe-area-bottom)+4.5rem)] z-30 flex max-h-[58dvh] min-h-0 flex-col overflow-hidden rounded-2xl border shadow-[0_18px_60px_rgba(0,0,0,0.42)] backdrop-blur-2xl"
                 >
                   <button
+                    data-native-back
                     onClick={toggleExpand}
                     className="w-full flex justify-center items-center gap-1 pt-4 pb-2 text-white/72 shrink-0"
                   >

@@ -1,0 +1,26 @@
+{
+  "clean_layout": true,
+  "original_background": true,
+  "female_audio": true,
+  "heart_target": true,
+  "offer_target": true,
+  "send_target": true,
+  "no_render_errors": true,
+  "details": {
+    "visual_review": "Native Diffusion captures at 1.5, 3.3, 5.5, 6.1, 7.9 and 9.3 seconds show no gray layer or title overlap. The touch appears on the phone heart; item selection and send are inside offer panel.",
+    "narration": "Word-level transcription succeeded after sign-in: Gostou 0.458s; Toque 2.324s; escolha 4.4s; envie 5.898s; proposta ends 7.152s.",
+    "runtime": "diffusion check returned 0 errors and 10 seconds. diffusion logs --level error --since 1791504368990 returned no entries after the final captures. Earlier hot reload attempts produced transient errors before correction.",
+    "studio": "Native Diffusion screenshot displayed project, selected scene, audio waveform, phone and brand at time 1.5s.",
+    "export": "No MP4 export; user asked for editor-led preview."
+  },
+  "captures": {
+    "01s15f-09s09f.png": "71269037a52ebefeccb40ec3ef12d90dce242f9a58d91c288cb62e13f27163e2",
+    "01s15f.png": "e9a1932f6dd147fd83e1a59b256ea63d28b839ffcdf51041df6c7faa003355fa",
+    "03s09f.png": "61ca4b0326c99f92dfc84c1a48ed1f4cefce8647d4129b50cb0cd3dd51a4105f",
+    "05s15f.png": "345da2fb738b2078b418f43d3778cb9f09a80ce76aa04e97a0c3e279664f60b6",
+    "06s03f.png": "415da6fd161cc6861bc33dd3e2ca913d268187be1cf30c43ae649278bc5e802c",
+    "07s27f.png": "cdd5ca2fd30aee1ab392724572420ff56be3c15c69dc594d9f5002f9a3b88ae8",
+    "09s09f.png": "c020b40624b002f4308b784b085a8bb93badc0987d9aa7dbffb63dc2a75b0720",
+    "0f.png": "43c1eb4f2da3105cfe9472821c91635107ec308729f6bb60c045ccd78f59f7d9"
+  }
+}

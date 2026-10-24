@@ -1,3 +1,4 @@
+import { getTradeRange } from "@/lib/tradeRange";
 /**
  * E2E #15 — Services & Business Logic
  * Valida regras puras dos services sem hits no Supabase.
@@ -5,10 +6,7 @@
 import { describe, it, expect } from "vitest";
 
 // Trade range: market_value ± margins
-const tradeRange = (mv: number, marginUp: number, marginDown: number) => ({
-  min: Math.round(mv * (1 - marginDown / 100)),
-  max: Math.round(mv * (1 + marginUp / 100)),
-});
+const tradeRange = (value: number, marginUp: number, marginDown: number) => getTradeRange(value, marginDown, marginUp);
 
 // Compatibilidade: itens compatíveis se valor cai no range mútuo
 const isCompatible = (a: number, b: number, marginA: number, marginB: number) => {

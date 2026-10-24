@@ -1,0 +1,79 @@
+{
+  "music": "Strange Delight (Instrumental Versión) — áudio indicado pelo usuário",
+  "source": "https://www.youtube.com/watch?v=h6qhclMNsnY",
+  "effects": [
+    {
+      "source_id": "1491",
+      "at": 1.4,
+      "level_db": -28,
+      "action": "entrada do celular"
+    },
+    {
+      "source_id": "2580",
+      "at": 3.8,
+      "level_db": -23,
+      "action": "Explorar"
+    },
+    {
+      "source_id": "1491",
+      "at": 5.05,
+      "level_db": -29,
+      "action": "deslize da foto"
+    },
+    {
+      "source_id": "2580",
+      "at": 6.73,
+      "level_db": -21,
+      "action": "toque para oferecer"
+    },
+    {
+      "source_id": "2356",
+      "at": 8.3,
+      "level_db": -22,
+      "action": "seleção do MacBook"
+    },
+    {
+      "source_id": "2580",
+      "at": 10.25,
+      "level_db": -22,
+      "action": "enviar proposta"
+    },
+    {
+      "source_id": "951",
+      "at": 14.2,
+      "level_db": -25,
+      "action": "aceite da proposta"
+    },
+    {
+      "source_id": "2580",
+      "at": 15.05,
+      "level_db": -23,
+      "action": "abrir chat"
+    },
+    {
+      "source_id": "2354",
+      "at": 18.55,
+      "level_db": -23,
+      "action": "mensagem sobre lugar público enviada"
+    },
+    {
+      "source_id": "2354",
+      "at": 20.45,
+      "level_db": -25,
+      "action": "resposta Combinado"
+    },
+    {
+      "source_id": "3005",
+      "at": 21.5,
+      "level_db": -29,
+      "action": "assinatura HYPOU"
+    }
+  ],
+  "source_sha256": "92e9ce8ef601d2e031c7ce3422d55a5153cfdfe12e2d5094742fd1110f68835b",
+  "source_file": "build/hypou-audio/music/strange-delight.wav",
+  "music_start_seconds": 4.13,
+  "license_status": "Licença de uso comercial não verificada; vídeo público sem indicação de licença na descrição.",
+  "music_gain_db": -20.094741821289062,
+  "music_background_rms_dbfs": -33,
+  "music_ducking": false
+}

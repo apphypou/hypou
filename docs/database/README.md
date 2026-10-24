@@ -20,6 +20,7 @@ Known state:
 - `supabase db dump` requires Docker in this environment. If Docker is closed, open it before `npm run db:contracts` or `npm run mobile:preflight`.
 - `npm run db:contracts` is the read-only remote contract gate for production. It checks recent migration alignment, Supabase lint, schema dump, required mobile columns/RPCs, storage policies, and public-table RLS coverage.
 - `npm run mobile:preflight` is the release gate before TestFlight/internal Android. It runs mobile doctor, TypeScript, focused mobile tests, and `npm run db:contracts`.
+- Local-only QA must use `npm run mobile:preflight -- --android --skip-remote-db`; the linked remote database is not consulted in that mode, and local database validation remains separate.
 
 When `supabase db push` fails with `Remote migration versions not found in local migrations directory`, do not force changes blindly. Capture the missing versions, compare schema, then either restore the missing local files or use `supabase migration repair` only after manual confirmation.
 

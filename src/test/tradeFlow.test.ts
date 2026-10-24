@@ -12,7 +12,10 @@ let db: PGlite;
 beforeAll(async () => { db = await createTradeDatabase(); }, 30000);
 beforeEach(async () => {
   await resetTradeDatabase(db);
-  rpc.mockImplementation((name, params) => tradeRpc(db, name, params));
+  rpc.mockImplementation((name, params) => {
+    const query = tradeRpc(db, name, params);
+    return Object.assign(query, { abortSignal: () => query });
+  });
 });
 afterAll(async () => { await db?.close(); });
 const propose = () => createProposal(actors.proposer, [items.offered], items.target, actors.owner);

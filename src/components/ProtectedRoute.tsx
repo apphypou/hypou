@@ -12,7 +12,7 @@ interface ProtectedRouteProps {
 }
 
 const ProtectedRoute = ({ children, requireOnboarding = true }: ProtectedRouteProps) => {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, accountDeletionRequested } = useAuth();
   const location = useLocation();
 
   const { data: profile, isLoading: profileLoading, isFetching: profileFetching, isError: profileError } = useQuery({
@@ -49,6 +49,7 @@ const ProtectedRoute = ({ children, requireOnboarding = true }: ProtectedRoutePr
   }
 
   if (!user) {
+    if (accountDeletionRequested) return <Navigate to="/excluir-conta?solicitada=1" replace />;
     const redirect = `${location.pathname}${location.search}`;
     return <Navigate to={`/login?redirect=${encodeURIComponent(redirect)}`} replace />;
   }

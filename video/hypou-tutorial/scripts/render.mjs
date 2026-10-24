@@ -1,0 +1,10 @@
+import {execFileSync} from 'node:child_process';
+import {mkdirSync} from 'node:fs';
+import {resolve} from 'node:path';
+const out=resolve('../../output/hypou-tutorial');mkdirSync(out,{recursive:true});
+const run=(cmd,args)=>execFileSync(cmd,args,{stdio:'inherit'});
+const rem=(args)=>run(resolve('node_modules/.bin/remotion'),args);
+run(process.env.HYPOU_AUDIO_PYTHON||'python3',['scripts/audio.py']);
+rem(['bundle','src/index.tsx']);
+rem(['render','build','HypouTutorial',resolve(out,'hypou-tutorial-silent.mp4'),'--codec=h264','--crf=17','--concurrency=4','--muted']);
+run('ffmpeg',['-y','-hide_banner','-loglevel','warning','-i',resolve(out,'hypou-tutorial-silent.mp4'),'-i',resolve(out,'tutorial-mix.wav'),'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','256k','-ar','48000','-t','48','-movflags','+faststart',resolve(out,'hypou-tutorial.mp4')]);

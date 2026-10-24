@@ -49,36 +49,11 @@ export const getBlockedUserIds = async (blockerId: string) => {
   return (data || []).map((row) => row.blocked_id);
 };
 
-export const getBlockedUsers = async (blockerId: string) => {
-  const { data, error } = await supabase
-    .from("blocked_users")
-    .select("blocked_id, created_at")
-    .eq("blocker_id", blockerId)
-    .order("created_at", { ascending: false });
+export const getBlockedUsers = async () => {
+  const { data, error } = await supabase.rpc("get_my_blocked_users")
+    .abortSignal(AbortSignal.timeout(8000));
   if (error) throw error;
-
-  if (!data || data.length === 0) return [];
-
-  const blockedIds = data.map((b) => b.blocked_id);
-  const { data: profiles, error: profilesError } = await supabase
-    .from("public_profiles" as any)
-    .select("user_id, display_name, avatar_url")
-    .in("user_id", blockedIds);
-  if (profilesError) throw profilesError;
-
-  const profilesById = new Map(((profiles || []) as any[]).map((profile) => [profile.user_id, profile]));
-
-  // A block is still valid if the profile was deleted or is hidden by RLS.
-  // Keep it visible so the user can remove the block instead of making it disappear.
-  return data.map((block) => {
-    const profile = profilesById.get(block.blocked_id);
-    return {
-      user_id: block.blocked_id,
-      display_name: profile?.display_name || "Usuário bloqueado",
-      avatar_url: profile?.avatar_url || null,
-      blocked_at: block.created_at,
-    };
-  });
+  return data || [];
 };
 
 export const isConversationBlocked = async (conversationId: string) => {

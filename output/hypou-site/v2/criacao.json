@@ -1,0 +1,20 @@
+{
+  "mode": "generate",
+  "tool": "image_gen (ferramenta nativa)",
+  "prompt": "Use case: ads-marketing. Create ONE original photoreal premium unbranded over-ear headphone as a transparent cutout for Brazilian HYPOU item-trading app website. True transparent background with alpha, no backdrop whatsoever. One pair of contemporary cream / warm ivory headphones, complete silhouette visible, sculptural padded headband, two ear cups, three-quarter angle with left cup slightly toward viewer, diagonal gentle 12 degree tilt. Soft studio lighting with restrained cyan #00DEE0 rim light on one side and a very subtle pink #FF329E edge on other side, believable matte materials, premium editorial product photography. Clean readable silhouette and realistic geometry. Object fills central 80% with generous margins. No words, no letters, no logos, no price, no UI, no phone, no pedestal, no surface plane, no cast shadow outside object, no arrows, no grey rectangle. This object will float alongside a real app screenshot rendered separately by HTML/CSS. Output square transparent PNG.",
+  "original": "/Users/will/.codex/generated_images/01a11121-9886-7512-a783-12fef206119b/exec-54b75869-8e98-454d-a256-ab1613f5c773.png",
+  "asset": "public/marketing/fone-recortado.webp",
+  "screenshots": [
+    "public/marketing/explorar.webp",
+    "public/marketing/proposta.webp",
+    "public/marketing/conversa.webp"
+  ],
+  "footage": "video/hypou-bora-trocar/public/assets/reference-film/native-iphone-edited.mp4",
+  "derivatives": [
+    "public/marketing/explorar.mp4",
+    "public/marketing/propor.mp4"
+  ],
+  "audio": "none",
+  "hero_screenshot": "public/marketing/lancha.webp",
+  "hero_source": "video/hypou-bora-trocar/public/assets/tutorial/luxury-yacht.png"
+}

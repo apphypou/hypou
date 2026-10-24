@@ -6,6 +6,25 @@ import capacitorConfig from "../../capacitor.config";
 const readSource = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
 describe("Android native configuration", () => {
+  it("ships a readable fallback for unsupported WebViews without requiring app JavaScript", () => {
+    expect(capacitorConfig.server?.errorPath).toBe("webview-update.html");
+    const fallback = readSource(`public/${capacitorConfig.server?.errorPath}`);
+    expect(fallback).toContain('lang="pt-BR"');
+    expect(fallback).toContain("Android System WebView");
+    expect(fallback).toContain("Google Chrome");
+    expect(fallback).not.toMatch(/<script\b/i);
+  });
+
+  it("uses the same public version as every iOS build configuration", () => {
+    const androidVersion = readSource("android/app/build.gradle").match(/versionName "([^"]+)"/)?.[1];
+    const iosVersions = [...readSource("ios/App/App.xcodeproj/project.pbxproj")
+      .matchAll(/MARKETING_VERSION = ([^;]+);/g)].map((match) => match[1]);
+
+    expect(androidVersion).toBeDefined();
+    expect(iosVersions.length).toBeGreaterThan(0);
+    expect(new Set(iosVersions)).toEqual(new Set([androidVersion]));
+  });
+
   it("pins the native runtimes to the patched release and blocks proxy document navigation", () => {
     const packageSource = JSON.parse(readSource("package.json")) as {
       dependencies: Record<string, string>;
@@ -48,6 +67,15 @@ describe("Android native configuration", () => {
     expect(bridgeLayout).toContain('android:id="@+id/webview"');
   });
 
+  it("preserves the authored colors instead of letting Android recolor the app", () => {
+    const styles = readSource("android/app/src/main/res/values-v29/styles.xml");
+    expect(readSource("android/app/src/main/res/values/styles.xml")).not.toContain("forceDarkAllowed");
+    for (const theme of ["AppTheme", "AppTheme.NoActionBar", "AppTheme.NoActionBarLaunch"]) {
+      const block = styles.split(`<style name="${theme}"`)[1]?.split("</style>")[0];
+      expect(block).toContain('<item name="android:forceDarkAllowed">false</item>');
+    }
+  });
+
   it("does not enable cleartext traffic in the release manifest", () => {
     const manifest = readSource("android/app/src/main/AndroidManifest.xml");
 
@@ -76,6 +104,7 @@ describe("Android native configuration", () => {
 
     expect(manifest).toContain("android.permission.CAMERA");
     expect(manifest).toContain("android.permission.RECORD_AUDIO");
+    expect(manifest).toContain("android.permission.MODIFY_AUDIO_SETTINGS");
     expect(manifest).toContain('android:scheme="hypou"');
     expect(manifest).toContain('android:host="auth-callback"');
   });

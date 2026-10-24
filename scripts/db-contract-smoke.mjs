@@ -8,6 +8,8 @@ const dumpPath = "/tmp/hypou-remote-schema.sql";
 // Keep remote checks pinned to Hypou's isolated CLI login; CI can override this.
 const supabaseCli = process.env.HYPOU_SUPABASE_CLI || "./scripts/supabase-hypou";
 const requiredRecentMigrations = [
+  "20261023100000",
+  "20261023103000",
   "20261022060000",
   "20261022050000",
   "20261021230000",
@@ -69,6 +71,8 @@ const requiredColumns = [
   /"cancellation_reason" "text"/,
 ];
 const requiredFunctions = [
+  /CREATE OR REPLACE FUNCTION "public"\."get_profile_completed_trades"\(/,
+  /CREATE OR REPLACE FUNCTION "public"\."get_my_blocked_users"\(/,
   /CREATE OR REPLACE FUNCTION "public"\."can_cleanup_item_video_upload"\("p_path" "text"\) RETURNS boolean/,
   /CREATE OR REPLACE FUNCTION "public"\."release_deleted_trade_inventory"\(\) RETURNS "trigger"/,
   /CREATE OR REPLACE FUNCTION "public"\."create_quantity_proposal"\(/,

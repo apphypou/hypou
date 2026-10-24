@@ -12,8 +12,6 @@ const Cadastro = lazy(() => import("@/pages/Cadastro"));
 const ConfirmarCodigo = lazy(() => import("@/pages/ConfirmarCodigo"));
 const RecuperarSenha = lazy(() => import("@/pages/RecuperarSenha"));
 const ResetPassword = lazy(() => import("@/pages/ResetPassword"));
-const Busca = lazy(() => import("@/pages/Busca"));
-const Shorts = lazy(() => import("@/pages/Shorts"));
 const Matches = lazy(() => import("@/pages/Matches"));
 const Configuracoes = lazy(() => import("@/pages/Configuracoes"));
 const NovoItem = lazy(() => import("@/pages/NovoItem"));
@@ -61,8 +59,8 @@ export default function ProductRoutes() {
           <Route path="/onboarding" element={<ProtectedRoute requireOnboarding={false}><PageTransition><Perfil /></PageTransition></ProtectedRoute>} />
           <Route path="/explorar" element={<PageTransition><Explorar /></PageTransition>} />
           <Route path="/item/:itemId" element={<ItemRedirect />} />
-          <Route path="/busca" element={<ProtectedRoute><PageTransition><Busca /></PageTransition></ProtectedRoute>} />
-          <Route path="/shorts" element={<ProtectedRoute><PageTransition><Shorts /></PageTransition></ProtectedRoute>} />
+          <Route path="/busca" element={<Navigate replace to="/explorar" />} />
+          <Route path="/shorts" element={<Navigate replace to="/explorar" />} />
           <Route path="/partidas" element={<ProtectedRoute><PageTransition><Matches /></PageTransition></ProtectedRoute>} />
           <Route path="/match/:matchId" element={<ProtectedRoute><PageTransition><Match /></PageTransition></ProtectedRoute>} />
           <Route path="/chat" element={<ProtectedRoute><PageTransition><Chat /></PageTransition></ProtectedRoute>} />

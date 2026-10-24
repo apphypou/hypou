@@ -37,7 +37,7 @@ const AuthRedirectHandler = () => {
 
     const parseAuthCallback = async (url: string) => {
       const profilePath = getNativeProfilePathFromUrl(url);
-      if (profilePath && !cancelled) { navigate(profilePath, { replace: true }); return; }
+      if (profilePath && !cancelled) { navigate(profilePath); return; }
       const route = getNativeAuthPathFromUrl(url);
       if (!route || cancelled) {
         return;
@@ -59,7 +59,13 @@ const AuthRedirectHandler = () => {
       if (error) throw error;
 
       await Browser.close().catch(() => undefined);
-      navigate(route, { replace: true });
+      // Manual native PKCE exchange emits SIGNED_IN rather than PASSWORD_RECOVERY.
+      navigate(route, {
+        replace: true,
+        ...(route.split("?")[0] === "/reset-password"
+          ? { state: { passwordRecoveryVerified: true } }
+          : {}),
+      });
     };
 
     const setupListener = async () => {

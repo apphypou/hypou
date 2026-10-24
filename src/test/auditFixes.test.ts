@@ -30,7 +30,10 @@ vi.mock("@/integrations/supabase/client", () => ({
       };
       return query;
     },
-    rpc: state.rpc,
+    rpc: (...args: unknown[]) => {
+      const query = state.rpc(...args);
+      return Object.assign(query, { abortSignal: () => query });
+    },
     storage: { from: () => ({
       upload: state.upload,
       getPublicUrl: (path: string) => ({ data: { publicUrl: `https://example.test/${path}` } }),

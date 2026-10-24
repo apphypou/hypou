@@ -1,10 +1,10 @@
-import { useRef, useEffect, useState, useCallback } from "react";
+import { useRef, useEffect, useState } from "react";
 import { Heart, Eye, ArrowsLeftRight as ArrowLeftRight } from "@phosphor-icons/react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { useNavigate } from "react-router-dom";
 import { toggleLike, incrementView, type ShortVideo } from "@/services/videoService";
 import { useAuth } from "@/hooks/useAuth";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { formatValue } from "@/lib/utils";
 
 interface ShortCardProps {
@@ -26,7 +26,14 @@ const ShortCard = ({ video, isVisible, onLikeUpdate, onTradePress }: ShortCardPr
   const [progress, setProgress] = useState(0);
   const navigate = useNavigate();
   const { user } = useAuth();
-  const lastTap = useRef(0);
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const likePending = useRef(false);
+  const [liking, setLiking] = useState(false);
+  const reduceMotion = useReducedMotion();
+
+  useEffect(() => () => {
+    if (tapTimer.current) clearTimeout(tapTimer.current);
+  }, []);
 
   useEffect(() => {
     setLiked(video.liked_by_me ?? false);
@@ -64,30 +71,23 @@ const ShortCard = ({ video, isVisible, onLikeUpdate, onTradePress }: ShortCardPr
     return () => el.removeEventListener("timeupdate", onTime);
   }, []);
 
-  const togglePlay = useCallback(() => {
-    const now = Date.now();
-    if (now - lastTap.current < 300) {
-      handleLike();
-      lastTap.current = 0;
+  const togglePlay = () => {
+    if (tapTimer.current) {
+      clearTimeout(tapTimer.current);
+      tapTimer.current = null;
+      void handleLike();
       return;
     }
-    lastTap.current = now;
-
-    setTimeout(() => {
-      if (Date.now() - lastTap.current >= 280) {
-        const el = videoRef.current;
-        if (!el) return;
-        if (el.paused) {
-          el.play().then(() => setPlaying(true)).catch(() => {});
-        } else {
-          el.pause();
-          setPlaying(false);
-        }
-        setShowControls(true);
-        setTimeout(() => setShowControls(false), 1200);
-      }
+    tapTimer.current = setTimeout(() => {
+      tapTimer.current = null;
+      const el = videoRef.current;
+      if (!el) return;
+      if (el.paused) el.play().then(() => setPlaying(true)).catch(() => {});
+      else { el.pause(); setPlaying(false); }
+      setShowControls(true);
+      setTimeout(() => setShowControls(false), 1200);
     }, 300);
-  }, []);
+  };
 
   const toggleMute = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -95,18 +95,26 @@ const ShortCard = ({ video, isVisible, onLikeUpdate, onTradePress }: ShortCardPr
   };
 
   const handleLike = async () => {
-    if (!user) return;
+    if (!user || likePending.current) return;
+    likePending.current = true;
+    setLiking(true);
     const newLiked = !liked;
     setLiked(newLiked);
-    setLikeCount((c) => newLiked ? c + 1 : c - 1);
-    setShowHeart(true);
+    setLikeCount(Math.max(0, likeCount + (newLiked ? 1 : -1)));
+    setShowHeart(newLiked);
     setTimeout(() => setShowHeart(false), 800);
     try {
-      await toggleLike(video.id);
-      onLikeUpdate?.(video.id, newLiked, newLiked ? likeCount + 1 : likeCount - 1);
+      const savedLiked = await toggleLike(video.id);
+      const savedCount = Math.max(0, likeCount + Number(savedLiked) - Number(liked));
+      setLiked(savedLiked);
+      setLikeCount(savedCount);
+      onLikeUpdate?.(video.id, savedLiked, savedCount);
     } catch {
-      setLiked(!newLiked);
-      setLikeCount((c) => newLiked ? c - 1 : c + 1);
+      setLiked(liked);
+      setLikeCount(likeCount);
+    } finally {
+      likePending.current = false;
+      setLiking(false);
     }
   };
 
@@ -136,10 +144,10 @@ const ShortCard = ({ video, isVisible, onLikeUpdate, onTradePress }: ShortCardPr
       <AnimatePresence>
         {showHeart && (
           <motion.div
-            initial={{ scale: 0, opacity: 0 }}
+            initial={{ scale: reduceMotion ? 1 : 0.92, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 1.8, opacity: 0 }}
-            transition={{ duration: 0.5, type: "spring", stiffness: 200 }}
+            exit={{ scale: reduceMotion ? 1 : 1.08, opacity: 0 }}
+            transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
             className="absolute inset-0 flex items-center justify-center z-30 pointer-events-none"
           >
             <Heart className="h-28 w-28 text-red-500 fill-red-500 drop-shadow-[0_0_30px_rgba(239,68,68,0.6)]" />
@@ -151,9 +159,9 @@ const ShortCard = ({ video, isVisible, onLikeUpdate, onTradePress }: ShortCardPr
       <AnimatePresence>
         {showControls && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.5 }}
+            initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
+            exit={{ opacity: 0, scale: reduceMotion ? 1 : 0.95 }}
             transition={{ type: "spring", stiffness: 300, damping: 20 }}
             className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none"
           >
@@ -175,8 +183,9 @@ const ShortCard = ({ video, isVisible, onLikeUpdate, onTradePress }: ShortCardPr
 
       {/* Mute toggle */}
       <button
+        aria-label={muted ? "Ativar som do vídeo" : "Silenciar vídeo"}
         onClick={toggleMute}
-        className="absolute top-16 left-4 z-20 h-8 w-8 rounded-full bg-scrim/30 backdrop-blur-sm flex items-center justify-center"
+        className="absolute top-16 left-4 z-20 h-11 w-11 rounded-full bg-scrim/30 backdrop-blur-sm flex items-center justify-center"
       >
         {muted ? (
           <svg className="h-3.5 w-3.5 text-on-media/80" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -198,6 +207,7 @@ const ShortCard = ({ video, isVisible, onLikeUpdate, onTradePress }: ShortCardPr
         {/* Profile avatar */}
         {video.profile && (
           <button
+            aria-label={`Ver perfil de ${video.profile.display_name || "usuário"}`}
             onClick={(e) => {
               e.stopPropagation();
                navigate(`/usuario/${video.user_id}`);
@@ -216,11 +226,14 @@ const ShortCard = ({ video, isVisible, onLikeUpdate, onTradePress }: ShortCardPr
 
         {/* Like */}
         <button
-          onClick={(e) => { e.stopPropagation(); handleLike(); }}
+          aria-label={liked ? "Descurtir vídeo" : "Curtir vídeo"}
+          aria-pressed={liked}
+          disabled={liking}
+          onClick={(e) => { e.stopPropagation(); void handleLike(); }}
           className="flex flex-col items-center gap-1"
         >
           <motion.div
-            animate={liked ? { scale: [1, 1.3, 1] } : {}}
+            animate={{ scale: reduceMotion ? 1 : liked ? 1.06 : 1 }}
             transition={{ type: "spring", stiffness: 400, damping: 10 }}
             className={`h-11 w-11 rounded-full flex items-center justify-center transition-all ${
               liked ? "bg-red-500/20" : "bg-scrim/30 backdrop-blur-sm"
@@ -253,7 +266,7 @@ const ShortCard = ({ video, isVisible, onLikeUpdate, onTradePress }: ShortCardPr
                   e.stopPropagation();
                   navigate(`/usuario/${video.user_id}`);
                 }}
-                className="mb-2 flex items-center gap-1.5"
+                className="mb-2 flex min-h-11 items-center gap-1.5"
               >
                 <span className="text-on-media font-extrabold text-sm drop-shadow-lg">
                   @{video.profile.display_name || "Usuário"}

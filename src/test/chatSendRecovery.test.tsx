@@ -29,7 +29,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
     throw new Error(`Unexpected table ${table}`);
   },
   rpc: (name: string, args: unknown) => {
-    if (name === "send_message") return state.send(args);
+    if (name === "send_message") return { abortSignal: () => state.send(args) };
     throw new Error(`Unexpected RPC ${name}`);
   },
   storage: { from: () => ({ upload: (...args: unknown[]) => state.upload(...args), createSignedUrl: async () => ({ data: { signedUrl: "http://127.0.0.1:55531/photo.png" }, error: null }) }) },
@@ -42,7 +42,7 @@ describe("chat sends through the real page, mutation and service", () => {
     vi.clearAllMocks(); state.send.mockImplementation(async (args) => persisted(args.p_content));
     state.upload.mockResolvedValue({ data: { path: "photo.png" }, error: null });
   });
-  afterEach(cleanup);
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
   it("keeps the draft and reports a server failure, then permits retry", async () => {
     state.send.mockResolvedValueOnce({ data: null, error: new Error("Offline") });
     await mount(); fireEvent.change(input(), { target: { value: "Vamos escolher um lugar público" } });
@@ -83,4 +83,35 @@ describe("chat sends through the real page, mutation and service", () => {
     await act(async () => resolve(persisted("Uma mensagem")));
     expect(input()).toHaveValue("");
   });
+  it.each(["release", "leave"])("does not start recording after a late microphone grant following %s", async (action) => {
+    let grant!: (stream: MediaStream) => void;
+    const stop = vi.fn();
+    const recorder = { start: vi.fn(), stop: vi.fn(), state: "inactive", mimeType: "audio/webm" };
+    const Recorder = Object.assign(vi.fn(function () { return recorder; }), { isTypeSupported: () => true });
+    vi.stubGlobal("MediaRecorder", Recorder);
+    vi.stubGlobal("navigator", { ...navigator, mediaDevices: { getUserMedia: () => new Promise<MediaStream>(r => { grant = r; }) } });
+    const view = await mount();
+    const button = screen.getByRole("button", { name: "Segure para gravar áudio" });
+    fireEvent.pointerDown(button, { pointerId: 1 });
+    if (action === "release") fireEvent.pointerUp(button, { pointerId: 1 });
+    else view.unmount();
+    await act(async () => grant({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+    expect(Recorder).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(state.upload).not.toHaveBeenCalled();
+  });
+  it("stops microphone tracks and recorder when leaving an active recording", async () => {
+    const stop = vi.fn();
+    const recorder = { start: vi.fn(), stop: vi.fn(), state: "recording", mimeType: "audio/webm" };
+    vi.stubGlobal("MediaRecorder", Object.assign(vi.fn(function () { return recorder; }), { isTypeSupported: () => true }));
+    vi.stubGlobal("navigator", { ...navigator, mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) } });
+    const view = await mount();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Segure para gravar áudio" }), { pointerId: 1 });
+    await waitFor(() => expect(recorder.start).toHaveBeenCalledTimes(1));
+    view.unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(recorder.stop).toHaveBeenCalledTimes(1);
+    expect(state.upload).not.toHaveBeenCalled();
+  });
+
 });

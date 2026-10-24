@@ -30,6 +30,11 @@ describe("Hypou design tokens", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });
 
+  it("declares the authored dark palette before the first paint", () => {
+    expect(html).toMatch(/<meta\s+name="color-scheme"\s+content="dark"\s*\/>/);
+    expect(css).toMatch(/html\s*\{[^}]*color-scheme:\s*dark\s*;/);
+  });
+
   it("defaults new beta sessions to dark mode", () => {
     expect(themeSource).toContain('const theme: Theme = "dark";');
     expect(themeSource).toContain('root.classList.add("dark");');

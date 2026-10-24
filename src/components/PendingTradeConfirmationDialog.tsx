@@ -4,6 +4,7 @@ import { CheckCircle as CheckCircle2, ChatCircle as MessageCircle } from "@phosp
 import { useQueryClient } from "@tanstack/react-query";
 import { usePendingTradeConfirmations } from "@/hooks/usePendingTradeConfirmations";
 import { confirmTrade } from "@/services/matchService";
+import { getConversationIdForMatch } from "@/services/messageService";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { getErrorMessage } from "@/lib/utils";
@@ -29,6 +30,7 @@ export default function PendingTradeConfirmationDialog() {
   const { data = [] } = usePendingTradeConfirmations();
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [openingChat, setOpeningChat] = useState(false);
 
   const shouldHide = hiddenOnRoutes.some((path) => location.pathname === path);
   const match = useMemo(
@@ -64,6 +66,20 @@ export default function PendingTradeConfirmationDialog() {
     }
   };
 
+  const viewTrade = async () => {
+    if (openingChat) return;
+    setOpeningChat(true);
+    try {
+      const conversationId = await getConversationIdForMatch(match.id);
+      navigate(conversationId ? `/chat/${conversationId}` : "/chat");
+      dismiss();
+    } catch (error: unknown) {
+      toast({ title: "Erro ao abrir troca", description: getErrorMessage(error), variant: "destructive" });
+    } finally {
+      setOpeningChat(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-[120] flex items-end bg-black/55 p-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
       <div className="w-full rounded-[28px] border border-white/10 bg-[#171717]/95 p-5 shadow-2xl backdrop-blur-xl">
@@ -78,7 +94,7 @@ export default function PendingTradeConfirmationDialog() {
           <button
             type="button"
             onClick={finishTrade}
-            disabled={confirmingId === match.id}
+            disabled={confirmingId === match.id || openingChat}
             className="rounded-full bg-primary py-3 font-bold text-primary-foreground disabled:opacity-60"
           >
             <CheckCircle2 className="mr-2 inline h-5 w-5" />
@@ -86,11 +102,9 @@ export default function PendingTradeConfirmationDialog() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              dismiss();
-              navigate("/partidas");
-            }}
-            className="rounded-full border border-white/10 py-3 font-bold text-foreground"
+            onClick={() => void viewTrade()}
+            disabled={confirmingId === match.id || openingChat}
+            className="rounded-full border border-white/10 py-3 font-bold text-foreground disabled:opacity-60"
           >
             <MessageCircle className="mr-2 inline h-5 w-5" />
             Ver troca

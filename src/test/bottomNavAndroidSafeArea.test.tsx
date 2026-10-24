@@ -12,13 +12,12 @@ vi.mock("@/hooks/useTradeBadgeCount", () => ({ useTradeBadgeCount: () => 0 }));
 afterEach(() => vi.restoreAllMocks());
 
 describe("BottomNav system navigation clearance", () => {
-  it.each(["android", "ios", "web"])("keeps the expected safe-area offset on %s", (platform) => {
+  it.each(["android", "ios", "web"])("keeps a positive floating gap plus the safe area on %s", (platform) => {
     vi.spyOn(Capacitor, "getPlatform").mockReturnValue(platform);
     vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(platform !== "web");
     // Server rendering preserves CSS variables that JSDOM's CSS parser drops.
     const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><MemoryRouter><BottomNav activeTab="perfil" /></MemoryRouter></QueryClientProvider>);
-    const offset = platform === "ios" ? "-0.5rem" : platform === "android" ? "0rem" : "0.75rem";
-    expect(html.includes(`bottom:calc(${offset} + var(--safe-area-bottom))`)).toBe(true);
+    expect(html.includes("bottom:calc(0.75rem + var(--safe-area-bottom))")).toBe(true);
   });
 
   it("prefers Capacitor system insets, including zero when native padding already reserves the bars", () => {

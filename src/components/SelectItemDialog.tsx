@@ -1,3 +1,5 @@
+import { getTradeRange } from "@/lib/tradeRange";
+import { Capacitor } from "@capacitor/core";
 import QuantityField from "@/components/QuantityField";
 import { availableStock, validQuantity, type ItemQuantities } from "@/lib/inventory";
 import { useEffect, useRef, useState } from "react";
@@ -106,8 +108,7 @@ const SelectItemDialog = ({
   const offeringCash = cashEnabled || (!isLoading && myItems.length === 0);
   const offerTotal = sum + (offeringCash ? cashAmountCents : 0);
 
-  const targetMin = targetItemValue ? Math.floor(targetItemValue * (1 - targetMarginDown / 100)) : 0;
-  const targetMax = targetItemValue ? Math.round(targetItemValue * (1 + targetMarginUp / 100)) : 0;
+  const { min: targetMin, max: targetMax } = getTradeRange(targetItemValue || 0, targetMarginDown, targetMarginUp);
   const rangeStatus: "ok" | "low" | "high" | null = !targetItemValue || offerTotal === 0
     ? null
     : offerTotal < targetMin
@@ -116,6 +117,8 @@ const SelectItemDialog = ({
         ? "high"
         : "ok";
 
+  const outOfRange = rangeStatus === "low" || rangeStatus === "high";
+
   const invalidQuantities = selectedIds.some(id => {
     const item = myItems.find(m => m.id === id);
     return !item || !validQuantity(quantities[id] ?? 1) || (quantities[id] ?? 1) > availableStock(item);
@@ -123,7 +126,7 @@ const SelectItemDialog = ({
   const selectedUnits = selectedIds.reduce((count,id) => count+(quantities[id] ?? 1),0);
 
   const handleConfirm = () => {
-    if (invalidQuantities || loading || isError) return;
+    if (invalidQuantities || outOfRange || loading || isError) return;
     if (selectedIds.length > 0 || (offeringCash && cashAmountCents > 0)) {
       const chosen = Object.fromEntries(selectedIds.map(id => [id, quantities[id] ?? 1]));
       if (selectedIds.some(id => chosen[id] > 1)) onConfirm(selectedIds, offeringCash ? cashAmountCents : 0, chosen);
@@ -137,7 +140,7 @@ const SelectItemDialog = ({
   };
 
   return (
-    <Drawer open={open} onOpenChange={(v) => !v && onClose()} shouldScaleBackground={false}>
+    <Drawer open={open} onOpenChange={(v) => !v && onClose()} shouldScaleBackground={false} repositionInputs={!Capacitor.isNativePlatform()}>
       <DrawerContent className="proposal-drawer max-h-[88dvh] overflow-y-auto overscroll-contain">
         <DrawerHeader className="text-center pb-2">
           <DrawerTitle className="text-lg font-bold text-foreground">
@@ -288,6 +291,11 @@ const SelectItemDialog = ({
                 </p>
               </div>
             )}
+            {rangeStatus === "high" && (
+              <p role="alert" className="px-4 text-xs text-warning leading-relaxed">
+                O máximo aceito é {formatValue(targetMax)}. Diminua a quantidade, remova um item ou reduza o valor em dinheiro.
+              </p>
+            )}
             <div className="rounded-xl border border-foreground/10 bg-card px-4 py-3">
               {myItems.length > 0 && (
                 <button
@@ -329,13 +337,15 @@ const SelectItemDialog = ({
             </div>
             <Button
               onClick={handleConfirm}
-              disabled={(selectedIds.length === 0 && (!offeringCash || cashAmountCents === 0)) || rangeStatus === "low" || invalidQuantities || isError || loading}
+              disabled={(selectedIds.length === 0 && (!offeringCash || cashAmountCents === 0)) || outOfRange || invalidQuantities || isError || loading}
               className="app-button-primary w-full"
             >
               {loading ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : rangeStatus === "low" ? (
                 `Valor mínimo: ${formatValue(targetMin)}`
+              ) : rangeStatus === "high" ? (
+                `Valor máximo: ${formatValue(targetMax)}`
               ) : (
                 selectedIds.length === 0 ? "Enviar oferta em dinheiro" : `Enviar proposta${selectedIds.length > 1 ? ` (${selectedIds.length} itens)` : ""}`
               )}

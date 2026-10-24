@@ -1,0 +1,53 @@
+{
+  "name": "hypou-diffusion-tutorial",
+  "displayName": "HYPOU — tutorial completo",
+  "private": true,
+  "type": "module",
+  "main": "index.tsx",
+  "scripts": {
+    "open": "diffusion open .",
+    "context": "diffusion context",
+    "capture": "diffusion capture",
+    "probe": "diffusion probe",
+    "transcribe": "diffusion transcribe",
+    "grab": "diffusion grab",
+    "filmstrip": "diffusion filmstrip",
+    "waveform": "diffusion waveform",
+    "listen": "diffusion listen",
+    "fonts": "diffusion fonts",
+    "logs": "diffusion logs",
+    "screenshot": "diffusion screenshot",
+    "report": "diffusion report",
+    "typecheck": "tsc --noEmit",
+    "check": "diffusion check hypou-tutorial",
+    "preview": "diffusion open --background ."
+  },
+  "devDependencies": {
+    "@diffusionstudio/jsx": "0.210.0",
+    "solid-js": "1.9.17",
+    "typescript": "5.9.3"
+  },
+  "diffusion": {
+    "export": {
+      "hypou-tutorial": {
+        "format": "mp4",
+        "video": {
+          "codec": "avc",
+          "fps": 30,
+          "resolution": 1080,
+          "bitrate": 12000000
+        },
+        "audio": {
+          "codec": "aac",
+          "sampleRate": 48000,
+          "bitrate": 192000
+        }
+      }
+    }
+  },
+  "projectId": "Tb-cKjvseAQGpe41Ekest",
+  "dependencies": {
+    "@types/three": "0.180.0",
+    "three": "0.180.0"
+  }
+}

@@ -5,6 +5,7 @@ const wishes=vi.hoisted(()=>vi.fn());
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:{id:'viewer'}})}));
 vi.mock('react-router-dom',()=>({useParams:()=>({userId:'owner'}),useNavigate:()=>vi.fn()}));
 vi.mock('@/hooks/useRatings',()=>({useUserRating:()=>({data:null}),useUserRatingsList:()=>({data:[]})}));
+vi.mock('@/services/profileService',()=>({getProfileCompletedTrades:vi.fn().mockResolvedValue(1)}));
 vi.mock('@/services/wishlistService',()=>({getProfileWishlist:wishes}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>({select:()=>({eq:()=>({single:async()=>({data:{display_name:'Pessoa'}}),eq:()=>({order:async()=>({data:[]}),or:async()=>({count:0})})})})})}}));
 import PerfilUsuario from '@/pages/PerfilUsuario';

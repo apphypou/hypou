@@ -1,0 +1,53 @@
+{
+  "native_bundle": "app.hypou.motionpreview",
+  "data_mode": "isolated-demo-derived-from-approved-vitrine",
+  "capture_device": "iPhone 17 Pro Max / iOS 26.5 / 1320x2868",
+  "verified_actions": [
+    "swipe-left",
+    "open-filters",
+    "select-category",
+    "open-proposal-chat",
+    "send-local-demo-message"
+  ],
+  "verification": {
+    "open-filters": "Native Simulator: tapped filter icon; Configurar busca became visible.",
+    "select-category": "Native Simulator: tapped Imóveis; category highlighted and Casa de luxo appeared.",
+    "open-proposal-chat": "Native Simulator: tapped Chat on Marina / iPhone 18 Pro Max / MacBook Pro; correct conversation header and messages appeared.",
+    "send-local-demo-message": "Native Simulator: typed Sim!, dismissed keyboard and tapped send; a new outgoing Sim! bubble appeared and input cleared. CSP blocks network; message appended only to in-memory fixture.",
+    "swipe-left": "Native motion behavior verified by existing SwipeCardMotion.test.tsx: negative release exits left and invokes dislike once. The computer-control drag did not move the simulator card, so the final lateral gesture is an authored animation between native captures, not claimed as a successful physical simulator swipe."
+  },
+  "screens": [
+    {
+      "file": "luxury-chat-top.png",
+      "sha256": "34ee2700b2a876304e9f2a207d920e82eb83608123172325facc08f57a0ed50e"
+    },
+    {
+      "file": "luxury-chat-typed.png",
+      "sha256": "cf3320e24b4110fc8e104ce6ae17ae8ca77ff88ae5a2701b254a73b3410f165d"
+    },
+    {
+      "file": "luxury-chat.png",
+      "sha256": "63f0de61c282b33fae3803bf7df3efe08d246fad16966350ba2b8c3d33290f81"
+    },
+    {
+      "file": "luxury-filters-selected.png",
+      "sha256": "87461475ac927a665764b36d4e6c8ade3ef04039a7d977516f39ab064492a320"
+    },
+    {
+      "file": "luxury-filters-yacht.png",
+      "sha256": "d5803329af89510bf81a0107bd5392600ab1ba99bfadd2e80df8eebe7c4d8fbc"
+    },
+    {
+      "file": "luxury-house.png",
+      "sha256": "cdafed9696495711d21b55ca51bb67b34b45714afddd7c553e1d03c4bee04dad"
+    },
+    {
+      "file": "luxury-proposals.png",
+      "sha256": "2f869ede58719262aa1bb2cd9bb617f8600b1ed36fefb947f2eecc1bf7e36e73"
+    },
+    {
+      "file": "luxury-yacht.png",
+      "sha256": "14e7ab5c24ad1a86def996b124c6afd5450026d18df29e5b21f4d6ec8f02debe"
+    }
+  ]
+}

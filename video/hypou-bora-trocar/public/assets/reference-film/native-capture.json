@@ -1,0 +1,33 @@
+{
+  "device": "iPhone 17 Pro Max / iOS 26.5",
+  "bundle": "app.hypou.tutorialpreview",
+  "account": "Wilson / Marina — dados fictícios locais da vitrine",
+  "source_sha256": "beb77379f4956b562dc7427d0a142b6654654b9856d4dc5bb13f0344c47d8db0",
+  "source": "native-iphone-session.mp4",
+  "edited": "native-iphone-edited.mp4",
+  "fps": 30,
+  "frames": 230,
+  "segments": [
+    {
+      "from_frame": 1724,
+      "frames": 60,
+      "speed": 1
+    },
+    {
+      "from_frame": 2459,
+      "frames": 70,
+      "speed": 1
+    },
+    {
+      "from_frame": 2727,
+      "frames": 42,
+      "speed": 1
+    },
+    {
+      "from_frame": 2964,
+      "frames": 58,
+      "speed": 1
+    }
+  ],
+  "editing": "Somente remoção de pausas entre ações. Tela inteira do app, sem sobreposição de fotos, controles, sombras ou cursores. Sem acesso à produção."
+}

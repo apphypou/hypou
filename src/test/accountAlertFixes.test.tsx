@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   toast: vi.fn(),
   toastUi: vi.fn(),
   handlers: new Map<string, (payload: unknown) => void>(),
+  authHandlers: new Set<(_event: string, session: unknown) => void>(),
 }));
 
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false } }));
@@ -34,7 +35,10 @@ vi.mock("@/integrations/supabase/client", () => {
   return { supabase: {
     supabaseUrl: "https://gfvqympaaglkplzbocbl.supabase.co",
     auth: {
-      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: vi.fn() } } }),
+      onAuthStateChange: (handler: (_event: string, session: unknown) => void) => {
+        state.authHandlers.add(handler);
+        return { data: { subscription: { unsubscribe: () => state.authHandlers.delete(handler) } } };
+      },
       getSession: async () => ({ data: { session: { user: { id: "account-1" } } } }),
       signOut: state.signOut,
     },
@@ -47,6 +51,7 @@ vi.mock("@/integrations/supabase/client", () => {
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import { useGlobalRealtimeAlerts } from "@/hooks/useGlobalRealtimeAlerts";
 import Configuracoes from "@/pages/Configuracoes";
+import ProtectedRoute from "@/components/ProtectedRoute";
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <MemoryRouter><AuthProvider>{children}</AuthProvider></MemoryRouter>
@@ -60,6 +65,7 @@ describe("account deletion and proposal alerts", () => {
     state.toast.mockReset();
     state.toastUi.mockReset();
     state.handlers.clear();
+    state.authHandlers.clear();
     localStorage.clear();
   });
 
@@ -69,6 +75,7 @@ describe("account deletion and proposal alerts", () => {
     await waitFor(() => expect(result.current.user?.id).toBe("account-1"));
     await expect(act(() => result.current.deleteAccount())).rejects.toThrow("server unavailable");
     expect(result.current.user?.id).toBe("account-1");
+    expect(result.current.accountDeletionRequested).toBe(false);
     expect(state.signOut).not.toHaveBeenCalled();
   });
 
@@ -85,6 +92,7 @@ describe("account deletion and proposal alerts", () => {
     expect(localStorage.getItem(storageKey)).toBeNull();
     expect(localStorage.getItem(`${storageKey}-code-verifier`)).toBeNull();
     expect(result.current.user).toBeNull();
+    expect(result.current.accountDeletionRequested).toBe(true);
     expect(result.current.session).toBeNull();
     expect(signedOut).toHaveBeenCalledTimes(1);
     window.removeEventListener("hypou:signed-out", signedOut);
@@ -98,6 +106,8 @@ describe("account deletion and proposal alerts", () => {
     await act(() => result.current.deleteAccount());
     expect(state.signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(result.current.user).toBeNull();
+    act(() => state.authHandlers.forEach(handler => handler("SIGNED_IN", { user: { id: "account-2" } })));
+    expect(result.current.accountDeletionRequested).toBe(false);
   });
 
   it("shows successful deletion and clears cached private data after local logout fails", async () => {
@@ -124,6 +134,37 @@ describe("account deletion and proposal alerts", () => {
     expect(queryClient.getQueryData(["private"])).toBeUndefined();
     expect(state.toastUi).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("Exclusão solicitada") }));
     expect(state.toastUi).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao excluir conta" }));
+  });
+
+  it("shows deletion confirmation when SIGNED_OUT arrives before local signOut resolves", async () => {
+    const Confirmation = lazy(async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return { default: () => <div>Exclusão solicitada</div> };
+    });
+    state.invoke.mockResolvedValue({ data: { success: true }, error: null });
+    let finishSignOut!: () => void;
+    state.signOut.mockImplementation(async () => {
+      state.authHandlers.forEach(handler => handler("SIGNED_OUT", null));
+      await new Promise<void>(resolve => { finishSignOut = resolve; });
+      return { error: null };
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={queryClient}><MemoryRouter initialEntries={["/configuracoes"]}>
+      <AuthProvider><Suspense fallback={<div>Carregando página</div>}><Routes>
+        <Route path="/configuracoes" element={<ProtectedRoute requireOnboarding={false}><Configuracoes /></ProtectedRoute>} />
+        <Route path="/login" element={<div>Login</div>} />
+        <Route path="/excluir-conta" element={<Confirmation />} />
+      </Routes></Suspense></AuthProvider>
+    </MemoryRouter></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Excluir conta" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Excluir conta" }));
+    fireEvent.click(screen.getByRole("button", { name: "Excluir permanentemente" }));
+    try {
+      await waitFor(() => expect(screen.getByText("Exclusão solicitada")).toBeInTheDocument());
+      expect(screen.queryByText("Login")).not.toBeInTheDocument();
+    } finally {
+      await act(async () => finishSignOut?.());
+    }
   });
 
   it("uses the single server notification for a cash-only proposal", async () => {

@@ -1,7 +1,6 @@
 import QuantityField from "@/components/QuantityField";
 import { validQuantity } from "@/lib/inventory";
 import { ArrowLeft, Camera, Plus, CircleNotch as Loader2, Check, Warning as AlertTriangle, X, ChartLineUp, VideoCamera as Video } from "@phosphor-icons/react";
-import { Capacitor } from "@capacitor/core";
 import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -62,7 +61,6 @@ const formatCentsDisplay = (cents: number): string => {
 };
 
 const NovoItem = () => {
-  const isAndroid = Capacitor.getPlatform() === "android";
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -658,7 +656,7 @@ const NovoItem = () => {
       </AlertDialog>
 
       <header className="app-header">
-        <IconButton icon={ArrowLeft} size="sm" onClick={() => navigate(-1)} />
+        <IconButton icon={ArrowLeft} size="sm" aria-label="Voltar" onClick={() => navigate(-1)} />
         <span className="text-xl font-semibold tracking-tight text-foreground">Cadastrar Item</span>
       </header>
 
@@ -695,6 +693,7 @@ const NovoItem = () => {
                   <button
                     type="button"
                     onClick={() => removePhoto(i)}
+                    aria-label={`Remover foto ${i + 1}`}
                     className="absolute -top-1 -right-1 h-6 w-6 rounded-full bg-destructive flex items-center justify-center shadow-md z-10"
                   >
                     <X className="h-3 w-3 text-destructive-foreground" />
@@ -709,16 +708,20 @@ const NovoItem = () => {
                 </div>
               ))}
               {itemPreviews.length < 10 && (
-                <div
+                <button
+                  type="button"
+                  aria-label="Adicionar fotos"
                   onClick={() => setPhotoMenuOpen(true)}
                   className="w-24 h-24 rounded-2xl bg-card border border-foreground/10 border-dashed flex items-center justify-center shrink-0 cursor-pointer hover:bg-card/80 transition-all"
                 >
                   <Plus className="h-6 w-6 text-primary/50" />
-                </div>
+                </button>
               )}
             </div>
           ) : (
-            <div
+            <button
+              type="button"
+              aria-label="Adicionar fotos"
               onClick={() => setPhotoMenuOpen(true)}
               className="relative w-full h-44 rounded-2xl border border-dashed border-foreground/25 bg-card/70 flex flex-col items-center justify-center gap-3 cursor-pointer transition-all hover:bg-card/85"
             >
@@ -727,7 +730,7 @@ const NovoItem = () => {
               </div>
               <span className="text-sm font-bold text-foreground">Adicionar fotos</span>
               <span className="text-xs text-muted-foreground">Recomendado mínimo 3 fotos · Até 10 fotos</span>
-            </div>
+            </button>
           )}
         </div>
 
@@ -745,6 +748,7 @@ const NovoItem = () => {
               <button
                 type="button"
                 onClick={removeVideo}
+                aria-label="Remover vídeo"
                 className="absolute top-2 right-2 h-8 w-8 rounded-full bg-destructive flex items-center justify-center shadow-md z-10"
               >
                 <X className="h-4 w-4 text-destructive-foreground" />
@@ -908,9 +912,7 @@ const NovoItem = () => {
 
       {/* Submit */}
       <div
-        className={`item-form-submit keyboard-dismiss-on-input fixed inset-x-0 bottom-0 z-50 bg-background px-5 pt-3 border-t border-foreground/8 ${
-          isAndroid ? "pb-2" : "pb-[calc(0.5rem+var(--safe-area-bottom))]"
-        }`}
+        className="item-form-submit keyboard-dismiss-on-input fixed inset-x-0 bottom-0 z-50 bg-background px-5 pt-3 border-t border-foreground/8 pb-[calc(0.5rem+var(--safe-area-bottom))]"
       >
         <p className="mx-auto mb-2 max-w-md text-center text-xs text-muted-foreground">
           Não anuncie itens proibidos. Airsoft exige ponta laranja visível. <a href="/termos" className="underline">Ver regras</a>

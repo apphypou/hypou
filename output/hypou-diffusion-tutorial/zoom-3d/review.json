@@ -1,0 +1,16 @@
+{
+  "perspective_verified": true,
+  "continuous_zoom_verified": true,
+  "touch_alignment_verified": true,
+  "method": "Inspected native Diffusion captures of full, intermediate and close camera positions at 12, 12.6 and 13.4 seconds; inspected controls at 19.37, 24.9, 32.17, 35.5, 51.3, 59.67, 65.85, 76.98 and 103 seconds. Markers share the screen plane. Full offer captures were replaced with new offline native captures showing the iPhone behind its matching proposal. Removed overlapping editorial notes; example acceptance is explicit in the headline.",
+  "evidence": [
+    "12s.png",
+    "12s18f.png",
+    "13s12f.png",
+    "final/01m05s25f.png",
+    "final/01m16s29f.png",
+    "final/01m25s15f.png",
+    "final/01m43s.png"
+  ],
+  "audio": "Original female narration and sound mix unchanged; acceptance verifies SHA256."
+}

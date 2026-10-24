@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import AuthRedirectHandler from "@/components/AuthRedirectHandler";
 
@@ -16,7 +16,10 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: native.user }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: native.toast }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 const id = "00000000-0000-4000-8000-000000000001";
-const Profile = () => <h1>Perfil {useParams().userId}</h1>;
+const Profile = () => {
+  const navigate = useNavigate();
+  return <><h1>Perfil {useParams().userId}</h1><button onClick={() => navigate(-1)}>Voltar</button></>;
+};
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -38,6 +41,8 @@ it.each(["cold", "warm"])("opens a shared profile from a %s native link", async 
   if (state === "warm") native.addListener.mock.calls[0][1]({ url });
   expect(await screen.findByRole("heading", { name: `Perfil ${id}` })).toBeInTheDocument();
   expect(native.toast).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+  expect(await screen.findByRole("heading", { name: "Explorar" })).toBeInTheDocument();
 });
 
 it("keeps a delayed cold profile link through effect cleanup and the initial login redirect", async () => {
@@ -48,6 +53,9 @@ it("keeps a delayed cold profile link through effect cleanup and the initial log
     <AuthRedirectHandler />
     <Routes><Route path="/" element={<h1>Início</h1>} /><Route path="/explorar" element={<h1>Explorar</h1>} /><Route path="/usuario/:userId" element={<Profile />} /></Routes>
   </MemoryRouter></StrictMode>);
-  launch({url:`hypou://usuario/${id}`});
-  expect(await screen.findByRole("heading", {name:`Perfil ${id}`})).toBeInTheDocument();
+  await act(async () => {
+    launch({url:`hypou://usuario/${id}`});
+    await pending;
+  });
+  expect(screen.getByRole("heading", {name:`Perfil ${id}`})).toBeInTheDocument();
 });

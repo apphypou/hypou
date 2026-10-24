@@ -1,0 +1,60 @@
+{
+  "surface": "iPhone 17 Pro Max / iOS 26.5 / app.hypou.tutorialpreview",
+  "data": "local fictitious records, network disabled",
+  "gestures": "CUA mouse taps on the native simulator; animated touch indicators in the film",
+  "verified_actions": [
+    "heart opens real SelectItemDialog for iPhone",
+    "MacBook selection changes total and enables Enviar proposta",
+    "Enviar proposta closes the drawer after local RPC success",
+    "Trocas / Todos shows the same MacBook-iPhone pair",
+    "pending fixture shows Enviada; accepted fixture shows Em negociação and Chat",
+    "Chat opens the same proposal; Sim! appears after local send"
+  ],
+  "captures": [
+    {
+      "file": "chat-typed.png",
+      "sha256": "cf3320e24b4110fc8e104ce6ae17ae8ca77ff88ae5a2701b254a73b3410f165d"
+    },
+    {
+      "file": "chat.png",
+      "sha256": "63f0de61c282b33fae3803bf7df3efe08d246fad16966350ba2b8c3d33290f81"
+    },
+    {
+      "file": "explore.png",
+      "sha256": "6688560acd0821cba0744fc34e52ebb9bc07d775bf8c9212f850b477fead7a86"
+    },
+    {
+      "file": "luxury-house.png",
+      "sha256": "cdafed9696495711d21b55ca51bb67b34b45714afddd7c553e1d03c4bee04dad"
+    },
+    {
+      "file": "luxury-yacht.png",
+      "sha256": "14e7ab5c24ad1a86def996b124c6afd5450026d18df29e5b21f4d6ec8f02debe"
+    },
+    {
+      "file": "offer-empty.png",
+      "sha256": "e8d3a3f7a802bae3cea9d0e37e05b1587a9afad4ad6acda9c332413d9c978db1"
+    },
+    {
+      "file": "offer-selected.png",
+      "sha256": "e9c6b04c6a92c26358f9a39ae5108df39538125df88eb0af13916b0f8c521f0a"
+    },
+    {
+      "file": "pending.png",
+      "sha256": "f95eb31564326356ff95dccf88fb3f91cfeda715879e333d858970af16c1f1fb"
+    },
+    {
+      "file": "proposals.png",
+      "sha256": "fcf2f33921e132fcef46b11de631051f48aa535b40dcc36537bfd16569f05950"
+    },
+    {
+      "file": "sent.png",
+      "sha256": "1a0d31de65bcc7d35846f7d84ee7392e1c313021d6dce25059298d7603d4bb1c"
+    }
+  ],
+  "inherited_stills": [
+    "luxury-yacht.png",
+    "luxury-house.png"
+  ],
+  "note": "Luxury introductory stills preserve the previously approved app-store imagery. No prior video footage or prior narration is used."
+}

@@ -1,0 +1,47 @@
+{
+  "model": "gpt-realtime-2.1",
+  "voice": "cedar",
+  "instructions": "Você é o narrador de um tutorial brasileiro. Leia apenas o texto solicitado, palavra por palavra, sem prefácio e sem acrescentar nada. Português do Brasil natural, sotaque brasileiro neutro. Tom acolhedor, leve e didático, com energia tranquila. Não use voz de vendedor. Articule bem, ritmo conversacional de 170 palavras por minuto, pausas curtas entre frases. HYPOU se pronuncia ráipou. Não cante.",
+  "clips": [
+    {
+      "id": "intro",
+      "at": 0.35,
+      "text": "Bora aprender a trocar no ráipou?"
+    },
+    {
+      "id": "explore",
+      "at": 3.5,
+      "text": "Na tela Explorar, veja os itens. Gostou de um? Toque no coração."
+    },
+    {
+      "id": "offer",
+      "at": 10.5,
+      "text": "Escolha o que você quer oferecer. Pode ser um item seu, dinheiro, ou os dois."
+    },
+    {
+      "id": "send",
+      "at": 18.5,
+      "text": "Confira a proposta e toque em Enviar."
+    },
+    {
+      "id": "status",
+      "at": 23,
+      "text": "Em Trocas, acompanhe o andamento. Espere a outra pessoa aceitar."
+    },
+    {
+      "id": "chat",
+      "at": 29.5,
+      "text": "Depois, abra o chat da troca e combine os detalhes."
+    },
+    {
+      "id": "safety",
+      "at": 35,
+      "text": "Marque em um local público e confira os itens pessoalmente. Só confirme a troca depois de concluir."
+    },
+    {
+      "id": "outro",
+      "at": 44,
+      "text": "Pronto. Agora é com você."
+    }
+  ]
+}

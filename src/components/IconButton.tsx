@@ -28,6 +28,7 @@ interface IconButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof iconButtonVariants> {
   icon: ElementType<{ className?: string }>;
+  "aria-label": string;
 }
 
 const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(

@@ -12,12 +12,15 @@ vi.mock("@/services/profileService", () => ({ getProfile, updateProfile }));
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe("OnboardingTour", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   });
 
   it("avança pelas três etapas e registra a confirmação no perfil", async () => {
@@ -83,5 +86,18 @@ describe("OnboardingTour", () => {
     fireEvent.click(continueButton);
     fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
     expect(screen.getByRole("heading", { name: "Encontre sua próxima troca" })).toBeInTheDocument();
+  });
+
+  it("abre com foco no tutorial e permite sair pelo teclado", async () => {
+    getProfile.mockResolvedValue({ product_tour_completed_at: null });
+    updateProfile.mockResolvedValue({});
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={queryClient}><OnboardingTour userId="keyboard-user" /></QueryClientProvider>);
+
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialog).toHaveFocus());
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(updateProfile).toHaveBeenCalledWith("keyboard-user", { product_tour_completed_at: expect.any(String) });
   });
 });

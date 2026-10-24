@@ -1,3 +1,4 @@
+import { getTradeRange } from "@/lib/tradeRange";
 import { MapPin, Package, Star, CaretRight as ChevronRight, Shield, ArrowsClockwise as Repeat } from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
 import { useUserRating } from "@/hooks/useRatings";
@@ -19,6 +20,7 @@ const getTimeSince = (dateStr: string | null | undefined) => {
 
 export const CardDetailContent = ({ item }: { item: any }) => {
   const navigate = useNavigate();
+  const range = getTradeRange(item.market_value, item.margin_down || 0, item.margin_up || 0);
   const ownerProfile = item?.profiles as any;
   const conditionLabel = translateCondition(item?.condition);
   const { data: rating } = useUserRating(ownerProfile?.user_id);
@@ -79,7 +81,7 @@ export const CardDetailContent = ({ item }: { item: any }) => {
             Aceita trocar por
           </h3>
           <p className="swipe-detail-body text-sm">
-            Itens de {formatValue(Math.round(item.market_value * (1 - (item.margin_down || 0) / 100)))} até {formatValue(Math.round(item.market_value * (1 + (item.margin_up || 0) / 100)))}
+            Itens de {formatValue(range.min)} até {formatValue(range.max)}
           </p>
         </div>
       )}

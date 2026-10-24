@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "HYPOU — Arquitetura do Sistema",
+    "output": "hypou-arquitetura.html",
+    "quality_profile": "showcase",
+    "animation": "trace",
+    "viewBox": [1180, 520],
+    "views": [
+      {
+        "id": "jornada-principal",
+        "label": "Jornada principal",
+        "focus": ["app-nativo", "cliente-react", "dominio", "supabase"],
+        "note": "Acompanhe a operação principal do aplicativo até o estado persistente protegido por RLS."
+      },
+      {
+        "id": "superficies",
+        "label": "Superfícies do produto",
+        "focus": ["site-publico", "painel-admin", "app-nativo", "cliente-react"],
+        "note": "Compare a separação entre site público, painel administrativo e shell nativo."
+      },
+      {
+        "id": "plataforma-supabase",
+        "label": "Plataforma Supabase",
+        "focus": ["dominio", "supabase", "edge-functions"],
+        "note": "Veja identidade, dados, eventos, arquivos e funções executados na plataforma gerenciada."
+      },
+      {
+        "id": "integracoes-entrega",
+        "label": "Integrações e entrega",
+        "focus": ["edge-functions", "servicos-externos"],
+        "note": "Isole a mediação segura entre o backend gerenciado e os serviços de terceiros."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "site-publico",
+      "type": "frontend",
+      "label": "Site público",
+      "sublabel": "Institucional, beta e legal",
+      "pos": [40, 55],
+      "size": [170, 72]
+    },
+    {
+      "id": "painel-admin",
+      "type": "frontend",
+      "label": "Painel administrativo",
+      "sublabel": "Rotas autenticadas em /admin",
+      "pos": [40, 205],
+      "size": [170, 72]
+    },
+    {
+      "id": "app-nativo",
+      "type": "frontend",
+      "label": "Aplicativo nativo",
+      "sublabel": "iOS e Android com Capacitor",
+      "pos": [40, 355],
+      "size": [170, 72]
+    },
+    {
+      "id": "cliente-react",
+      "type": "frontend",
+      "label": "Cliente React compartilhado",
+      "sublabel": "Vite, Router, Query e UI",
+      "tag": "TypeScript",
+      "pos": [300, 205],
+      "size": [180, 76]
+    },
+    {
+      "id": "dominio",
+      "type": "backend",
+      "label": "Camada de domínio",
+      "sublabel": "Hooks, serviços e regras do produto",
+      "tag": "Estado explícito",
+      "pos": [530, 205],
+      "size": [180, 76]
+    },
+    {
+      "id": "supabase",
+      "type": "database",
+      "label": "Plataforma Supabase",
+      "sublabel": "Auth · Banco/RLS · Eventos · Arquivos",
+      "tag": "Fonte de verdade",
+      "pos": [780, 201],
+      "size": [190, 84]
+    },
+    {
+      "id": "edge-functions",
+      "type": "backend",
+      "label": "Edge Functions",
+      "sublabel": "IA, chamadas, push e operações admin",
+      "pos": [780, 390],
+      "size": [190, 76]
+    },
+    {
+      "id": "servicos-externos",
+      "type": "external",
+      "label": "Serviços externos",
+      "sublabel": "LiveKit · IA · e-mail · push",
+      "pos": [1010, 390],
+      "size": [140, 76]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Experiências HYPOU",
+      "wraps": ["site-publico", "painel-admin", "app-nativo"]
+    },
+    {
+      "kind": "region",
+      "label": "Aplicação compartilhada",
+      "wraps": ["cliente-react", "dominio"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Plataforma Supabase protegida",
+      "wraps": ["supabase", "edge-functions"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "site-para-cliente",
+      "from": "site-publico",
+      "to": "cliente-react"
+    },
+    {
+      "id": "admin-para-cliente",
+      "from": "painel-admin",
+      "to": "cliente-react"
+    },
+    {
+      "id": "nativo-para-cliente",
+      "from": "app-nativo",
+      "to": "cliente-react"
+    },
+    {
+      "id": "cliente-para-dominio",
+      "from": "cliente-react",
+      "to": "dominio",
+      "label": "ações e consultas",
+      "variant": "emphasis",
+      "route": "straight",
+      "labelAt": [515, 300]
+    },
+    {
+      "id": "dominio-para-supabase",
+      "from": "dominio",
+      "to": "supabase",
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "dominio-para-edge",
+      "from": "dominio",
+      "to": "edge-functions",
+      "route": "orthogonal-v"
+    },
+    {
+      "id": "edge-para-externos",
+      "from": "edge-functions",
+      "to": "servicos-externos",
+      "variant": "dashed",
+      "route": "straight"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Separação de superfícies",
+      "items": [
+        "Site institucional/legal e painel autenticado vivem no navegador",
+        "O produto principal roda no shell Capacitor para iOS e Android"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Dados e segurança",
+      "items": [
+        "Supabase concentra Auth, PostgreSQL/RLS, Realtime e Storage",
+        "PostgreSQL é a fonte de verdade; RLS protege o acesso aos dados"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Integrações e entrega",
+      "items": [
+        "Edge Functions isolam segredos para LiveKit, IA, busca, e-mail e push",
+        "Vercel entrega a web; lojas móveis distribuem o app; CI valida mudanças"
+      ]
+    }
+  ]
+}

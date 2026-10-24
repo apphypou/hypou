@@ -1,0 +1,12 @@
+{
+  "swipe_visible": true,
+  "photo_change_visible": true,
+  "offer_coherent": true,
+  "chat_send_visible": true,
+  "music_and_sfx_balanced": true,
+  "native_ui_prominent": true,
+  "evidence": "Inspected 16 native Diffusion captures and exported contact sheet. Swipe at 1.1s, photo tap at 4.5s, like at 8.2s, item selection at 9.45s, proposal send at 11.75s and chat send at 17s. Native bottom controls stay stationary during the swipe. MacBook and iPhone persist across offer, pending proposal, acceptance example and chat. Removed a label that obscured the delivery button. Source screenshots match the original tutorial byte for byte.",
+  "audio": "Same Mixkit funk track; 15 effects retimed to the new actions. Diffusion listen found distinct effects, no clipping or imbalance. PCM peak -6.92 dBFS; measured final music tail fades by 18.5 dB.",
+  "app_preview": "20-second montage of existing native app captures with reconstructed transitions and editorial touch indicators. Requires-account and demo-data disclosure included. No upload or submission performed.",
+  "diagnostics": "Structural check has expected zero-opacity warnings for touch dots outside their brief active intervals; captures show them on the correct controls."
+}

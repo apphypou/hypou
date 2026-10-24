@@ -55,6 +55,7 @@ export const getConversationIdForMatch = async (matchId: string): Promise<string
     .from("conversations")
     .select("id")
     .eq("match_id", matchId)
+    .abortSignal(AbortSignal.timeout(8000))
     .maybeSingle();
 
   if (error) throw error;
@@ -175,13 +176,14 @@ export const sendMessage = async (
     p_content: content,
     p_message_type: messageType,
     p_media_url: mediaUrl,
-  });
+  }).abortSignal(AbortSignal.timeout(8000));
 
   if (error) {
     if (mediaUrl?.startsWith(`chat-media-private:${conversationId}/${senderId}/`)) {
       try {
         const { data: saved, error: readError } = await supabase.from("messages").select("*")
-          .eq("conversation_id", conversationId).eq("sender_id", senderId).eq("media_url", mediaUrl).limit(1).maybeSingle();
+          .eq("conversation_id", conversationId).eq("sender_id", senderId).eq("media_url", mediaUrl).limit(1)
+          .abortSignal(AbortSignal.timeout(8000)).maybeSingle();
         if (readError) throw readError;
         if (saved) return resolveMessageMedia({ ...saved, message_type: saved.message_type as MessageType });
         const { error: cleanupError } = await supabase.storage.from("chat-media-private").remove([mediaUrl.slice("chat-media-private:".length)]);

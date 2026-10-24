@@ -1,0 +1,192 @@
+[
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 0.0571,
+    "start": 0.0279,
+    "speed": 1.232,
+    "level_db": -17,
+    "visual_action": "entrada do título"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2356",
+    "name": "Dry pop up notification alert",
+    "peak_time": 0.1543,
+    "start": 0.0353,
+    "speed": 1.12,
+    "level_db": -18,
+    "visual_action": "entrada do objeto"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 0.4686,
+    "start": 0.3313,
+    "speed": 1.512,
+    "level_db": -21,
+    "visual_action": "desenho da seta"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2357",
+    "name": "Bubble pop up alert notification",
+    "peak_time": 0.6057,
+    "start": 0.5685,
+    "speed": 1.176,
+    "level_db": -17,
+    "visual_action": "selo bora dar movimento"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 0.7486,
+    "start": 0.5795,
+    "speed": 1.232,
+    "level_db": -16,
+    "visual_action": "objeto ganha movimento"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 1.0,
+    "start": 0.5776,
+    "speed": 1.68,
+    "level_db": -10,
+    "visual_action": "transição Explorar"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 1.1647,
+    "start": 1.1327,
+    "speed": 1.12,
+    "level_db": -17,
+    "visual_action": "celular Explorar"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2356",
+    "name": "Dry pop up notification alert",
+    "peak_time": 1.3412,
+    "start": 1.2173,
+    "speed": 1.0752,
+    "level_db": -16,
+    "visual_action": "primeiro cartão"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2356",
+    "name": "Dry pop up notification alert",
+    "peak_time": 1.4471,
+    "start": 1.3406,
+    "speed": 1.2544,
+    "level_db": -17,
+    "visual_action": "segundo cartão"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2357",
+    "name": "Bubble pop up alert notification",
+    "peak_time": 1.6176,
+    "start": 1.5814,
+    "speed": 1.2096,
+    "level_db": -16,
+    "visual_action": "coração"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 2.1588,
+    "start": 1.997,
+    "speed": 1.288,
+    "level_db": -14,
+    "visual_action": "troca de posição dos itens"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 2.2941,
+    "start": 2.1529,
+    "speed": 1.4784,
+    "level_db": -17,
+    "visual_action": "resposta da troca"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 2.8333,
+    "start": 2.4374,
+    "speed": 1.792,
+    "level_db": -11,
+    "visual_action": "transição Chat"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2354",
+    "name": "Message pop alert",
+    "peak_time": 3.2275,
+    "start": 3.2014,
+    "speed": 1.12,
+    "level_db": -14,
+    "visual_action": "mensagem recebida"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2357",
+    "name": "Bubble pop up alert notification",
+    "peak_time": 3.5804,
+    "start": 3.5442,
+    "speed": 1.2096,
+    "level_db": -17,
+    "visual_action": "mensagem enviada"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2354",
+    "name": "Message pop alert",
+    "peak_time": 4.1686,
+    "start": 4.1454,
+    "speed": 1.2656,
+    "level_db": -15,
+    "visual_action": "mensagem Combinado"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 5.0,
+    "start": 4.5024,
+    "speed": 1.45,
+    "level_db": -10,
+    "visual_action": "transição encerramento"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 5.47,
+    "start": 5.433,
+    "speed": 0.96,
+    "level_db": -17,
+    "visual_action": "logo HYPOU"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "951",
+    "name": "Positive notification",
+    "peak_time": 6.05,
+    "start": 5.9032,
+    "speed": 1.0,
+    "level_db": -19,
+    "visual_action": "assinatura final e hypou.app"
+  }
+]

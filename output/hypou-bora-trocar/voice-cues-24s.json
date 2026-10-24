@@ -1,0 +1,44 @@
+[
+  {
+    "id": "intro",
+    "start": 0.25,
+    "end": 2.7831875,
+    "tempo": 1,
+    "text": "Bora descobrir sua próxima troca?"
+  },
+  {
+    "id": "explore",
+    "start": 3.1,
+    "end": 6.6178125,
+    "tempo": 1,
+    "text": "Deslize, explore e encontre do seu jeito."
+  },
+  {
+    "id": "proposals",
+    "start": 8.15,
+    "end": 10.642375,
+    "tempo": 1,
+    "text": "Suas propostas, todas em um lugar."
+  },
+  {
+    "id": "chat",
+    "start": 12.15,
+    "end": 14.773979166666667,
+    "tempo": 1,
+    "text": "Abra o chat e combine os detalhes."
+  },
+  {
+    "id": "details",
+    "start": 16.15,
+    "end": 18.749895833333333,
+    "tempo": 1.1182772435897435,
+    "text": "Uma boa troca começa com uma conversa."
+  },
+  {
+    "id": "outro",
+    "start": 19.15,
+    "end": 22.818166666666666,
+    "tempo": 1,
+    "text": "HYPOU. Troque o que tem. Encontre o que quer."
+  }
+]

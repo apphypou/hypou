@@ -1,0 +1,192 @@
+[
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 0.1,
+    "start": 0.0674,
+    "speed": 1.1,
+    "level_db": -22,
+    "visual_action": "entrada do título"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 0.8,
+    "start": 0.6397,
+    "speed": 1.3,
+    "level_db": -24,
+    "visual_action": "celular entra"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2357",
+    "name": "Bubble pop up alert notification",
+    "peak_time": 1.1,
+    "start": 0.8814,
+    "speed": 1.1,
+    "level_db": -23,
+    "visual_action": "selo Bora descobrir"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 3.0,
+    "start": 2.5567,
+    "speed": 1.6,
+    "level_db": -18,
+    "visual_action": "transição Explorar"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 3.45,
+    "start": 3.4174,
+    "speed": 1.1,
+    "level_db": -24,
+    "visual_action": "instrução deslize"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 4.4,
+    "start": 4.2108,
+    "speed": 1.1,
+    "level_db": -18,
+    "visual_action": "deslize iate para casa"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2580",
+    "name": "Light button",
+    "peak_time": 6.0,
+    "start": 5.9877,
+    "speed": 1,
+    "level_db": -20,
+    "visual_action": "toque no filtro"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 6.15,
+    "start": 6.0116,
+    "speed": 1.5,
+    "level_db": -26,
+    "visual_action": "painel de filtros abre"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2580",
+    "name": "Light button",
+    "peak_time": 7.1667,
+    "start": 7.1556,
+    "speed": 1.1,
+    "level_db": -19,
+    "visual_action": "seleção Imóveis"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 8.0,
+    "start": 7.5567,
+    "speed": 1.6,
+    "level_db": -19,
+    "visual_action": "transição Propostas"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2356",
+    "name": "Dry pop up notification alert",
+    "peak_time": 8.67,
+    "start": 8.5489,
+    "speed": 1.1,
+    "level_db": -23,
+    "visual_action": "MacBook e iPhone"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2580",
+    "name": "Light button",
+    "peak_time": 11.8,
+    "start": 11.7889,
+    "speed": 1.1,
+    "level_db": -19,
+    "visual_action": "toque no Chat"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 12.0,
+    "start": 11.5567,
+    "speed": 1.6,
+    "level_db": -20,
+    "visual_action": "abre conversa da mesma proposta"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2354",
+    "name": "Message pop alert",
+    "peak_time": 12.78,
+    "start": 12.7506,
+    "speed": 1,
+    "level_db": -25,
+    "visual_action": "entrada da conversa"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2580",
+    "name": "Light button",
+    "peak_time": 14.6667,
+    "start": 14.6556,
+    "speed": 1.1,
+    "level_db": -22,
+    "visual_action": "toque para enviar mensagem local"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2357",
+    "name": "Bubble pop up alert notification",
+    "peak_time": 14.8,
+    "start": 14.5814,
+    "speed": 1.1,
+    "level_db": -23,
+    "visual_action": "mensagem aparece na conversa"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 19.0,
+    "start": 18.5187,
+    "speed": 1.5,
+    "level_db": -18,
+    "visual_action": "encerramento"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 19.46,
+    "start": 19.4244,
+    "speed": 1,
+    "level_db": -23,
+    "visual_action": "logo Hypou"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "951",
+    "name": "Positive notification",
+    "peak_time": 20.05,
+    "start": 19.9032,
+    "speed": 1,
+    "level_db": -26,
+    "visual_action": "assinatura final"
+  }
+]

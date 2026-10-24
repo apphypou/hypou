@@ -11,7 +11,7 @@ export default defineConfig(() => ({
     __HYPOU_MOBILE_BUILD__: JSON.stringify(isMobileBuild),
   },
   server: {
-    host: "::",
+    host: "127.0.0.1",
     port: 8080,
     hmr: {
       overlay: false,

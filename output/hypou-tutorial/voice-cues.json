@@ -1,0 +1,58 @@
+[
+  {
+    "id": "intro",
+    "start": 0.35,
+    "end": 2.622,
+    "text": "Bora aprender a trocar no HYPOU?",
+    "tempo": 1
+  },
+  {
+    "id": "explore",
+    "start": 3.5,
+    "end": 8.3725625,
+    "text": "Na tela Explorar, veja os itens. Gostou de um? Toque no coração.",
+    "tempo": 1
+  },
+  {
+    "id": "offer",
+    "start": 10.5,
+    "end": 17.01225,
+    "text": "Escolha o que você quer oferecer. Pode ser um item seu, dinheiro, ou os dois.",
+    "tempo": 1
+  },
+  {
+    "id": "send",
+    "start": 18.5,
+    "end": 21.475291666666667,
+    "text": "Confira a proposta e toque em Enviar.",
+    "tempo": 1
+  },
+  {
+    "id": "status",
+    "start": 23,
+    "end": 28.018895833333332,
+    "text": "Em Trocas, acompanhe o andamento. Espere a outra pessoa aceitar.",
+    "tempo": 1
+  },
+  {
+    "id": "chat",
+    "start": 29.5,
+    "end": 33.56820833333333,
+    "text": "Depois, abra o chat da troca e combine os detalhes.",
+    "tempo": 1
+  },
+  {
+    "id": "safety",
+    "start": 35,
+    "end": 41.429541666666665,
+    "text": "Marque em um local público e confira os itens pessoalmente. Só confirme a troca depois de concluir.",
+    "tempo": 1
+  },
+  {
+    "id": "outro",
+    "start": 44,
+    "end": 46.2485625,
+    "text": "Pronto. Agora é com você.",
+    "tempo": 1
+  }
+]

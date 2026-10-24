@@ -1,0 +1,282 @@
+[
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 0.1,
+    "start": 0.0674,
+    "speed": 1.1,
+    "level_db": -17,
+    "visual_action": "entrada do título"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2356",
+    "name": "Dry pop up notification alert",
+    "peak_time": 0.27,
+    "start": 0.1368,
+    "speed": 1.0,
+    "level_db": -18,
+    "visual_action": "entrada do objeto"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 0.82,
+    "start": 0.6655,
+    "speed": 1.35,
+    "level_db": -21,
+    "visual_action": "desenho da seta"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2357",
+    "name": "Bubble pop up alert notification",
+    "peak_time": 1.06,
+    "start": 0.831,
+    "speed": 1.05,
+    "level_db": -17,
+    "visual_action": "selo bora dar movimento"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 1.31,
+    "start": 1.1208,
+    "speed": 1.1,
+    "level_db": -16,
+    "visual_action": "objeto ganha movimento"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 2.0,
+    "start": 1.5187,
+    "speed": 1.5,
+    "level_db": -10,
+    "visual_action": "transição Explorar"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 2.28,
+    "start": 2.2444,
+    "speed": 1.0,
+    "level_db": -17,
+    "visual_action": "celular Explorar"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2356",
+    "name": "Dry pop up notification alert",
+    "peak_time": 2.58,
+    "start": 2.4411,
+    "speed": 0.96,
+    "level_db": -16,
+    "visual_action": "primeiro cartão"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2356",
+    "name": "Dry pop up notification alert",
+    "peak_time": 2.76,
+    "start": 2.641,
+    "speed": 1.12,
+    "level_db": -17,
+    "visual_action": "segundo cartão"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2357",
+    "name": "Bubble pop up alert notification",
+    "peak_time": 3.05,
+    "start": 2.8274,
+    "speed": 1.08,
+    "level_db": -16,
+    "visual_action": "coração"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 3.97,
+    "start": 3.789,
+    "speed": 1.15,
+    "level_db": -14,
+    "visual_action": "troca de posição dos itens"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 4.2,
+    "start": 4.0421,
+    "speed": 1.32,
+    "level_db": -17,
+    "visual_action": "resposta da troca"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 6.0,
+    "start": 5.5699,
+    "speed": 1.65,
+    "level_db": -11,
+    "visual_action": "transição Busca"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2580",
+    "name": "Light button",
+    "peak_time": 6.38,
+    "start": 6.367,
+    "speed": 0.94,
+    "level_db": -14,
+    "visual_action": "categoria Eletrônicos"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2580",
+    "name": "Light button",
+    "peak_time": 6.68,
+    "start": 6.6679,
+    "speed": 1.02,
+    "level_db": -15,
+    "visual_action": "categoria Moda"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2580",
+    "name": "Light button",
+    "peak_time": 6.98,
+    "start": 6.9691,
+    "speed": 1.12,
+    "level_db": -14,
+    "visual_action": "categoria Imóveis"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 9.0,
+    "start": 8.5567,
+    "speed": 1.6,
+    "level_db": -11,
+    "visual_action": "transição Chat"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2354",
+    "name": "Message pop alert",
+    "peak_time": 9.67,
+    "start": 9.6406,
+    "speed": 1.0,
+    "level_db": -14,
+    "visual_action": "mensagem recebida"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2357",
+    "name": "Bubble pop up alert notification",
+    "peak_time": 10.27,
+    "start": 10.0474,
+    "speed": 1.08,
+    "level_db": -17,
+    "visual_action": "mensagem enviada"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2354",
+    "name": "Message pop alert",
+    "peak_time": 11.27,
+    "start": 11.2442,
+    "speed": 1.13,
+    "level_db": -15,
+    "visual_action": "mensagem Combinado"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 13.0,
+    "start": 12.5187,
+    "speed": 1.5,
+    "level_db": -11,
+    "visual_action": "transição Propostas"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 13.62,
+    "start": 13.4655,
+    "speed": 1.35,
+    "level_db": -18,
+    "visual_action": "primeira proposta"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 13.84,
+    "start": 13.8074,
+    "speed": 1.1,
+    "level_db": -16,
+    "visual_action": "segunda proposta"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1491",
+    "name": "Arrow whoosh",
+    "peak_time": 14.68,
+    "start": 14.5361,
+    "speed": 1.45,
+    "level_db": -19,
+    "visual_action": "propostas se organizam"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "2356",
+    "name": "Dry pop up notification alert",
+    "peak_time": 15.48,
+    "start": 15.3567,
+    "speed": 1.08,
+    "level_db": -15,
+    "visual_action": "selo Tudo organizado"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "1490",
+    "name": "Fast whoosh transition",
+    "peak_time": 17.0,
+    "start": 16.5024,
+    "speed": 1.45,
+    "level_db": -10,
+    "visual_action": "transição encerramento"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "3005",
+    "name": "Explainer video pops whoosh light pop",
+    "peak_time": 17.47,
+    "start": 17.433,
+    "speed": 0.96,
+    "level_db": -17,
+    "visual_action": "logo HYPOU"
+  },
+  {
+    "provider": "Mixkit",
+    "source_id": "951",
+    "name": "Positive notification",
+    "peak_time": 18.05,
+    "start": 17.9032,
+    "speed": 1.0,
+    "level_db": -19,
+    "visual_action": "assinatura final e hypou.app"
+  }
+]

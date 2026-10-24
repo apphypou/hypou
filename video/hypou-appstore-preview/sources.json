@@ -1,0 +1,80 @@
+{
+  "screens": [
+    {
+      "name": "luxury-yacht",
+      "file": "luxury-yacht.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-tutorial/public/assets/capture/luxury-yacht.png",
+      "sha256": "14e7ab5c24ad1a86def996b124c6afd5450026d18df29e5b21f4d6ec8f02debe"
+    },
+    {
+      "name": "luxury-house",
+      "file": "luxury-house.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-tutorial/public/assets/capture/luxury-house.png",
+      "sha256": "cdafed9696495711d21b55ca51bb67b34b45714afddd7c553e1d03c4bee04dad"
+    },
+    {
+      "name": "explore",
+      "file": "explore.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-tutorial/public/clean-preview/explore-hq.png",
+      "sha256": "479ccd7627a854dea42f553c85a5ed304f5af9fe8aa5f6fdbe48d7b9724ea8a8"
+    },
+    {
+      "name": "photo-two",
+      "file": "photo-two.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-diffusion-tutorial/media/photo-two.png",
+      "sha256": "7f99735bc9e12d3f00f349bb4e94a201f034aa8558e6bbd56b570e71d3549e35"
+    },
+    {
+      "name": "profile",
+      "file": "profile.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-diffusion-tutorial/media/profile.png",
+      "sha256": "ea34ceba65f4436ddc47bcc1803c49a37eccef8a3cbb9808151d780654b21dbd"
+    },
+    {
+      "name": "offer-empty",
+      "file": "offer-empty.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-diffusion-tutorial/media/offer-empty-phone.png",
+      "sha256": "b725e703f1f7b24fd5ded22e0cf62b25ce043b8498ba215c69f913a8981515e7"
+    },
+    {
+      "name": "offer-selected",
+      "file": "offer-selected.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-diffusion-tutorial/media/offer-selected-phone.png",
+      "sha256": "813bcac17ddba001ca08951bb9aefa035b348c49286321d429deee7e37ffa2d7"
+    },
+    {
+      "name": "pending",
+      "file": "pending.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-tutorial/public/assets/capture/pending.png",
+      "sha256": "f95eb31564326356ff95dccf88fb3f91cfeda715879e333d858970af16c1f1fb"
+    },
+    {
+      "name": "proposals",
+      "file": "proposals.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-tutorial/public/assets/capture/proposals.png",
+      "sha256": "fcf2f33921e132fcef46b11de631051f48aa535b40dcc36537bfd16569f05950"
+    },
+    {
+      "name": "chat-typed",
+      "file": "chat-typed.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-tutorial/public/assets/capture/chat-typed.png",
+      "sha256": "cf3320e24b4110fc8e104ce6ae17ae8ca77ff88ae5a2701b254a73b3410f165d"
+    },
+    {
+      "name": "chat",
+      "file": "chat.png",
+      "original": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-tutorial/public/assets/capture/chat.png",
+      "sha256": "63f0de61c282b33fae3803bf7df3efe08d246fad16966350ba2b8c3d33290f81"
+    }
+  ],
+  "music": {
+    "title": "Gimme that Groove!",
+    "artist": "Michael Ramir C.",
+    "provider": "Mixkit",
+    "source": "/Volumes/ADATA SC735/DEV/HYPOU/build/hypou-audio/music/gimme-that-groove.mp3",
+    "url": "https://assets.mixkit.co/music/872/872.mp3",
+    "license": "https://mixkit.co/license/#musicFree"
+  },
+  "sound_effects_manifest": "/Volumes/ADATA SC735/DEV/HYPOU/video/hypou-bora-trocar/sfx-sources.json",
+  "interaction_notes": "Native tutorial screenshots with editorial touch markers and reconstructed transitions; example acceptance is explicitly marked."
+}

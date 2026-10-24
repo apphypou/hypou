@@ -1,4 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@200;300;400;500;600;700;800&display=swap');
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("/fonts/plus-jakarta-sans-variable.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+}
 
 @tailwind base;
 @tailwind components;
@@ -159,6 +165,7 @@
   }
 
   html {
+    color-scheme: dark;
     -webkit-text-size-adjust: 100%;
     scroll-padding-bottom: calc(1rem + var(--safe-area-bottom));
   }
@@ -533,6 +540,10 @@
   }
 
   /* Extend touch targets without changing the approved visible controls. */
+  .swipe-toolbar-button {
+    position: relative;
+  }
+
   .swipe-toolbar-button::after {
     content: "";
     position: absolute;
@@ -584,6 +595,7 @@
   }
 
   .proposal-drawer {
+    padding-bottom: var(--safe-area-bottom);
     transition: bottom 180ms ease, max-height 180ms ease;
     overscroll-behavior: contain;
   }
@@ -592,7 +604,7 @@
     max-height: calc(100dvh - var(--safe-area-top));
   }
 
-  body.keyboard-visible .proposal-item-list,
+  body.keyboard-visible .proposal-item-list:not(:focus-within),
   body.keyboard-visible .proposal-range-warning,
   body.keyboard-visible .proposal-cash-note {
     display: none;

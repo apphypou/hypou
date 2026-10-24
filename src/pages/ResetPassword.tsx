@@ -1,6 +1,6 @@
 import { MIN_PASSWORD_LENGTH, passwordValidationError } from "@/lib/passwordPolicy";
 import { useState, useEffect } from "react";
-import { useNavigate, useSearchParams, Link } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { Lock, Check, Eye, EyeSlash as EyeOff, ArrowLeft, EnvelopeOpen as MailCheck } from "@phosphor-icons/react";
 import { HYPOU_LOGO as logoHypou } from "@/config/brand";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,10 +13,11 @@ const ResetPassword = () => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const recoveryVerified = useLocation().state?.passwordRecoveryVerified === true;
 
   // Step state
-  const [step, setStep] = useState<"code" | "password">("code");
-  const [verifiedSession, setVerifiedSession] = useState(false);
+  const [step, setStep] = useState<"code" | "password">(recoveryVerified ? "password" : "code");
+  const [verifiedSession, setVerifiedSession] = useState(recoveryVerified);
 
   // Code step
   const emailParam = params.get("email") || "";
@@ -35,7 +36,7 @@ const ResetPassword = () => {
   // automatically creates a recovery session. Skip the code step.
   useEffect(() => {
     const hash = window.location.hash;
-    if (hash.includes("type=recovery")) {
+    if (recoveryVerified || hash.includes("type=recovery")) {
       setStep("password");
       setVerifiedSession(true);
     }
@@ -46,7 +47,7 @@ const ResetPassword = () => {
       }
     });
     return () => subscription.unsubscribe();
-  }, []);
+  }, [recoveryVerified]);
 
   const handleVerify = async (token: string) => {
     if (verifying) return;

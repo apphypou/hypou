@@ -1,48 +1,61 @@
-import { motion, useReducedMotion } from "framer-motion";
-import { ArrowsLeftRight as ArrowLeftRight, CaretRight as ChevronRight, MapPin, ChatCircle as MessageCircle, Heart, X } from "@phosphor-icons/react";
-import bike from "@/assets/bike-hero.png";
-import headphones from "@/assets/headphones-hero.png";
+import { useEffect, useRef, useState } from "react";
+import { useReducedMotion } from "framer-motion";
+import { RotateCcw } from "lucide-react";
 
-export default function OnboardingTourPreview({ step }: { step: number }) {
-  const reducedMotion = useReducedMotion();
+const PREVIEWS = {
+  explore: { image: "explore-actions", height: 360, target: "details", alt: "Área ampliada da tela Explorar do HYPOU, com nome, valor e Detalhes do mesmo iPhone mostrado acima." },
+  proposal: { image: "proposal", height: 553, target: null, alt: "Tela de proposta do HYPOU: MacBook selecionado como oferta pelo iPhone, valor, opção de dinheiro e Enviar proposta." },
+};
+
+function GestureDemo() {
+  const reduceMotion = useReducedMotion();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    let active = true;
+    void video.play().catch(() => { if (active) setPlaying(false); });
+    return () => { active = false; video.pause(); };
+  }, [reduceMotion, failed]);
+
+  const replay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = 0;
+    setPlaying(true);
+    void video.play().catch(() => setPlaying(false));
+  };
 
   return (
-    <div className="tour-preview" aria-hidden="true">
-      <span className="tour-example">Demonstração</span>
-      {step < 2 ? (
-        <>
-          <motion.div
-            key={step}
-            className="tour-item"
-            animate={step === 1 && !reducedMotion ? { x: [0, 42, 0], rotate: [0, 7, 0] } : { x: 0, rotate: 0 }}
-            transition={{ duration: 1.4, delay: 0.4, times: [0, 0.55, 1] }}
-          >
-            <img src={bike} alt="" className="tour-item-ambient" />
-            <img src={bike} alt="" className="tour-item-photo" />
-            <div className="tour-item-caption">
-              <strong>Bicicleta mountain bike</strong>
-              <div className="flex items-center gap-3"><span>R$ 1.200,00</span><span className="flex items-center text-[10px]">Detalhes <ChevronRight size={12} /></span></div>
-              <span className="tour-location"><MapPin size={10} /> São Paulo, SP</span>
-            </div>
-          </motion.div>
-          {step === 1 && (
-            <div className="tour-reactions">
-              <span className="swipe-action-button text-flop"><X size={21} weight="bold" /></span>
-              <span className="swipe-action-button text-hype"><Heart size={21} weight="fill" /></span>
-            </div>
-          )}
-        </>
+    <figure className="tour-preview tour-preview--gesture">
+      {reduceMotion || failed ? (
+        <img className="tour-demo-video" src="/onboarding/gestures-poster.webp" width={660} height={1152} alt="Captura real do HYPOU com o produto inteiro, seus detalhes e os botões X e coração." />
       ) : (
-        <div className="tour-proposal">
-          <div className="flex items-center gap-2 border-b border-foreground/10 pb-3 text-xs font-semibold"><ArrowLeftRight size={16} className="text-primary" /> Proposta de troca</div>
-          <div className="my-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-            <div><img src={headphones} alt="" /><p>Você oferece</p><strong>Headphones</strong></div>
-            <ArrowLeftRight size={18} className="text-primary" />
-            <div><img src={bike} alt="" /><p>Você recebe</p><strong>Bicicleta</strong></div>
-          </div>
-          <div className="flex items-center gap-2 border-t border-foreground/10 pt-3 text-xs text-foreground/75"><MessageCircle size={16} /> Combine os detalhes pelo chat</div>
-        </div>
+        <video ref={videoRef} className="tour-demo-video" src="/onboarding/gestures.mp4" poster="/onboarding/gestures-poster.webp" width={660} height={1152} autoPlay muted playsInline preload="auto" aria-label="Demonstração gravada no HYPOU: passar, curtir e tocar no coração" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onError={() => setFailed(true)} />
       )}
-    </div>
+      {!reduceMotion && !failed && <button type="button" className="tour-demo-replay" disabled={playing} onClick={replay} aria-label="Repetir demonstração" title="Repetir demonstração"><RotateCcw size={18} aria-hidden="true" /></button>}
+      <figcaption className="sr-only">Demonstração dos gestos, gravada no simulador com anúncios fictícios: arraste à esquerda para passar, à direita para curtir ou toque no coração para propor uma troca. Assistir não envia nenhuma ação.</figcaption>
+    </figure>
+  );
+}
+
+export default function OnboardingTourPreview({ step }: { step: number }) {
+  if (step === 1) return <GestureDemo />;
+  const preview = PREVIEWS[step === 0 ? "explore" : "proposal"];
+
+  return (
+    <figure className={`tour-preview${preview.target ? "" : " tour-preview--proposal"}`}>
+      <img className="tour-product" src="/onboarding/product.webp" width={440} height={750} alt="iPhone do anúncio, inteiro, em uma captura real do HYPOU." decoding="async" />
+      <div className="tour-preview-stage">
+        <div className="tour-screen">
+          <img src={`/onboarding/${preview.image}.webp`} width={660} height={preview.height} alt={preview.alt} decoding="async" />
+          {preview.target && <span className={`tour-target tour-target--${preview.target}`} aria-hidden="true" />}
+        </div>
+      </div>
+      <figcaption className="sr-only">Exemplo com telas reais do HYPOU.</figcaption>
+    </figure>
   );
 }

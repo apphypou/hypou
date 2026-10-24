@@ -49,6 +49,7 @@ export const ChatHeader = ({
       style={{ paddingTop: "calc(var(--safe-area-top) + 0.75rem)" }}
     >
       <button
+        aria-label="Voltar"
         onClick={() => navigate("/chat")}
         className="h-11 w-11 flex items-center justify-center rounded-full text-foreground/60 hover:text-foreground hover:bg-foreground/10 transition-all"
       >
@@ -129,7 +130,7 @@ export const ChatHeader = ({
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="h-11 w-11 rounded-full flex items-center justify-center text-foreground/30 hover:text-foreground transition-colors">
+              <button aria-label="Opções da conversa" className="h-11 w-11 rounded-full flex items-center justify-center text-foreground/60 hover:text-foreground transition-colors">
                 <MoreVertical className="h-4 w-4" />
               </button>
             </DropdownMenuTrigger>

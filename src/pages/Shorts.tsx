@@ -202,8 +202,9 @@ const Shorts = () => {
         <div className="bg-gradient-to-b from-scrim/60 via-scrim/30 to-transparent">
           <div className="flex items-center justify-between px-4 pt-[calc(env(safe-area-inset-top,12px)+16px)] pb-2 pointer-events-auto">
             <button
+              aria-label="Voltar"
               onClick={() => navigate(-1)}
-              className="h-10 w-10 flex items-center justify-center rounded-full"
+              className="h-11 w-11 flex items-center justify-center rounded-full"
             >
               <ArrowLeft className="h-5 w-5 text-on-media drop-shadow-lg" />
             </button>
@@ -214,7 +215,7 @@ const Shorts = () => {
 
             <Sheet>
               <SheetTrigger asChild>
-                <button className="h-10 w-10 flex items-center justify-center rounded-full relative">
+                <button aria-label="Filtros da vitrine" className="h-11 w-11 flex items-center justify-center rounded-full relative">
                   <SlidersHorizontal className="h-5 w-5 text-on-media drop-shadow-lg" />
                   {category && (
                     <span className="absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-primary border-2 border-scrim" />

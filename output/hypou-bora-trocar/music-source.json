@@ -1,0 +1,17 @@
+{
+  "title": "Gimme that Groove!",
+  "artist": "Michael Ramir C.",
+  "provider": "Mixkit",
+  "page": "https://mixkit.co/free-stock-music/funk/",
+  "download": "https://assets.mixkit.co/music/872/872.mp3",
+  "license": "Mixkit Stock Music Free License",
+  "license_url": "https://mixkit.co/license/#musicFree",
+  "sha256": "702e5dffc429b991b31c24dc284d56253fa0993c34fca75c7f32de167e067cff",
+  "source": "build/hypou-audio/music/gimme-that-groove.mp3",
+  "trim_start_seconds": 2,
+  "music_loudness_lufs": -24,
+  "fade_in_seconds": 0.25,
+  "fade_out_start_seconds": 18.4,
+  "fade_out_seconds": 1.6,
+  "original_video_and_sound_effects_preserved": true
+}

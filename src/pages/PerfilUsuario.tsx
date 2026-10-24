@@ -1,3 +1,4 @@
+import { getProfileCompletedTrades } from "@/services/profileService";
 import { firstGrapheme } from "@/lib/profileText";
 import ProfileShareButton from "@/components/ProfileShareButton";
 import { ArrowLeft, MapPin, Star, Prohibit as Ban, DotsThreeVertical as MoreVertical, Flag, CircleNotch as Loader2, ArrowsClockwise as Repeat, ArrowsLeftRight as ArrowLeftRight } from "@phosphor-icons/react";
@@ -44,18 +45,10 @@ const PerfilUsuario = () => {
   const { user } = useAuth();
   const { data: rating } = useUserRating(userId);
   const { data: ratingsList = [] } = useUserRatingsList(userId);
-  const { data: completedTrades = 0 } = useQuery({
-    queryKey: ["user-completed-trades", userId],
-    queryFn: async () => {
-      const { count, error } = await supabase
-        .from("matches")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "completed")
-        .or(`user_a_id.eq.${userId},user_b_id.eq.${userId}`);
-      if (error) throw error;
-      return count || 0;
-    },
-    enabled: !!userId,
+  const { data: completedTrades } = useQuery({
+    queryKey: ["user-completed-trades", userId, user?.id],
+    queryFn: () => getProfileCompletedTrades(userId!),
+    enabled: !!userId && !!user,
   });
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
   const [blocking, setBlocking] = useState(false);
@@ -138,6 +131,7 @@ const PerfilUsuario = () => {
       {/* Header */}
       <header className="app-header">
         <button
+          aria-label="Voltar"
           onClick={() => navigate(-1)}
           className="h-11 w-11 flex items-center justify-center rounded-full text-foreground/60 hover:text-foreground hover:bg-foreground/10 transition-all"
         >
@@ -148,7 +142,7 @@ const PerfilUsuario = () => {
         {!isOwnProfile && user && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="h-11 w-11 flex items-center justify-center rounded-full text-foreground/65 hover:text-foreground hover:bg-foreground/10 transition-all">
+              <button aria-label="Opções do perfil" className="h-11 w-11 flex items-center justify-center rounded-full text-foreground/65 hover:text-foreground hover:bg-foreground/10 transition-all">
                 <MoreVertical className="h-5 w-5" />
               </button>
             </DropdownMenuTrigger>
@@ -223,7 +217,7 @@ const PerfilUsuario = () => {
                 </div>
                 <div className="flex items-center gap-1.5 px-3 py-1.5 bg-foreground/5 border border-foreground/10 rounded-full">
                   <Repeat className="h-4 w-4 text-primary" />
-                  <span className="text-sm font-bold text-foreground">{completedTrades}</span>
+                  <span className="text-sm font-bold text-foreground">{completedTrades ?? "—"}</span>
                   <span className="text-xs text-muted-foreground">{completedTrades === 1 ? "troca" : "trocas"}</span>
                 </div>
               </div>

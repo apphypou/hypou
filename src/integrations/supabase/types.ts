@@ -1661,6 +1661,19 @@ export type Database = {
           user_b_id: string
         }[]
       }
+      get_my_blocked_users: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          user_id: string
+          display_name: string
+          avatar_url: string | null
+          blocked_at: string
+        }[]
+      }
+      get_profile_completed_trades: {
+        Args: { p_user_id: string }
+        Returns: number
+      }
       get_profile_wishlist: {
         Args: { p_user_id: string }
         Returns: {

@@ -1,0 +1,24 @@
+{
+  "studio_loaded": true,
+  "audio_unmuted": true,
+  "duration_seconds": 10,
+  "clean_layout": true,
+  "previous_background": true,
+  "targets_verified": true,
+  "composition": "HypouCleanPreview",
+  "url": "http://localhost:3000/HypouCleanPreview",
+  "observations": [
+    "Studio current error is null",
+    "Playback observed advancing from frame 0 to frame 196 with muted=false, volume=1 and rate=1",
+    "User requested removal of gray Solid; final Studio screenshots at frames 105 and 285 show original cyan/pink background",
+    "Heart, item selection and send click targets reviewed in final 1080x1920 stills",
+    "Five final stills visually inspected together; no title collisions or gray overlay"
+  ],
+  "frames": {
+    "45": "82dcad3009572518a517ac92df3af45b54071c7501ffa7c4fe270fc9fb9fd93a",
+    "105": "f8a70b25a825c927e2c047dcb8d9be3f9ade9384a174433d936759cfe260dfe7",
+    "180": "93d9d0b12345181b7ef49a829e24e3a60f9af5b5866cdc78bd3362826551e537",
+    "240": "8c24c920db91544810565b34506415d3152e23efc212538fff3754c68ce9e611",
+    "285": "3426a6e1b39963aaf082ee5340136cfb85a3377c32ce2be286dc7eeab26efdcc"
+  }
+}

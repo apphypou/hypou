@@ -1,4 +1,4 @@
-import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { z } from "npm:zod@4.6.7";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { parsePriceValidationArguments } from "./priceValidationArguments.ts";
 import { createEdgeObservation, edgeLog, persistEdgeObservation } from "../_shared/observability.ts";

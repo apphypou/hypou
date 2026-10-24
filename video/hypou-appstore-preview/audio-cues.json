@@ -1,0 +1,77 @@
+[
+  {
+    "mixkit_id": "1491",
+    "peak_seconds": 1.2,
+    "gain_db": -19
+  },
+  {
+    "mixkit_id": "1490",
+    "peak_seconds": 3.4,
+    "gain_db": -24
+  },
+  {
+    "mixkit_id": "2580",
+    "peak_seconds": 4.5,
+    "gain_db": -17
+  },
+  {
+    "mixkit_id": "1490",
+    "peak_seconds": 6.1,
+    "gain_db": -24
+  },
+  {
+    "mixkit_id": "1490",
+    "peak_seconds": 7.7,
+    "gain_db": -25
+  },
+  {
+    "mixkit_id": "2580",
+    "peak_seconds": 8.2,
+    "gain_db": -16
+  },
+  {
+    "mixkit_id": "3005",
+    "peak_seconds": 8.55,
+    "gain_db": -24
+  },
+  {
+    "mixkit_id": "2580",
+    "peak_seconds": 9.45,
+    "gain_db": -17
+  },
+  {
+    "mixkit_id": "2580",
+    "peak_seconds": 11.75,
+    "gain_db": -17
+  },
+  {
+    "mixkit_id": "2357",
+    "peak_seconds": 12.08,
+    "gain_db": -19
+  },
+  {
+    "mixkit_id": "951",
+    "peak_seconds": 13.65,
+    "gain_db": -23
+  },
+  {
+    "mixkit_id": "2580",
+    "peak_seconds": 15.03,
+    "gain_db": -18
+  },
+  {
+    "mixkit_id": "1490",
+    "peak_seconds": 15.2,
+    "gain_db": -25
+  },
+  {
+    "mixkit_id": "2580",
+    "peak_seconds": 17,
+    "gain_db": -17
+  },
+  {
+    "mixkit_id": "2354",
+    "peak_seconds": 17.22,
+    "gain_db": -19
+  }
+]
