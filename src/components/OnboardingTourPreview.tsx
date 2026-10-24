@@ -4,7 +4,7 @@ import { RotateCcw } from "lucide-react";
 
 const PREVIEWS = {
   explore: { image: "explore-actions", height: 360, target: "details", alt: "Área ampliada da tela Explorar do HYPOU, com nome, valor e Detalhes do mesmo iPhone mostrado acima." },
-  proposal: { image: "proposal", height: 553, target: null, alt: "Tela de proposta do HYPOU: MacBook selecionado como oferta pelo iPhone, valor, opção de dinheiro e Enviar proposta." },
+  proposal: { image: "proposal", height: 336, target: null, alt: "Tela de proposta do HYPOU: MacBook selecionado como oferta pelo iPhone, valor e opção de complementar com dinheiro." },
 };
 
 function GestureDemo() {
@@ -47,7 +47,7 @@ export default function OnboardingTourPreview({ step }: { step: number }) {
   const preview = PREVIEWS[step === 0 ? "explore" : "proposal"];
 
   return (
-    <figure className={`tour-preview${preview.target ? "" : " tour-preview--proposal"}`}>
+    <figure className="tour-preview">
       <img className="tour-product" src="/onboarding/product.webp" width={440} height={750} alt="iPhone do anúncio, inteiro, em uma captura real do HYPOU." decoding="async" />
       <div className="tour-preview-stage">
         <div className="tour-screen">
