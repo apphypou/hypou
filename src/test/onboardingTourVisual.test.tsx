@@ -30,7 +30,7 @@ it("ensina as três ações com capturas reais, progresso e chat somente após o
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   expect(screen.getByRole("img", { name: /tela de proposta/i })).toHaveAttribute("src", "/onboarding/proposal.webp");
-  expect(screen.getByRole("img", { name: /tela de proposta/i })).toHaveAttribute("height", "553");
+  expect(screen.getByRole("img", { name: /tela de proposta/i })).toHaveAttribute("height", "336");
   expect(screen.getByRole("dialog")).toHaveAccessibleDescription(/após o aceite/i);
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "3");
   expect(screen.getByRole("button", { name: "Pular" })).toBeEnabled();
