@@ -914,9 +914,6 @@ const NovoItem = () => {
       <div
         className="item-form-submit keyboard-dismiss-on-input fixed inset-x-0 bottom-0 z-50 bg-background px-5 pt-3 border-t border-foreground/8 pb-[calc(0.5rem+var(--safe-area-bottom))]"
       >
-        <p className="mx-auto mb-2 max-w-md text-center text-xs text-muted-foreground">
-          Não anuncie itens proibidos. Airsoft exige ponta laranja visível. <a href="/termos" className="underline">Ver regras</a>
-        </p>
         <button
           onClick={handleSubmit}
           disabled={isSubmitting}

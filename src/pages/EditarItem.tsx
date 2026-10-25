@@ -739,9 +739,6 @@ const EditarItem = () => {
 
       {/* Submit */}
       <div className="item-form-submit keyboard-dismiss-on-input relative z-50 w-full px-5 pt-3 pb-[calc(0.5rem+var(--safe-area-bottom))] bg-background border-t border-foreground/10 shrink-0">
-        <p className="mb-2 text-center text-xs text-muted-foreground">
-          Não anuncie itens proibidos. Airsoft exige ponta laranja visível. <a href="/termos" className="underline">Ver regras</a>
-        </p>
         <button
           onClick={handleSubmit}
           disabled={isSubmitting}
