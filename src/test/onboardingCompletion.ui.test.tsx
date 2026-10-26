@@ -30,7 +30,7 @@ async function reachFinalStep() {
   </Routes></MemoryRouter></QueryClientProvider>);
   fireEvent.change(screen.getByPlaceholderText("Ex: Alessandro Silva"), { target: { value: "Pessoa QA" } });
   fireEvent.click(screen.getByRole("button", { name: /PRÓXIMO/i }));
-  fireEvent.click(await screen.findByText("Eletrônicos"));
+  fireEvent.click(await screen.findByRole("button", { name: "Eletrônicos" }));
   fireEvent.click(screen.getByRole("button", { name: /PRÓXIMO/i }));
   await screen.findByRole("button", { name: /EXPLORAR TROCAS/i });
   return client;

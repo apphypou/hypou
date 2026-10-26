@@ -318,7 +318,10 @@ const Perfil = () => {
                 {categories.map((cat) => {
                   const isSelected = selected.includes(cat.label);
                   return (
-                    <div
+                    <button
+                      type="button"
+                      aria-label={cat.label}
+                      aria-pressed={isSelected}
                       key={cat.label}
                       onClick={() => toggleCategory(cat.label)}
                       className={`group relative rounded-2xl bg-card cursor-pointer transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-2 px-3 py-3.5 overflow-hidden ${
@@ -342,7 +345,7 @@ const Perfil = () => {
                           <div className="h-5 w-5 rounded-full border border-foreground/30" />
                         )}
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>

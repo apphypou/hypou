@@ -36,7 +36,7 @@ const OnboardingTour = ({ userId }: { userId: string }) => {
     });
   };
 
-  if (isLoading || isError || dismissedUser === userId || localStorage.getItem(completionKey) || profile?.product_tour_completed_at) return null;
+  if (isLoading || isError || !profile?.onboarding_completed || dismissedUser === userId || localStorage.getItem(completionKey) || profile?.product_tour_completed_at) return null;
 
   const step = STEPS[stepIndex];
   const isLastStep = stepIndex === STEPS.length - 1;

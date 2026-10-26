@@ -773,7 +773,7 @@ const Explorar = () => {
         </SheetContent>
       </Sheet>
 
-      {!isGuest && user && <OnboardingTour userId={user.id} />}
+      {!isGuest && user && onboardingProfile?.onboarding_completed && <OnboardingTour userId={user.id} />}
 
       {/* Guest prompt dialog */}
       <GuestPromptDialog

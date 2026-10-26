@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import OnboardingTour from "@/components/OnboardingTour";
 
 vi.mock("@/services/profileService", () => ({
-  getProfile: vi.fn().mockResolvedValue({ product_tour_completed_at: null }),
+  getProfile: vi.fn().mockResolvedValue({ onboarding_completed: true, product_tour_completed_at: null }),
   updateProfile: vi.fn().mockResolvedValue({}),
 }));
 

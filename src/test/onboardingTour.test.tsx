@@ -24,7 +24,7 @@ describe("OnboardingTour", () => {
   });
 
   it("avança pelas três etapas e registra a confirmação no perfil", async () => {
-    getProfile.mockResolvedValue({ product_tour_completed_at: null });
+    getProfile.mockResolvedValue({ onboarding_completed: true, product_tour_completed_at: null });
     updateProfile.mockResolvedValue({});
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { rerender } = render(
@@ -45,15 +45,15 @@ describe("OnboardingTour", () => {
     }));
     expect(screen.queryByRole("heading", { name: /encontre sua próxima troca/i })).not.toBeInTheDocument();
 
-    getProfile.mockResolvedValue({ product_tour_completed_at: "2026-08-28T00:00:00.000Z" });
+    getProfile.mockResolvedValue({ onboarding_completed: true, product_tour_completed_at: "2026-08-28T00:00:00.000Z" });
     rerender(<QueryClientProvider client={queryClient}><OnboardingTour userId="user-2" /></QueryClientProvider>);
     await waitFor(() => expect(getProfile).toHaveBeenCalledWith("user-2"));
     expect(screen.queryByRole("heading", { name: /encontre sua próxima troca/i })).not.toBeInTheDocument();
   });
 
   it("continua encerrado ao voltar para Explorar antes de o perfil ser recarregado", async () => {
-    getProfile.mockResolvedValue({ product_tour_completed_at: null });
-    updateProfile.mockResolvedValue({ product_tour_completed_at: "2026-09-06T12:00:00.000Z" });
+    getProfile.mockResolvedValue({ onboarding_completed: true, product_tour_completed_at: null });
+    updateProfile.mockResolvedValue({ onboarding_completed: true, product_tour_completed_at: "2026-09-06T12:00:00.000Z" });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -74,7 +74,7 @@ describe("OnboardingTour", () => {
   });
 
   it("permite voltar e mantém a ação principal disponível", async () => {
-    getProfile.mockResolvedValue({ product_tour_completed_at: null });
+    getProfile.mockResolvedValue({ onboarding_completed: true, product_tour_completed_at: null });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     render(
@@ -89,7 +89,7 @@ describe("OnboardingTour", () => {
   });
 
   it("abre com foco no tutorial e permite sair pelo teclado", async () => {
-    getProfile.mockResolvedValue({ product_tour_completed_at: null });
+    getProfile.mockResolvedValue({ onboarding_completed: true, product_tour_completed_at: null });
     updateProfile.mockResolvedValue({});
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={queryClient}><OnboardingTour userId="keyboard-user" /></QueryClientProvider>);

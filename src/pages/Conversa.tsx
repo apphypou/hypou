@@ -636,7 +636,7 @@ const Conversa = () => {
           <p className="text-xs text-foreground/50 mt-1">
             {conversationBlocked
               ? "A comunicação foi desativada nesta conversa. O histórico permanece disponível."
-              : "Este item não está mais disponível."}
+              : "Esta negociação foi encerrada. O histórico permanece disponível."}
           </p>
         </div>
       )}
