@@ -300,8 +300,8 @@ describe("mobile visual layout", () => {
       expect(source).toContain("overflow-y-auto overscroll-contain");
     }
 
-    expect(ratingDialog).toContain("flex overflow-y-auto");
-    expect(ratingDialog).toContain("my-auto w-full max-w-sm");
+    expect(ratingDialog).toContain("max-h-[calc(100dvh-3rem)]");
+    expect(ratingDialog).toContain("overflow-y-auto overscroll-contain");
     expect(sheet).toContain("max-h-[calc(100dvh-var(--safe-area-top))] overflow-y-auto overscroll-contain");
 
     for (const source of [confirmation, recovery, reset]) {

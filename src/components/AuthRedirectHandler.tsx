@@ -1,4 +1,5 @@
 import { getNativeProfilePathFromUrl } from "@/lib/profileLinks";
+import { parseNativeAppUrl } from "@/lib/nativeAppUrl";
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -47,7 +48,8 @@ const AuthRedirectHandler = () => {
       }
       handledAuthUrlsRef.current.add(url);
 
-      const parsed = new URL(url);
+      const parsed = parseNativeAppUrl(url);
+      if (!parsed) return;
       const query = new URLSearchParams(parsed.search);
       const code = query.get("code");
       const callbackError = query.get("error_description");

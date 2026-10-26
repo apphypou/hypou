@@ -244,7 +244,13 @@ const PerfilUsuario = () => {
                   {items.map((item) => {
                     const image = item.item_images?.[0]?.image_url;
                     return (
-                      <GlassCard key={item.id} className="overflow-hidden">
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-label={`Ver anúncio: ${item.name}`}
+                        onClick={() => navigate(`/explorar?item=${item.id}`)}
+                        className="app-surface min-w-0 overflow-hidden text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                      >
                         <div className="relative aspect-square w-full">
                           {image ? (
                             <img src={image} alt={item.name} className="w-full h-full object-cover" />
@@ -261,7 +267,7 @@ const PerfilUsuario = () => {
                             <p className="text-foreground/65 text-xs mt-1">{item.category}</p>
                           )}
                         </div>
-                      </GlassCard>
+                      </button>
                     );
                   })}
                 </div>

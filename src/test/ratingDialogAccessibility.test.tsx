@@ -1,0 +1,25 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { expect, it, vi } from 'vitest';
+const submit = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('@/hooks/useRatings', () => ({ submitRating: submit }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock('@/services/productAnalyticsService', () => ({ trackProductEventSafely: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: () => ({ insert: async () => ({ error: null }) }) } }));
+import RatingDialog from '@/components/RatingDialog';
+it('names each star, exposes selected score and submits the chosen rating', async () => {
+  render(<QueryClientProvider client={new QueryClient()}><RatingDialog open onClose={vi.fn()} matchId="match" raterId="viewer" ratedId="owner" ratedName="Pessoa" /></QueryClientProvider>);
+  expect(screen.getByRole('button', { name: '1 estrela' })).toHaveAttribute('aria-pressed', 'false');
+  const five = screen.getByRole('button', { name: '5 estrelas' });
+  fireEvent.click(five);
+  expect(five).toHaveAttribute('aria-pressed', 'true');
+  expect(five).toHaveClass('h-11', 'w-11');
+  const nps = screen.getByRole('button', { name: '10' });
+  fireEvent.click(nps);
+  expect(nps).toHaveAttribute('aria-pressed', 'true');
+  expect(nps).toHaveClass('min-h-11');
+  expect(nps.parentElement).toHaveClass('grid-cols-6');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Comentário sobre a troca' }), { target: { value: 'Troca local QA' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ score: 5, comment: 'Troca local QA', match_id: 'match' }));
+});

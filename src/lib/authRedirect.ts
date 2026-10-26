@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { parseNativeAppUrl } from "./nativeAppUrl";
 
 const NATIVE_AUTH_CALLBACK = "hypou://auth-callback";
 const OAUTH_PENDING_KEY = "hypou:oauth-pending";
@@ -30,9 +31,9 @@ export const getAuthRedirectUrl = (path = "/explorar") => {
 };
 
 export const getNativeAuthPathFromUrl = (url: string) => {
-  const parsed = new URL(url);
+  const parsed = parseNativeAppUrl(url);
 
-  if (parsed.protocol !== "hypou:" || parsed.hostname !== "auth-callback") {
+  if (parsed?.hostname !== "auth-callback") {
     return null;
   }
 

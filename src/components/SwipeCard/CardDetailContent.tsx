@@ -3,7 +3,7 @@ import { MapPin, Package, Star, CaretRight as ChevronRight, Shield, ArrowsClockw
 import { useNavigate } from "react-router-dom";
 import { useUserRating } from "@/hooks/useRatings";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { getProfileCompletedTrades } from "@/services/profileService";
 import { formatValue, translateCondition } from "@/lib/utils";
 
 const getTimeSince = (dateStr: string | null | undefined) => {
@@ -26,17 +26,8 @@ export const CardDetailContent = ({ item }: { item: any }) => {
   const { data: rating } = useUserRating(ownerProfile?.user_id);
 
   const { data: tradeCount = 0 } = useQuery({
-    queryKey: ["user-trade-count", ownerProfile?.user_id],
-    queryFn: async () => {
-      const uid = ownerProfile?.user_id;
-      if (!uid) return 0;
-      const { count } = await supabase
-        .from("matches")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "accepted")
-        .or(`user_a_id.eq.${uid},user_b_id.eq.${uid}`);
-      return count || 0;
-    },
+    queryKey: ["user-completed-trades", ownerProfile?.user_id],
+    queryFn: () => getProfileCompletedTrades(ownerProfile.user_id),
     enabled: !!ownerProfile?.user_id,
   });
 
