@@ -41,8 +41,10 @@ const conversation = {
   my_item: { name: "Skate" },
 };
 
+let emptyConversations = false;
+
 vi.mock("@/hooks/useMessages", () => ({
-  useConversations: () => ({ data: [conversation], isLoading: false }),
+  useConversations: () => ({ data: emptyConversations ? [] : [conversation], isLoading: false }),
   useArchiveConversation: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useArchiveConversations: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUnarchiveConversation: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -52,9 +54,24 @@ describe("Chat conversation selection", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     navigate.mockReset();
+    emptyConversations = false;
   });
 
   afterEach(() => vi.useRealTimers());
+
+  it("keeps archive navigation in the header and exploration in the empty state", () => {
+    emptyConversations = true;
+    renderWithProviders(<Chat />);
+
+    expect(screen.queryByRole("button", { name: "Ver arquivadas" })).not.toBeInTheDocument();
+    const archived = screen.getByRole("button", { name: "Arquivadas" });
+    expect(archived.closest("header")).not.toBeNull();
+    fireEvent.click(archived);
+    expect(screen.getByText("Nenhuma conversa arquivada")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mensagens" }));
+    fireEvent.click(screen.getByRole("button", { name: "Explorar itens" }));
+    expect(navigate).toHaveBeenCalledWith("/explorar");
+  });
 
   it("opens a conversation with a short press", () => {
     renderWithProviders(<Chat />);

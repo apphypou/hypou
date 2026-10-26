@@ -180,19 +180,6 @@ const Chat = () => {
             >
               {showArchived ? "Voltar para mensagens" : "Explorar itens"}
             </button>
-            {!showArchived && (
-              <button
-                type="button"
-                onClick={() => {
-                  resetSelection();
-                  setShowArchived(true);
-                }}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-foreground/10 bg-card/50 px-4 py-2 text-xs font-bold text-foreground/70 active:scale-95"
-              >
-                <Archive className="h-3.5 w-3.5" />
-                Ver arquivadas
-              </button>
-            )}
           </div>
         ) : (
           <div className="flex flex-col gap-6">
