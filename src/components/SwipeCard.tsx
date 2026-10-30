@@ -534,9 +534,12 @@ const SwipeCard = memo(
       const { data: rating } = useUserRating(ownerProfile?.user_id);
       const currentImageSrc = currentImage ? cdnFull(currentImage) : null;
       const imageRatio = currentImageSrc ? imageRatios[currentImageSrc] : undefined;
-      const fillPhotoWidth = !expanded && Boolean(imageRatio && mediaSize.width / imageRatio > mediaSize.height);
-      const fittedWidth = imageRatio ? (fillPhotoWidth ? mediaSize.width : Math.min(mediaSize.width, mediaSize.height * imageRatio)) : 0;
-      const fittedHeight = imageRatio ? Math.min(mediaSize.height, fittedWidth / imageRatio) : 0;
+      const photoWidth = Math.max(0, mediaSize.width - (expanded ? 0 : 32));
+      const photoHeight = Math.max(0, mediaSize.height - (expanded ? 0 : 24));
+      const fillPhotoWidth = !expanded && Boolean(imageRatio && photoWidth / imageRatio > photoHeight);
+      const fittedWidth = imageRatio ? (fillPhotoWidth ? photoWidth : Math.min(photoWidth, photoHeight * imageRatio)) : 0;
+      const fittedHeight = imageRatio ? Math.min(photoHeight, fittedWidth / imageRatio) : 0;
+      const photoTop = Math.max(12, Math.min(mediaSize.height - fittedHeight - 12, mediaSize.centerY - fittedHeight / 2));
       const imageMaskSize = fittedWidth && fittedHeight ? `${fittedWidth}px ${fittedHeight}px` : "100% 100%";
       const freeHeight = mediaSize.height - fittedHeight;
       // Center shorter photos on the card, while keeping them above the product information.
@@ -652,11 +655,20 @@ const SwipeCard = memo(
                   <div className="swipe-media-ambient-scrim" aria-hidden />
                   <div
                     ref={mediaRef}
-                    className="swipe-photo-viewport absolute inset-x-0 overflow-hidden"
+                    className="swipe-photo-viewport absolute inset-x-0 overflow-visible"
                     style={{
                       top: expanded ? 0 : "var(--safe-area-top)",
                       bottom: expanded ? 0 : compactInfoHeight + 8,
                     }}
+                  >
+                  <div
+                    className={expanded ? "absolute inset-0" : "swipe-photo-depth absolute"}
+                    style={!expanded ? {
+                      width: fittedWidth || "calc(100% - 32px)",
+                      height: fittedHeight || "calc(100% - 24px)",
+                      left: fittedWidth ? (mediaSize.width - fittedWidth) / 2 : 16,
+                      top: fittedHeight ? photoTop : 12,
+                    } : undefined}
                   >
                   <GalleryPhoto key={item.id} previewSrc={galleryStatus === "loading" ? cdnThumb(currentImage) : undefined}>
                   <img
@@ -688,6 +700,7 @@ const SwipeCard = memo(
                   />
                   </GalleryPhoto>
                   </div>
+                  </div>
                 </div>
               ) : (
                 <div className="w-full h-full bg-muted flex items-center justify-center">
@@ -716,7 +729,7 @@ const SwipeCard = memo(
                   e.stopPropagation();
                   navigate(`/usuario/${ownerProfile.user_id}`);
                 }}
-                className="swipe-owner-button absolute left-4 z-30 flex items-center gap-1.5 max-w-[calc(50%-4.5rem)] pl-1 pr-2.5 py-1 rounded-full bg-scrim/45 backdrop-blur-sm border border-on-media/20 hover:border-on-media/30 active:scale-95 transition-all cursor-pointer"
+                className="swipe-owner-button absolute left-4 z-30 flex items-center gap-1.5 max-w-[calc(50%-4.5rem)] pl-1 pr-2.5 py-1 rounded-full hover:border-on-media/30 active:scale-95 transition-all cursor-pointer"
                 style={{ top: "calc(var(--safe-area-top) + 0.75rem)" }}
               >
                 {ownerProfile.avatar_url ? (
@@ -911,8 +924,8 @@ const SwipeCard = memo(
                         <span className="swipe-compact-price break-words min-w-0 text-[22px] font-semibold leading-tight tracking-tight">
                           {formatValue(item.market_value)}
                         </span>
-                        <span className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs font-medium text-on-media">
-                          Detalhes <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="swipe-details-button inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-on-media">
+                          Detalhes <ChevronRight className="h-3 w-3" aria-hidden="true" />
                         </span>
                       </span>
                     </div>

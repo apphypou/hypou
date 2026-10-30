@@ -585,7 +585,7 @@ const Explorar = () => {
                     disabled={favoritesLoading || savingFavoriteKeys.includes(`${user?.id}:${currentItem.id}`)}
                     aria-busy={favoritesLoading || savingFavoriteKeys.includes(`${user?.id}:${currentItem.id}`)}
                     aria-label={favoriteItemIdSet.has(currentItem.id) ? "Remover dos itens salvos" : "Salvar item"}
-                    className="swipe-toolbar-button relative h-9 w-9 rounded-full bg-scrim/45 backdrop-blur-sm border border-on-media/20 flex items-center justify-center active:scale-95 transition-transform disabled:opacity-60 disabled:cursor-wait"
+                    className="swipe-toolbar-button relative h-9 w-9 rounded-full flex items-center justify-center active:scale-95 transition-transform disabled:opacity-60 disabled:cursor-wait"
                   >
                     <Bookmark weight={favoriteItemIdSet.has(currentItem.id) ? "fill" : "regular"} className={`h-4 w-4 ${favoriteItemIdSet.has(currentItem.id) ? "text-primary" : "text-on-media"}`} />
                   </button>
@@ -601,14 +601,14 @@ const Explorar = () => {
                       });
                     }}
                     aria-label="Compartilhar item"
-                    className="swipe-toolbar-button relative h-9 w-9 rounded-full bg-scrim/45 backdrop-blur-sm border border-on-media/20 flex items-center justify-center active:scale-95 transition-transform"
+                    className="swipe-toolbar-button relative h-9 w-9 rounded-full flex items-center justify-center active:scale-95 transition-transform"
                   >
                     <Share2 className="h-4 w-4 text-on-media" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setFiltersOpen(true)}
-                    className="swipe-toolbar-button relative h-9 w-9 rounded-full bg-scrim/45 backdrop-blur-sm border border-on-media/20 flex items-center justify-center active:scale-95 transition-transform"
+                    className="swipe-toolbar-button relative h-9 w-9 rounded-full flex items-center justify-center active:scale-95 transition-transform"
                     aria-label="Configurar interesses"
                   >
                     <SlidersHorizontal className="h-4 w-4 text-on-media" />

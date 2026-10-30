@@ -277,13 +277,19 @@ describe("SwipeCard motion", () => {
       fireEvent.load(photo);
       act(() => resize.forEach(callback => callback()));
       expect(viewport.style.bottom).toBe("298px");
-      expect(photo.style.maskSize).toBe("390px 487.5px");
+      expect(photo.style.maskSize).toBe("358px 447.5px");
+      const frame = container.querySelector<HTMLElement>(".swipe-photo-depth")!;
+      expect(frame.style.left).toBe("16px");
+      expect(Number.parseFloat(frame.style.top)).toBeGreaterThanOrEqual(12);
+      expect(Number.parseFloat(frame.style.top) + Number.parseFloat(frame.style.height)).toBeLessThanOrEqual(505);
 
       infoHeight = 420;
       act(() => resize.forEach(callback => callback()));
       act(() => resize.forEach(callback => callback()));
       expect(viewport.style.bottom).toBe("428px");
-      expect(photo.style.maskSize).toBe("390px 387px");
+      expect(photo.style.maskSize).toBe("358px 363px");
+      expect(frame.style.height).toBe("363px");
+      expect(frame.style.top).toBe("12px");
       expect(photo.style.objectFit).toBe("cover");
       unmount();
     } finally {
