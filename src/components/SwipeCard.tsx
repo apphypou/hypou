@@ -8,7 +8,6 @@ import {
   useRef,
   memo,
   useMemo,
-  type Touch,
   type TouchEvent,
 } from "react";
 import {
@@ -36,6 +35,7 @@ import { cdnFull, cdnBlur, cdnThumb } from "@/lib/imageUrl";
 import { getDecodedImage, preloadImage, preloadVideo } from "@/lib/mediaPreload";
 import { measureImageTone, type MediaTone } from "@/lib/mediaContrast";
 import { getMediaObjectPosition, getMediaScale } from "@/lib/mediaFrame";
+import { clampZoomPan, startPinch, zoomAtPinch, type ImageZoom, type PinchGesture } from "@/lib/pinchZoom";
 import { haptic } from "@/lib/haptics";
 import { GalleryPhoto } from "./SwipeCard/GalleryPhoto";
 import { CardDetailContent } from "./SwipeCard/CardDetailContent";
@@ -113,20 +113,6 @@ interface SwipeCardProps {
   matchedOwnItem?: MatchedOwnItem | null;
 }
 
-type MediaZoom = {
-  scale: number;
-  x: number;
-  y: number;
-};
-
-const getTouchDistance = (first: Touch, second: Touch) =>
-  Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY);
-
-const clampMediaPan = (value: number, viewportSize: number, scale: number) => {
-  const limit = (viewportSize * (scale - 1)) / 2;
-  return Math.min(limit, Math.max(-limit, value));
-};
-
 const SwipeCard = memo(
   forwardRef<SwipeCardHandle, SwipeCardProps>(
     (
@@ -182,12 +168,11 @@ const SwipeCard = memo(
       // Expanded state
       const [expanded, setExpanded] = useState(false);
       const scrollRef = useRef<HTMLDivElement>(null);
-      const [mediaZoom, setMediaZoom] = useState<MediaZoom>({ scale: 1, x: 0, y: 0 });
+      const [mediaZoom, setMediaZoom] = useState<ImageZoom>({ scale: 1, x: 0, y: 0 });
       const [isMediaGestureActive, setIsMediaGestureActive] = useState(false);
       const mediaZoomRef = useRef(mediaZoom);
       const mediaGestureRef = useRef({
-        pinchDistance: 0,
-        pinchScale: 1,
+        pinch: null as PinchGesture | null,
         panStartX: 0,
         panStartY: 0,
         panOriginX: 0,
@@ -197,12 +182,13 @@ const SwipeCard = memo(
       });
       const suppressImageTapRef = useRef(false);
 
-      const updateMediaZoom = useCallback((next: MediaZoom) => {
+      const updateMediaZoom = useCallback((next: ImageZoom) => {
         mediaZoomRef.current = next;
         setMediaZoom(next);
       }, []);
 
       const resetMediaZoom = useCallback(() => {
+        mediaGestureRef.current.pinch = null;
         mediaGestureRef.current.pinching = false;
         mediaGestureRef.current.panning = false;
         updateMediaZoom({ scale: 1, x: 0, y: 0 });
@@ -281,8 +267,10 @@ const SwipeCard = memo(
         if (event.touches.length === 2) {
           event.preventDefault();
           event.stopPropagation();
-          gesture.pinchDistance = getTouchDistance(event.touches[0], event.touches[1]);
-          gesture.pinchScale = mediaZoomRef.current.scale;
+          const image = event.currentTarget.querySelector<HTMLImageElement>(".swipe-media-foreground");
+          const frame = image?.parentElement ?? event.currentTarget;
+          const [originX = 50, originY = 50] = image?.style.transformOrigin.split(" ").map(Number.parseFloat) ?? [];
+          gesture.pinch = startPinch(event.touches[0], event.touches[1], mediaZoomRef.current, frame.getBoundingClientRect(), { x: originX / 100, y: originY / 100 });
           gesture.pinching = true;
           gesture.panning = false;
           suppressImageTapRef.current = true;
@@ -307,20 +295,10 @@ const SwipeCard = memo(
         if (isVideoSlide || standby) return;
         const gesture = mediaGestureRef.current;
 
-        if (event.touches.length === 2 && gesture.pinching) {
+        if (event.touches.length === 2 && gesture.pinching && gesture.pinch) {
           event.preventDefault();
           event.stopPropagation();
-          const distance = getTouchDistance(event.touches[0], event.touches[1]);
-          const scale = Math.min(
-            MAX_MEDIA_ZOOM,
-            Math.max(1, gesture.pinchScale * (distance / gesture.pinchDistance)),
-          );
-          const stage = event.currentTarget;
-          updateMediaZoom({
-            scale,
-            x: clampMediaPan(mediaZoomRef.current.x, stage.clientWidth, scale),
-            y: clampMediaPan(mediaZoomRef.current.y, stage.clientHeight, scale),
-          });
+          updateMediaZoom(zoomAtPinch(gesture.pinch, event.touches[0], event.touches[1], MAX_MEDIA_ZOOM));
           return;
         }
 
@@ -332,8 +310,8 @@ const SwipeCard = memo(
           const scale = mediaZoomRef.current.scale;
           updateMediaZoom({
             scale,
-            x: clampMediaPan(gesture.panOriginX + touch.clientX - gesture.panStartX, stage.clientWidth, scale),
-            y: clampMediaPan(gesture.panOriginY + touch.clientY - gesture.panStartY, stage.clientHeight, scale),
+            x: clampZoomPan(gesture.panOriginX + touch.clientX - gesture.panStartX, gesture.pinch?.bounds.width ?? stage.clientWidth, scale, gesture.pinch?.originFraction.x),
+            y: clampZoomPan(gesture.panOriginY + touch.clientY - gesture.panStartY, gesture.pinch?.bounds.height ?? stage.clientHeight, scale, gesture.pinch?.originFraction.y),
           });
         }
       }, [isVideoSlide, standby, updateMediaZoom]);
@@ -448,6 +426,7 @@ const SwipeCard = memo(
         if (standby) return;
 
         // Prepare every allowed preview before the larger gallery downloads.
+        preloadImage(currentImage ? cdnFull(currentImage) : null, "anonymous", "high").catch(() => undefined);
         for (let offset = 1; offset <= Math.min(9, images.length - 1); offset++) {
           const index = (activeImageIndex + offset) % images.length;
           preloadImage(images[index]?.image_url ? cdnThumb(images[index].image_url) : null, "anonymous", offset === 1 ? "high" : "low").catch(() => undefined);
@@ -459,7 +438,7 @@ const SwipeCard = memo(
             preloadImage(images[index]?.image_url ? cdnFull(images[index].image_url) : null, "anonymous").catch(() => undefined);
           }
         }
-      }, [activeImageIndex, backgroundImage, hasVideo, images, standby, totalSlides, videos]);
+      }, [activeImageIndex, backgroundImage, currentImage, hasVideo, images, standby, totalSlides, videos]);
 
       const revealVideoWhenFrameIsReady = useCallback((video: HTMLVideoElement) => {
         if ("requestVideoFrameCallback" in video) {
@@ -548,6 +527,9 @@ const SwipeCard = memo(
         : 50;
       const imagePosition = expanded ? getMediaObjectPosition(currentImageRecord) : `50% ${centeredY}%`;
       const backgroundImageSrc = backgroundImage ? cdnFull(backgroundImage) : null;
+      const backgroundPreview = cdnBlur(backgroundImage);
+      const decodedBackground = getDecodedImage(backgroundPreview, "anonymous") || getDecodedImage(backgroundImageSrc, "anonymous");
+      const preparedBackground = decodedBackground?.src || backgroundPreview;
       const backgroundAspectClass = getMediaAspectClass(
         backgroundImageSrc ? imageRatios[backgroundImageSrc] : undefined
       );
@@ -563,7 +545,7 @@ const SwipeCard = memo(
             style={{ zIndex: standby ? 1 : 0, opacity: standby ? standbyOpacity : 1, willChange: "opacity" }}
           >
             <div className={`swipe-media-stage ${backgroundAspectClass}`}>
-              <img src={cdnBlur(backgroundImage)} onError={handleBackgroundError} alt="" crossOrigin="anonymous" className="swipe-media-ambient" loading="eager" decoding="async" draggable={false} />
+              <img src={preparedBackground} onError={handleBackgroundError} alt="" crossOrigin="anonymous" className="swipe-media-ambient" loading="eager" decoding={decodedBackground ? "sync" : "async"} draggable={false} />
               <div className="swipe-media-ambient-scrim" />
             </div>
           </motion.div>
@@ -642,14 +624,14 @@ const SwipeCard = memo(
               ) : currentImage ? (
                 <div className={`swipe-media-stage ${backgroundAspectClass}`}>
                   <img
-                    src={cdnBlur(backgroundImage)}
+                    src={preparedBackground}
                     onError={handleBackgroundError}
                     alt=""
                     aria-hidden
                     crossOrigin="anonymous"
                     className="swipe-media-ambient"
                     loading="eager"
-                    decoding="async"
+                    decoding={decodedBackground ? "sync" : "async"}
                     draggable={false}
                   />
                   <div className="swipe-media-ambient-scrim" aria-hidden />

@@ -57,7 +57,7 @@ export default function ProductRoutes() {
           <Route path="/privacidade" element={<PageTransition><Privacidade /></PageTransition>} />
           <Route path="/excluir-conta" element={<PageTransition><ExcluirConta /></PageTransition>} />
           <Route path="/onboarding" element={<ProtectedRoute requireOnboarding={false}><PageTransition><Perfil /></PageTransition></ProtectedRoute>} />
-          <Route path="/explorar" element={<PageTransition><Explorar /></PageTransition>} />
+          <Route path="/explorar" element={<Explorar />} />
           <Route path="/item/:itemId" element={<ItemRedirect />} />
           <Route path="/busca" element={<Navigate replace to="/explorar" />} />
           <Route path="/shorts" element={<Navigate replace to="/explorar" />} />

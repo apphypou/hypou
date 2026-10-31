@@ -6,7 +6,7 @@ import SwipeCard from "@/components/SwipeCard";
 import { renderWithProviders } from "../helpers/renderWithProviders";
 
 const captured = vi.hoisted(() => ({ card: null as HTMLMotionProps<"div"> | null, backdrop: null as HTMLMotionProps<"div"> | null, animate: vi.fn() }));
-const media = vi.hoisted(() => ({ preload: vi.fn<() => Promise<void>>() }));
+const media = vi.hoisted(() => ({ preload: vi.fn<() => Promise<void>>(), decoded: vi.fn() }));
 vi.mock("framer-motion", async () => {
   const actual = await vi.importActual<typeof import("framer-motion")>("framer-motion");
   const { forwardRef } = await import("react");
@@ -22,7 +22,7 @@ vi.mock("framer-motion", async () => {
 });
 vi.mock("@/hooks/useRatings", () => ({ useUserRating: () => ({ data: null }) }));
 vi.mock("@/lib/haptics", () => ({ haptic: vi.fn() }));
-vi.mock("@/lib/mediaPreload", () => ({ preloadImage: media.preload, preloadVideo: media.preload, getDecodedImage: () => undefined }));
+vi.mock("@/lib/mediaPreload", () => ({ preloadImage: media.preload, preloadVideo: media.preload, getDecodedImage: media.decoded }));
 vi.mock("@/components/SwipeCard/SwipeOverlays", () => ({ SwipeOverlays: () => null }));
 
 const item = { id: "one", name: "Câmera", category: "Eletrônicos", item_images: [], item_videos: [] };
@@ -38,6 +38,34 @@ describe("SwipeCard motion", () => {
   beforeEach(() => {
     captured.animate.mockReset();
     media.preload.mockReset().mockResolvedValue(undefined);
+    media.decoded.mockReset();
+  });
+
+  it("anchors a moving pinch to the fitted photo instead of the card center", () => {
+    const { container } = renderWithProviders(<SwipeCard item={{ ...item, item_images: [{ image_url: "/pinch.jpg" }] }} onSwipeComplete={vi.fn()} />);
+    const image = container.querySelector<HTMLImageElement>(".swipe-media-foreground")!;
+    const frame = image.parentElement!;
+    vi.spyOn(frame, "getBoundingClientRect").mockReturnValue({ left: 70, top: 100, width: 300, height: 400 } as DOMRect);
+    const stage = image.closest(".swipe-media-stage")!.parentElement!;
+    const touch = (clientX: number, clientY: number) => ({ clientX, clientY });
+    fireEvent.touchStart(stage, { touches: [touch(270, 300), touch(370, 300)] });
+    fireEvent.touchMove(stage, { touches: [touch(235, 315), touch(435, 315)] });
+    expect(image.style.transform).toBe("translate3d(-85px, 15px, 0) scale(2)");
+    expect(captured.card!.drag).toBe(false);
+  });
+
+  it("reuses decoded backdrop bytes immediately when returning to Explore, even offline", () => {
+    const source = "https://example.test/functions/v1/item-media/item-images/photo.jpg";
+    media.decoded.mockImplementation((url: string) => url.includes("width=64") || url.includes("variant=blur")
+      ? { src: "data:image/jpeg;base64,YmFja2dyb3VuZA==", naturalWidth: 64, naturalHeight: 64 } : undefined);
+    media.preload.mockImplementation(() => new Promise<void>(() => {}));
+    const card = <SwipeCard item={{ ...item, item_images: [{ image_url: source }] }} onSwipeComplete={vi.fn()} />;
+    const first = renderWithProviders(card);
+    first.unmount();
+    const returned = renderWithProviders(card);
+    const backgrounds = returned.container.querySelectorAll<HTMLImageElement>(".swipe-media-ambient");
+    expect(backgrounds).toHaveLength(2);
+    for (const image of backgrounds) expect(image.src).toBe("data:image/jpeg;base64,YmFja2dyb3VuZA==");
   });
 
   it("tracks x directly, without drag resistance, and returns short gestures", () => {
