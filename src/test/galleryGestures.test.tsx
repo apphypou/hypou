@@ -21,13 +21,14 @@ it("preserves pinch and pan after a photo transition without changing photos or 
   await waitFor(() => expect(container.querySelector(".swipe-media-outgoing")).toBeNull());
   const stage = photo.closest<HTMLDivElement>(".touch-none")!;
   Object.defineProperties(stage, { clientWidth: { value: 390 }, clientHeight: { value: 700 } });
+  vi.spyOn(photo.parentElement!, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 390, height: 700 } as DOMRect);
   const original = photo.style.transform;
   fireEvent.touchStart(stage, { touches: [{ clientX: 100, clientY: 200 }, { clientX: 200, clientY: 200 }] });
   fireEvent.touchMove(stage, { touches: [{ clientX: 50, clientY: 200 }, { clientX: 250, clientY: 200 }] });
   expect(photo.style.transform).not.toBe(original);
   fireEvent.touchEnd(stage, { touches: [{ clientX: 100, clientY: 200 }] });
   fireEvent.touchMove(stage, { touches: [{ clientX: 130, clientY: 220 }] });
-  expect(photo.style.transform).toContain("translate3d(30px, 20px, 0)");
+  expect(photo.style.transform).toContain("translate3d(75px, 170px, 0)");
   fireEvent.touchEnd(stage, { touches: [] });
   fireEvent.click(screen.getByRole("button", { name: /Fotos do item:/ }));
   expect(photo).toHaveAttribute("src", "/b.jpg");

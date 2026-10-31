@@ -426,7 +426,7 @@ const SwipeCard = memo(
         if (standby) return;
 
         // Prepare every allowed preview before the larger gallery downloads.
-        preloadImage(currentImage ? cdnFull(currentImage) : null, "anonymous", "high").catch(() => undefined);
+        preloadImage(backgroundImage ? cdnFull(backgroundImage) : null, "anonymous", "high").catch(() => undefined);
         for (let offset = 1; offset <= Math.min(9, images.length - 1); offset++) {
           const index = (activeImageIndex + offset) % images.length;
           preloadImage(images[index]?.image_url ? cdnThumb(images[index].image_url) : null, "anonymous", offset === 1 ? "high" : "low").catch(() => undefined);
@@ -438,7 +438,7 @@ const SwipeCard = memo(
             preloadImage(images[index]?.image_url ? cdnFull(images[index].image_url) : null, "anonymous").catch(() => undefined);
           }
         }
-      }, [activeImageIndex, backgroundImage, currentImage, hasVideo, images, standby, totalSlides, videos]);
+      }, [activeImageIndex, backgroundImage, hasVideo, images, standby, totalSlides, videos]);
 
       const revealVideoWhenFrameIsReady = useCallback((video: HTMLVideoElement) => {
         if ("requestVideoFrameCallback" in video) {
