@@ -284,6 +284,36 @@ describe("SwipeCard motion", () => {
     expect(screen.getByText("Recolher")).toBeVisible();
   });
 
+  it("keeps the shadow fitted to the visible photo while the next aspect ratio loads", () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(520);
+    const info = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(260);
+    media.preload.mockImplementation(() => new Promise<void>(() => {}));
+    try {
+      const { container } = renderWithProviders(<SwipeCard item={{ ...item, item_images: [
+        { image_url: "/portrait.jpg" }, { image_url: "/landscape.jpg" },
+      ] }} onSwipeComplete={vi.fn()} />);
+      const photo = container.querySelector<HTMLImageElement>(".swipe-media-foreground")!;
+      Object.defineProperties(photo, { complete: { value: true }, naturalWidth: { value: 800 }, naturalHeight: { value: 1000 } });
+      fireEvent.load(photo);
+      const frame = container.querySelector<HTMLElement>(".swipe-photo-depth")!;
+      expect(frame.style.height).toBe("447.5px");
+      fireEvent.keyDown(screen.getByRole("button", { name: /Fotos do item/ }), { key: "ArrowRight" });
+      expect(container.querySelector(".swipe-media-outgoing")).not.toBeNull();
+      expect(frame.style.height).toBe("447.5px");
+      const next = container.querySelector<HTMLImageElement>(".swipe-media-foreground")!;
+      Object.defineProperties(next, { naturalWidth: { value: 1600 }, naturalHeight: { value: 900 } });
+      fireEvent.load(next);
+      expect(frame.style.height).toBe("201.375px");
+      expect(next.style.opacity).toBe("1");
+      fireEvent.keyDown(screen.getByRole("button", { name: /Fotos do item/ }), { key: "ArrowLeft" });
+      expect(frame.style.height).toBe("447.5px");
+    } finally {
+      width.mockRestore(); height.mockRestore(); info.mockRestore(); vi.unstubAllGlobals();
+    }
+  });
+
   it("reserves the measured information height and refits photos when that height changes", () => {
     let infoHeight = 290;
     const resize: Array<() => void> = [];

@@ -159,6 +159,7 @@ const SwipeCard = memo(
         ? videos[0]?.thumbnail_url || images[Math.max(images.length - 1, 0)]?.image_url
         : null;
       const [videoReady, setVideoReady] = useState(false);
+      const [visiblePhotoRatio, setVisiblePhotoRatio] = useState<number>();
       const [imageRatios, setImageRatios] = useState<Record<string, number>>({});
       const [mediaTone, setMediaTone] = useState<MediaTone>("neutral");
       const videoRef = useRef<HTMLVideoElement>(null);
@@ -341,15 +342,15 @@ const SwipeCard = memo(
         if (mediaZoomRef.current.scale < 1.05) resetMediaZoom();
       }, [resetMediaZoom]);
 
-      const handleImageLoad = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
-        const image = event.currentTarget;
+      const handlePhotoReady = useCallback((image: HTMLImageElement) => {
         const source = image.getAttribute("data-media-source") || image.getAttribute("src") || image.currentSrc || image.src;
         if (!source || !image.naturalWidth || !image.naturalHeight) return;
         const ratio = image.naturalWidth / image.naturalHeight;
+        setVisiblePhotoRatio(ratio);
         setImageRatios((previous) => (
           previous[source] === ratio ? previous : { ...previous, [source]: ratio }
         ));
-        setMediaTone(measureImageTone(event.currentTarget));
+        setMediaTone(measureImageTone(image));
       }, []);
 
       const handleBackgroundError = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
@@ -512,7 +513,9 @@ const SwipeCard = memo(
       const compactLocation = formatCompactLocation(item?.location);
       const { data: rating } = useUserRating(ownerProfile?.user_id);
       const currentImageSrc = currentImage ? cdnFull(currentImage) : null;
-      const imageRatio = currentImageSrc ? imageRatios[currentImageSrc] : undefined;
+      // The outgoing photo stays visible while its replacement loads. Keep its
+      // fitted frame too; the selected URL may not have dimensions yet.
+      const imageRatio = visiblePhotoRatio;
       const photoWidth = Math.max(0, mediaSize.width - (expanded ? 0 : 32));
       const photoHeight = Math.max(0, mediaSize.height - (expanded ? 0 : 24));
       const fillPhotoWidth = !expanded && Boolean(imageRatio && photoWidth / imageRatio > photoHeight);
@@ -644,7 +647,7 @@ const SwipeCard = memo(
                     }}
                   >
                   <div
-                    className={expanded ? "absolute inset-0" : "swipe-photo-depth absolute"}
+                    className={expanded ? "absolute inset-0" : imageRatio ? "swipe-photo-depth absolute" : "absolute"}
                     style={!expanded ? {
                       width: fittedWidth || "calc(100% - 32px)",
                       height: fittedHeight || "calc(100% - 24px)",
@@ -652,7 +655,7 @@ const SwipeCard = memo(
                       top: fittedHeight ? photoTop : 12,
                     } : undefined}
                   >
-                  <GalleryPhoto key={item.id} previewSrc={galleryStatus === "loading" ? cdnThumb(currentImage) : undefined}>
+                  <GalleryPhoto key={item.id} onPhotoReady={handlePhotoReady} previewSrc={galleryStatus === "loading" ? cdnThumb(currentImage) : undefined}>
                   <img
                     key={`${activeImageIndex}-${imageRevision}`}
                     alt={item.name}
@@ -673,7 +676,6 @@ const SwipeCard = memo(
                       transform: `translate3d(${mediaZoom.x}px, ${mediaZoom.y}px, 0) scale(${getMediaScale(currentImageRecord) * mediaZoom.scale})`,
                       willChange: "transform",
                     }}
-                    onLoad={handleImageLoad}
                     onError={() => {
                       activeImageIndexRef.current = activeImageIndex;
                       setGalleryStatus("error");
