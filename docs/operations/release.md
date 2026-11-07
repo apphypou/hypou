@@ -94,3 +94,26 @@ para a IA. Textos públicos descrevem serviços de IA sem fornecedores.
 A exclusão autenticada funciona também fora do iOS. Se não houver um código
 Apple revogável, o app explica a revogação manual após a solicitação; nunca
 informe que a autorização Apple foi revogada sem confirmação.
+
+## Aviso de atualização nas lojas
+
+O cliente nativo consulta as lojas ao abrir e volta a consultar ao retornar ao
+app ou recuperar a conexão, com intervalo mínimo de cinco minutos. O aviso tem
+“Atualizar” e “Agora não”; a mesma atualização dispensada não reaparece durante
+a sessão. Erros de rede/loja não bloqueiam o uso. O site e o painel web não
+consultam atualizações nativas. Não há versão mínima obrigatória nem flag no banco.
+
+Android usa a disponibilidade e o `versionCode` informados pelo Google Play para
+o usuário/dispositivo, incluindo a elegibilidade de distribuição. iOS consulta
+a versão pública da App Store brasileira (`country: BR`), compara a versão de
+marketing e verifica o iOS mínimo. Uma build no TestFlight não altera a versão
+pública dessa consulta. Ao expandir a distribuição para outros países, revisar
+a seleção da região da loja em `storeUpdateService.ts`.
+
+O aviso só pode funcionar em instalações que já contenham esse recurso: publicar
+uma primeira versão com ele é necessário antes de avisar sobre versões futuras.
+Para validar, use uma instalação anterior à versão disponível na respectiva loja;
+um APK instalado diretamente ou um Simulator não comprovam elegibilidade no Play.
+Confirme que “Atualizar” abre o Hypou correto e “Agora não” mantém o app utilizável.
+Referências: [plugin nativo](https://capawesome.io/docs/sdks/capacitor/app-update/)
+e [disponibilidade no Play](https://developer.android.com/google/play/app-updates).

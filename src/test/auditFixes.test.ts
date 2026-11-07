@@ -110,6 +110,9 @@ describe("audit regression scenarios", () => {
       expect(matchRoutes(routes, target)).not.toBeNull();
     }
     expect(notificationPath({ type: "message", data: { conversation_id: "chat" } })).toBe("/chat/chat");
+    expect(notificationPath({ type: "wishlist_item", data: { item_id: "item" } })).toBe("/explorar?item=item");
+    expect(notificationPath({ type: "proposal", data: { match_id: "offer" } })).toBe("/partidas?proposta=offer");
+    expect(notificationPath({ type: "match", data: { match_id: "offer" } })).toBe("/match/offer");
   });
 
   it("rejects mutable or foreign media URLs before moderation", () => {

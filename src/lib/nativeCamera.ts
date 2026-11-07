@@ -126,7 +126,7 @@ const toMediaResult = async (
     namePrefix,
   }, traceId);
   if (!source) {
-    throw new Error("O iOS não retornou o arquivo selecionado.");
+    throw new Error("O aparelho não retornou o arquivo selecionado.");
   }
 
   let response: Response;

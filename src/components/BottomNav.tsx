@@ -63,7 +63,7 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
         WebkitTransform: "translateZ(0)",
       }}
     >
-      <nav className="hypou-bottom-nav pointer-events-auto rounded-full px-2 py-1.5 flex items-center gap-1.5 w-full max-w-[22rem] relative backdrop-blur-2xl">
+      <nav className="hypou-bottom-nav pointer-events-auto rounded-full px-2 py-1.5 flex items-center gap-1.5 w-full max-w-[22rem] relative backdrop-blur-[20px]">
         {navItems.map((item) => {
           const isActive = item.id === activeTab;
           return (
@@ -87,23 +87,24 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
                   navigate(item.path);
                 }
               }}
-              className="relative flex flex-col items-center justify-center gap-0.5 rounded-full h-12 flex-1 z-10 touch-manipulation select-none"
+              aria-current={isActive ? "page" : undefined}
+              className="hypou-nav-link relative flex flex-col items-center justify-center gap-1 rounded-full h-12 flex-1 z-10 touch-manipulation select-none"
             >
               {isActive && (
                 <motion.div
                   layoutId="nav-pill"
-                  className="absolute inset-0 rounded-full bg-primary"
+                  className="hypou-nav-active absolute inset-0 rounded-full"
                   transition={{ type: "spring", stiffness: 400, damping: 30 }}
                 />
               )}
               <item.icon
                 className={`h-[18px] w-[18px] relative z-10 transition-colors duration-200 ${
-                  isActive ? "text-primary-foreground" : "text-foreground/70"
+                  isActive ? "text-primary" : "text-white/75"
                 }`}
               />
               <span
                 className={`relative z-10 text-xs font-semibold leading-none transition-colors duration-200 ${
-                  isActive ? "text-primary-foreground" : "text-foreground/70"
+                  isActive ? "text-primary" : "text-white/75"
                 }`}
               >
                 {item.label}

@@ -1,9 +1,8 @@
 import { X, Lightning as Zap, ChatTeardropText as MessageSquare, Star, Diamond, ArrowUpRight, Handshake, CircleNotch as Loader2, Money as Banknote } from "@phosphor-icons/react";
 import NeonButton from "@/components/NeonButton";
 import { useMatch } from "@/hooks/useMatches";
-import { useParams, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { Navigate, useParams, useNavigate } from "react-router-dom";
+import { getConversationIdForMatch } from "@/services/messageService";
 import { useAuth } from "@/hooks/useAuth";
 import { useMatchRating } from "@/hooks/useRatings";
 import RatingDialog from "@/components/RatingDialog";
@@ -87,6 +86,8 @@ const Match = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [showRating, setShowRating] = useState(false);
+  const [conversationLoading, setConversationLoading] = useState(false);
+  const [conversationError, setConversationError] = useState(false);
 
   const otherUserId = match
     ? (match.my_item_side === "a" ? match.other_user.user_id : match.other_user.user_id)
@@ -94,37 +95,18 @@ const Match = () => {
 
   const { data: existingRating } = useMatchRating(matchId || undefined, user?.id);
 
-  // Get conversation ID for this match
-  const { data: convData, isError: conversationError, isFetching: conversationLoading, refetch: retryConversation } = useQuery({
-    queryKey: ["match-conversation", matchId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("conversations")
-        .select("id")
-        .eq("match_id", matchId!)
-        .abortSignal(AbortSignal.timeout(8000)).single();
-      if (error) throw error;
-      return data;
-    },
-    enabled: !!matchId,
-  });
-
-  // Show celebration only once per match — afterwards skip straight to chat
-  useEffect(() => {
-    if (!matchId) return;
-    const seenKey = `match-celebrated-${matchId}`;
-    if (localStorage.getItem(seenKey) && convData?.id) {
-      navigate(`/chat/${convData.id}`, { replace: true });
-    } else if (match) {
-      localStorage.setItem(seenKey, "1");
-    }
-  }, [matchId, convData?.id, match, navigate]);
-
-  const handleStartChat = () => {
-    if (convData?.id) {
-      navigate(`/chat/${convData.id}`);
-    } else {
-      void retryConversation();
+  const handleStartChat = async () => {
+    if (!matchId || conversationLoading) return;
+    setConversationLoading(true);
+    setConversationError(false);
+    try {
+      const id = await getConversationIdForMatch(matchId);
+      if (id) navigate(`/chat/${encodeURIComponent(id)}`, { replace: true });
+      else setConversationError(true);
+    } catch {
+      setConversationError(true);
+    } finally {
+      setConversationLoading(false);
     }
   };
 
@@ -147,6 +129,10 @@ const Match = () => {
     );
   }
 
+  if (match.status !== "accepted" && match.status !== "completed") {
+    return <Navigate to={`/partidas?proposta=${encodeURIComponent(match.id)}`} replace />;
+  }
+
   const cashOnly = !match.item_a;
   const myItem = cashOnly ? null : match.my_item_side === "a" ? match.item_a : match.item_b;
   const theirItem = cashOnly ? match.item_b : match.my_item_side === "a" ? match.item_b : match.item_a;
@@ -154,7 +140,7 @@ const Match = () => {
   const theirImage = theirItem?.item_images?.[0]?.image_url;
 
   return (
-    <div className="relative flex h-[100dvh] w-full flex-col bg-background overflow-hidden">
+    <div className="relative flex h-[100dvh] w-full flex-col overflow-x-hidden overflow-y-auto bg-background">
       {/* Confetti Animation */}
       <Confetti />
       {/* Background gradient */}
@@ -170,8 +156,9 @@ const Match = () => {
       </div>
 
       {/* Top Bar */}
-      <div className="flex items-center p-6 justify-between relative z-10">
+      <div className="flex shrink-0 items-center px-6 pb-6 pt-[calc(1.5rem+var(--safe-area-top))] justify-between relative z-10">
         <button
+          aria-label="Voltar para Trocas"
           onClick={() => navigate("/partidas")}
           className="flex items-center justify-center h-10 w-10 rounded-full bg-foreground/5 backdrop-blur-sm border border-foreground/10 text-foreground hover:bg-foreground/10 transition-colors"
         >
@@ -241,7 +228,7 @@ const Match = () => {
       </div>
 
       {/* Footer Actions */}
-      <div className="p-6 pb-8 w-full max-w-md mx-auto relative z-10 flex flex-col gap-4">
+      <div className="shrink-0 p-6 pb-[calc(2rem+var(--safe-area-bottom))] w-full max-w-md mx-auto relative z-10 flex flex-col gap-4">
         {conversationError && <p role="alert" className="text-sm text-destructive">Não foi possível abrir a conversa. Toque abaixo para tentar novamente.</p>}
         <NeonButton variant="primary" icon={MessageSquare} iconPosition="left" onClick={handleStartChat} disabled={conversationLoading} className="shadow-[0_0_20px_hsl(var(--primary)/0.4)] hover:shadow-[0_0_30px_hsl(var(--primary)/0.6)]">
           Iniciar conversa

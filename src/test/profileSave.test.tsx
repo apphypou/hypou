@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "./helpers/renderWithProviders";
 import MeuPerfil from "@/pages/MeuPerfil";
+import { Capacitor } from "@capacitor/core";
 
 const state = vi.hoisted(() => ({
   profile: { user_id: "user-1", display_name: "Nome antigo", location: "Recife", bio: "Bio antiga" },
@@ -47,6 +48,22 @@ describe("profile save through the real page and service", () => {
     });
   });
   afterEach(cleanup);
+
+  it("opens the Android profile photo picker through a file input", () => {
+    const platform = vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    const native = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    const click = vi.spyOn(HTMLInputElement.prototype, "click");
+    try {
+      renderWithProviders(<MeuPerfil />);
+      fireEvent.click(screen.getByRole("button", { name: "Alterar foto de perfil" }));
+      expect(click).toHaveBeenCalledOnce();
+      expect(click.mock.contexts[0]).toHaveAttribute("accept", "image/*");
+    } finally {
+      click.mockRestore();
+      native.mockRestore();
+      platform.mockRestore();
+    }
+  });
 
   it("saves name, location and bio together and shows them when reopened", async () => {
     const form = await editProfile();

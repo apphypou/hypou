@@ -8,7 +8,6 @@ import {
   useRef,
   memo,
   useMemo,
-  type Touch,
   type TouchEvent,
 } from "react";
 import {
@@ -36,6 +35,7 @@ import { cdnFull, cdnBlur, cdnThumb } from "@/lib/imageUrl";
 import { getDecodedImage, preloadImage, preloadVideo } from "@/lib/mediaPreload";
 import { measureImageTone, type MediaTone } from "@/lib/mediaContrast";
 import { getMediaObjectPosition, getMediaScale } from "@/lib/mediaFrame";
+import { clampZoomPan, startPinch, zoomAtPinch, type ImageZoom, type PinchGesture } from "@/lib/pinchZoom";
 import { haptic } from "@/lib/haptics";
 import { GalleryPhoto } from "./SwipeCard/GalleryPhoto";
 import { CardDetailContent } from "./SwipeCard/CardDetailContent";
@@ -113,20 +113,6 @@ interface SwipeCardProps {
   matchedOwnItem?: MatchedOwnItem | null;
 }
 
-type MediaZoom = {
-  scale: number;
-  x: number;
-  y: number;
-};
-
-const getTouchDistance = (first: Touch, second: Touch) =>
-  Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY);
-
-const clampMediaPan = (value: number, viewportSize: number, scale: number) => {
-  const limit = (viewportSize * (scale - 1)) / 2;
-  return Math.min(limit, Math.max(-limit, value));
-};
-
 const SwipeCard = memo(
   forwardRef<SwipeCardHandle, SwipeCardProps>(
     (
@@ -173,6 +159,7 @@ const SwipeCard = memo(
         ? videos[0]?.thumbnail_url || images[Math.max(images.length - 1, 0)]?.image_url
         : null;
       const [videoReady, setVideoReady] = useState(false);
+      const [visiblePhotoRatio, setVisiblePhotoRatio] = useState<number>();
       const [imageRatios, setImageRatios] = useState<Record<string, number>>({});
       const [mediaTone, setMediaTone] = useState<MediaTone>("neutral");
       const videoRef = useRef<HTMLVideoElement>(null);
@@ -182,12 +169,11 @@ const SwipeCard = memo(
       // Expanded state
       const [expanded, setExpanded] = useState(false);
       const scrollRef = useRef<HTMLDivElement>(null);
-      const [mediaZoom, setMediaZoom] = useState<MediaZoom>({ scale: 1, x: 0, y: 0 });
+      const [mediaZoom, setMediaZoom] = useState<ImageZoom>({ scale: 1, x: 0, y: 0 });
       const [isMediaGestureActive, setIsMediaGestureActive] = useState(false);
       const mediaZoomRef = useRef(mediaZoom);
       const mediaGestureRef = useRef({
-        pinchDistance: 0,
-        pinchScale: 1,
+        pinch: null as PinchGesture | null,
         panStartX: 0,
         panStartY: 0,
         panOriginX: 0,
@@ -197,12 +183,13 @@ const SwipeCard = memo(
       });
       const suppressImageTapRef = useRef(false);
 
-      const updateMediaZoom = useCallback((next: MediaZoom) => {
+      const updateMediaZoom = useCallback((next: ImageZoom) => {
         mediaZoomRef.current = next;
         setMediaZoom(next);
       }, []);
 
       const resetMediaZoom = useCallback(() => {
+        mediaGestureRef.current.pinch = null;
         mediaGestureRef.current.pinching = false;
         mediaGestureRef.current.panning = false;
         updateMediaZoom({ scale: 1, x: 0, y: 0 });
@@ -281,8 +268,10 @@ const SwipeCard = memo(
         if (event.touches.length === 2) {
           event.preventDefault();
           event.stopPropagation();
-          gesture.pinchDistance = getTouchDistance(event.touches[0], event.touches[1]);
-          gesture.pinchScale = mediaZoomRef.current.scale;
+          const image = event.currentTarget.querySelector<HTMLImageElement>(".swipe-media-foreground");
+          const frame = image?.parentElement ?? event.currentTarget;
+          const [originX = 50, originY = 50] = image?.style.transformOrigin.split(" ").map(Number.parseFloat) ?? [];
+          gesture.pinch = startPinch(event.touches[0], event.touches[1], mediaZoomRef.current, frame.getBoundingClientRect(), { x: originX / 100, y: originY / 100 });
           gesture.pinching = true;
           gesture.panning = false;
           suppressImageTapRef.current = true;
@@ -307,20 +296,10 @@ const SwipeCard = memo(
         if (isVideoSlide || standby) return;
         const gesture = mediaGestureRef.current;
 
-        if (event.touches.length === 2 && gesture.pinching) {
+        if (event.touches.length === 2 && gesture.pinching && gesture.pinch) {
           event.preventDefault();
           event.stopPropagation();
-          const distance = getTouchDistance(event.touches[0], event.touches[1]);
-          const scale = Math.min(
-            MAX_MEDIA_ZOOM,
-            Math.max(1, gesture.pinchScale * (distance / gesture.pinchDistance)),
-          );
-          const stage = event.currentTarget;
-          updateMediaZoom({
-            scale,
-            x: clampMediaPan(mediaZoomRef.current.x, stage.clientWidth, scale),
-            y: clampMediaPan(mediaZoomRef.current.y, stage.clientHeight, scale),
-          });
+          updateMediaZoom(zoomAtPinch(gesture.pinch, event.touches[0], event.touches[1], MAX_MEDIA_ZOOM));
           return;
         }
 
@@ -332,8 +311,8 @@ const SwipeCard = memo(
           const scale = mediaZoomRef.current.scale;
           updateMediaZoom({
             scale,
-            x: clampMediaPan(gesture.panOriginX + touch.clientX - gesture.panStartX, stage.clientWidth, scale),
-            y: clampMediaPan(gesture.panOriginY + touch.clientY - gesture.panStartY, stage.clientHeight, scale),
+            x: clampZoomPan(gesture.panOriginX + touch.clientX - gesture.panStartX, gesture.pinch?.bounds.width ?? stage.clientWidth, scale, gesture.pinch?.originFraction.x),
+            y: clampZoomPan(gesture.panOriginY + touch.clientY - gesture.panStartY, gesture.pinch?.bounds.height ?? stage.clientHeight, scale, gesture.pinch?.originFraction.y),
           });
         }
       }, [isVideoSlide, standby, updateMediaZoom]);
@@ -363,15 +342,15 @@ const SwipeCard = memo(
         if (mediaZoomRef.current.scale < 1.05) resetMediaZoom();
       }, [resetMediaZoom]);
 
-      const handleImageLoad = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
-        const image = event.currentTarget;
+      const handlePhotoReady = useCallback((image: HTMLImageElement) => {
         const source = image.getAttribute("data-media-source") || image.getAttribute("src") || image.currentSrc || image.src;
         if (!source || !image.naturalWidth || !image.naturalHeight) return;
         const ratio = image.naturalWidth / image.naturalHeight;
+        setVisiblePhotoRatio(ratio);
         setImageRatios((previous) => (
           previous[source] === ratio ? previous : { ...previous, [source]: ratio }
         ));
-        setMediaTone(measureImageTone(event.currentTarget));
+        setMediaTone(measureImageTone(image));
       }, []);
 
       const handleBackgroundError = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
@@ -448,6 +427,7 @@ const SwipeCard = memo(
         if (standby) return;
 
         // Prepare every allowed preview before the larger gallery downloads.
+        preloadImage(backgroundImage ? cdnFull(backgroundImage) : null, "anonymous", "high").catch(() => undefined);
         for (let offset = 1; offset <= Math.min(9, images.length - 1); offset++) {
           const index = (activeImageIndex + offset) % images.length;
           preloadImage(images[index]?.image_url ? cdnThumb(images[index].image_url) : null, "anonymous", offset === 1 ? "high" : "low").catch(() => undefined);
@@ -533,10 +513,15 @@ const SwipeCard = memo(
       const compactLocation = formatCompactLocation(item?.location);
       const { data: rating } = useUserRating(ownerProfile?.user_id);
       const currentImageSrc = currentImage ? cdnFull(currentImage) : null;
-      const imageRatio = currentImageSrc ? imageRatios[currentImageSrc] : undefined;
-      const fillPhotoWidth = !expanded && Boolean(imageRatio && mediaSize.width / imageRatio > mediaSize.height);
-      const fittedWidth = imageRatio ? (fillPhotoWidth ? mediaSize.width : Math.min(mediaSize.width, mediaSize.height * imageRatio)) : 0;
-      const fittedHeight = imageRatio ? Math.min(mediaSize.height, fittedWidth / imageRatio) : 0;
+      // The outgoing photo stays visible while its replacement loads. Keep its
+      // fitted frame too; the selected URL may not have dimensions yet.
+      const imageRatio = visiblePhotoRatio;
+      const photoWidth = Math.max(0, mediaSize.width - (expanded ? 0 : 32));
+      const photoHeight = Math.max(0, mediaSize.height - (expanded ? 0 : 24));
+      const fillPhotoWidth = !expanded && Boolean(imageRatio && photoWidth / imageRatio > photoHeight);
+      const fittedWidth = imageRatio ? (fillPhotoWidth ? photoWidth : Math.min(photoWidth, photoHeight * imageRatio)) : 0;
+      const fittedHeight = imageRatio ? Math.min(photoHeight, fittedWidth / imageRatio) : 0;
+      const photoTop = Math.max(12, Math.min(mediaSize.height - fittedHeight - 12, mediaSize.centerY - fittedHeight / 2));
       const imageMaskSize = fittedWidth && fittedHeight ? `${fittedWidth}px ${fittedHeight}px` : "100% 100%";
       const freeHeight = mediaSize.height - fittedHeight;
       // Center shorter photos on the card, while keeping them above the product information.
@@ -545,6 +530,9 @@ const SwipeCard = memo(
         : 50;
       const imagePosition = expanded ? getMediaObjectPosition(currentImageRecord) : `50% ${centeredY}%`;
       const backgroundImageSrc = backgroundImage ? cdnFull(backgroundImage) : null;
+      const backgroundPreview = cdnBlur(backgroundImage);
+      const decodedBackground = getDecodedImage(backgroundPreview, "anonymous") || getDecodedImage(backgroundImageSrc, "anonymous");
+      const preparedBackground = decodedBackground?.src || backgroundPreview;
       const backgroundAspectClass = getMediaAspectClass(
         backgroundImageSrc ? imageRatios[backgroundImageSrc] : undefined
       );
@@ -560,7 +548,7 @@ const SwipeCard = memo(
             style={{ zIndex: standby ? 1 : 0, opacity: standby ? standbyOpacity : 1, willChange: "opacity" }}
           >
             <div className={`swipe-media-stage ${backgroundAspectClass}`}>
-              <img src={cdnBlur(backgroundImage)} onError={handleBackgroundError} alt="" crossOrigin="anonymous" className="swipe-media-ambient" loading="eager" decoding="async" draggable={false} />
+              <img src={preparedBackground} onError={handleBackgroundError} alt="" crossOrigin="anonymous" className="swipe-media-ambient" loading="eager" decoding={decodedBackground ? "sync" : "async"} draggable={false} />
               <div className="swipe-media-ambient-scrim" />
             </div>
           </motion.div>
@@ -639,26 +627,35 @@ const SwipeCard = memo(
               ) : currentImage ? (
                 <div className={`swipe-media-stage ${backgroundAspectClass}`}>
                   <img
-                    src={cdnBlur(backgroundImage)}
+                    src={preparedBackground}
                     onError={handleBackgroundError}
                     alt=""
                     aria-hidden
                     crossOrigin="anonymous"
                     className="swipe-media-ambient"
                     loading="eager"
-                    decoding="async"
+                    decoding={decodedBackground ? "sync" : "async"}
                     draggable={false}
                   />
                   <div className="swipe-media-ambient-scrim" aria-hidden />
                   <div
                     ref={mediaRef}
-                    className="swipe-photo-viewport absolute inset-x-0 overflow-hidden"
+                    className="swipe-photo-viewport absolute inset-x-0 overflow-visible"
                     style={{
                       top: expanded ? 0 : "var(--safe-area-top)",
                       bottom: expanded ? 0 : compactInfoHeight + 8,
                     }}
                   >
-                  <GalleryPhoto key={item.id} previewSrc={galleryStatus === "loading" ? cdnThumb(currentImage) : undefined}>
+                  <div
+                    className={expanded ? "absolute inset-0" : imageRatio ? "swipe-photo-depth absolute" : "absolute"}
+                    style={!expanded ? {
+                      width: fittedWidth || "calc(100% - 32px)",
+                      height: fittedHeight || "calc(100% - 24px)",
+                      left: fittedWidth ? (mediaSize.width - fittedWidth) / 2 : 16,
+                      top: fittedHeight ? photoTop : 12,
+                    } : undefined}
+                  >
+                  <GalleryPhoto key={item.id} onPhotoReady={handlePhotoReady} previewSrc={galleryStatus === "loading" ? cdnThumb(currentImage) : undefined}>
                   <img
                     key={`${activeImageIndex}-${imageRevision}`}
                     alt={item.name}
@@ -679,7 +676,6 @@ const SwipeCard = memo(
                       transform: `translate3d(${mediaZoom.x}px, ${mediaZoom.y}px, 0) scale(${getMediaScale(currentImageRecord) * mediaZoom.scale})`,
                       willChange: "transform",
                     }}
-                    onLoad={handleImageLoad}
                     onError={() => {
                       activeImageIndexRef.current = activeImageIndex;
                       setGalleryStatus("error");
@@ -687,6 +683,7 @@ const SwipeCard = memo(
                     draggable={false}
                   />
                   </GalleryPhoto>
+                  </div>
                   </div>
                 </div>
               ) : (
@@ -716,7 +713,7 @@ const SwipeCard = memo(
                   e.stopPropagation();
                   navigate(`/usuario/${ownerProfile.user_id}`);
                 }}
-                className="swipe-owner-button absolute left-4 z-30 flex items-center gap-1.5 max-w-[calc(50%-4.5rem)] pl-1 pr-2.5 py-1 rounded-full bg-scrim/45 backdrop-blur-sm border border-on-media/20 hover:border-on-media/30 active:scale-95 transition-all cursor-pointer"
+                className="swipe-owner-button absolute left-4 z-30 flex items-center gap-1.5 max-w-[calc(50%-4.5rem)] pl-1 pr-2.5 py-1 rounded-full hover:border-on-media/30 active:scale-95 transition-all cursor-pointer"
                 style={{ top: "calc(var(--safe-area-top) + 0.75rem)" }}
               >
                 {ownerProfile.avatar_url ? (
@@ -911,8 +908,8 @@ const SwipeCard = memo(
                         <span className="swipe-compact-price break-words min-w-0 text-[22px] font-semibold leading-tight tracking-tight">
                           {formatValue(item.market_value)}
                         </span>
-                        <span className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs font-medium text-on-media">
-                          Detalhes <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="swipe-details-button inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-on-media">
+                          Detalhes <ChevronRight className="h-3 w-3" aria-hidden="true" />
                         </span>
                       </span>
                     </div>

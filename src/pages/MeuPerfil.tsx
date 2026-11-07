@@ -33,7 +33,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { formatValue } from "@/lib/utils";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { softDeleteItem } from "@/services/itemService";
-import { isNativePlatform, pickAvatar } from "@/lib/nativeCamera";
+import { Capacitor } from "@capacitor/core";
+import { pickAvatar } from "@/lib/nativeCamera";
 import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
 import MediaViewerDialog, { type MediaViewerItem } from "@/components/MediaViewerDialog";
 import { useUserRatingsList } from "@/hooks/useRatings";
@@ -203,21 +204,16 @@ const MeuPerfil = () => {
   };
 
   const handleAvatarChange = async (e?: React.ChangeEvent<HTMLInputElement>) => {
-    if (!user) return;
-    
-    let file: File | undefined;
-    
-    if (isNativePlatform()) {
-      const result = await pickAvatar();
-      if (!result) return;
-      file = result.file;
-    } else {
-      file = e?.target?.files?.[0];
-      if (!file) return;
-    }
-
+    if (!user || saving) return;
+    const input = e?.currentTarget;
+    const selectedFile = input?.files?.[0];
+    if (input) input.value = "";
     setSaving(true);
     try {
+      const picked = input ? null : await pickAvatar();
+      if (picked) URL.revokeObjectURL(picked.previewUrl);
+      const file = selectedFile ?? picked?.file;
+      if (!file) return;
       const url = await uploadAvatar(user.id, file);
       await updateProfile(user.id, { avatar_url: url });
       await refetchProfile();
@@ -304,7 +300,8 @@ const MeuPerfil = () => {
                 </Avatar>
               </div>
               <button
-                onClick={() => isNativePlatform() ? handleAvatarChange() : avatarInputRef.current?.click()}
+                disabled={saving}
+                onClick={() => Capacitor.getPlatform() === "ios" ? handleAvatarChange() : avatarInputRef.current?.click()}
                 aria-label="Alterar foto de perfil"
                 className="absolute -bottom-1 -right-2 h-11 w-11 rounded-full bg-card flex items-center justify-center border border-foreground/15"
               >

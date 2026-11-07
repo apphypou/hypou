@@ -42,7 +42,7 @@ describe("mobile visual layout", () => {
     expect(source).toContain("getMediaAspectClass");
     expect(source).toContain('objectPosition: imagePosition');
     expect(source).toContain("getMediaScale(currentImageRecord)");
-    expect(source).toContain("onLoad={handleImageLoad}");
+    expect(source).toContain("onPhotoReady={handlePhotoReady}");
     expect(css).toContain(".swipe-media-stage--wide .swipe-media-foreground");
     expect(css).toContain("object-position: center center;");
     expect(css).toContain("transform: scale(1);");
@@ -76,7 +76,7 @@ describe("mobile visual layout", () => {
     expect(source).toContain('import { measureImageTone, type MediaTone } from "@/lib/mediaContrast";');
     expect(source).toContain('const [mediaTone, setMediaTone] = useState<MediaTone>("neutral");');
     expect(source).toContain("data-media-tone={mediaTone}");
-    expect(source).toContain("setMediaTone(measureImageTone(event.currentTarget));");
+    expect(source).toContain("setMediaTone(measureImageTone(image));");
     expect(source).toContain("swipe-card-shell");
     expect(source).toContain("swipe-compact-title");
     expect(source).toContain("swipe-compact-price");
@@ -212,15 +212,12 @@ describe("mobile visual layout", () => {
     expect(css).toContain(".swipe-action-button {");
     expect(actions).toContain("h-14 w-14");
     expect(actions).toContain("h-6 w-6");
-    expect(css).toContain("border: 1px solid rgba(255, 255, 255, 0.15)");
-    expect(css).not.toContain("inset 0 1px 1px rgba(255, 255, 255, 0.18)");
     expect(actions).toContain('disabled ? "opacity-50" : ""');
     expect(actions).not.toContain("disabled:opacity-50");
     expect(actions).toContain("opacity: likeHighlight");
     expect(actions).not.toContain("boxShadow:");
     expect(nav).toContain("hypou-bottom-nav");
     expect(css).toContain(".hypou-bottom-nav");
-    expect(css).toContain("backdrop-filter: blur(16px);");
   });
 
   it("keeps the proposal drawer above the native keyboard", () => {

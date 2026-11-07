@@ -5,12 +5,12 @@ import { SkeletonItemCard } from "@/components/SkeletonCard";
 import ScreenLayout from "@/components/ScreenLayout";
 import BottomNav from "@/components/BottomNav";
 import GlassCard from "@/components/GlassCard";
-import { useMatches } from "@/hooks/useMatches";
+import { useMatch, useMatches } from "@/hooks/useMatches";
 import { useAuth } from "@/hooks/useAuth";
 import type { MatchWithDetails } from "@/services/matchService";
 import { acceptProposal, rejectProposal, confirmTrade, cancelProposal, getMatch } from "@/services/matchService";
 import { getConversationIdForMatch } from "@/services/messageService";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useState, useCallback } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
@@ -52,6 +52,23 @@ const Matches = () => {
   const [showRating, setShowRating] = useState(false);
   const [openingChatMatchId, setOpeningChatMatchId] = useState<string | null>(null);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusedProposalId = searchParams.get("proposta");
+  const focusedProposal = useMatch(focusedProposalId);
+
+  useEffect(() => {
+    if (!focusedProposalId || !focusedProposal.isFetched) return;
+    if (focusedProposal.data) {
+      setSelectedMatch(focusedProposal.data);
+    } else {
+      toast({ title: "Não foi possível abrir a proposta", description: "Confira suas propostas na aba Trocas.", variant: "destructive" });
+    }
+    setSearchParams((params) => {
+      const next = new URLSearchParams(params);
+      next.delete("proposta");
+      return next;
+    }, { replace: true });
+  }, [focusedProposalId, focusedProposal.isFetched, focusedProposal.data, setSearchParams, toast]);
 
   const openItemDetails = (itemId?: string) => {
     if (itemId) setPreviewItemId(itemId);
@@ -174,6 +191,7 @@ const Matches = () => {
     setConfirming(true);
     try {
       await acceptProposal(selectedMatch.id, user.id);
+      queryClient.setQueryData<MatchWithDetails>(["match", selectedMatch.id], { ...selectedMatch, status: "accepted" });
       await queryClient.invalidateQueries({ queryKey: ["matches"] });
       setSelectedMatch(null);
       navigate(`/match/${selectedMatch.id}`);

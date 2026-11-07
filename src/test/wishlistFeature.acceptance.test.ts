@@ -29,12 +29,9 @@ describe("wishlist feature acceptance", () => {
   it("creates wishes with readback and delivers a matched-item notification", () => {
     const service = readSource("src/services/wishlistService.ts");
     const migration = readSource(migrationPath);
-    const push = readSource("src/hooks/usePushRegistration.ts");
 
     expect(service).toMatch(/from\("wishlist_items"\)[\s\S]*?insert\([\s\S]*?select\(\)[\s\S]*?single\(\)/);
     expect(migration).toContain("'wishlist_item'");
     expect(migration).toContain("PERFORM public.notify_push");
-    expect(push).toContain('type === "wishlist_item" && data.item_id');
-    expect(push).toContain('`/explorar?item=${data.item_id}`');
   });
 });

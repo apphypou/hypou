@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { notificationPath } from "@/lib/notificationPath";
 
 const readSource = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
@@ -25,8 +26,6 @@ describe("incoming calls", () => {
   });
 
   it("opens the associated conversation for a missed-call notification", () => {
-    const source = readSource("src/hooks/usePushRegistration.ts");
-
-    expect(source).toContain('type === "message" || type === "missed_call"');
+    expect(notificationPath({ type: "missed_call", data: { conversation_id: "conversation" } })).toBe("/chat/conversation");
   });
 });

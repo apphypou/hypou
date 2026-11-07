@@ -31,6 +31,7 @@ const androidEnv = {
   ANDROID_SDK_ROOT: androidHome,
   ANDROID_AVD_HOME: androidAvdHome,
   JAVA_HOME: javaHome,
+  HYPOU_MOBILE_PLATFORM: "android",
 };
 
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit", env: androidEnv });

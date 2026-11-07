@@ -5,7 +5,7 @@ import { getDecodedImage } from "@/lib/mediaPreload";
 type Photo = ReactElement<ImgHTMLAttributes<HTMLImageElement>>;
 
 /** Keep the outgoing DOM image alive until the incoming layer has actually loaded. */
-export function GalleryPhoto({ children, previewSrc }: { children: Photo; previewSrc?: string }) {
+export function GalleryPhoto({ children, previewSrc, onPhotoReady }: { children: Photo; previewSrc?: string; onPhotoReady?: (image: HTMLImageElement) => void }) {
   const identity = `${children.props.src}:${children.key ?? ""}`;
   const prepareSource = () => {
     const crossOrigin = children.props.crossOrigin === "anonymous" ? "anonymous" : undefined;
@@ -33,8 +33,11 @@ export function GalleryPhoto({ children, previewSrc }: { children: Photo; previe
     setFrame(previous => previous.identity === identity && !previous.ready ? { ...previous, ready: true } : previous);
   }, [identity]);
   useLayoutEffect(() => {
-    if (imageRef.current?.complete && imageRef.current.naturalWidth) reveal();
-  }, [reveal]);
+    if (imageRef.current?.complete && imageRef.current.naturalWidth) {
+      onPhotoReady?.(imageRef.current);
+      reveal();
+    }
+  }, [reveal, onPhotoReady]);
   useEffect(() => {
     if (!frame.ready || !frame.previous) return;
     const delay = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 70;
@@ -56,7 +59,7 @@ export function GalleryPhoto({ children, previewSrc }: { children: Photo; previe
       // React's intrinsic img accepts ref; keep it out of the public photo props.
       ...{ ref: imageRef, "data-media-source": children.props.src },
       src: preparedSource,
-      onLoad: event => { children.props.onLoad?.(event); reveal(); },
+      onLoad: event => { children.props.onLoad?.(event); onPhotoReady?.(event.currentTarget); reveal(); },
       onError: event => { if (!previewSrc) children.props.onError?.(event); },
       className: `${children.props.className ?? ""}${frame.ready && frame.previous ? " swipe-photo-reveal" : ""}`,
       style: { ...children.props.style, opacity: frame.ready ? 1 : 0 },

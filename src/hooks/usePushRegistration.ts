@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { notificationPath } from "@/lib/notificationPath";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -93,20 +94,8 @@ export function usePushRegistration() {
 
         // User tapped a notification → navigate
         track(await PushNotifications.addListener("pushNotificationActionPerformed", (action) => {
-          const data: any = action.notification?.data || {};
-          const type = data.type;
-          if (type === "call" && data.conversation_id) {
-            // Send to /chat — the IncomingCallSheet will handle the active session via realtime
-            window.location.assign(`/chat/${data.conversation_id}`);
-          } else if ((type === "message" || type === "missed_call") && data.conversation_id) {
-            window.location.assign(`/chat/${data.conversation_id}`);
-          } else if ((type === "match" || type === "proposal") && data.match_id) {
-            window.location.assign(`/match/${data.match_id}`);
-          } else if (type === "wishlist_item" && data.item_id) {
-            window.location.assign(`/explorar?item=${data.item_id}`);
-          } else {
-            window.location.assign("/chat");
-          }
+          const data = action.notification?.data || {};
+          window.location.assign(notificationPath({ type: data.type, data }, "/chat"));
         }));
         if (cancelled) return;
 

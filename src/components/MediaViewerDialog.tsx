@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type Touch, type TouchEvent } from "react";
+import { useEffect, useRef, useState, type TouchEvent } from "react";
 import { X } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cdnFull } from "@/lib/imageUrl";
+import { clampZoomPan, startPinch, zoomAtPinch, type ImageZoom, type PinchGesture } from "@/lib/pinchZoom";
 
 export type MediaViewerItem = {
   url: string;
@@ -17,49 +18,32 @@ interface MediaViewerDialogProps {
 const isVideoUrl = (url: string) => /\.(mp4|mov|m4v|webm)(\?|#|$)/i.test(url);
 const MAX_ZOOM = 4;
 
-type Zoom = {
-  scale: number;
-  x: number;
-  y: number;
-};
-
-const getTouchDistance = (first: Touch, second: Touch) =>
-  Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY);
-
-const clampZoom = (scale: number) => Math.min(MAX_ZOOM, Math.max(1, scale));
-
-const clampPan = (value: number, viewportSize: number, scale: number) => {
-  const limit = (viewportSize * (scale - 1)) / 2;
-  return Math.min(limit, Math.max(-limit, value));
-};
-
 const MediaViewerDialog = ({ media, onOpenChange }: MediaViewerDialogProps) => {
   const open = !!media;
   const type = media?.type || (media?.url && isVideoUrl(media.url) ? "video" : "image");
-  const [zoom, setZoom] = useState<Zoom>({ scale: 1, x: 0, y: 0 });
+  const [zoom, setZoom] = useState<ImageZoom>({ scale: 1, x: 0, y: 0 });
   const zoomRef = useRef(zoom);
   const gestureRef = useRef({
-    pinchDistance: 0,
-    pinchScale: 1,
+    pinch: null as PinchGesture | null,
     panStartX: 0,
     panStartY: 0,
     panOriginX: 0,
     panOriginY: 0,
   });
 
-  const updateZoom = (next: Zoom) => {
+  const updateZoom = (next: ImageZoom) => {
     zoomRef.current = next;
     setZoom(next);
   };
 
   useEffect(() => {
+    gestureRef.current.pinch = null;
     updateZoom({ scale: 1, x: 0, y: 0 });
   }, [media?.url]);
 
   const handleImageTouchStart = (event: TouchEvent<HTMLDivElement>) => {
     if (event.touches.length === 2) {
-      gestureRef.current.pinchDistance = getTouchDistance(event.touches[0], event.touches[1]);
-      gestureRef.current.pinchScale = zoomRef.current.scale;
+      gestureRef.current.pinch = startPinch(event.touches[0], event.touches[1], zoomRef.current, event.currentTarget.getBoundingClientRect());
       return;
     }
 
@@ -72,11 +56,9 @@ const MediaViewerDialog = ({ media, onOpenChange }: MediaViewerDialogProps) => {
   };
 
   const handleImageTouchMove = (event: TouchEvent<HTMLDivElement>) => {
-    if (event.touches.length === 2 && gestureRef.current.pinchDistance > 0) {
+    if (event.touches.length === 2 && gestureRef.current.pinch) {
       event.preventDefault();
-      const distance = getTouchDistance(event.touches[0], event.touches[1]);
-      const scale = clampZoom(gestureRef.current.pinchScale * (distance / gestureRef.current.pinchDistance));
-      updateZoom({ ...zoomRef.current, scale });
+      updateZoom(zoomAtPinch(gestureRef.current.pinch, event.touches[0], event.touches[1], MAX_ZOOM));
       return;
     }
 
@@ -87,14 +69,20 @@ const MediaViewerDialog = ({ media, onOpenChange }: MediaViewerDialogProps) => {
       const y = gestureRef.current.panOriginY + event.touches[0].clientY - gestureRef.current.panStartY;
       updateZoom({
         scale,
-        x: clampPan(x, window.innerWidth, scale),
-        y: clampPan(y, window.innerHeight, scale),
+        x: clampZoomPan(x, event.currentTarget.getBoundingClientRect().width, scale),
+        y: clampZoomPan(y, event.currentTarget.getBoundingClientRect().height, scale),
       });
     }
   };
 
   const handleImageTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
-    if (event.touches.length < 2) gestureRef.current.pinchDistance = 0;
+    if (event.touches.length < 2) gestureRef.current.pinch = null;
+    if (event.touches.length === 1) {
+      gestureRef.current.panStartX = event.touches[0].clientX;
+      gestureRef.current.panStartY = event.touches[0].clientY;
+      gestureRef.current.panOriginX = zoomRef.current.x;
+      gestureRef.current.panOriginY = zoomRef.current.y;
+    }
     if (event.touches.length === 0 && zoomRef.current.scale < 1.05) {
       updateZoom({ scale: 1, x: 0, y: 0 });
     }
