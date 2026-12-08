@@ -33,4 +33,28 @@
 - Não crie arquivos de plano ou relatório histórico no repositório. Registre
   decisões permanentes em `docs/`; use issues/tarefas para trabalho futuro.
 
+## CI mobile
+
+- Android: `.github/workflows/android.yml` roda em PR e manual (Node do
+  `.nvmrc`, JDK 21, `build:mobile`, `cap sync android`, `assembleDebug
+  testDebugUnitTest`) e publica o artifact `hypou-debug-apk` por 7 dias.
+  `google-services.json` é opcional; sem ele o APK de CI não tem push.
+  Assinatura de release usará os secrets `HYPOU_KEYSTORE_BASE64`,
+  `HYPOU_KEYSTORE_PASSWORD`, `HYPOU_KEY_ALIAS` e `HYPOU_KEY_PASSWORD`.
+- iOS: Xcode Cloud executa `ios/App/ci_scripts/ci_post_clone.sh` (Node 22 via
+  Homebrew, `npm ci`, `build:mobile`, `mobile:sync-ios`). O projeto usa SPM,
+  sem CocoaPods. Não use `npx cap sync ios`: ele regenera
+  `CapApp-SPM/Package.swift` sem o GoogleSignIn. O workflow do Xcode Cloud
+  precisa das variáveis `VITE_GOOGLE_*`.
+
+### Testes locais com pouca memória
+
+- Uma plataforma por vez. Antes de iniciar emulador ou simulador,
+  `memory_pressure -Q` deve mostrar ≥25% livre.
+- Android: somente o AVD `Hypou_QA_Lite_API_36`, com `-no-window
+  -no-boot-anim -no-audio -no-snapshot-save -gpu host`. Rode
+  `./gradlew --stop` após builds locais.
+- iOS: `xcrun simctl boot` sem abrir o Simulator.app, `xcodebuild -jobs 2` e
+  DerivedData em `/Volumes/ADATA SC735`. Ao final, `xcrun simctl shutdown all`.
+
 Leia o `AGENTS.md` do diretório que estiver alterando para regras locais.
