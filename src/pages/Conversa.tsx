@@ -2,13 +2,15 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useArchiveConversation, useDeleteMessage, useMarkConversationHypeOpened, useMessages, useSendMessage, useUploadChatMedia } from "@/hooks/useMessages";
 import { useAuth } from "@/hooks/useAuth";
 import { useState, useRef, useEffect, useCallback } from "react";
+import { clearPendingText, loadDurablePendingText, pendingTextKey, persistPendingText, readPendingText, usesDurablePendingChat, writePendingText } from "@/lib/chatPendingText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import ChatSafetyDialog from "@/components/ChatSafetyDialog";
 import TradeContextCard from "@/components/TradeContextCard";
-import type { MessageType } from "@/services/messageService";
+import { discardPendingChatAudio, getConfirmedTextRequestIds, type MessageType } from "@/services/messageService";
 import { toast } from "@/hooks/use-toast";
 import { createReport, blockUser, isConversationBlocked } from "@/services/reportService";
+import { hideBlockedListings } from "@/lib/blockedListingsCache";
 import { startCall } from "@/services/callService";
 import { cancelProposal, confirmTrade, getMatch } from "@/services/matchService";
 import { describeCallError, getCallRuntimeDiagnostics, preflightCallMedia } from "@/lib/callDiagnostics";
@@ -28,6 +30,7 @@ import { ChatHeader } from "./Conversa/ChatHeader";
 import { MessageList } from "./Conversa/MessageList";
 import { MessageInput } from "./Conversa/MessageInput";
 import { ReportDialogs } from "./Conversa/ReportDialogs";
+import { useMatchRating } from "@/hooks/useRatings";
 import RatingDialog from "@/components/RatingDialog";
 
 // Fetch conversation details including match status
@@ -80,6 +83,7 @@ const useConversationDetails = (conversationId: string | null) => {
     retry: false,
     networkMode: "always",
     staleTime: 30_000,
+    refetchInterval: (query) => query.state.data?.match_status === "accepted" ? 20_000 : false,
   });
 };
 
@@ -97,7 +101,7 @@ const isLikelyPlayableAudio = async (blob: Blob, type: string) => {
   return true;
 };
 
-const Conversa = () => {
+const ConversationScreen = () => {
   const { conversationId } = useParams<{ conversationId: string }>();
   const {
     data: messages = [],
@@ -105,9 +109,12 @@ const Conversa = () => {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
+    isRefetchError: messagesRefreshFailed,
     isError: messagesError,
     refetch: refetchMessages,
   } = useMessages(conversationId || null);
+  const [olderMessagesFailed, setOlderMessagesFailed] = useState(false);
   const { data: details, isLoading: detailsLoading, isError: detailsError, refetch: refetchDetails } = useConversationDetails(conversationId || null);
   const { mutateAsync: send, isPending: sending } = useSendMessage(conversationId || null);
   const { mutateAsync: uploadMedia } = useUploadChatMedia(conversationId || null);
@@ -128,10 +135,23 @@ const Conversa = () => {
 
   const conversationBlocked = blockQuery.data !== false || blockQuery.isError;
 
-  const [text, setText] = useState("");
+  const draftKey = user && conversationId ? pendingTextKey(user.id, conversationId) : "";
+  const [restoredAttempt] = useState(() => draftKey ? readPendingText(draftKey) : undefined);
+  const restoredRequestIds = restoredAttempt?.attempts?.map(({ requestId }) => requestId) ?? [];
+  const { data: confirmedRestoredIds } = useQuery({
+    queryKey: ["confirmed-chat-text", conversationId, user?.id, restoredRequestIds],
+    queryFn: () => getConfirmedTextRequestIds(conversationId!, user!.id, restoredRequestIds),
+    enabled: !!conversationId && !!user && restoredRequestIds.length > 0,
+    staleTime: 0,
+  });
+  const [text, setText] = useState(restoredAttempt?.draft ?? "");
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [pendingAudio, setPendingAudio] = useState<{ file: File; requestId: string } | null>(null);
+  const [discardingAudio, setDiscardingAudio] = useState(false);
   const sendInFlightRef = useRef(false);
+  const pendingTextRef = useRef(restoredAttempt?.attempts ?? []);
+  const failedTextToast = useRef<{ requestId: string; dismiss: () => void }>();
   const [isRecording, setIsRecording] = useState(false);
   const [isRecordingLocked, setIsRecordingLocked] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -141,7 +161,7 @@ const Conversa = () => {
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => () => {
+  const discardRecording = useCallback(() => {
     recordingSessionRef.current += 1;
     cancelRecordingRef.current = true;
     recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -149,7 +169,9 @@ const Conversa = () => {
     const recorder = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
     if (recorder && recorder.state !== "inactive") recorder.stop();
-  }, [conversationId]);
+  }, []);
+
+  useEffect(() => discardRecording, [conversationId, discardRecording]);
 
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState("");
@@ -159,7 +181,11 @@ const Conversa = () => {
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [callingKind, setCallingKind] = useState<"video" | "audio" | null>(null);
-  const [rateOpen, setRateOpen] = useState(false);
+  const [ratingMatchId, setRatingMatchId] = useState<string | null>(null);
+  const completedMatchId = details?.match_status === "completed" ? details.match_id : undefined;
+  const { data: existingRating } = useMatchRating(completedMatchId, user?.id);
+  const canRate = !!completedMatchId && existingRating === null;
+  const [confirmedMatchId, setConfirmedMatchId] = useState<string | null>(null);
   const [confirmTradeOpen, setConfirmTradeOpen] = useState(false);
   const [confirmingTrade, setConfirmingTrade] = useState(false);
   const [cancelTradeOpen, setCancelTradeOpen] = useState(false);
@@ -170,23 +196,37 @@ const Conversa = () => {
     markHypeOpened(conversationId);
   }, [conversationId, details?.match_status, markHypeOpened, user]);
 
+  useEffect(() => {
+    if (details?.match_status !== "completed" || confirmedMatchId !== details.match_id) return;
+    setConfirmedMatchId(null);
+    toast({ title: "Negociação concluída! ✅", description: "Os dois confirmaram. Avalie sua experiência!" });
+    setRatingMatchId(details.match_id);
+  }, [confirmedMatchId, details?.match_id, details?.match_status]);
+
   const handleConfirmTrade = useCallback(async () => {
     if (!user || !details?.match_id) return;
     setConfirmingTrade(true);
     try {
       await confirmTrade(details.match_id, user.id);
-      await queryClient.invalidateQueries({ queryKey: ["conversation-detail", conversationId] });
-      await queryClient.invalidateQueries({ queryKey: ["matches", user.id] });
-      const bothDone = details.other_confirmed;
-      toast({
-        title: bothDone ? "Negociação concluída! ✅" : "Conclusão confirmada! ✅",
-        description: bothDone
-          ? "Os dois confirmaram. Avalie sua experiência!"
-          : "Aguardando o outro lado confirmar para concluir.",
-      });
       setConfirmTradeOpen(false);
-      if (bothDone) setRateOpen(true);
+      const key = ["conversation-detail", conversationId, user.id];
+      const current = queryClient.getQueryData<typeof details>(key) ?? details;
+      if (current.match_status === "cancelled" || current.match_status === "rejected") return;
+      setConfirmedMatchId(details.match_id);
+      const bothDone = current.match_status === "completed" || current.other_confirmed;
+      if (current.match_status === "accepted") {
+        queryClient.setQueryData(key, {
+          ...current,
+          my_confirmed: true,
+          match_status: bothDone ? "completed" : "accepted",
+        });
+      }
+      void queryClient.invalidateQueries({ queryKey: ["conversation-detail", conversationId] });
+      void queryClient.invalidateQueries({ queryKey: ["matches", user.id] });
+      if (!bothDone) toast({ title: "Conclusão confirmada! ✅", description: "Sua confirmação foi registrada." });
     } catch (error: unknown) {
+      void queryClient.invalidateQueries({ queryKey: ["conversation-detail", conversationId] });
+      void queryClient.invalidateQueries({ queryKey: ["matches", user.id] });
       toast({ title: "Erro ao confirmar negociação", description: getErrorMessage(error), variant: "destructive" });
     } finally {
       setConfirmingTrade(false);
@@ -197,12 +237,18 @@ const Conversa = () => {
     if (!user || !details?.match_id) return;
     setCancellingTrade(true);
     try {
-      await cancelProposal(details.match_id);
-      await queryClient.invalidateQueries({ queryKey: ["conversation-detail", conversationId] });
-      await queryClient.invalidateQueries({ queryKey: ["matches", user.id] });
-      toast({ title: "Negociação cancelada", description: "Nenhuma entrega foi confirmada." });
+      await cancelProposal(details.match_id, user.id);
+      queryClient.setQueryData(["conversation-detail", conversationId, user.id], {
+        ...details,
+        match_status: "cancelled",
+      });
+      void queryClient.invalidateQueries({ queryKey: ["conversation-detail", conversationId] });
+      void queryClient.invalidateQueries({ queryKey: ["matches", user.id] });
+      toast({ title: "Negociação cancelada", description: "A conversa continua no histórico." });
       setCancelTradeOpen(false);
     } catch (error: unknown) {
+      void queryClient.invalidateQueries({ queryKey: ["conversation-detail", conversationId] });
+      void queryClient.invalidateQueries({ queryKey: ["matches", user.id] });
       toast({ title: "Erro ao desistir da negociação", description: getErrorMessage(error), variant: "destructive" });
     } finally {
       setCancellingTrade(false);
@@ -271,58 +317,144 @@ const Conversa = () => {
     }
   }, [conversationId, callingKind, navigate, chatTermsAccepted]);
 
-  const latestMessageId = messages[messages.length - 1]?.id;
-
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [latestMessageId]);
-
   const handleLoadOlderMessages = useCallback(async () => {
     const container = scrollRef.current;
-    const previousHeight = container?.scrollHeight || 0;
-    await fetchNextPage();
+    const anchor = container?.querySelector("[data-chat-message]");
+    const anchorOffset = container && anchor
+      ? anchor.getBoundingClientRect().top + container.scrollTop
+      : null;
+    const result = await fetchNextPage();
+    setOlderMessagesFailed(result.isFetchNextPageError);
+    if (result.isError || !container || !anchor || anchorOffset === null) return;
     requestAnimationFrame(() => {
-      if (container) container.scrollTop += container.scrollHeight - previousHeight;
+      if (scrollRef.current !== container || !container.contains(anchor)) return;
+      container.scrollTop += anchor.getBoundingClientRect().top + container.scrollTop - anchorOffset;
     });
   }, [fetchNextPage]);
+
+  useEffect(() => {
+    if (!draftKey || sending) return;
+    const pending = pendingTextRef.current;
+    const failure = failedTextToast.current;
+    if (!pending.length && !failure) return;
+
+    const acknowledged = (requestId: string) => confirmedRestoredIds?.includes(requestId) || messages.some((message) =>
+      message.request_id === requestId && message.message_type === "text"
+      && message.sender_id === user?.id && message.conversation_id === conversationId,
+    );
+    const confirmed = pending.filter((attempt) => acknowledged(attempt.requestId));
+    if (confirmed.length) {
+      const ids = new Set(confirmed.map((attempt) => attempt.requestId));
+      pendingTextRef.current = pending.filter((attempt) => !ids.has(attempt.requestId));
+      for (const attempt of confirmed) clearPendingText(draftKey, attempt.requestId);
+      setText((current) => confirmed.some((attempt) => current.trim() === attempt.draft) ? "" : current);
+    }
+    if (failure && acknowledged(failure.requestId)) {
+      failure.dismiss();
+      failedTextToast.current = undefined;
+    }
+  }, [confirmedRestoredIds, conversationId, draftKey, messages, sending, user?.id]);
 
   const handleSend = async () => {
     const draft = text;
     const trimmed = draft.trim();
-    if (!trimmed || sendInFlightRef.current) return;
+    if (!trimmed || !draftKey || sendInFlightRef.current) return;
+    const previous = pendingTextRef.current.find((attempt) => attempt.draft === trimmed);
+    const attempt = previous ?? { draft: trimmed, requestId: crypto.randomUUID() };
+    if (!previous) pendingTextRef.current = [...pendingTextRef.current, attempt];
+    const pending = { draft: trimmed, attempts: pendingTextRef.current };
+    writePendingText(draftKey, pending);
     sendInFlightRef.current = true;
     setShowAttachMenu(false);
     try {
-      await send({ content: trimmed });
-      setText((current) => current === draft ? "" : current);
+      if (usesDurablePendingChat()) await persistPendingText(draftKey, pending);
+      await send({ content: trimmed, requestId: attempt.requestId });
+      if (failedTextToast.current?.requestId === attempt.requestId) {
+        failedTextToast.current.dismiss();
+        failedTextToast.current = undefined;
+      }
+      clearPendingText(draftKey, attempt.requestId);
+      pendingTextRef.current = pendingTextRef.current.filter((entry) => entry.requestId !== attempt.requestId);
+      setText((current) => current.trim() === attempt.draft ? "" : current);
     } catch {
-      toast({ title: "Não foi possível enviar a mensagem", description: "Seu texto foi mantido. Tente novamente.", variant: "destructive" });
+      const notification = toast({ title: "Não foi possível enviar a mensagem", description: "Seu texto foi mantido. Tente novamente.", variant: "destructive" });
+      if (notification?.dismiss) failedTextToast.current = { requestId: attempt.requestId, dismiss: notification.dismiss };
     } finally {
       sendInFlightRef.current = false;
     }
   };
 
-  const handleFileSelect = useCallback(async (file: File, type: MessageType) => {
+  const handleDraftChange = (value: string) => {
+    if (draftKey) {
+      const attempts = pendingTextRef.current;
+      const pending = { draft: value, attempts };
+      writePendingText(draftKey, pending);
+      if (attempts.some((attempt) => attempt.draft === text.trim() || attempt.draft === value.trim())) {
+        void persistPendingText(draftKey, pending).catch(() => {});
+      }
+    }
+    setText(value);
+  };
+
+  useEffect(() => {
+    if (pendingAudio && messages.some(message =>
+      message.sender_id === user?.id && message.request_id === pendingAudio.requestId
+    )) {
+      setPendingAudio(null);
+    }
+  }, [messages, pendingAudio, user?.id]);
+
+  const handleFileSelect = useCallback(async (file: File, type: MessageType, retryId?: string) => {
+    const requestId = type === "audio" ? retryId ?? crypto.randomUUID() : undefined;
+    if (requestId) setPendingAudio({ file, requestId });
     if (sendInFlightRef.current) return;
     sendInFlightRef.current = true;
     setShowAttachMenu(false);
     setUploading(true);
     try {
-      const mediaUrl = await uploadMedia({ file, type });
+      const mediaUrl = await uploadMedia({ file, type, ...(requestId ? { requestId } : {}) });
       const label = type === "image" ? "📷 Imagem" : type === "video" ? "🎬 Vídeo" : "🎤 Áudio";
-      await send({ content: label, messageType: type, mediaUrl });
-    } catch {
-      toast({ title: "Erro", description: "Falha ao enviar mídia.", variant: "destructive" });
+      await send({ content: label, messageType: type, mediaUrl, ...(requestId ? { requestId } : {}) });
+      if (requestId) setPendingAudio(current => current?.requestId === requestId ? null : current);
+    } catch (error) {
+      toast({
+        title: requestId ? "Não foi possível enviar o áudio" : "Erro",
+        description: requestId ? "A gravação foi mantida neste chat." : getErrorMessage(error, "Falha ao enviar mídia."),
+        variant: "destructive",
+      });
     } finally {
       sendInFlightRef.current = false;
       setUploading(false);
     }
   }, [uploadMedia, send]);
 
+  const handleDiscardAudio = async () => {
+    if (!conversationId || !pendingAudio || sendInFlightRef.current) return;
+    const { file, requestId } = pendingAudio;
+    sendInFlightRef.current = true;
+    setDiscardingAudio(true);
+    try {
+      const result = await discardPendingChatAudio(conversationId, requestId, file);
+      setPendingAudio(current => current?.requestId === requestId ? null : current);
+      if (result === "sent") {
+        void refetchMessages();
+        toast({ title: "O áudio já foi enviado", description: "Ele está no histórico da conversa." });
+      }
+    } catch {
+      toast({ title: "Não foi possível descartar o áudio", description: "Tente novamente quando a conexão voltar.", variant: "destructive" });
+    } finally {
+      sendInFlightRef.current = false;
+      setDiscardingAudio(false);
+    }
+  };
+
   const startRecording = useCallback(async () => {
     const sessionId = ++recordingSessionRef.current;
+    const resetFailedRecording = () => {
+      discardRecording();
+      setIsRecording(false);
+      setIsRecordingLocked(false);
+    };
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (sessionId !== recordingSessionRef.current) {
@@ -354,12 +486,17 @@ const Conversa = () => {
       };
 
       recorder.onerror = (event: Event & { error?: unknown }) => {
+        if (sessionId !== recordingSessionRef.current) return;
+        resetFailedRecording();
         console.error("[audio] recorder error", event.error || event);
+        toast({ title: "Erro", description: "Falha durante a gravação. Grave novamente.", variant: "destructive" });
       };
 
       recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        if (recordingStreamRef.current === stream) recordingStreamRef.current = null;
+        if (recordingStreamRef.current === stream) {
+          stream.getTracks().forEach((track) => track.stop());
+          recordingStreamRef.current = null;
+        }
         if (mediaRecorderRef.current === recorder) mediaRecorderRef.current = null;
 
         // ignora se for de uma sessão antiga
@@ -381,6 +518,7 @@ const Conversa = () => {
         const blob = new Blob(chunks, { type: actualType });
         const durationMs = Date.now() - recordingStartedAtRef.current;
         const firstBytes = Array.from(new Uint8Array(await blob.slice(0, 4).arrayBuffer())).map((b) => b.toString(16).padStart(2, "0")).join(" ");
+        if (sessionId !== recordingSessionRef.current) return;
         console.log("[audio] onstop", { size: blob.size, chunks: chunks.length, durationMs, actualType, ext, firstBytes });
 
         if (durationMs < 400) {
@@ -391,7 +529,9 @@ const Conversa = () => {
           toast({ title: "Erro", description: "Áudio vazio. Tente novamente.", variant: "destructive" });
           return;
         }
-        if (!(await isLikelyPlayableAudio(blob, actualType))) {
+        const playable = await isLikelyPlayableAudio(blob, actualType);
+        if (sessionId !== recordingSessionRef.current) return;
+        if (!playable) {
           console.error("[audio] invalid audio container", { actualType, firstBytes, size: blob.size });
           toast({ title: "Erro", description: "Falha ao finalizar o áudio. Grave novamente.", variant: "destructive" });
           return;
@@ -402,21 +542,23 @@ const Conversa = () => {
 
       // H12: usar start() sem timeslice — o último chunk é entregue automaticamente no onstop,
       // evitando chunks tardios em alguns Android/iOS.
-      recorder.start();
       mediaRecorderRef.current = recorder;
+      recorder.start();
       setIsRecording(true);
       setShowAttachMenu(false);
     } catch (error: unknown) {
       if (sessionId !== recordingSessionRef.current) return;
+      const microphoneOpened = !!recordingStreamRef.current;
+      resetFailedRecording();
       console.error("[audio] startRecording error", error);
-      let description = "Não foi possível acessar o microfone.";
+      let description = microphoneOpened ? "Não foi possível iniciar a gravação. Tente novamente." : "Não foi possível acessar o microfone.";
       const errorName = error instanceof DOMException ? error.name : "";
       if (errorName === "NotAllowedError") description = "Permissão negada. Libere o microfone nas configurações.";
       else if (errorName === "NotFoundError") description = "Nenhum microfone encontrado.";
       else if (errorName === "NotReadableError") description = "Microfone em uso por outro app.";
       toast({ title: "Erro", description, variant: "destructive" });
     }
-  }, [handleFileSelect]);
+  }, [discardRecording, handleFileSelect]);
 
   const stopRecording = useCallback((cancel = false) => {
     setIsRecordingLocked(false);
@@ -455,9 +597,9 @@ const Conversa = () => {
     setBlocking(true);
     try {
       await blockUser(user.id, details.other_user_id);
+      await hideBlockedListings(queryClient, user.id, details.other_user_id);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["blocked-users", user.id] }),
-        queryClient.invalidateQueries({ queryKey: ["explore-items"] }),
         queryClient.invalidateQueries({ queryKey: ["recommended-items"] }),
       ]);
       toast({ title: "Usuário bloqueado 🚫", description: "Você não verá mais itens deste usuário." });
@@ -503,8 +645,15 @@ const Conversa = () => {
   const chatUnavailable =
     details?.match_status === "cancelled" ||
     details?.match_status === "rejected";
-  const loadingError = blockQuery.isError || detailsError || messagesError;
+  const loadingError = blockQuery.isError || (detailsError && !details) || (messagesError && !isFetchNextPageError && !messagesRefreshFailed);
   const chatLocked = !details || chatUnavailable || conversationBlocked || loadingError;
+
+  useEffect(() => {
+    if (!chatLocked && chatTermsAccepted === true) return;
+    discardRecording();
+    setIsRecording(false);
+    setIsRecordingLocked(false);
+  }, [chatLocked, chatTermsAccepted, discardRecording]);
 
   return (
     <div className="hypou-screen flex flex-col h-[100dvh] bg-background text-foreground font-display overflow-hidden">
@@ -523,7 +672,7 @@ const Conversa = () => {
         onStartCall={handleStartCall}
         onOpenReport={() => setReportOpen(true)}
         onOpenBlock={() => setBlockConfirmOpen(true)}
-        onOpenRate={details?.match_status === "completed" ? () => setRateOpen(true) : undefined}
+        onOpenRate={canRate ? () => setRatingMatchId(completedMatchId) : undefined}
         onArchiveConversation={handleArchiveConversation}
         archiving={archiveMutation.isPending}
         locked={chatLocked || chatTermsAccepted !== true}
@@ -531,8 +680,8 @@ const Conversa = () => {
 
       {details && user && (
         <RatingDialog
-          open={rateOpen}
-          onClose={() => setRateOpen(false)}
+          open={canRate && ratingMatchId === completedMatchId}
+          onClose={() => setRatingMatchId(null)}
           matchId={details.match_id}
           raterId={user.id}
           ratedId={details.other_user_id}
@@ -558,7 +707,7 @@ const Conversa = () => {
           {details.my_confirmed ? (
             <div className="flex items-center justify-center gap-2 text-xs font-semibold text-success py-1.5">
               <CheckCircle2 className="h-4 w-4" />
-              <span>Você confirmou — aguardando o outro lado</span>
+              <span>Sua confirmação foi registrada</span>
             </div>
           ) : (
             <button
@@ -616,17 +765,30 @@ const Conversa = () => {
       </AlertDialog>
 
       <MessageList
+        key={conversationId}
         ref={scrollRef}
         messages={messages}
         isLoading={isLoading}
+        hideEmptyState={loadingError}
         currentUserId={user?.id}
         onDeleteMessage={handleDeleteMessage}
         hasOlderMessages={!!hasNextPage}
         isLoadingOlder={isFetchingNextPage}
+        olderMessagesFailed={olderMessagesFailed || isFetchNextPageError}
         onLoadOlder={handleLoadOlderMessages}
+        onRetryMedia={refetchMessages}
       />
 
       {loadingError && <div role="alert" className="px-4 py-3 text-center text-sm text-destructive">Não foi possível carregar a conversa. Confira sua conexão e tente novamente.<button type="button" onClick={() => { void blockQuery.refetch(); void refetchDetails(); void refetchMessages(); }} className="block mx-auto min-h-11 px-4 font-semibold">Tentar novamente</button></div>}
+
+      {messagesRefreshFailed && !loadingError && (
+        <div role="alert" className="px-4 py-3 text-center text-sm text-destructive">
+          Não foi possível atualizar o histórico de mensagens.
+          <button type="button" onClick={() => void refetchMessages()} className="block mx-auto min-h-11 px-4 font-semibold">
+            Tentar novamente
+          </button>
+        </div>
+      )}
 
       {chatLocked && !loadingError && !detailsLoading && !blockQuery.isPending && (
         <div className="shrink-0 px-4 py-5 border-t border-foreground/5 bg-card/50 backdrop-blur-xl text-center">
@@ -657,7 +819,7 @@ const Conversa = () => {
       {!chatLocked && chatTermsAccepted === true && (
         <MessageInput
           text={text}
-          setText={setText}
+          setText={handleDraftChange}
           onSend={handleSend}
           sending={sending}
           uploading={uploading}
@@ -669,6 +831,11 @@ const Conversa = () => {
           onStopRecording={stopRecording}
           onLockRecording={() => setIsRecordingLocked(true)}
           onFileSelect={handleFileSelect}
+          audioRetry={pendingAudio ? {
+            discarding: discardingAudio,
+            onRetry: () => void handleFileSelect(pendingAudio.file, "audio", pendingAudio.requestId),
+            onDiscard: () => void handleDiscardAudio(),
+          } : undefined}
         />
       )}
 
@@ -690,4 +857,31 @@ const Conversa = () => {
   );
 };
 
-export default Conversa;
+function AndroidConversationEntry({ draftKey }: { draftKey: string }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void loadDurablePendingText(draftKey).then((pending) => {
+      if (active && pending) writePendingText(draftKey, pending);
+    }).catch(() => {}).finally(() => {
+      if (active) setReady(true);
+    });
+    return () => { active = false; };
+  }, [draftKey]);
+
+  return ready ? <ConversationScreen /> : (
+    <div role="status" className="flex min-h-dvh items-center justify-center text-sm text-muted-foreground">
+      Carregando conversa…
+    </div>
+  );
+}
+
+export default function Conversa() {
+  const { user } = useAuth();
+  const { conversationId } = useParams<{ conversationId: string }>();
+  if (user && conversationId && usesDurablePendingChat()) {
+    const draftKey = pendingTextKey(user.id, conversationId);
+    return <AndroidConversationEntry key={draftKey} draftKey={draftKey} />;
+  }
+  return <ConversationScreen key={`${user?.id ?? ""}:${conversationId ?? ""}`} />;
+}

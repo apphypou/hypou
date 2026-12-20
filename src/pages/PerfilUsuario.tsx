@@ -3,7 +3,7 @@ import { firstGrapheme } from "@/lib/profileText";
 import ProfileShareButton from "@/components/ProfileShareButton";
 import { ArrowLeft, MapPin, Star, Prohibit as Ban, DotsThreeVertical as MoreVertical, Flag, CircleNotch as Loader2, ArrowsClockwise as Repeat, ArrowsLeftRight as ArrowLeftRight } from "@phosphor-icons/react";
 import { useParams, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { formatValue, getErrorMessage } from "@/lib/utils";
 import ScreenLayout from "@/components/ScreenLayout";
@@ -15,6 +15,7 @@ import { blockUser } from "@/services/reportService";
 import { createReport } from "@/services/reportService";
 import { toast } from "@/hooks/use-toast";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,12 +40,19 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { getProfileWishlist } from "@/services/wishlistService";
+import { hideBlockedListings } from "@/lib/blockedListingsCache";
 const PerfilUsuario = () => {
   const { userId } = useParams<{ userId: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
-  const { data: rating } = useUserRating(userId);
-  const { data: ratingsList = [] } = useUserRatingsList(userId);
+  const { data: rating, isError: ratingSummaryError, refetch: retryRatingSummary } = useUserRating(userId);
+  const {
+    data: ratingsList = [], isLoading: loadingRatings, isError: ratingsError,
+    isFetchNextPageError: ratingsPageError, hasNextPage: hasMoreRatings,
+    isFetching: fetchingRatings, fetchNextPage: loadRatingsPage, refetch: retryRatings,
+  } = useUserRatingsList(userId);
+  const ratingCount = rating === null ? 0 : rating?.count;
   const { data: completedTrades } = useQuery({
     queryKey: ["user-completed-trades", userId, user?.id],
     queryFn: () => getProfileCompletedTrades(userId!),
@@ -52,6 +60,7 @@ const PerfilUsuario = () => {
   });
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
   const [blocking, setBlocking] = useState(false);
+  const [blockConfirmed, setBlockConfirmed] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState("");
   const [reportDesc, setReportDesc] = useState("");
@@ -64,8 +73,13 @@ const PerfilUsuario = () => {
     setBlocking(true);
     try {
       await blockUser(user.id, userId);
+      await hideBlockedListings(queryClient, user.id, userId);
       toast({ title: "Usuário bloqueado 🚫", description: "Você não verá mais itens deste usuário." });
-      setBlockConfirmOpen(false);
+      // The exit animation retains this screen after back navigation starts.
+      flushSync(() => {
+        setBlockConfirmed(true);
+        setBlockConfirmOpen(false);
+      });
       navigate(-1);
     } catch {
       toast({ title: "Erro ao bloquear", variant: "destructive" });
@@ -90,18 +104,24 @@ const PerfilUsuario = () => {
     }
   };
 
-  const { data: profile, isLoading: loadingProfile } = useQuery({
-    queryKey: ["user-profile", userId],
+  const {
+    data: profile, isFetching: fetchingProfile, isFetchedAfterMount,
+    isError: profileFailed, refetch: retryProfile,
+  } = useQuery({
+    queryKey: ["user-profile", userId, user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("public_profiles" as any)
         .select("user_id, display_name, avatar_url, bio, location")
         .eq("user_id", userId!)
         .single();
+      if (error?.code === "PGRST116") return null;
       if (error) throw error;
       return data as any;
     },
-    enabled: !!userId,
+    enabled: !!userId && !!user,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const { data: items = [], isLoading: loadingItems } = useQuery({
@@ -119,7 +139,9 @@ const PerfilUsuario = () => {
     enabled: !!userId,
   });
 
-  const isLoading = loadingProfile || loadingItems;
+  // Profile visibility can change through blocking while the cached listings remain fresh.
+  const canShowProfile = !blockConfirmed && !!profile && isFetchedAfterMount && !fetchingProfile && !profileFailed;
+  const isLoading = !profileFailed && (fetchingProfile || !isFetchedAfterMount || (canShowProfile && loadingItems));
   const { data: wishes = [], isLoading: loadingWishes, isError: wishesFailed, refetch: refetchWishes } = useQuery({
     queryKey: ["profile-wishlist", userId, user?.id],
     queryFn: () => getProfileWishlist(userId!),
@@ -138,8 +160,8 @@ const PerfilUsuario = () => {
           <ArrowLeft className="h-5 w-5" />
         </button>
         <h1 className="text-foreground text-lg font-bold tracking-tight flex-1">Perfil</h1>
-        {userId && profile && <ProfileShareButton userId={userId} name={profile.display_name} own={isOwnProfile} />}
-        {!isOwnProfile && user && (
+        {userId && canShowProfile && <ProfileShareButton userId={userId} name={profile.display_name} own={isOwnProfile} />}
+        {canShowProfile && !isOwnProfile && user && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button aria-label="Opções do perfil" className="h-11 w-11 flex items-center justify-center rounded-full text-foreground/65 hover:text-foreground hover:bg-foreground/10 transition-all">
@@ -169,7 +191,14 @@ const PerfilUsuario = () => {
               <SkeletonItemCard />
             </div>
           </div>
-        ) : !profile ? (
+        ) : profileFailed ? (
+          <div className="flex flex-col items-center justify-center gap-4 py-20 text-center">
+            <h2 className="text-xl font-bold text-foreground">Não foi possível carregar o perfil</h2>
+            <button type="button" onClick={() => void retryProfile()} className="app-button-secondary">
+              Tentar novamente
+            </button>
+          </div>
+        ) : !canShowProfile ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <span className="text-6xl mb-4">🤷</span>
             <h2 className="text-xl font-bold text-foreground mb-2">Usuário não encontrado</h2>
@@ -211,8 +240,14 @@ const PerfilUsuario = () => {
                       <span className="text-sm font-bold text-primary">{rating.average}</span>
                       <span className="text-xs text-muted-foreground">({rating.count})</span>
                     </>
-                  ) : (
+                  ) : rating === null ? (
                     <span className="text-xs text-muted-foreground">Sem avaliações</span>
+                  ) : ratingSummaryError ? (
+                    <button type="button" onClick={() => void retryRatingSummary()} className="min-h-11 text-xs text-primary underline">
+                      Tentar carregar resumo das avaliações
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">Carregando resumo…</span>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5 px-3 py-1.5 bg-foreground/5 border border-foreground/10 rounded-full">
@@ -310,12 +345,20 @@ const PerfilUsuario = () => {
                 <h3 className="app-section-title">
                   Comentários
                 </h3>
-                <span className="text-primary text-xs font-semibold">
-                  {ratingsList.length} avaliaç{ratingsList.length === 1 ? "ão" : "ões"}
-                </span>
+                {ratingCount !== undefined && (
+                  <span className="text-primary text-xs font-semibold">
+                    {ratingCount} avaliaç{ratingCount === 1 ? "ão" : "ões"}
+                  </span>
+                )}
               </div>
 
-              {ratingsList.length === 0 ? (
+              {loadingRatings ? (
+                <p className="text-muted-foreground text-sm">Carregando avaliações…</p>
+              ) : ratingsError && ratingsList.length === 0 ? (
+                <button type="button" onClick={() => void retryRatings()} className="app-button-secondary">
+                  Tentar carregar avaliações novamente
+                </button>
+              ) : ratingsList.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-10 text-center">
                   <Star className="h-8 w-8 text-foreground/20 mb-2" />
                   <p className="text-muted-foreground text-sm">Ainda sem comentários</p>
@@ -394,6 +437,11 @@ const PerfilUsuario = () => {
                   ))}
                 </div>
               )}
+              {hasMoreRatings && (
+                <button type="button" disabled={fetchingRatings} onClick={() => void loadRatingsPage({ cancelRefetch: false })} className="app-button-secondary mt-3 w-full">
+                  {fetchingRatings ? "Carregando…" : ratingsPageError ? "Tentar carregar mais avaliações novamente" : "Carregar mais avaliações"}
+                </button>
+              )}
             </div>
           </>
         )}
@@ -441,7 +489,8 @@ const PerfilUsuario = () => {
                   <button
                     key={reason}
                     onClick={() => setReportReason(reason)}
-                    className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-all ${
+                      disabled={reporting}
+                      className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-all disabled:opacity-60 ${
                       reportReason === reason
                         ? "bg-primary text-primary-foreground shadow-[0_0_12px_hsl(var(--primary)/0.4)]"
                         : "bg-foreground/5 border border-foreground/10 text-foreground/70 hover:border-foreground/20 hover:text-foreground"
@@ -457,6 +506,7 @@ const PerfilUsuario = () => {
               <Textarea
                 value={reportDesc}
                 onChange={(e) => setReportDesc(e.target.value)}
+                disabled={reporting}
                 placeholder="Descreva o que aconteceu..."
                 rows={3}
                 className="bg-foreground/5 border-foreground/10 resize-none focus:border-primary/50"
@@ -465,6 +515,7 @@ const PerfilUsuario = () => {
             <button
               onClick={handleReport}
               disabled={!reportReason || reporting}
+              aria-busy={reporting}
               className="w-full py-3 rounded-full bg-destructive text-on-media font-bold text-sm uppercase tracking-wider disabled:opacity-30 flex items-center justify-center gap-2 hover:bg-destructive/90 transition-all"
             >
               {reporting && <Loader2 className="h-4 w-4 animate-spin" />}

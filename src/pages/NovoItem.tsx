@@ -1,7 +1,8 @@
+import { clearDurableWriteAttempt, getDurableWriteAttempt, moveDurableWriteAttempt, readDurableWriteCheckpoint, writeDurableWriteCheckpoint } from "@/lib/writeAttempt";
 import QuantityField from "@/components/QuantityField";
 import { validQuantity } from "@/lib/inventory";
-import { ArrowLeft, Camera, Plus, CircleNotch as Loader2, Check, Warning as AlertTriangle, X, ChartLineUp, VideoCamera as Video } from "@phosphor-icons/react";
-import { useState, useRef } from "react";
+import { Camera, Plus, CircleNotch as Loader2, Check, Warning as AlertTriangle, X, ChartLineUp, VideoCamera as Video } from "@phosphor-icons/react";
+import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { createItem, deleteItemImagesFromPosition, ItemModerationRejectedError, moderateItem, updateItem, uploadItemImage, validateItemPrice } from "@/services/itemService";
@@ -12,9 +13,10 @@ import {
   isNativePlatform,
   recordVideo,
   takePhoto,
+  usesCameraGallery,
   type NativeMediaResult,
 } from "@/lib/nativeCamera";
-import { ensureWebCompatibleImage, isHeicFile, validateImageFile, validateVideoFile } from "@/lib/fileValidation";
+import { ensureWebCompatibleImage, hasVideoFrame, isHeicFile, UNREADABLE_VIDEO_MESSAGE, validateImageFile, validateVideoFile } from "@/lib/fileValidation";
 import {
   createMediaTraceId,
   describeMediaFile,
@@ -25,7 +27,7 @@ import { getErrorMessage } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import ScreenLayout from "@/components/ScreenLayout";
-import IconButton from "@/components/IconButton";
+import ItemFormBack from "@/components/ItemFormBack";
 import TradeRangeCard from "@/components/TradeRangeCard";
 import LocationSearch from "@/components/LocationSearch";
 import PhotoSuccessHint from "@/components/PhotoSuccessHint";
@@ -60,6 +62,21 @@ const formatCentsDisplay = (cents: number): string => {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 };
 
+const fingerprint = async (data: Uint8Array<ArrayBuffer> | ArrayBuffer) => {
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+};
+
+const fileFingerprint = async (file: File) => {
+  const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(file);
+  });
+  return fingerprint(bytes);
+};
+
 const NovoItem = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -89,14 +106,77 @@ const NovoItem = () => {
   const [mediaViewer, setMediaViewer] = useState<MediaViewerItem | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoPreview, setVideoPreview] = useState<string | null>(null);
+  const [readyVideoPreview, setReadyVideoPreview] = useState<string | null>(null);
   const [videoThumb, setVideoThumb] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadStatus, setUploadStatus] = useState("");
   const [validating, setValidating] = useState(false);
   const [suggestingPrice, setSuggestingPrice] = useState(false);
   const createdItemIdRef = useRef<string | null>(null);
+  const creationAttempt = useRef<{ id: string; key: string } | null>(null);
   const mediaTraceIdRef = useRef(createMediaTraceId());
   const mediaTraceId = mediaTraceIdRef.current;
+
+  useEffect(() => {
+    if (!videoPreview) return;
+
+    let cancelled = false;
+    let posterUrl: string | null = null;
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    v.muted = true;
+    v.playsInline = true;
+    v.onloadeddata = () => {
+      if (!hasVideoFrame(v)) return;
+      logMediaDiagnostic("item.video.thumbnail_metadata_ready", {
+        durationSeconds: Math.round((v.duration || 0) * 100) / 100,
+        width: v.videoWidth,
+        height: v.videoHeight,
+      }, mediaTraceId);
+      const seekTo = Math.min(0.1, (v.duration || 1) / 2);
+      v.currentTime = seekTo;
+    };
+    v.onseeked = () => {
+      v.onseeked = null;
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = v.videoWidth;
+        canvas.height = v.videoHeight;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          logMediaDiagnostic("item.video.thumbnail_context_unavailable", undefined, mediaTraceId);
+          return;
+        }
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => {
+          if (cancelled) return;
+          if (blob) {
+            logMediaDiagnostic("item.video.thumbnail_ready", { sizeBytes: blob.size }, mediaTraceId);
+            posterUrl = URL.createObjectURL(blob);
+            setVideoThumb(posterUrl);
+            return;
+          }
+          logMediaDiagnostic("item.video.thumbnail_empty", undefined, mediaTraceId);
+        }, "image/jpeg", 0.8);
+      } catch (error) {
+        logMediaError("item.video.thumbnail_failed", error, undefined, mediaTraceId);
+        setVideoThumb(null);
+      }
+    };
+    v.onerror = () => logMediaDiagnostic("item.video.thumbnail_video_failed", undefined, mediaTraceId);
+    v.src = videoPreview;
+
+    return () => {
+      cancelled = true;
+      v.onloadeddata = null;
+      v.onseeked = null;
+      v.onerror = null;
+      v.removeAttribute("src");
+      v.load();
+      URL.revokeObjectURL(videoPreview);
+      if (posterUrl) URL.revokeObjectURL(posterUrl);
+    };
+  }, [mediaTraceId, videoPreview]);
 
   const [priceAlert, setPriceAlert] = useState<{
     open: boolean;
@@ -200,7 +280,8 @@ const NovoItem = () => {
 
   const handleChoosePhotos = async () => {
     setPhotoMenuOpen(false);
-    if (isNativePlatform()) {
+    // Android's Photo Picker returns content URIs. Let the file input read them directly.
+    if (usesCameraGallery()) {
       try {
         logMediaDiagnostic("item.photo.gallery_requested", undefined, mediaTraceId);
         const results = await choosePhotosFromGallery({
@@ -246,53 +327,9 @@ const NovoItem = () => {
       return;
     }
     logMediaDiagnostic("item.video.validation_passed", describeMediaFile(file), mediaTraceId);
-    if (videoPreview) URL.revokeObjectURL(videoPreview);
-    if (videoThumb) URL.revokeObjectURL(videoThumb);
     setVideoFile(file);
     setVideoPreview(previewUrl);
     setVideoThumb(null);
-
-    // Generate poster thumbnail from first frame
-    const v = document.createElement("video");
-    v.preload = "metadata";
-    v.muted = true;
-    v.playsInline = true;
-    v.src = previewUrl;
-    v.onloadeddata = () => {
-      logMediaDiagnostic("item.video.thumbnail_metadata_ready", {
-        durationSeconds: Math.round((v.duration || 0) * 100) / 100,
-        width: v.videoWidth,
-        height: v.videoHeight,
-      }, mediaTraceId);
-      const seekTo = Math.min(0.1, (v.duration || 1) / 2);
-      v.currentTime = seekTo;
-    };
-    v.onseeked = () => {
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = v.videoWidth;
-        canvas.height = v.videoHeight;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          logMediaDiagnostic("item.video.thumbnail_context_unavailable", undefined, mediaTraceId);
-          return;
-        }
-        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob((blob) => {
-          if (blob) {
-            logMediaDiagnostic("item.video.thumbnail_ready", { sizeBytes: blob.size }, mediaTraceId);
-            setVideoThumb(URL.createObjectURL(blob));
-            return;
-          }
-          logMediaDiagnostic("item.video.thumbnail_empty", undefined, mediaTraceId);
-        }, "image/jpeg", 0.8);
-      } catch (error) {
-        logMediaError("item.video.thumbnail_failed", error, undefined, mediaTraceId);
-        setVideoThumb(null);
-      }
-    };
-    v.onerror = () => logMediaDiagnostic("item.video.thumbnail_video_failed", undefined, mediaTraceId);
-    toast({ title: "Vídeo adicionado!", description: "Pré-visualização gerada com sucesso." });
   };
 
   const handleVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -328,7 +365,7 @@ const NovoItem = () => {
 
   const handleChooseVideo = async () => {
     setVideoMenuOpen(false);
-    if (!isNativePlatform()) {
+    if (!usesCameraGallery()) {
       videoInputRef.current?.click();
       return;
     }
@@ -348,11 +385,14 @@ const NovoItem = () => {
 
   const removeVideo = () => {
     logMediaDiagnostic("item.video.removed", undefined, mediaTraceId);
-    if (videoPreview) URL.revokeObjectURL(videoPreview);
-    if (videoThumb) URL.revokeObjectURL(videoThumb);
     setVideoFile(null);
     setVideoPreview(null);
     setVideoThumb(null);
+  };
+
+  const rejectVideoPreview = () => {
+    removeVideo();
+    toast({ title: "Vídeo não adicionado", description: UNREADABLE_VIDEO_MESSAGE, variant: "destructive" });
   };
 
   const handleCurrencyChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -397,77 +437,103 @@ const NovoItem = () => {
       hasExistingItem: !!createdItemIdRef.current,
     }, mediaTraceId);
     try {
+      if (!validQuantity(stockQuantity)) throw new Error("Informe uma quantidade inteira entre 1 e 9999.");
+      const details = {
+        name: itemName.trim(),
+        description: itemDesc.trim().slice(0, 5000) || null,
+        category,
+        condition,
+        market_value: valueCents,
+        stock_quantity: stockQuantity,
+        margin_up: valorization,
+        margin_down: devalorization,
+        location: location.trim() || null,
+        latitude: locationCoords?.lat ?? null,
+        longitude: locationCoords?.lng ?? null,
+      };
+      const submission = JSON.stringify([user.id, details]);
+      const textFingerprint = await fingerprint(new TextEncoder().encode(submission));
+      const photoFingerprints: string[] = [];
+      for (const photo of itemPhotos) photoFingerprints.push(await fileFingerprint(photo));
+      const mediaFingerprint = JSON.stringify([textFingerprint, photoFingerprints, videoFile ? await fileFingerprint(videoFile) : null]);
+      const creationKey = `hypou:item-create:${textFingerprint}`;
+      const existingAttempt = creationAttempt.current;
+      if (existingAttempt && existingAttempt.key !== creationKey) {
+        await moveDurableWriteAttempt(existingAttempt.key, creationKey, existingAttempt.id);
+        creationAttempt.current = { key: creationKey, id: existingAttempt.id };
+      }
       let itemId = createdItemIdRef.current;
+      let createdNow = false;
+
       if (!itemId) {
         logMediaDiagnostic("item.create_started", undefined, mediaTraceId);
-        // H6: condition no payload original (sem UPDATE separado)
-        if (!validQuantity(stockQuantity)) throw new Error("Informe uma quantidade inteira entre 1 e 9999.");
+        if (!creationAttempt.current) {
+          creationAttempt.current = { key: creationKey, id: await getDurableWriteAttempt(creationKey) };
+        }
+        const attempt = creationAttempt.current;
         const item = await createItem({
+          ...details,
           user_id: user.id,
-          name: itemName.trim(),
-          description: itemDesc.trim().slice(0, 5000) || undefined,
-          category,
-          condition,
-          market_value: valueCents,
-          stock_quantity: stockQuantity,
-          margin_up: valorization,
-          margin_down: devalorization,
-          location: location.trim() || undefined,
-          latitude: locationCoords?.lat ?? null,
-          longitude: locationCoords?.lng ?? null,
-        });
+          description: details.description ?? undefined,
+          location: details.location ?? undefined,
+        }, attempt.id);
         itemId = item.id;
         createdItemIdRef.current = itemId;
+        createdNow = !item.recovered;
         logMediaDiagnostic("item.create_completed", undefined, mediaTraceId);
-      } else {
-        if (!validQuantity(stockQuantity)) throw new Error("Informe uma quantidade inteira entre 1 e 9999.");
-      await updateItem(itemId, {
-          name: itemName.trim(),
-          description: itemDesc.trim().slice(0, 5000) || null,
-          category,
-          condition,
-          market_value: valueCents,
-          stock_quantity: stockQuantity,
-          margin_up: valorization,
-          margin_down: devalorization,
-          location: location.trim() || null,
-          latitude: locationCoords?.lat ?? null,
-          longitude: locationCoords?.lng ?? null,
-        });
       }
 
-      const uploadedImageUrls: string[] = [];
-      for (let i = 0; i < itemPhotos.length; i++) {
-        setUploadStatus(`Enviando foto ${i + 1} de ${itemPhotos.length}...`);
-        logMediaDiagnostic("item.image_upload_started", {
-          position: i,
-          ...describeMediaFile(itemPhotos[i]),
-        }, mediaTraceId);
-        uploadedImageUrls.push(
-          await uploadItemImage(user.id, itemId, itemPhotos[i], i, undefined, mediaTraceId)
-        );
-        logMediaDiagnostic("item.image_upload_completed", { position: i }, mediaTraceId);
-      }
+      const checkpoint = `hypou:item-moderation:${user.id}:${itemId}`;
+      const retryingModeration = await readDurableWriteCheckpoint(checkpoint) === mediaFingerprint;
+      if (!retryingModeration) {
+        await writeDurableWriteCheckpoint(checkpoint);
+        if (!createdNow) await updateItem(itemId, details);
 
-      await deleteItemImagesFromPosition(itemId, itemPhotos.length);
+        const uploadedImageUrls: string[] = [];
+        for (let i = 0; i < itemPhotos.length; i++) {
+          setUploadStatus(`Enviando foto ${i + 1} de ${itemPhotos.length}...`);
+          logMediaDiagnostic("item.image_upload_started", {
+            position: i,
+            ...describeMediaFile(itemPhotos[i]),
+          }, mediaTraceId);
+          uploadedImageUrls.push(
+            (await uploadItemImage(user.id, itemId, itemPhotos[i], i, undefined, mediaTraceId)).imageUrl
+          );
+          logMediaDiagnostic("item.image_upload_completed", { position: i }, mediaTraceId);
+        }
 
-      if (videoFile) {
-        setUploadStatus("Enviando vídeo...");
-        logMediaDiagnostic("item.video_upload_started", describeMediaFile(videoFile), mediaTraceId);
-        await uploadVideo(user.id, itemId, videoFile, uploadedImageUrls[0] ?? null, mediaTraceId);
-        logMediaDiagnostic("item.video_upload_completed", undefined, mediaTraceId);
-      } else {
-        await deleteItemVideo(itemId, user.id);
+        await deleteItemImagesFromPosition(itemId, itemPhotos.length);
+
+        if (videoFile) {
+          setUploadStatus("Enviando vídeo...");
+          logMediaDiagnostic("item.video_upload_started", describeMediaFile(videoFile), mediaTraceId);
+          await uploadVideo(user.id, itemId, videoFile, uploadedImageUrls[0] ?? null, mediaTraceId);
+          logMediaDiagnostic("item.video_upload_completed", undefined, mediaTraceId);
+        } else {
+          await deleteItemVideo(itemId, user.id);
+        }
+        await writeDurableWriteCheckpoint(checkpoint, mediaFingerprint);
       }
 
       setUploadStatus("Analisando o anúncio...");
-      const moderation = await moderateItem(itemId, aiConsent);
+      const moderation = await moderateItem(itemId, aiConsent, { ownerId: user.id, resume: retryingModeration });
       if (!moderation.approved && !moderation.queued) throw new ItemModerationRejectedError(moderation.reason);
 
-      await queryClient.refetchQueries({ queryKey: ["my-items", user.id], exact: true });
+      const attempt = creationAttempt.current;
+      if (attempt) {
+        await clearDurableWriteAttempt(attempt.key, attempt.id).catch(error => {
+          logMediaError("item.creation_attempt_cleanup_failed", error, undefined, mediaTraceId);
+        });
+      }
+      creationAttempt.current = null;
+      await writeDurableWriteCheckpoint(checkpoint).catch(error => {
+        logMediaError("item.moderation_checkpoint_cleanup_failed", error, undefined, mediaTraceId);
+      });
+
+      void queryClient.invalidateQueries({ queryKey: ["my-items", user.id], exact: true });
       queryClient.invalidateQueries({ queryKey: ["profile-stats", user.id] });
       logMediaDiagnostic("item.save_completed", undefined, mediaTraceId);
-      toast({ title: "Item enviado para análise!" });
+      toast({ title: moderation.approved ? "Anúncio publicado!" : "Item enviado para análise!" });
       navigate("/meu-perfil");
     } catch (err: any) {
       logMediaError("item.save_failed", err, { uploadStatus: uploadStatus || "not_started" }, mediaTraceId);
@@ -487,6 +553,10 @@ const NovoItem = () => {
   const handleSubmit = async () => {
     if (!validQuantity(stockQuantity)) { toast({ title: "Informe uma quantidade inteira entre 1 e 9999.", variant: "destructive" }); return; }
     if (!user) return;
+    if (videoPreview && readyVideoPreview !== videoPreview) {
+      toast({ title: "Aguarde a prévia do vídeo ou remova o arquivo." });
+      return;
+    }
     if (itemPhotos.length === 0) {
       toast({ title: "Adicione pelo menos uma foto", variant: "destructive" });
       return;
@@ -568,6 +638,10 @@ const NovoItem = () => {
   };
 
   const isSubmitting = saving || validating;
+  const hasChanges = Boolean(
+    itemName || itemDesc || category || location || itemValue || videoFile || itemPhotos.length ||
+    stockQuantity !== 1 || condition !== "used" || valorization !== 15 || devalorization !== 10
+  );
 
   return (
     <ScreenLayout refreshable={false}>
@@ -656,7 +730,7 @@ const NovoItem = () => {
       </AlertDialog>
 
       <header className="app-header">
-        <IconButton icon={ArrowLeft} size="sm" aria-label="Voltar" onClick={() => navigate(-1)} />
+        <ItemFormBack hasChanges={hasChanges} busy={isSubmitting} />
         <span className="text-xl font-semibold tracking-tight text-foreground">Cadastrar Item</span>
       </header>
 
@@ -741,10 +815,18 @@ const NovoItem = () => {
           </label>
           {videoPreview ? (
             <div className="relative w-full aspect-video rounded-2xl overflow-hidden border border-primary/30">
-              <video src={videoPreview} poster={videoThumb || undefined} className="w-full h-full object-cover bg-black" controls preload="metadata" playsInline />
-              <div className="absolute top-2 left-2 px-2 py-1 rounded-full bg-primary/90 text-primary-foreground text-xs font-bold uppercase tracking-wider flex items-center gap-1">
-                <Check className="h-3 w-3" /> Vídeo pronto
-              </div>
+              <video key={videoPreview} src={videoPreview} poster={videoThumb || undefined} className="w-full h-full object-cover bg-black" controls preload="auto" playsInline
+                onLoadedData={(event) => {
+                  if (hasVideoFrame(event.currentTarget)) setReadyVideoPreview(videoPreview);
+                  else rejectVideoPreview();
+                }}
+                onError={rejectVideoPreview}
+              />
+              {readyVideoPreview === videoPreview && (
+                <div className="absolute top-2 left-2 px-2 py-1 rounded-full bg-primary/90 text-primary-foreground text-xs font-bold uppercase tracking-wider flex items-center gap-1">
+                  <Check className="h-3 w-3" /> Vídeo pronto
+                </div>
+              )}
               <button
                 type="button"
                 onClick={removeVideo}

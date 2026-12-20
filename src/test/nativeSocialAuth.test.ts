@@ -263,20 +263,42 @@ describe("native social auth", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("stops waiting and shows a useful error when the Supabase exchange hangs", async () => {
+  it("releases the Android login when account selection stalls and ignores its late token", async () => {
     vi.useFakeTimers();
+    vi.stubEnv("VITE_GOOGLE_WEB_CLIENT_ID", "web-client-id.apps.googleusercontent.com");
+    mocks.getPlatform.mockReturnValue("android");
+    let finish!: (value: { idToken: string }) => void;
+    mocks.googleSignIn.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const { startNativeSocialSignIn } = await import("@/lib/nativeSocialAuth");
+    let result: Awaited<ReturnType<typeof startNativeSocialSignIn>> | undefined;
+    void startNativeSocialSignIn("google").then(value => { result = value; });
+    await vi.waitFor(() => expect(mocks.googleSignIn).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(result?.authenticated).toBe(false);
+    expect(result?.error?.message).toContain("Google");
+
+    finish({ idToken: "late-android-google-token" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.signInWithIdToken).not.toHaveBeenCalled();
+    mocks.googleSignIn.mockResolvedValueOnce({ idToken: "retry-android-google-token" });
+    await expect(startNativeSocialSignIn("google")).resolves.toMatchObject({ authenticated: true });
+    expect(mocks.signInWithIdToken).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ token: "retry-android-google-token" }),
+    );
+  });
+
+  it("returns the Supabase exchange error after the transport deadline", async () => {
     vi.stubEnv("VITE_GOOGLE_WEB_CLIENT_ID", "web-client-id.apps.googleusercontent.com");
     vi.stubEnv("VITE_GOOGLE_IOS_CLIENT_ID", "ios-client-id.apps.googleusercontent.com");
     mocks.nativeGoogleSignIn.mockResolvedValue({ idToken: "header.payload.signature" });
-    mocks.signInWithIdToken.mockReturnValue(new Promise(() => undefined));
+    const timeout = new Error("Signal timed out");
+    mocks.signInWithIdToken.mockResolvedValue({ data: { session: null }, error: timeout });
 
     const { startNativeSocialSignIn } = await import("@/lib/nativeSocialAuth");
-    const resultPromise = startNativeSocialSignIn("google");
-    await vi.advanceTimersByTimeAsync(20_000);
-    const result = await resultPromise;
+    const result = await startNativeSocialSignIn("google");
 
     expect(result.authenticated).toBe(false);
-    expect(result.error?.message).toContain("demorou mais que o esperado");
+    expect(result.error).toBe(timeout);
   });
 
   it("returns an error instead of leaving the login screen stuck when no session is created", async () => {

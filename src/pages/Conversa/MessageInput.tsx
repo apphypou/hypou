@@ -17,6 +17,7 @@ interface MessageInputProps {
   onStopRecording: (cancel?: boolean) => void;
   onLockRecording: () => void;
   onFileSelect: (file: File, type: MessageType) => void;
+  audioRetry?: { discarding: boolean; onRetry: () => void; onDiscard: () => void };
 }
 
 const formatDuration = (s: number) => {
@@ -39,6 +40,7 @@ export const MessageInput = ({
   onStopRecording,
   onLockRecording,
   onFileSelect,
+  audioRetry,
 }: MessageInputProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -76,7 +78,7 @@ export const MessageInput = ({
 
   // Hold-to-record handlers (WhatsApp-style: slide LEFT to cancel)
   const handleHoldStart = (e: React.PointerEvent) => {
-    if (hasText || uploading || sending) return;
+    if (hasText || uploading || sending || audioRetry) return;
     e.preventDefault();
     cancelRef.current = false;
     holdingRef.current = true;
@@ -156,6 +158,19 @@ export const MessageInput = ({
           paddingBottom: "max(1rem, var(--safe-area-bottom))",
         }}
       >
+        {audioRetry && !uploading && (
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 rounded-2xl border border-foreground/10 bg-card px-3">
+            <p role="status" className="py-2 text-sm text-foreground/80">Áudio pendente</p>
+            <div className="flex flex-wrap items-center gap-x-3">
+              <button type="button" disabled={sending || audioRetry.discarding} onClick={audioRetry.onRetry} className="min-h-11 text-sm font-semibold text-primary disabled:opacity-50">
+                Reenviar áudio
+              </button>
+              <button type="button" disabled={sending || audioRetry.discarding} onClick={audioRetry.onDiscard} className="min-h-11 text-sm text-foreground/70 disabled:opacity-50">
+                {audioRetry.discarding ? "Descartando…" : "Descartar áudio"}
+              </button>
+            </div>
+          </div>
+        )}
         {showAttachMenu && !isRecording && (
           <div className="flex items-center gap-2 mb-3 animate-in slide-in-from-bottom-2 duration-200">
             <button
@@ -280,7 +295,7 @@ export const MessageInput = ({
                 onPointerMove={handleHoldMove}
                 onPointerUp={handleHoldEnd}
                 onPointerCancel={handleHoldEnd}
-                disabled={uploading || sending}
+                disabled={uploading || sending || !!audioRetry}
                 className="h-11 w-11 shrink-0 rounded-full text-primary-foreground flex items-center justify-center transition-all active:scale-110 disabled:opacity-30  bg-primary select-none touch-none"
                 aria-label="Segure para gravar áudio"
               >

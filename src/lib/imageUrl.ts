@@ -40,8 +40,9 @@ export function cdnImage(url: string | null | undefined, opts: ImgOpts = {}): st
   if (idx === -1) return url;
 
   const { width = 1080, height, quality = 75, resize = "contain" } = opts;
-  const base = url.slice(0, idx) + "/storage/v1/render/image/public/" + url.slice(idx + marker.length);
-  const params = new URLSearchParams();
+  const [path, search] = url.split("?", 2);
+  const base = path.slice(0, idx) + "/storage/v1/render/image/public/" + path.slice(idx + marker.length);
+  const params = new URLSearchParams(search);
   if (width) params.set("width", String(width));
   if (height) params.set("height", String(height));
   if (quality) params.set("quality", String(quality));

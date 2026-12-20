@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { compressImage, prepareImageForUpload, isHeicFile } from "@/lib/fileValidation";
 
 /**
@@ -36,10 +36,21 @@ describe("QA fixes — Compressão de imagem", () => {
     expect(out).toBe(txt);
   });
 
-  it("07 prepareImageForUpload é função e não joga em arquivo simples", async () => {
+  it("07 verifica a decodificação mesmo nas imagens pequenas", async () => {
     const small = new File([new Uint8Array(2048)], "a.jpg", { type: "image/jpeg" });
-    const out = await prepareImageForUpload(small);
-    expect(out).toBeInstanceOf(File);
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:photo");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const decode = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Invalid image"));
+    vi.stubGlobal("Image", class { decode = decode; });
+    try {
+      await expect(prepareImageForUpload(small)).resolves.toBe(small);
+      await expect(prepareImageForUpload(small)).rejects.toThrow("Não foi possível abrir esta imagem.");
+      expect(revoke).toHaveBeenCalledTimes(2);
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("08 isHeicFile detecta por extensão sem MIME", () => {

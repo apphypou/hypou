@@ -7,7 +7,7 @@ const exploreSource = readFileSync(resolve(process.cwd(), "src/pages/Explorar.ts
 
 describe("saved item navigation", () => {
   it("opens the saved item as the first Explore card", () => {
-    expect(profileSource).toContain('navigate("/explorar", { state: { focusedItem: item } })');
+    expect(profileSource).toContain('to={`/explorar?item=${encodeURIComponent(item.id)}`}');
     expect(profileSource).not.toContain('navigate(`/item/${item.id}`)');
     expect(exploreSource).toContain("[focusedItem, ...feedItems.filter");
   });

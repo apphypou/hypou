@@ -2,6 +2,7 @@
 // WebKit may discard the pixels before the next card is mounted.
 const imagePreloadCache = new Map<string, { image: HTMLImageElement; promise: Promise<void>; ready: boolean }>();
 const videoPreloadCache = new Map<string, Promise<void>>();
+const MEDIA_PRELOAD_TIMEOUT_MS = 8000;
 const isSmallImage = (src: string) => /[?&](?:variant=(?:thumb|blur)|width=(?:64|240))(?:&|$)/.test(src);
 
 export function getDecodedImage(src: string | null | undefined, crossOrigin?: "anonymous"): HTMLImageElement | undefined {
@@ -12,9 +13,9 @@ export function getDecodedImage(src: string | null | undefined, crossOrigin?: "a
 // The protected gateway returns no-store redirects. Reusing its URL in a second
 // img can repeat authorization and transfer on WebKit. Keep the already fetched
 // bytes with the decoded image; the same bounded in-memory cache owns both.
-async function preparedImageSource(src: string, crossOrigin: "anonymous", priority: "high" | "low" | "auto"): Promise<string> {
+async function preparedImageSource(src: string, crossOrigin: "anonymous", priority: "high" | "low" | "auto", signal: AbortSignal): Promise<string> {
   if (crossOrigin !== "anonymous" || !src.includes("/functions/v1/item-media/item-images/")) return src;
-  const response = await fetch(src, { credentials: "omit", priority });
+  const response = await fetch(src, { credentials: "omit", priority, signal });
   if (!response.ok) throw new Error(`Image request failed (${response.status})`);
   const blob = await response.blob();
   if (!blob.type.startsWith("image/")) throw new Error("Invalid image response");
@@ -41,7 +42,14 @@ export function preloadImage(src: string | null | undefined, crossOrigin?: "anon
   const img = new Image();
   img.fetchPriority = priority;
   if (crossOrigin) img.crossOrigin = crossOrigin;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
   const preload = new Promise<void>((resolve, reject) => {
+    timer = setTimeout(() => {
+      const error = new DOMException("Image preload timed out", "TimeoutError");
+      controller.abort(error);
+      reject(error);
+    }, MEDIA_PRELOAD_TIMEOUT_MS);
     let loaded = false;
     let decodeFailed = false;
     img.onload = () => {
@@ -51,6 +59,7 @@ export function preloadImage(src: string | null | undefined, crossOrigin?: "anon
     img.onerror = () => reject(new Error(`Failed to preload image: ${src}`));
 
     const load = (source: string) => {
+      if (controller.signal.aborted) return;
       img.src = source;
       if (typeof img.decode === "function") {
         img.decode().then(resolve).catch(() => {
@@ -60,11 +69,11 @@ export function preloadImage(src: string | null | undefined, crossOrigin?: "anon
       }
     };
     if (crossOrigin === "anonymous" && src.includes("/functions/v1/item-media/item-images/")) {
-      void preparedImageSource(src, crossOrigin, priority).then(load, reject);
+      void preparedImageSource(src, crossOrigin, priority, controller.signal).then(load, reject);
     } else {
       load(src);
     }
-  });
+  }).finally(() => clearTimeout(timer));
 
   const entry = { image: img, promise: preload, ready: false };
   imagePreloadCache.set(key, entry);
@@ -100,6 +109,7 @@ export function preloadVideo(src: string | null | undefined): Promise<void> {
     const video = document.createElement("video");
 
     const cleanup = () => {
+      clearTimeout(timer);
       video.removeEventListener("loadeddata", onReady);
       video.removeEventListener("canplay", onReady);
       video.removeEventListener("error", onError);
@@ -112,6 +122,12 @@ export function preloadVideo(src: string | null | undefined): Promise<void> {
       cleanup();
       reject(new Error(`Failed to preload video: ${src}`));
     };
+    const timer = setTimeout(() => {
+      cleanup();
+      video.removeAttribute("src");
+      video.load();
+      reject(new DOMException("Video preload timed out", "TimeoutError"));
+    }, MEDIA_PRELOAD_TIMEOUT_MS);
 
     video.preload = "auto";
     video.muted = true;

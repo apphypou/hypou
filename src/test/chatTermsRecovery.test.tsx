@@ -2,8 +2,16 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "./helpers/renderWithProviders";
 import ChatSafetyDialog from "@/components/ChatSafetyDialog";
-const state=vi.hoisted(()=>({save:vi.fn()}));
-vi.mock("@/integrations/supabase/client",()=>({supabase:{from:()=>({update:()=>({eq:()=>({select:()=>({single:()=>state.save()}),then:(resolve: (value: unknown)=>unknown,reject: (error: unknown)=>unknown)=>state.save().then(resolve,reject)})})})}}));
+const state = vi.hoisted(() => ({ save: vi.fn(), read: vi.fn() }));
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    from: () => {
+      const save = { single: state.save, abortSignal: () => save };
+      const read = { single: state.read, abortSignal: () => read, eq: () => read };
+      return { select: () => read, update: () => ({ eq: () => ({ select: () => save }) }) };
+    },
+  },
+}));
 afterEach(cleanup);beforeEach(()=>vi.clearAllMocks());
 async function open(onAccepted:()=>void){
  renderWithProviders(<ChatSafetyDialog open userId="qa" onAccepted={onAccepted}/>);
@@ -25,4 +33,17 @@ it('recovers after a rejected transport promise',async()=>{
  state.save.mockRejectedValueOnce(new Error('Disconnected')).mockResolvedValue({data:{chat_terms_accepted_at:'2026-10-21T00:00:00Z'},error:null});
  const accepted=vi.fn();await open(accepted);fireEvent.click(screen.getByRole('button',{name:'Aceitar e Continuar'}));
  expect(await screen.findByRole('alert')).toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'Aceitar e Continuar'}));await waitFor(()=>expect(accepted).toHaveBeenCalledOnce());
+});
+
+
+it("unlocks the chat when a failed response is followed by a persisted acceptance", async () => {
+  state.save.mockResolvedValueOnce({ status: 503, data: null, error: new Error("Connection lost") });
+  state.read.mockResolvedValueOnce({ data: { chat_terms_accepted_at: "2026-10-21T00:00:00Z" }, error: null });
+  const accepted = vi.fn();
+  await open(accepted);
+  fireEvent.click(screen.getByRole("button", { name: "Aceitar e Continuar" }));
+  await waitFor(() => expect(accepted).toHaveBeenCalledOnce());
+  expect(state.save).toHaveBeenCalledOnce();
+  expect(state.read).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

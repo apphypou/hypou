@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ rows: [] as any[], queries: [] as any[] }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: (table: string) => {
   const query: any = { orders: [], filters: [], max: 1000,
-    select: () => query,
+    select: (columns: string) => { query.columns = columns; return query; },
     abortSignal: () => query,
     or: (value: string) => { query.filters.push(["or", value]); return query; },
     eq: (column: string, value: string) => { query.filters.push(["eq", column, value]); return query; },
@@ -16,20 +16,28 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: (table: str
       for (const [op, column, value] of query.filters) {
         if (op === "eq") rows = rows.filter(row => row[column] === value);
         if (op === "not") rows = rows.filter(row => !value.slice(1, -1).split(",").includes(row[column]));
+        if (op === "or" && column.startsWith("and(user_a_id.eq.")) {
+          rows = rows.filter(row => (row.user_a_id === "viewer" && !row.confirmed_by_a && row.confirmed_by_b === true)
+            || (row.user_b_id === "viewer" && !row.confirmed_by_b && row.confirmed_by_a === true));
+        }
         if (op === "or" && column.startsWith("created_at.lt.")) {
           const [, time, id] = column.match(/^created_at\.lt\."([^"]+)".*id\.lt\."([^"]+)"\)$/) || [];
           rows = rows.filter(row => row.created_at < time || (row.created_at === time && row.id < id));
         }
       }
       for (const [column] of [...query.orders].reverse()) rows.sort((a,b) => b[column].localeCompare(a[column]));
-      return Promise.resolve({ data: rows.slice(0, query.max), error: null }).then(resolve);
+      const result = rows.slice(0, query.max);
+      return Promise.resolve({
+        data: query.columns === "id,created_at" ? result.map(({id, created_at}) => ({id, created_at})) : result,
+        error: null,
+      }).then(resolve);
     },
   };
   if (table === "matches") state.queries.push(query);
   return query;
 } } }));
 vi.mock("@/services/productAnalyticsService", () => ({ trackProductEventSafely: vi.fn() }));
-import { getMatchesPage } from "@/services/matchService";
+import { getMatchesPage, getPendingTradeConfirmations } from "@/services/matchService";
 beforeEach(() => {
   state.queries = [];
   state.rows = Array.from({ length: 65 }, (_, index) => ({
@@ -61,4 +69,15 @@ it("does not shift the second page when a new proposal arrives", async () => {
   const second = await getMatchesPage("viewer", "all", first.next!);
   expect(second.items[0].id).toBe(state.rows[34].id);
   expect(second.items.some(item => first.items.some(previous => previous.id === item.id))).toBe(false);
+});
+
+it("finds a pending confirmation beyond the first page of proposal history", async () => {
+  const old = state.rows[0];
+  old.status = "accepted";
+  old.confirmed_by_a = true;
+  old.confirmed_by_b = null;
+  expect((await getMatchesPage("viewer")).items.some(match => match.id === old.id)).toBe(false);
+  expect(await getPendingTradeConfirmations("viewer")).toEqual([{
+    id: old.id, created_at: old.created_at, itemName: "Item", otherUserName: null,
+  }]);
 });

@@ -34,3 +34,14 @@ it("hydrates every owner when saved items span more than 1000 profiles",async()=
  });
  const rows=await getFavorites('viewer');expect(rows).toHaveLength(1001);expect(rows.at(-1)?.profiles.user_id).toBe('owner-1000');expect(batches).toHaveLength(11);expect(batches.every(ids=>ids.length<=100)).toBe(true);
 });
+
+it("applies one deadline to the paginated saved IDs used by Explore", async () => {
+  const first = makeQueryBuilder(Array.from({ length: 500 }, (_, i) => ({ item_id: String(i) })));
+  const second = makeQueryBuilder([{ item_id: "last" }]);
+  mockSupabaseClient.from.mockReturnValueOnce(first).mockReturnValueOnce(second);
+
+  await expect(getFavoriteItemIds("viewer")).resolves.toHaveLength(501);
+  const signal = first.abortSignal.mock.calls[0]?.[0];
+  expect(signal).toBeInstanceOf(AbortSignal);
+  expect(second.abortSignal).toHaveBeenCalledWith(signal);
+});

@@ -6,7 +6,7 @@ import { useTradeBadgeCount } from "@/hooks/useTradeBadgeCount";
 import { motion } from "framer-motion";
 import { Capacitor } from "@capacitor/core";
 import { shouldHideBottomNav } from "@/lib/bottomNavVisibility";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 type TabId = "explorar" | "shorts" | "trocas" | "chat" | "perfil";
 
@@ -33,7 +33,9 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
   const queryClient = useQueryClient();
   const unreadCount = useUnreadCount();
   const tradeCount = useTradeBadgeCount();
-  const bottomOffset = Capacitor.getPlatform() === "ios" ? "-0.5rem" : "0.75rem";
+  const platform = Capacitor.getPlatform();
+  const bottomOffset = platform === "ios" ? "-0.5rem" : "0.75rem";
+  const navRef = useRef<HTMLElement>(null);
   const pathname = typeof window === "undefined" ? "" : window.location.pathname;
 
   useEffect(() => {
@@ -42,6 +44,36 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
     }, 300);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (platform !== "android" || !nav) return;
+
+    function fitLabels() {
+      if (!nav) return;
+      delete nav.dataset.compactLabels;
+      let scale = 1;
+      for (const label of nav.querySelectorAll<HTMLElement>(".hypou-nav-label")) {
+        const width = label.firstElementChild?.getBoundingClientRect().width ?? 0;
+        if (label.clientWidth > 2 && width > label.clientWidth - 2) {
+          scale = Math.min(scale, (label.clientWidth - 2) / width);
+        }
+      }
+      if (scale < 1) {
+        nav.style.setProperty("--hypou-nav-label-scale", String(scale));
+        nav.dataset.compactLabels = "true";
+      }
+    }
+
+    fitLabels();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(fitLabels);
+    observer?.observe(nav);
+    document.fonts?.addEventListener("loadingdone", fitLabels);
+    return () => {
+      observer?.disconnect();
+      document.fonts?.removeEventListener("loadingdone", fitLabels);
+    };
+  }, [pathname, platform]);
 
   if (shouldHideBottomNav(pathname, false)) return null;
 
@@ -63,7 +95,7 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
         WebkitTransform: "translateZ(0)",
       }}
     >
-      <nav className="hypou-bottom-nav pointer-events-auto rounded-full px-2 py-1.5 flex items-center gap-1.5 w-full max-w-[22rem] relative backdrop-blur-[20px]">
+      <nav ref={navRef} data-android={platform === "android" || undefined} className="hypou-bottom-nav pointer-events-auto rounded-full px-2 py-1.5 grid grid-cols-4 gap-1.5 w-full max-w-[22rem] relative backdrop-blur-[20px]">
         {navItems.map((item) => {
           const isActive = item.id === activeTab;
           return (
@@ -88,7 +120,7 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
                 }
               }}
               aria-current={isActive ? "page" : undefined}
-              className="hypou-nav-link relative flex flex-col items-center justify-center gap-1 rounded-full h-12 flex-1 z-10 touch-manipulation select-none"
+              className="hypou-nav-link relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-full min-h-12 px-0.5 py-1 z-10 touch-manipulation select-none"
             >
               {isActive && (
                 <motion.div
@@ -97,27 +129,29 @@ const BottomNav = ({ activeTab }: BottomNavProps) => {
                   transition={{ type: "spring", stiffness: 400, damping: 30 }}
                 />
               )}
-              <item.icon
-                className={`h-[18px] w-[18px] relative z-10 transition-colors duration-200 ${
-                  isActive ? "text-primary" : "text-white/75"
-                }`}
-              />
               <span
-                className={`relative z-10 text-xs font-semibold leading-none transition-colors duration-200 ${
+                className={`hypou-nav-label relative z-10 w-full text-center text-xs font-semibold leading-none [overflow-wrap:anywhere] transition-colors duration-200 ${
                   isActive ? "text-primary" : "text-white/75"
                 }`}
               >
-                {item.label}
+                <span>{item.label}</span>
               </span>
-              {item.unreadCount === null && <span role="status" aria-label={`Contagem de ${item.label.toLowerCase()} indisponível`} className="absolute top-1 right-4 text-destructive text-xs">!</span>}
-              {item.unreadCount && item.unreadCount > 0 ? (
-                <span
-                  aria-label={`${item.unreadCount} ${item.id === "trocas" ? "trocas pendentes" : "novas mensagens"}`}
-                  className="absolute top-1 right-[calc(50%-18px)] min-w-[18px] h-[18px] px-1 rounded-full bg-pink text-pink-foreground text-xs font-bold leading-none flex items-center justify-center border-2 border-background z-20"
-                >
-                  {formatBadge(item.unreadCount)}
-                </span>
-              ) : null}
+              <span className="hypou-nav-icon-row order-first contents">
+                <item.icon
+                  className={`order-first h-[18px] w-[18px] shrink-0 relative z-10 transition-colors duration-200 ${
+                    isActive ? "text-primary" : "text-white/75"
+                  }`}
+                />
+                {item.unreadCount === null && <span role="status" aria-label={`Contagem de ${item.label.toLowerCase()} indisponível`} className="hypou-nav-badge absolute top-1 right-4 text-destructive text-xs">!</span>}
+                {item.unreadCount && item.unreadCount > 0 ? (
+                  <span
+                    aria-label={`${item.unreadCount} ${item.id === "trocas" ? "trocas pendentes" : "novas mensagens"}`}
+                    className="hypou-nav-badge absolute top-0.5 right-0.5 min-w-[18px] min-h-[18px] px-1 rounded-full bg-pink text-pink-foreground text-[0.625rem] font-bold leading-none flex items-center justify-center border-2 border-background z-20"
+                  >
+                    {formatBadge(item.unreadCount)}
+                  </span>
+                ) : null}
+              </span>
             </Link>
           );
         })}

@@ -10,10 +10,10 @@ export const useUnreadCount = () => {
 
   const query = useQuery({
     queryKey: ["unread-count", user?.id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!user) return 0;
 
-      const { data, error } = await supabase.rpc("my_unread_count");
+      const { data, error } = await supabase.rpc("my_unread_count").abortSignal(signal);
       if (error) throw error;
       return data || 0;
     },
@@ -25,25 +25,34 @@ export const useUnreadCount = () => {
   useEffect(() => {
     if (!user) return;
 
+    const badge = { queryKey: ["unread-count", user.id], exact: true };
+    const refresh = async () => {
+      // Initial requests have no cached result and are reused by invalidation.
+      if (queryClient.getQueryData(badge.queryKey) === undefined) {
+        await queryClient.cancelQueries(badge);
+      }
+      await queryClient.invalidateQueries(badge);
+    };
+
     const channel = supabase
       .channel("unread-badge")
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "messages", filter: `recipient_id=eq.${user.id}` },
         (payload) => {
-          if ((payload.new as any).sender_id !== user.id) {
-            queryClient.invalidateQueries({ queryKey: ["unread-count"] });
+          if (payload.new.sender_id !== user.id) {
+            void refresh();
           }
         }
       )
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "messages", filter: `recipient_id=eq.${user.id}` },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["unread-count"] });
-        }
+        refresh
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") void refresh();
+      });
 
     return trackChannel(channel);
   }, [user, queryClient]);

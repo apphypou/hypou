@@ -1,13 +1,13 @@
 import QuantityField from "@/components/QuantityField";
 import { validQuantity } from "@/lib/inventory";
-import { ArrowLeft, Camera, Plus, CircleNotch as Loader2, Check, Trash as Trash2, Warning as AlertTriangle, X, ChartLineUp, VideoCamera as Video } from "@phosphor-icons/react";
+import { Camera, Plus, CircleNotch as Loader2, Check, Trash as Trash2, Warning as AlertTriangle, X, ChartLineUp, VideoCamera as Video } from "@phosphor-icons/react";
 import { useState, useRef, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { ItemModerationRejectedError, moderateItem, updateItem, uploadItemImage, getItemById, deleteItemImage, nextItemImagePosition, validateItemPrice } from "@/services/itemService";
-import { deleteVideo, uploadVideo } from "@/services/videoService";
-import { choosePhotosFromGallery, isNativePlatform, takePhoto } from "@/lib/nativeCamera";
-import { supabase } from "@/integrations/supabase/client";
+import { ItemModerationRejectedError, moderateItem, updateItem, uploadItemImage, getEditableItemById, deleteItemImage, validateItemPrice } from "@/services/itemService";
+import { deleteVideo, uploadVideo, type VideoReplacement } from "@/services/videoService";
+import { choosePhotosFromGallery, isNativePlatform, takePhoto, usesCameraGallery } from "@/lib/nativeCamera";
+import { ensureWebCompatibleImage, hasVideoFrame, isHeicFile, UNREADABLE_VIDEO_MESSAGE, validateImageFile, validateVideoFile } from "@/lib/fileValidation";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -22,12 +22,13 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import ScreenLayout from "@/components/ScreenLayout";
-import IconButton from "@/components/IconButton";
+import ItemFormBack from "@/components/ItemFormBack";
 import TradeRangeCard from "@/components/TradeRangeCard";
 import LocationSearch from "@/components/LocationSearch";
 import { categories, conditions } from "@/constants/categories";
 import MediaViewerDialog, { type MediaViewerItem } from "@/components/MediaViewerDialog";
 import { FocalPointEditor } from "@/components/media/FocalPointEditor";
+import { previewItemMedia, previewItemMediaUrls } from "@/services/itemMediaService";
 import { getErrorMessage } from "@/lib/utils";
 
 const formatCurrency = (value: string): string => {
@@ -60,14 +61,18 @@ const EditarItem = () => {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const videoCameraInputRef = useRef<HTMLInputElement>(null);
-  const initializedItemId = useRef<string | null>(null);
+  const initializedItem = useRef<Awaited<ReturnType<typeof getEditableItemById>>>(null);
+  const moderationAttempt = useRef<{ submission: string; pendingConfirmed: boolean } | null>(null);
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [videoMenuOpen, setVideoMenuOpen] = useState(false);
 
-  const { data: item, isLoading } = useQuery({
-    queryKey: ["item-detail", itemId],
-    queryFn: () => getItemById(itemId!),
-    enabled: !!itemId,
+  const { data: item, isLoading, isFetching, isError, refetch: refetchItem } = useQuery({
+    queryKey: ["item-detail", itemId, user?.id],
+    queryFn: ({ signal }) => getEditableItemById(itemId!, user!.id, AbortSignal.any([signal, AbortSignal.timeout(8000)])),
+    enabled: !!itemId && !!user,
+    networkMode: "always",
+    refetchOnMount: "always",
+    retry: false,
   });
 
   const aiConsent = true;
@@ -82,17 +87,43 @@ const EditarItem = () => {
   const [valorization, setValorization] = useState(15);
   const [devalorization, setDevalorization] = useState(10);
   const [existingImages, setExistingImages] = useState<any[]>([]);
+  const previewUrls = item && item.status !== "active" ? existingImages.map(image => image.image_url) : [];
+  const { data: photoPreviews, isError: photoPreviewsError, refetch: retryPhotoPreviews } = useQuery({
+    queryKey: ["item-edit-photo-previews", user?.id, itemId, previewUrls],
+    queryFn: () => previewItemMediaUrls(previewUrls),
+    enabled: !!user && previewUrls.length > 0,
+    staleTime: 5 * 60_000,
+    retry: false,
+    refetchOnReconnect: true,
+  });
+
   const [removedImageIds, setRemovedImageIds] = useState<string[]>([]);
-  const [removedVideoId, setRemovedVideoId] = useState<string | null>(null);
+  const [removedVideo, setRemovedVideo] = useState<{ id: string; video_url: string } | null>(null);
+  const [savedPhotoChange, setSavedPhotoChange] = useState(false);
   const [newPhotos, setNewPhotos] = useState<File[]>([]);
   const [newPreviews, setNewPreviews] = useState<string[]>([]);
   const [editingNewPhotoIndex, setEditingNewPhotoIndex] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const [validating, setValidating] = useState(false);
   const [suggestingPrice, setSuggestingPrice] = useState(false);
   const [videoFile, setVideoFile] = useState<File | null>(null);
+  const videoReplacement = useRef<VideoReplacement>();
   const [videoPreview, setVideoPreview] = useState<string | null>(null);
-  const [existingVideo, setExistingVideo] = useState<any>(null);
+  const [readyVideoPreview, setReadyVideoPreview] = useState<string | null>(null);
+  const [savedVideo, setSavedVideo] = useState<{ id: string; video_url: string } | null>();
+  const storedVideo = savedVideo === undefined ? item?.item_videos?.[0] : savedVideo;
+  const existingVideo = storedVideo?.video_url === removedVideo?.video_url ? undefined : storedVideo;
+  const existingVideoUrl = existingVideo?.video_url;
+  const { data: signedVideoUrl, isError: videoPreviewError, refetch: retryVideoPreview } = useQuery({
+    queryKey: ["item-edit-video-preview", user?.id, itemId, existingVideoUrl],
+    queryFn: () => previewItemMedia(existingVideoUrl!),
+    enabled: !!user && !!existingVideoUrl,
+    staleTime: 5 * 60_000,
+    retry: false,
+    refetchOnReconnect: true,
+  });
+  const playableVideoUrl = videoPreview || signedVideoUrl;
   const [mediaViewer, setMediaViewer] = useState<MediaViewerItem | null>(null);
   const [priceAlert, setPriceAlert] = useState<{
     open: boolean;
@@ -103,10 +134,13 @@ const EditarItem = () => {
   }>({ open: false, reason: "", suggestedMin: 0, suggestedMax: 0 });
 
   useEffect(() => {
-    if (item && initializedItemId.current !== item.id) {
-      initializedItemId.current = item.id;
+    if (item && item.user_id === user?.id && !isFetching && !isError && initializedItem.current?.id !== item.id) {
+      initializedItem.current = item;
+      moderationAttempt.current = null;
       setRemovedImageIds([]);
-      setRemovedVideoId(null);
+      setSavedPhotoChange(false);
+      setSavedVideo(undefined);
+      setRemovedVideo(null);
       setItemName(item.name);
       setItemValue(centsToFormatted(item.market_value));
       setStockQuantity(Math.max(1, item.stock_quantity ?? 1));
@@ -117,76 +151,131 @@ const EditarItem = () => {
       setLocationCoords(item.latitude != null && item.longitude != null ? { lat: item.latitude, lng: item.longitude } : null);
       setValorization(item.margin_up);
       setDevalorization(item.margin_down);
-      setExistingImages((item.item_images || []).sort((a: any, b: any) => a.position - b.position));
-      // Fetch existing video
-      Promise.resolve(supabase
-        .from("item_videos")
-        .select("id, video_url, thumbnail_url")
-        .eq("item_id", item.id)
-        .limit(1))
-        .then(async ({ data, error }) => {
-          if (error) throw error;
-          const video = data?.[0];
-          const preview = video ? { ...video, video_url: await previewItemMedia(video.video_url) } : null;
-          if (initializedItemId.current === item.id) setExistingVideo(preview);
-        }).catch(() => {
-          toast({ title: "Não foi possível carregar o vídeo", variant: "destructive" });
-        });
+      setExistingImages((item.item_images || []).slice().sort((a: any, b: any) => a.position - b.position));
     }
-  }, [item, toast]);
+  }, [item, isFetching, isError, user?.id]);
 
   const handleVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (file.size > 50 * 1024 * 1024) {
-      toast({ title: "Vídeo muito grande (máx. 50MB)", variant: "destructive" });
+    const validationError = validateVideoFile(file);
+    if (validationError) {
+      toast({ title: "Vídeo não adicionado", description: validationError, variant: "destructive" });
       return;
     }
     if (videoPreview) URL.revokeObjectURL(videoPreview);
+    videoReplacement.current = { expectedVideoUrl: storedVideo?.video_url ?? null, uploadId: crypto.randomUUID() };
     setVideoFile(file);
     setVideoPreview(URL.createObjectURL(file));
   };
 
   const removeVideo = () => {
-    if (existingVideo) {
-      setRemovedVideoId(existingVideo.id);
-      setExistingVideo(null);
-    }
+    if (existingVideo) setRemovedVideo(existingVideo);
     if (videoPreview) URL.revokeObjectURL(videoPreview);
     setVideoFile(null);
     setVideoPreview(null);
   };
 
+  const rejectVideoPreview = () => {
+    if (videoPreview) URL.revokeObjectURL(videoPreview);
+    setVideoFile(null);
+    setVideoPreview(null);
+    toast({ title: "Vídeo não adicionado", description: UNREADABLE_VIDEO_MESSAGE, variant: "destructive" });
+  };
+
   const totalImages = existingImages.length + newPhotos.length;
   const valueCents = parseCurrencyToCents(itemValue);
-  const contentChanged = !!item && (itemName.trim() !== item.name || (itemDesc.trim() || null) !== (item.description || null)
-    || category !== item.category || condition !== item.condition || (location.trim() || null) !== (item.location || null)
-    || valueCents !== item.market_value || valorization !== item.margin_up || devalorization !== item.margin_down
-    || newPhotos.length > 0 || removedImageIds.length > 0 || !!videoFile || !!removedVideoId);
+  const draft = {
+    name: itemName.trim(),
+    description: itemDesc.trim().slice(0, 5000) || null,
+    category,
+    condition,
+    location: location.trim() || null,
+    latitude: locationCoords?.lat ?? null,
+    longitude: locationCoords?.lng ?? null,
+    market_value: valueCents,
+    stock_quantity: stockQuantity,
+    margin_up: valorization,
+    margin_down: devalorization,
+  };
+  const initial = initializedItem.current;
+  const baseline = initial && {
+    ...initial,
+    name: initial.name.trim(),
+    description: initial.description?.trim().slice(0, 5000) || null,
+    condition: initial.condition || "used",
+    location: initial.location?.trim() || null,
+  };
+  const changedFields = Object.entries(draft).filter(([key, value]) =>
+    value !== (baseline?.[key as keyof typeof draft] ?? null));
+  const changes = Object.fromEntries(changedFields) as Partial<typeof draft>;
+  const restocking = changes.stock_quantity !== undefined && item?.stock_quantity === 0 && item.status === "inactive";
+  const contentChanged = changedFields.some(([key]) => key !== "stock_quantity")
+    || savedPhotoChange || newPhotos.length > 0 || removedImageIds.length > 0 || savedVideo !== undefined || !!videoFile || !!removedVideo;
+  const invalidStockChange = changes.stock_quantity !== undefined
+    && !validQuantity(changes.stock_quantity, Math.max(1, item?.reserved_quantity ?? 0));
 
 
-  const addNewPhotoResults = (results: { file: File; previewUrl: string }[]) => {
-    const photosToAdd = results.slice(0, Math.max(0, 10 - totalImages));
+  const addNewPhotoResults = async (results: { file: File; previewUrl: string }[]) => {
+    const availableSlots = Math.max(0, 10 - totalImages);
+    results.slice(availableSlots).forEach(({ previewUrl }) => URL.revokeObjectURL(previewUrl));
+    const photosToAdd = results.slice(0, availableSlots);
     if (photosToAdd.length === 0) return;
-    const startIndex = newPhotos.length;
-    setNewPhotos((prev) => [...prev, ...photosToAdd.map((r) => r.file)]);
-    setNewPreviews((prev) => [...prev, ...photosToAdd.map((r) => r.previewUrl)]);
-    setEditingNewPhotoIndex(startIndex);
+    setPreparingPhotos(true);
+    try {
+      const prepared = await Promise.all(photosToAdd.map(async (result) => {
+        const validationError = validateImageFile(result.file);
+        if (validationError) {
+          URL.revokeObjectURL(result.previewUrl);
+          toast({ title: "Foto não adicionada", description: validationError, variant: "destructive" });
+          return null;
+        }
+        if (!isHeicFile(result.file)) return result;
+        try {
+          const file = await ensureWebCompatibleImage(result.file);
+          if (!isHeicFile(file)) return { file, previewUrl: URL.createObjectURL(file) };
+          toast({
+            title: "Foto não adicionada",
+            description: "Não foi possível preparar esta foto HEIC. Tente selecionar outra imagem.",
+            variant: "destructive",
+          });
+          return null;
+        } finally {
+          URL.revokeObjectURL(result.previewUrl);
+        }
+      }));
+      const usable = prepared.filter((result) => result !== null);
+      if (usable.length === 0) return;
+      setNewPhotos((prev) => [...prev, ...usable.map(({ file }) => file)]);
+      setNewPreviews((prev) => [...prev, ...usable.map(({ previewUrl }) => previewUrl)]);
+      setEditingNewPhotoIndex(newPhotos.length);
+    } finally {
+      setPreparingPhotos(false);
+    }
   };
 
   const handleNewPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     const maxNew = 10 - totalImages;
     const toAdd = files.slice(0, maxNew);
-    addNewPhotoResults(toAdd.map((file) => ({ file, previewUrl: URL.createObjectURL(file) })));
     e.target.value = "";
+    await addNewPhotoResults(toAdd.map((file) => ({ file, previewUrl: URL.createObjectURL(file) })));
   };
 
   const handleTakePhoto = async () => {
     setPhotoMenuOpen(false);
     if (isNativePlatform()) {
-      const result = await takePhoto();
-      if (result) addNewPhotoResults([result]);
+      try {
+        const result = await takePhoto();
+        if (result) await addNewPhotoResults([result]);
+      } catch (error) {
+        toast({
+          title: "Não foi possível tirar a foto",
+          description: getErrorMessage(error, "Tente novamente."),
+          variant: "destructive",
+        });
+      }
       return;
     }
     cameraInputRef.current?.click();
@@ -194,9 +283,9 @@ const EditarItem = () => {
 
   const handleChoosePhotos = async () => {
     setPhotoMenuOpen(false);
-    if (isNativePlatform()) {
+    if (usesCameraGallery()) {
       const results = await choosePhotosFromGallery({ multiple: true, maxFiles: 10 - totalImages });
-      addNewPhotoResults(results);
+      await addNewPhotoResults(results);
       return;
     }
     itemInputRef.current?.click();
@@ -243,44 +332,65 @@ const EditarItem = () => {
     if (!user || !itemId) return;
     setSaving(true);
     try {
-      if (!validQuantity(stockQuantity, Math.max(1, item?.reserved_quantity ?? 0))) throw new Error("Informe uma quantidade inteira de 1 a 9999, incluindo as unidades já reservadas.");
-      await updateItem(itemId, {
-        name: itemName.trim(),
-        description: itemDesc.trim().slice(0, 5000) || null,
-        category,
-        condition,
-        location: location.trim() || null,
-          latitude: locationCoords?.lat ?? null,
-          longitude: locationCoords?.lng ?? null,
-        market_value: valueCents,
-        stock_quantity: stockQuantity,
-        ...(item?.status === "inactive" && item.stock_quantity === 0 ? { status: "pending_moderation" as const } : {}),
-        margin_up: valorization,
-        margin_down: devalorization,
-      });
+      if (invalidStockChange) throw new Error("Informe uma quantidade inteira de 1 a 9999, incluindo as unidades já reservadas.");
+      const details: Parameters<typeof updateItem>[1] = restocking ? { ...changes, status: "pending_moderation" } : changes;
 
+      const submission = JSON.stringify([itemId, draft]);
+      const previous = moderationAttempt.current;
+      const hasMediaChanges = newPhotos.length > 0 || removedImageIds.length > 0 || !!videoFile || !!removedVideo;
+      const retryingModeration = previous?.submission === submission && !hasMediaChanges;
+      const metadataChanged = changedFields.length > 0;
+      const resumePendingRevision = !metadataChanged && !hasMediaChanges && item?.status === "pending_moderation";
+      if (!retryingModeration) {
+        moderationAttempt.current = null;
+        if (metadataChanged) await updateItem(itemId, details);
+      }
+
+      setEditingNewPhotoIndex(null);
       for (let i = 0; i < newPhotos.length; i++) {
-        const position = nextItemImagePosition(item?.item_images || existingImages) + i;
-        await uploadItemImage(user.id, itemId, newPhotos[i], position);
+        const { id, imageUrl, position } = await uploadItemImage(user.id, itemId, newPhotos[i], "append");
+        setSavedPhotoChange(true);
+        setExistingImages(images => [...images, { id, image_url: imageUrl, position }]);
+        URL.revokeObjectURL(newPreviews[i]);
+        setNewPhotos(newPhotos.slice(i + 1));
+        setNewPreviews(newPreviews.slice(i + 1));
       }
 
       if (videoFile) {
         const thumbnail = existingImages[0]?.image_url || null;
-        await uploadVideo(user.id, itemId, videoFile, thumbnail);
+        const { videoId, videoUrl } = await uploadVideo(user.id, itemId, videoFile, thumbnail, undefined, videoReplacement.current);
+        setSavedVideo({ id: videoId, video_url: videoUrl });
+        setRemovedVideo(null);
+        if (videoPreview) URL.revokeObjectURL(videoPreview);
+        setVideoFile(null);
+        setVideoPreview(null);
       }
 
       // Persist removals only after Save, and after replacement uploads succeed.
-      for (const imageId of removedImageIds) await deleteItemImage(imageId);
-      setRemovedImageIds([]);
-      if (removedVideoId && !videoFile) await deleteVideo(removedVideoId);
-      setRemovedVideoId(null);
+      for (const imageId of removedImageIds) {
+        await deleteItemImage(imageId, itemId, user.id);
+        setSavedPhotoChange(true);
+        setRemovedImageIds(ids => ids.filter(id => id !== imageId));
+      }
+      if (removedVideo && !videoFile) {
+        await deleteVideo(removedVideo.id, removedVideo.video_url);
+        setSavedVideo(null);
+        setRemovedVideo(null);
+      }
 
-      if (((contentChanged || item?.status !== "active") && ["active", "rejected", "pending_moderation"].includes(item?.status || "") || (item?.stock_quantity === 0 && stockQuantity > 0 && item?.status === "inactive"))) {
-        const moderation = await moderateItem(itemId, aiConsent);
+      if (retryingModeration || ((contentChanged || item?.status !== "active") && ["active", "rejected", "pending_moderation"].includes(item?.status || "") || restocking)) {
+        const attempt = retryingModeration ? previous : { submission, pendingConfirmed: false };
+        moderationAttempt.current = attempt;
+        const moderation = await moderateItem(itemId, aiConsent, {
+          ownerId: user.id,
+          resume: attempt.pendingConfirmed || resumePendingRevision,
+          onPendingConfirmed: () => { attempt.pendingConfirmed = true; },
+        });
+        moderationAttempt.current = null;
         if (!moderation.approved && !moderation.queued) throw new ItemModerationRejectedError(moderation.reason);
       }
 
-      await queryClient.refetchQueries({ queryKey: ["my-items", user.id], exact: true });
+      void queryClient.invalidateQueries({ queryKey: ["my-items", user.id], exact: true });
       queryClient.invalidateQueries({ queryKey: ["item-detail", itemId] });
       queryClient.invalidateQueries({ queryKey: ["shorts-feed"] });
       toast({ title: "Alterações salvas. Confira o status do anúncio." });
@@ -299,8 +409,12 @@ const EditarItem = () => {
   };
 
   const handleSubmit = async () => {
-    if (!validQuantity(stockQuantity, Math.max(1, item?.reserved_quantity ?? 0))) { toast({ title: "Informe uma quantidade inteira de 1 a 9999, incluindo as unidades já reservadas.", variant: "destructive" }); return; }
+    if (invalidStockChange) { toast({ title: "Informe uma quantidade inteira de 1 a 9999, incluindo as unidades já reservadas.", variant: "destructive" }); return; }
     if (!user || !itemId) return;
+    if (videoPreview && readyVideoPreview !== videoPreview) {
+      toast({ title: "Aguarde a prévia do vídeo ou remova o arquivo." });
+      return;
+    }
     const totalImgs = existingImages.length + newPhotos.length;
     if (totalImgs === 0) {
       toast({ title: "Adicione pelo menos uma foto", variant: "destructive" });
@@ -331,7 +445,11 @@ const EditarItem = () => {
       return;
     }
 
-    if (!contentChanged && item?.status === "active") { await saveItem(); return; }
+    const unchangedPendingRevision = item?.status === "pending_moderation" && changedFields.length === 0;
+    if (!contentChanged && (item?.status === "active" || unchangedPendingRevision)) {
+      await saveItem();
+      return;
+    }
     setValidating(true);
     try {
       const validation = await validateItemPrice(itemName.trim(), category, condition, valueCents, undefined, aiConsent);
@@ -377,9 +495,10 @@ const EditarItem = () => {
     await saveItem();
   };
 
-  const isSubmitting = saving || validating;
+  const isSubmitting = saving || validating || preparingPhotos;
 
-  if (isLoading) {
+  const openingEditor = initializedItem.current?.id !== itemId;
+  if (isLoading || (openingEditor && isFetching)) {
     return (
       <ScreenLayout refreshable={false}>
         <div className="flex-1 flex items-center justify-center">
@@ -388,6 +507,33 @@ const EditarItem = () => {
       </ScreenLayout>
     );
   }
+
+  if (!item || item.user_id !== user?.id || (openingEditor && isError)) {
+    return (
+      <ScreenLayout refreshable={false}>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6" role="alert">
+          <p>{isError ? "Não foi possível carregar este anúncio." : "Este anúncio não está disponível para edição."}</p>
+          {isError && <button type="button" className="app-button-primary" onClick={() => void refetchItem()}>Tentar novamente</button>}
+          <button type="button" className="app-button-secondary" onClick={() => navigate("/meu-perfil")}>Voltar ao perfil</button>
+        </div>
+      </ScreenLayout>
+    );
+  }
+
+  const initialItem = initializedItem.current;
+  const hasChanges = Boolean(initialItem && (
+    itemName !== initialItem.name ||
+    itemValue !== centsToFormatted(initialItem.market_value) ||
+    stockQuantity !== Math.max(1, initialItem.stock_quantity ?? 1) ||
+    itemDesc !== (initialItem.description || "") ||
+    category !== initialItem.category ||
+    condition !== (initialItem.condition || "used") ||
+    location !== (initialItem.location || "") ||
+    (locationCoords?.lat ?? null) !== (initialItem.latitude ?? null) ||
+    (locationCoords?.lng ?? null) !== (initialItem.longitude ?? null) ||
+    valorization !== initialItem.margin_up || devalorization !== initialItem.margin_down ||
+    newPhotos.length || removedImageIds.length || videoFile || removedVideo
+  ));
 
   return (
     <ScreenLayout refreshable={false}>
@@ -475,7 +621,7 @@ const EditarItem = () => {
       </AlertDialog>
 
       <header className="app-header">
-        <IconButton icon={ArrowLeft} size="sm" aria-label="Voltar" onClick={() => navigate(-1)} />
+        <ItemFormBack hasChanges={hasChanges} busy={isSubmitting} />
         <span className="text-xl font-semibold tracking-tight text-foreground">Editar Item</span>
       </header>
 
@@ -488,26 +634,42 @@ const EditarItem = () => {
           <label className="app-label mb-3">
             Fotos do Item
           </label>
+          {photoPreviewsError && (
+            <p role="alert" className="mb-2 text-sm text-muted-foreground">
+              Não foi possível carregar as fotos.{" "}
+              <button type="button" className="min-h-11 text-primary underline" onClick={() => void retryPhotoPreviews()}>
+                Tentar novamente
+              </button>
+            </p>
+          )}
           <div className="flex gap-3 overflow-x-auto no-scrollbar px-1 pt-1">
-            {existingImages.map((img) => (
-              <div key={img.id} className="relative w-24 h-24 rounded-2xl shrink-0 border border-primary/30">
-                <button
-                  type="button"
-                  onClick={() => setMediaViewer({ url: img.image_url, type: "image", alt: "Foto do item" })}
-                  className="h-full w-full rounded-2xl"
-                >
-                  <img src={img.image_url} alt="Foto" className="w-full h-full object-cover rounded-2xl" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveExistingImage(img.id)}
-                  aria-label="Remover foto"
-                  className="absolute -top-1 -right-1 h-6 w-6 rounded-full bg-destructive flex items-center justify-center shadow-md z-10"
-                >
-                  <X className="h-3 w-3 text-destructive-foreground" />
-                </button>
-              </div>
-            ))}
+            {existingImages.map((img) => {
+              const url = item.status === "active" ? img.image_url : photoPreviews?.get(img.image_url);
+              return (
+                <div key={img.id} className="relative w-24 h-24 rounded-2xl shrink-0 border border-primary/30">
+                  {url ? (
+                    <button
+                      type="button"
+                      onClick={() => setMediaViewer({ url, type: "image", alt: "Foto do item" })}
+                      className="h-full w-full rounded-2xl"
+                    >
+                      <img src={url} alt="Foto" className="w-full h-full object-cover rounded-2xl" />
+                    </button>
+                  ) : (
+                    <span className="flex h-full items-center justify-center text-xs text-muted-foreground">Foto indisponível</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveExistingImage(img.id)}
+                    disabled={isSubmitting}
+                    aria-label="Remover foto"
+                    className="absolute -top-1 -right-1 h-6 w-6 rounded-full bg-destructive flex items-center justify-center shadow-md z-10"
+                  >
+                    <X className="h-3 w-3 text-destructive-foreground" />
+                  </button>
+                </div>
+              );
+            })}
             {newPreviews.map((url, i) => (
               <div key={`new-${i}`} className="relative w-24 h-24 rounded-2xl shrink-0 border border-primary/30">
                 <button
@@ -529,6 +691,7 @@ const EditarItem = () => {
                       return current > i ? current - 1 : current;
                     });
                   }}
+                  disabled={isSubmitting}
                   aria-label={`Remover nova foto ${i + 1}`}
                   className="absolute -top-1 -right-1 h-6 w-6 rounded-full bg-destructive flex items-center justify-center shadow-md z-10"
                 >
@@ -536,6 +699,7 @@ const EditarItem = () => {
                 </button>
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setEditingNewPhotoIndex(i)}
                   className="absolute bottom-1 left-1 rounded-full bg-black/55 px-2 py-0.5 text-xs font-bold text-white backdrop-blur-md"
                 >
@@ -546,7 +710,8 @@ const EditarItem = () => {
             {totalImages < 10 && (
               <button
                 type="button"
-                aria-label="Adicionar fotos"
+                disabled={isSubmitting}
+                  aria-label="Adicionar fotos"
                 onClick={() => setPhotoMenuOpen(true)}
                 className="w-24 h-24 rounded-2xl bg-card border border-foreground/10 border-dashed flex items-center justify-center shrink-0 cursor-pointer hover:bg-card/80 transition-all"
               >
@@ -563,21 +728,36 @@ const EditarItem = () => {
           </label>
           {videoPreview || existingVideo ? (
             <div className="relative w-full aspect-video rounded-2xl overflow-hidden border border-primary/30">
-              <video
-                src={videoPreview || existingVideo?.video_url}
-                className="w-full h-full object-cover"
-                controls
-                preload="metadata"
-              />
+              {playableVideoUrl ? (
+                <>
+                  <video key={playableVideoUrl} src={playableVideoUrl} className="w-full h-full object-cover" controls preload={videoPreview ? "auto" : "metadata"}
+                    onLoadedData={videoPreview ? (event) => {
+                      if (hasVideoFrame(event.currentTarget)) setReadyVideoPreview(videoPreview);
+                      else rejectVideoPreview();
+                    } : undefined}
+                    onError={videoPreview ? rejectVideoPreview : undefined}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMediaViewer({ url: playableVideoUrl, type: "video", alt: "Vídeo do item" })}
+                    className="absolute bottom-2 left-2 rounded-full bg-black/45 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-md"
+                  >
+                    Ver vídeo
+                  </button>
+                </>
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
+                  <p>{videoPreviewError ? "Não foi possível carregar a prévia do vídeo." : "Carregando prévia do vídeo…"}</p>
+                  {videoPreviewError && (
+                    <button type="button" className="min-h-11 text-primary underline" onClick={() => void retryVideoPreview()}>
+                      Tentar novamente
+                    </button>
+                  )}
+                </div>
+              )}
               <button
                 type="button"
-                onClick={() => setMediaViewer({ url: videoPreview || existingVideo?.video_url, type: "video", alt: "Vídeo do item" })}
-                className="absolute bottom-2 left-2 rounded-full bg-black/45 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-md"
-              >
-                Ver vídeo
-              </button>
-              <button
-                type="button"
+                disabled={isSubmitting}
                 onClick={removeVideo}
                 aria-label="Remover vídeo"
                 className="absolute top-2 right-2 h-8 w-8 rounded-full bg-destructive flex items-center justify-center shadow-md z-10"
@@ -588,6 +768,7 @@ const EditarItem = () => {
           ) : (
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={() => setVideoMenuOpen(true)}
               className="w-full py-4 rounded-2xl bg-card border border-foreground/10 border-dashed flex items-center justify-center gap-3 cursor-pointer hover:bg-card/80 transition-all"
             >
@@ -746,6 +927,8 @@ const EditarItem = () => {
         >
           {validating ? (
             <><Loader2 className="h-5 w-5 animate-spin" /><span>Verificando valor...</span></>
+          ) : preparingPhotos ? (
+            <><Loader2 className="h-5 w-5 animate-spin" /><span>Preparando fotos...</span></>
           ) : saving ? (
             <Loader2 className="h-5 w-5 animate-spin" />
           ) : (
@@ -758,4 +941,3 @@ const EditarItem = () => {
 };
 
 export default EditarItem;
-import { previewItemMedia } from "@/services/itemMediaService";

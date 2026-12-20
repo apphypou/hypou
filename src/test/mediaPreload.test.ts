@@ -182,3 +182,34 @@ describe("mediaPreload", () => {
     expect(corsModes.at(-1)).toBeUndefined();
   });
 });
+
+it("releases a stalled video and retries with a fresh player", async () => {
+  vi.useFakeTimers();
+  const create = document.createElement.bind(document);
+  const players: HTMLVideoElement[] = [];
+  const factory = vi.spyOn(document, "createElement").mockImplementation((tag, options) => {
+    const element = create(tag, options);
+    if (element instanceof HTMLVideoElement) {
+      vi.spyOn(element, "load").mockImplementation(() => {});
+      players.push(element);
+    }
+    return element;
+  });
+  const url = "https://cdn.example.com/stalled-video.mp4";
+  try {
+    const pending = preloadVideo(url);
+    expect(preloadVideo(url)).toBe(pending);
+    const failure = expect(pending).rejects.toMatchObject({ name: "TimeoutError" });
+    await vi.advanceTimersByTimeAsync(8000);
+    await failure;
+    expect(players[0]).not.toHaveAttribute("src");
+    const retried = preloadVideo(url);
+    expect(players).toHaveLength(2);
+    players[1].dispatchEvent(new Event("loadeddata"));
+    await expect(retried).resolves.toBeUndefined();
+  } finally {
+    factory.mockRestore();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
+});

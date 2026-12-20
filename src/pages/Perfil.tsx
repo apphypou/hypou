@@ -216,19 +216,27 @@ const Perfil = () => {
               </div>
 
               <div className="flex flex-col items-center mb-10 w-full">
-                <div className="relative group cursor-pointer" onClick={() => avatarInputRef.current?.click()}>
-                  <div className="h-32 w-32 rounded-full bg-card border-2 border-primary neon-border-glow flex items-center justify-center overflow-hidden transition-transform hover:scale-105">
-                    {avatarPreview ? (
-                      <img src={avatarPreview} alt="Avatar" className="w-full h-full object-cover" />
-                    ) : (
-                      <Camera className="h-10 w-10 text-primary/50 group-hover:text-primary transition-colors" />
-                    )}
-                  </div>
-                  <div className="absolute bottom-0 right-0 h-10 w-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center border-4 border-background shadow-lg">
-                    <Pencil className="h-4 w-4" />
-                  </div>
-                </div>
-                <span className="mt-3 text-sm text-muted-foreground font-medium">Adicionar foto de perfil</span>
+                <button
+                  type="button"
+                  className="group flex flex-col items-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+                  onClick={() => avatarInputRef.current?.click()}
+                >
+                  <span className="relative" aria-hidden="true">
+                    <span className="h-32 w-32 rounded-full bg-card border-2 border-primary neon-border-glow flex items-center justify-center overflow-hidden transition-transform group-hover:scale-105">
+                      {avatarPreview ? (
+                        <img src={avatarPreview} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <Camera className="h-10 w-10 text-primary/50 group-hover:text-primary transition-colors" />
+                      )}
+                    </span>
+                    <span className="absolute bottom-0 right-0 h-10 w-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center border-4 border-background shadow-lg">
+                      <Pencil className="h-4 w-4" />
+                    </span>
+                  </span>
+                  <span className="mt-3 text-sm text-muted-foreground font-medium">
+                    {avatarPreview ? "Alterar foto de perfil" : "Adicionar foto de perfil"}
+                  </span>
+                </button>
               </div>
 
               <div className="flex flex-col gap-5 w-full">

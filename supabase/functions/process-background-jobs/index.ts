@@ -28,8 +28,12 @@ Deno.serve(async req => {
         const pathPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/[a-z0-9_-]+\.[a-z0-9]+$/i;
         if (!media_path || !user_id || !conversation_id || !pathPattern.test(media_path)
           || !media_path.startsWith(`${conversation_id}/${user_id}/`)) throw new Error("invalid_chat_media_path");
-        const {error: removalError} = await admin.storage.from("chat-media-private").remove([media_path]);
-        if (removalError) throw removalError;
+        const {data: reserved, error: reservationError} = await admin.rpc("reserve_chat_media_cleanup", {p_path:media_path});
+        if (reservationError) throw reservationError;
+        if (reserved) {
+          const {error: removalError} = await admin.storage.from("chat-media-private").remove([media_path]);
+          if (removalError) throw removalError;
+        }
         success = true;
       } else if (job.kind === "push") {
         const response = await handlePush(new Request(`${Deno.env.get("SUPABASE_URL")}/functions/v1/send-push`, {

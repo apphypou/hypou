@@ -1,13 +1,14 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {uploadVideo} from '@/services/videoService';
 const state=vi.hoisted(()=>({files:new Map<string,Blob>(),rows:[] as any[],writeError:null as Error|null,readbackError:null as Error|null,removeError:null as Error|null,commitBeforeError:false,thumbnail:true,imageUpload:vi.fn()}));
+vi.mock('@/lib/fileValidation', async (original) => ({ ...await original<object>(), verifyVideoDecoding: async () => {} }));
 vi.mock('@/lib/mediaDiagnostics',()=>({describeMediaFile:()=>({}),logMediaDiagnostic:vi.fn(),logMediaError:vi.fn()}));
 vi.mock('@/services/itemMediaService',()=>({canonicalItemMediaUrl:(url:string)=>url,storedItemMediaUrl:(bucket:string,path:string)=>`http://127.0.0.1:55531/functions/v1/item-media/${bucket}/${path}`,previewItemMedia:async(url:string)=>url}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{
  storage:{from:(bucket:string)=>({upload:async(path:string,file:Blob)=>{const result=bucket==='item-images'?await state.imageUpload():{error:null};state.files.set(bucket+'/'+path,file);return result;},remove:async(paths:string[])=>{if(!state.removeError)paths.forEach(path=>state.files.delete(bucket+'/'+path));return{error:state.removeError};}})},
  from:()=>({
-  upsert:(row:object)=>({select:()=>({single:async()=>{if(!state.writeError||state.commitBeforeError)state.rows=[{id:'video',...row}];return{data:state.writeError?null:state.rows[0],error:state.writeError};}})}),
-  select:()=>{const filters:Record<string,unknown>={};const q={eq:(key:string,value:unknown)=>{filters[key]=value;return q;},maybeSingle:async()=>({data:state.rows.find(row=>Object.entries(filters).every(([key,value])=>row[key]===value))??null,error:state.readbackError})};return q;},
+  upsert:(row:object)=>({select:()=>({abortSignal:()=>({single:async()=>{if(!state.writeError||state.commitBeforeError)state.rows=[{id:'video',...row}];return{data:state.writeError?null:state.rows[0],error:state.writeError,status:400};}})})}),
+  select:()=>{const filters:Record<string,unknown>={};const q={eq:(key:string,value:unknown)=>{filters[key]=value;return q;},abortSignal:()=>q,maybeSingle:async()=>({data:state.rows.find(row=>Object.entries(filters).every(([key,value])=>row[key]===value))??null,error:state.readbackError})};return q;},
  }),
 }}));
 const owner='00000000-0000-4000-8000-000000000001',item='00000000-0000-4000-8000-000000000002';

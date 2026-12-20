@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { getErrorMessage } from "@/lib/utils";
 import { trackProductEventSafely } from "@/services/productAnalyticsService";
 import { resolveItemsMedia } from "@/services/itemMediaService";
+import { clearWriteAttempt, getWriteAttempt } from "@/lib/writeAttempt";
 
 export interface MatchWithDetails {
   id: string;
@@ -165,17 +166,58 @@ export const getMatchesPage = async (userId: string, scope: MatchScope = "all", 
 /** Compatibility for callers that only need the first page. */
 export const getMatches = async (userId: string) => (await getMatchesPage(userId)).items;
 
+type PendingTradeRow = MatchCursor & { user_a_id: string; user_b_id: string; item_b: { name: string } | null };
+
+export const getPendingTradeConfirmations = async (userId: string) => {
+  const pending: PendingTradeRow[] = [];
+  const signal = AbortSignal.timeout(8000);
+  let before: MatchCursor | undefined;
+  while (true) {
+    let query = supabase.from("matches")
+      .select("id,created_at,user_a_id,user_b_id,item_b:items!matches_item_b_id_fkey(name)")
+      .eq("status", "accepted")
+      .or([
+        `and(user_a_id.eq.${userId},confirmed_by_a.not.is.true,confirmed_by_b.is.true)`,
+        `and(user_b_id.eq.${userId},confirmed_by_b.not.is.true,confirmed_by_a.is.true)`,
+      ].join(","))
+      .order("created_at", { ascending: false }).order("id", { ascending: false })
+      .limit(MATCH_PAGE_SIZE).abortSignal(signal);
+    if (before) query = query.or(`created_at.lt.${JSON.stringify(before.created_at)},and(created_at.eq.${JSON.stringify(before.created_at)},id.lt.${JSON.stringify(before.id)})`);
+    const { data, error } = await query;
+    if (error) throw error;
+    pending.push(...data);
+    if (data.length < MATCH_PAGE_SIZE) break;
+    before = data[data.length - 1];
+  }
+
+  if (!pending.length) return [];
+  const otherUserId = (trade: PendingTradeRow) => trade.user_a_id === userId ? trade.user_b_id : trade.user_a_id;
+  const { data: profiles } = await supabase.from("public_profiles")
+    .select("user_id,display_name")
+    .in("user_id", [...new Set(pending.map(otherUserId))])
+    .abortSignal(signal);
+  const names = new Map(profiles?.map(profile => [profile.user_id, profile.display_name?.trim()]));
+  return pending.map(trade => ({
+    id: trade.id,
+    created_at: trade.created_at,
+    itemName: trade.item_b?.name.trim() || null,
+    otherUserName: names.get(otherUserId(trade)) || null,
+  }));
+};
+
 export const getMatchCounts = async (): Promise<Record<MatchScope, number>> => {
   const { data, error } = await supabase.rpc("my_match_counts" as any).abortSignal(AbortSignal.timeout(8000));
   if (error) throw error;
   return data as unknown as Record<MatchScope, number>;
 };
 
+const activeProposalSubmissions = new Map<string, Promise<{ id: string }>>();
+
 export const createProposal = async (
   userId: string,
   myItemIds: string | string[],
   theirItemId: string,
-  _theirUserId: string,
+  theirUserId: string,
   cashAmountCents = 0,
   quantities: ItemQuantities = {}
 ) => {
@@ -189,17 +231,50 @@ export const createProposal = async (
   const units = ids.map(id => quantities[id] ?? 1);
   if (units.some(q => !validQuantity(q))) throw new Error("Quantidade inválida");
   if (new Set(ids).size !== ids.length) throw new Error("Itens duplicados");
-  const multipleUnits = units.some(q => q > 1);
-  const { data, error } = await supabase.rpc(multipleUnits ? "create_quantity_proposal" : "create_proposal", {
-    p_my_item_ids: ids,
-    p_their_item_id: theirItemId,
-    p_cash_amount_cents: cashAmountCents,
-    ...(multipleUnits ? { p_quantities: units } : {}),
-  });
-  if (error) throw new Error(getProposalErrorMessage(error));
-  if (typeof data !== "string" || !data.trim()) throw new Error("Não foi possível enviar a proposta.");
-  trackProductEventSafely("trade_started", userId, { item_count: ids.length, has_cash: cashAmountCents > 0, offer_kind: ids.length === 0 ? "cash" : cashAmountCents > 0 ? "mixed" : "items" });
-  return { id: data as unknown as string };
+  const sortedIds = [...ids].sort();
+  const sortedUnits = sortedIds.map(id => quantities[id] ?? 1);
+  const attemptKey = "hypou:proposal-attempt:" + JSON.stringify([
+    userId, theirUserId, theirItemId, cashAmountCents, sortedIds, sortedUnits,
+  ]);
+  const activeSubmission = activeProposalSubmissions.get(attemptKey);
+  if (activeSubmission) return activeSubmission;
+
+  const submission = (async () => {
+    const requestId = getWriteAttempt(attemptKey);
+    const { data, error, status } = await supabase.rpc("create_proposal_with_receipt", {
+      p_request_id: requestId,
+      p_my_item_ids: ids,
+      p_their_item_id: theirItemId,
+      p_cash_amount_cents: cashAmountCents,
+      p_quantities: units,
+    }).abortSignal(AbortSignal.timeout(8000));
+    let id = data;
+    const responseUncertain = isUncertainResponse(status);
+    if (error && responseUncertain) {
+      try {
+        const { data: saved, error: receiptError } = await supabase
+          .rpc("get_proposal_submission_receipt", { p_request_id: requestId })
+          .abortSignal(AbortSignal.timeout(5000));
+        if (!receiptError) id = saved;
+      } catch {
+        // Preserve the original failure when the receipt is unavailable.
+      }
+    }
+    if (error && !id) {
+      if (!responseUncertain) clearWriteAttempt(attemptKey, requestId);
+      throw new Error(getProposalErrorMessage(error));
+    }
+    if (typeof id !== "string" || !id.trim()) throw new Error("Não foi possível enviar a proposta.");
+    clearWriteAttempt(attemptKey, requestId);
+    trackProductEventSafely("trade_started", userId, { item_count: ids.length, has_cash: cashAmountCents > 0, offer_kind: ids.length === 0 ? "cash" : cashAmountCents > 0 ? "mixed" : "items" });
+    return { id };
+  })();
+  activeProposalSubmissions.set(attemptKey, submission);
+  try {
+    return await submission;
+  } finally {
+    activeProposalSubmissions.delete(attemptKey);
+  }
 };
 
 export const getProposalErrorMessage = (error: { code?: string; message?: string }) => {
@@ -215,34 +290,74 @@ export const getProposalErrorMessage = (error: { code?: string; message?: string
   return getErrorMessage(message, "Não foi possível enviar a proposta.");
 };
 
+function isUncertainResponse(status: number) {
+  return status === 0 || status >= 500;
+}
+
+async function readProposalOutcome(
+  matchId: string,
+  expected: "accepted" | "rejected" | "cancelled",
+  cancelledBy?: string,
+) {
+  try {
+    const { data, error } = await supabase.from("matches").select("status, cancelled_by")
+      .eq("id", matchId).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
+    if (error || !data) return null;
+    if (expected === "accepted" && data.status === "completed") return "completed";
+    if (data.status !== expected || (expected === "cancelled" && data.cancelled_by !== cancelledBy)) return null;
+    return expected;
+  } catch {
+    return null;
+  }
+}
+
 export const acceptProposal = async (matchId: string, userId?: string) => {
-  const { data, error } = await supabase.rpc("accept_match", { p_match_id: matchId });
-  if (error) throw error;
-  if (!data) throw new Error("Não foi possível aceitar esta proposta");
+  const { data, error, status } = await supabase.rpc("accept_match", { p_match_id: matchId }).abortSignal(AbortSignal.timeout(8000));
+  const outcome = error
+    ? isUncertainResponse(status) && await readProposalOutcome(matchId, "accepted")
+    : data && "accepted";
+  if (outcome !== "accepted" && outcome !== "completed") {
+    throw error ?? new Error("Não foi possível aceitar esta proposta");
+  }
   if (userId) trackProductEventSafely("trade_accepted", userId);
+  return outcome;
 };
 
 export const rejectProposal = async (matchId: string) => {
-  const { data, error } = await supabase.rpc("reject_match", { p_match_id: matchId });
+  const { data, error, status } = await supabase.rpc("reject_match", { p_match_id: matchId }).abortSignal(AbortSignal.timeout(8000));
+  if (error && isUncertainResponse(status) && await readProposalOutcome(matchId, "rejected")) return;
   if (error) throw error;
   if (!data) throw new Error("Não foi possível recusar esta proposta");
 };
 
-export const cancelProposal = async (matchId: string) => {
-  const { data, error } = await supabase.rpc("cancel_match" as any, {
+export const cancelProposal = async (matchId: string, userId?: string) => {
+  const { data, error, status } = await supabase.rpc("cancel_match", {
     p_match_id: matchId,
-  });
+  }).abortSignal(AbortSignal.timeout(8000));
 
+  if (error && isUncertainResponse(status) && userId && await readProposalOutcome(matchId, "cancelled", userId)) return;
   if (error) throw error;
   if (!data) throw new Error("Não foi possível cancelar esta negociação");
 };
 
 export const confirmTrade = async (matchId: string, userId?: string) => {
-  const { data, error } = await supabase.rpc("confirm_trade_delivery", { p_match_id: matchId });
-  if (error) throw error;
-  if (!data) throw new Error("Não foi possível confirmar esta troca");
-  if (userId) trackProductEventSafely("trade_completed", userId);
+  const { data, error, status } = await supabase.rpc("confirm_trade_delivery", { p_match_id: matchId }).abortSignal(AbortSignal.timeout(8000));
+  if (error && !(isUncertainResponse(status) && userId && await hasTradeConfirmation(matchId, userId))) throw error;
+  if (!data && !error) throw new Error("Não foi possível confirmar esta troca");
 };
+
+async function hasTradeConfirmation(matchId: string, userId: string) {
+  try {
+    const { data, error } = await supabase.from("matches")
+      .select("status, user_a_id, user_b_id, confirmed_by_a, confirmed_by_b")
+      .eq("id", matchId).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
+    if (error || !data || (data.status !== "accepted" && data.status !== "completed")) return false;
+    return (data.user_a_id === userId && data.confirmed_by_a === true)
+      || (data.user_b_id === userId && data.confirmed_by_b === true);
+  } catch {
+    return false;
+  }
+}
 
 export const getMatch = async (matchId: string, userId: string, signal = AbortSignal.timeout(8000)): Promise<MatchWithDetails | null> => {
   const { data, error } = await supabase
@@ -254,9 +369,10 @@ export const getMatch = async (matchId: string, userId: string, signal = AbortSi
     `)
     .eq("id", matchId)
     .abortSignal(signal)
-    .single();
+    .maybeSingle();
 
-  if (error) return null;
+  if (error) throw error;
+  if (!data) return null;
 
   const isUserA = data.user_a_id === userId;
   const { data: lines, error: linesError } = await supabase.from("match_items").select("quantity, side, item:items (id, name, market_value, category, location, item_images (image_url, position))").eq("match_id", matchId).abortSignal(signal);

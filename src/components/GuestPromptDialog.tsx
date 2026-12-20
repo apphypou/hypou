@@ -8,16 +8,21 @@ import {
 } from "@/components/ui/dialog";
 import { SignIn as LogIn, UserPlus } from "@phosphor-icons/react";
 import { useAuth } from "@/hooks/useAuth";
+import { validSharedId } from "@/lib/sharedLinks";
 import { useEffect } from "react";
 
 interface GuestPromptDialogProps {
   open: boolean;
+  itemId?: string;
   onClose: () => void;
 }
 
-const GuestPromptDialog = ({ open, onClose }: GuestPromptDialogProps) => {
+const GuestPromptDialog = ({ open, itemId, onClose }: GuestPromptDialogProps) => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const loginPath = validSharedId(itemId)
+    ? `/login?redirect=${encodeURIComponent(`/item/${itemId}`)}`
+    : "/login";
 
   // If user is already logged in (e.g. just signed up), redirect to onboarding
   useEffect(() => {
@@ -49,7 +54,7 @@ const GuestPromptDialog = ({ open, onClose }: GuestPromptDialogProps) => {
           </button>
 
           <button
-            onClick={() => navigate("/login")}
+            onClick={() => navigate(loginPath)}
             className="w-full py-3 rounded-full bg-card border border-foreground/10 text-foreground text-sm font-bold uppercase tracking-wider hover:bg-card/80 transition-all flex items-center justify-center gap-2"
           >
             <LogIn className="h-4 w-4" />

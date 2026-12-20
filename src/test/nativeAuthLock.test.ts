@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const platform = vi.hoisted(() => ({ native: true, name: 'android' }));
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => platform.native, getPlatform: () => platform.name } }));
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => platform.native, getPlatform: () => platform.name },
+  registerPlugin: () => ({
+    read: async () => ({ present: false }),
+    write: async () => undefined,
+  }),
+}));
 const clients: Array<{ auth: { stopAutoRefresh: () => Promise<void> } }> = [];
 let request: ReturnType<typeof vi.fn>;
 

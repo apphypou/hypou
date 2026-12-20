@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { mockSupabaseClient } from "./helpers/mockSupabase";
+import { makeQueryBuilder, mockSupabaseClient } from "./helpers/mockSupabase";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: mockSupabaseClient }));
 vi.mock("@/services/productAnalyticsService", () => ({ trackProductEventSafely: vi.fn() }));
@@ -10,10 +10,11 @@ describe("cash-only proposals", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("sends an empty item list with a positive cash offer", async () => {
-    mockSupabaseClient.rpc.mockResolvedValueOnce({ data: "proposal-id", error: null });
+    mockSupabaseClient.rpc.mockImplementationOnce(() => makeQueryBuilder("proposal-id"));
 
     await expect(createProposal("buyer", [], "seller-item", "seller", 5000)).resolves.toEqual({ id: "proposal-id" });
-    expect(mockSupabaseClient.rpc).toHaveBeenCalledWith("create_proposal", {
+    expect(mockSupabaseClient.rpc).toHaveBeenCalledWith("create_proposal_with_receipt", {
+      p_request_id: expect.any(String), p_quantities: [],
       p_my_item_ids: [],
       p_their_item_id: "seller-item",
       p_cash_amount_cents: 5000,

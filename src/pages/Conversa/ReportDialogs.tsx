@@ -62,7 +62,8 @@ export const ReportDialogs = ({
                   <button
                     key={reason}
                     onClick={() => setReportReason(reason)}
-                    className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-all ${
+                    disabled={reporting}
+                    className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-all disabled:opacity-60 ${
                       reportReason === reason
                         ? "bg-primary text-primary-foreground shadow-[0_0_12px_hsl(var(--primary)/0.4)]"
                         : "bg-foreground/5 border border-foreground/10 text-foreground/70 hover:border-foreground/20 hover:text-foreground"
@@ -78,6 +79,7 @@ export const ReportDialogs = ({
               <Textarea
                 value={reportDesc}
                 onChange={(e) => setReportDesc(e.target.value)}
+                disabled={reporting}
                 placeholder="Descreva o que aconteceu..."
                 rows={3}
                 className="bg-foreground/5 border-foreground/10 resize-none focus:border-primary/50"
@@ -86,6 +88,7 @@ export const ReportDialogs = ({
             <button
               onClick={onReport}
               disabled={!reportReason || reporting}
+              aria-busy={reporting}
               className="w-full py-3 rounded-full bg-destructive text-destructive-foreground font-bold text-sm uppercase tracking-wider disabled:opacity-30 flex items-center justify-center gap-2 hover:bg-destructive/90 transition-all shadow-[0_4px_16px_hsl(var(--destructive)/0.3)]"
             >
               {reporting && <Loader2 className="h-4 w-4 animate-spin" />}

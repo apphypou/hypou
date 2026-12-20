@@ -11,7 +11,7 @@ export default function AndroidBackHandler() {
     let cancelled = false;
     let listener: { remove: () => Promise<void> } | undefined;
     void App.addListener("backButton", ({ canGoBack }) => {
-      if (cancelled) return;
+      if (cancelled || document.querySelector("[data-offline-screen]")) return;
       const overlay = document.querySelector(
         '[data-state="open"][role="dialog"], [data-state="open"][role="alertdialog"], [data-state="open"][role="menu"], [data-state="open"][role="listbox"]',
       );

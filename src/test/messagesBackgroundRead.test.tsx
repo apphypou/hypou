@@ -37,15 +37,18 @@ describe("read receipts while the app is hidden", () => {
   it("keeps realtime messages unread when the app moves to background", async () => {
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     const hook = mount();
-    await waitFor(() => expect(state.mark).toHaveBeenCalledWith("chat", "me"));
+    await waitFor(() => expect(state.mark).toHaveBeenCalledWith("chat", "me", expect.any(AbortSignal)));
+    const foregroundSignal = state.mark.mock.lastCall?.[2] as AbortSignal;
     state.mark.mockClear(); visibility.mockReturnValue("hidden");
     act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(foregroundSignal.aborted).toBe(true);
     act(() => state.incoming?.({ ...message, id: "second", content: "Cheguei em segundo plano" }));
     await waitFor(() => expect(hook.result.current.data).toHaveLength(2));
     expect(state.mark).not.toHaveBeenCalled();
     visibility.mockReturnValue("visible");
     act(() => document.dispatchEvent(new Event("visibilitychange")));
-    await waitFor(() => expect(state.mark).toHaveBeenCalledWith("chat", "me"));
+    await waitFor(() => expect(state.mark).toHaveBeenCalledWith("chat", "me", expect.any(AbortSignal)));
+    expect(state.mark.mock.lastCall?.[2]).not.toBe(foregroundSignal);
   });
 
   it("marks cached unread messages on native resume without waiting for a refetch", async () => {
@@ -54,6 +57,6 @@ describe("read receipts while the app is hidden", () => {
     await waitFor(() => expect(hook.result.current.data).toHaveLength(1));
     state.mark.mockClear(); visibility.mockReturnValue("visible");
     act(() => window.dispatchEvent(new Event("hypou:app-resumed")));
-    await waitFor(() => expect(state.mark).toHaveBeenCalledWith("chat", "me"));
+    await waitFor(() => expect(state.mark).toHaveBeenCalledWith("chat", "me", expect.any(AbortSignal)));
   });
 });

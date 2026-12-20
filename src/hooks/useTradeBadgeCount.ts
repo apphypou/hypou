@@ -2,34 +2,30 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
 import { supabase } from "@/integrations/supabase/client";
-import { getTradeConfirmationState } from "@/lib/tradeConfirmation";
 
 export const useTradeBadgeCount = () => {
   const { user } = useAuth();
   useRealtimeInvalidate(
     [{ table: "matches", invalidateKeys: [["trade-badge", user?.id]] }],
     !!user,
+    { reconcileOnFirstJoin: true },
   );
 
   const { data = 0, isError } = useQuery({
     queryKey: ["trade-badge", user?.id],
-    queryFn: async () => {
-      const { data: matches, error } = await supabase
+    queryFn: async ({ signal }) => {
+      const userId = user!.id;
+      const { count, error } = await supabase
         .from("matches")
-        .select("status,user_a_id,user_b_id,confirmed_by_a,confirmed_by_b")
-        .or(`user_a_id.eq.${user!.id},user_b_id.eq.${user!.id}`)
-        .in("status", ["proposal", "accepted"]);
+        .select("id", { count: "exact", head: true })
+        .or([
+          `and(status.eq.proposal,user_b_id.eq.${userId},user_a_id.neq.${userId})`,
+          `and(status.eq.accepted,user_a_id.eq.${userId},confirmed_by_a.not.is.true,confirmed_by_b.is.true)`,
+          `and(status.eq.accepted,user_b_id.eq.${userId},user_a_id.neq.${userId},confirmed_by_b.not.is.true,confirmed_by_a.is.true)`,
+        ].join(","))
+        .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8000)]));
       if (error) throw error;
-      return (matches || []).filter((match) => {
-        const shaped = {
-          ...match,
-          my_item_side: match.user_a_id === user!.id ? "a" as const : "b" as const,
-        };
-        return (
-          (shaped.status === "proposal" && shaped.my_item_side === "b") ||
-          getTradeConfirmationState(shaped).needsMyConfirmation
-        );
-      }).length;
+      return count ?? 0;
     },
     enabled: !!user,
     staleTime: 30_000,

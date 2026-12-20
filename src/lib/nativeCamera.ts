@@ -21,6 +21,7 @@ export interface PhotoResult {
 export type NativeMediaResult = PhotoResult;
 
 export const isNativePlatform = () => Capacitor.isNativePlatform();
+export const usesCameraGallery = () => Capacitor.getPlatform() === "ios";
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   jpg: "image/jpeg",
@@ -211,7 +212,13 @@ export const takePhoto = async (options?: MediaTraceOptions): Promise<PhotoResul
       return null;
     }
     logMediaError("native.photo.camera_failed", error, undefined, options?.traceId);
-    throw mediaError("Não foi possível tirar a foto");
+    if (
+      (typeof error === "object" && error !== null && "code" in error && error.code === "OS-PLUG-CAMR-0003") ||
+      (error instanceof Error && error.message === "User denied access to camera")
+    ) {
+      throw mediaError("Permita o acesso à câmera nas configurações do aparelho.");
+    }
+    throw mediaError("Tente novamente.");
   }
 };
 
@@ -220,34 +227,22 @@ export const choosePhotosFromGallery = async (options?: {
   maxFiles?: number;
   traceId?: string;
 }): Promise<PhotoResult[]> => {
-  if (!isNativePlatform()) return [];
+  if (!usesCameraGallery()) return [];
 
   try {
     logMediaDiagnostic("native.photo.gallery_opened", {
       multiple: options?.multiple ?? false,
       maxFiles: options?.maxFiles ?? 1,
     }, options.traceId);
-    const { Camera, MediaTypeSelection } = await import("@capacitor/camera");
+    const { Camera } = await import("@capacitor/camera");
     const maxFiles = options?.maxFiles ?? 1;
-    const selected = Capacitor.getPlatform() === "ios"
-      ? (await Camera.pickImages({
-          quality: 85,
-          width: ITEM_PHOTO_MAX_DIMENSION,
-          height: ITEM_PHOTO_MAX_DIMENSION,
-          correctOrientation: true,
-          limit: maxFiles,
-        })).photos
-      : (await Camera.chooseFromGallery({
-          mediaType: MediaTypeSelection.Photo,
-          allowMultipleSelection: options?.multiple ?? false,
-          limit: maxFiles,
-          quality: 85,
-          targetWidth: ITEM_PHOTO_MAX_DIMENSION,
-          targetHeight: ITEM_PHOTO_MAX_DIMENSION,
-          correctOrientation: true,
-          editable: "no",
-          includeMetadata: true,
-        })).results;
+    const { photos: selected } = await Camera.pickImages({
+      quality: 85,
+      width: ITEM_PHOTO_MAX_DIMENSION,
+      height: ITEM_PHOTO_MAX_DIMENSION,
+      correctOrientation: true,
+      limit: maxFiles,
+    });
     logMediaDiagnostic("native.photo.gallery_selected", { selectedCount: selected.length }, options.traceId);
     const results = await Promise.all(
       selected.map((photo, index) => toMediaResult(photo, `photo_${index}`, "jpg", "image/jpeg", options.traceId)),
@@ -283,7 +278,7 @@ export const pickPhotos = async (options?: {
 };
 
 export const chooseVideoFromGallery = async (options?: MediaTraceOptions): Promise<NativeMediaResult | null> => {
-  if (!isNativePlatform()) return null;
+  if (!usesCameraGallery()) return null;
 
   try {
     logMediaDiagnostic("native.video.gallery_opened", undefined, options?.traceId);

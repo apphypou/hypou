@@ -14,9 +14,9 @@ vi.mock("@/components/ScreenLayout", () => ({ default: ({ children }: { children
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   from: (table: string) => {
     if (table !== "user_categories") throw new Error(`Unexpected table ${table}`);
-    return { select: () => ({ eq: () => state.load() }) };
+    return { select: () => ({ eq: () => ({ abortSignal: () => state.load() }) }) };
   },
-  rpc: (...args: unknown[]) => state.save(...args),
+  rpc: (...args: unknown[]) => ({ abortSignal: () => state.save(...args) }),
 } }));
 
 const open = () => fireEvent.click(screen.getByRole("button", { name: "Interesses" }));
@@ -57,14 +57,28 @@ describe("settings interests data safety", () => {
   });
 
   it("keeps the selection and permits retry after a failed save", async () => {
-    state.save.mockResolvedValueOnce({ data: null, error: new Error("Write unavailable") });
+    state.save.mockResolvedValueOnce({ status: 503, data: null, error: new Error("Write unavailable") });
     renderWithProviders(<Configuracoes />); open();
     await waitFor(() => expect(state.load).toHaveBeenCalled());
     await waitFor(() => expect(save()).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /Instrumentos/ }));
     fireEvent.click(save());
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao salvar categorias" })));
     expect(save()).toBeEnabled(); fireEvent.click(save());
     await waitFor(() => expect(state.save).toHaveBeenCalledTimes(2));
-    expect(state.save.mock.calls[1][1].p_categories).toEqual(["Celulares"]);
+    expect(state.save.mock.calls[1][1].p_categories).toEqual(["Celulares", "Instrumentos"]);
+  });
+
+  it("confirms a lost save response only when all selected interests were stored", async () => {
+    state.save.mockResolvedValueOnce({ status: 503, error: new Error("Response unavailable") });
+    renderWithProviders(<Configuracoes />); open();
+    await waitFor(() => expect(save()).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /Instrumentos/ }));
+    state.load.mockResolvedValueOnce({ data: [{ category: "Instrumentos" }, { category: "Celulares" }], error: null });
+    fireEvent.click(save());
+
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Categorias atualizadas! ✨" })));
+    expect(state.save).toHaveBeenCalledTimes(1);
+    expect(state.load).toHaveBeenCalledTimes(2);
   });
 });

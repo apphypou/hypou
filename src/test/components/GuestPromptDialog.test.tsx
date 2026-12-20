@@ -43,4 +43,11 @@ describe("GuestPromptDialog", () => {
     fireEvent.click(screen.getByText(/Já tenho conta/i));
     expect(navigateMock).toHaveBeenCalledWith("/login");
   });
+
+  it("preserva o anúncio escolhido ao pedir login", () => {
+    const itemId = "00000000-0000-4000-8000-000000000001";
+    renderWithProviders(<GuestPromptDialog open itemId={itemId} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Já tenho conta/i }));
+    expect(navigateMock).toHaveBeenCalledWith(`/login?redirect=${encodeURIComponent(`/item/${itemId}`)}`);
+  });
 });

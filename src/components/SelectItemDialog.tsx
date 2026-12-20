@@ -124,14 +124,15 @@ const SelectItemDialog = ({
     return !item || !validQuantity(quantities[id] ?? 1) || (quantities[id] ?? 1) > availableStock(item);
   });
   const selectedUnits = selectedIds.reduce((count,id) => count+(quantities[id] ?? 1),0);
+  const canSubmit = !loading && !outOfRange && !invalidQuantities &&
+    (selectedIds.length > 0 ? !isError : offeringCash && cashAmountCents > 0);
 
   const handleConfirm = () => {
-    if (invalidQuantities || outOfRange || loading || isError) return;
-    if (selectedIds.length > 0 || (offeringCash && cashAmountCents > 0)) {
-      const chosen = Object.fromEntries(selectedIds.map(id => [id, quantities[id] ?? 1]));
-      if (selectedIds.some(id => chosen[id] > 1)) onConfirm(selectedIds, offeringCash ? cashAmountCents : 0, chosen);
-      else onConfirm(selectedIds, offeringCash ? cashAmountCents : 0);
-    }
+    if (!canSubmit) return;
+    const chosen = Object.fromEntries(selectedIds.map(id => [id, quantities[id] ?? 1]));
+    const cash = offeringCash ? cashAmountCents : 0;
+    if (selectedIds.some(id => chosen[id] > 1)) onConfirm(selectedIds, cash, chosen);
+    else onConfirm(selectedIds, cash);
   };
 
   const handleCashChange = (value: string) => {
@@ -140,7 +141,7 @@ const SelectItemDialog = ({
   };
 
   return (
-    <Drawer open={open} onOpenChange={(v) => !v && onClose()} shouldScaleBackground={false} repositionInputs={!Capacitor.isNativePlatform()}>
+    <Drawer open={open} onOpenChange={(v) => !v && !loading && onClose()} dismissible={!loading} shouldScaleBackground={false} repositionInputs={!Capacitor.isNativePlatform()}>
       <DrawerContent className="proposal-drawer max-h-[88dvh] overflow-y-auto overscroll-contain">
         <DrawerHeader className="text-center pb-2">
           <DrawerTitle className="text-lg font-bold text-foreground">
@@ -188,6 +189,7 @@ const SelectItemDialog = ({
                   : "Faça uma oferta em dinheiro ou cadastre outro item para trocar."}
               </p>
               <Button
+                disabled={loading}
                 onClick={() => { onClose("create-item"); navigate("/novo-item"); }}
                 className="app-button-secondary"
               >
@@ -202,7 +204,7 @@ const SelectItemDialog = ({
                   ?.sort((a: any, b: any) => a.position - b.position)?.[0]?.image_url;
                 const idx = selectedIds.indexOf(item.id);
                 const isSelected = idx >= 0;
-                const disabled = !isSelected && selectedIds.length >= MAX_ITEMS;
+                const disabled = loading || (!isSelected && selectedIds.length >= MAX_ITEMS);
 
                 return (
                   <div key={item.id}>
@@ -300,6 +302,7 @@ const SelectItemDialog = ({
               {myItems.length > 0 && (
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={() => setCashEnabled((value) => !value)}
                   aria-pressed={cashEnabled}
                   className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
@@ -323,6 +326,7 @@ const SelectItemDialog = ({
                   <input
                     ref={cashInputRef}
                     inputMode="numeric"
+                    disabled={loading}
                     aria-label="Valor da oferta em dinheiro"
                     value={cashInput}
                     onChange={(event) => handleCashChange(event.target.value)}
@@ -337,11 +341,12 @@ const SelectItemDialog = ({
             </div>
             <Button
               onClick={handleConfirm}
-              disabled={(selectedIds.length === 0 && (!offeringCash || cashAmountCents === 0)) || outOfRange || invalidQuantities || isError || loading}
+              disabled={!canSubmit}
               className="app-button-primary w-full"
+              aria-busy={loading}
             >
               {loading ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
+                <><Loader2 className="h-5 w-5 animate-spin" /> Enviando proposta…</>
               ) : rangeStatus === "low" ? (
                 `Valor mínimo: ${formatValue(targetMin)}`
               ) : rangeStatus === "high" ? (
@@ -350,7 +355,7 @@ const SelectItemDialog = ({
                 selectedIds.length === 0 ? "Enviar oferta em dinheiro" : `Enviar proposta${selectedIds.length > 1 ? ` (${selectedIds.length} itens)` : ""}`
               )}
             </Button>
-            <Button variant="ghost" onClick={() => onClose()} className="min-h-11 text-foreground/70">
+            <Button variant="ghost" disabled={loading} onClick={() => onClose()} className="min-h-11 text-foreground/70">
               Cancelar
             </Button>
           </DrawerFooter>

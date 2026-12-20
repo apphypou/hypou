@@ -59,3 +59,19 @@ it("keeps a delayed cold profile link through effect cleanup and the initial log
   });
   expect(screen.getByRole("heading", {name:`Perfil ${id}`})).toBeInTheDocument();
 });
+
+it.each([
+  `https://app.hypou.app/item/${id}`,
+  `hypou://item/${id}`,
+])("opens the shared listing from %s", async url => {
+  render(<MemoryRouter initialEntries={["/explorar"]}><AuthRedirectHandler /><Routes>
+    <Route path="/explorar" element={<h1>Explorar</h1>} />
+    <Route path="/item/:itemId" element={<h1>Anúncio compartilhado</h1>} />
+  </Routes></MemoryRouter>);
+  await waitFor(() => expect(native.addListener).toHaveBeenCalledWith("appUrlOpen", expect.any(Function)));
+  const open = native.addListener.mock.calls[0][1];
+  await act(async () => open({ url: `https://untrusted.example/item/${id}` }));
+  expect(screen.getByRole("heading", { name: "Explorar" })).toBeInTheDocument();
+  await act(async () => open({ url }));
+  expect(screen.getByRole("heading", { name: "Anúncio compartilhado" })).toBeInTheDocument();
+});

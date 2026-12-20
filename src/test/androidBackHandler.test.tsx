@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { useState } from "react";
 import AndroidBackHandler from "@/components/AndroidBackHandler";
+import OfflineScreen from "@/components/OfflineScreen";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 
 const native = vi.hoisted(() => ({ platform: "android", back: undefined as undefined | ((event: { canGoBack: boolean }) => void), remove: vi.fn(), exit: vi.fn() }));
@@ -28,6 +29,30 @@ it("closes the real Radix sheet before navigating away from the profile", async 
 it("uses route history after overlays have closed", async () => {
   render(<MemoryRouter initialEntries={["/explorar", "/meu-perfil"]}><AndroidBackHandler /><Routes><Route path="/meu-perfil" element={<span>Perfil</span>} /><Route path="/explorar" element={<span>Explorar</span>} /></Routes></MemoryRouter>);
   await waitFor(() => expect(native.back).toBeDefined());
+  act(() => native.back!({ canGoBack: true }));
+  expect(screen.getByText("Explorar")).toBeInTheDocument();
+});
+it("does not navigate or dismiss a form behind the offline screen", async () => {
+  function App({ offline }: { offline: boolean }) {
+    return <MemoryRouter initialEntries={["/explorar", "/meu-perfil"]}>
+      <AndroidBackHandler />
+      <Routes>
+        <Route path="/meu-perfil" element={<Profile />} />
+        <Route path="/explorar" element={<span>Explorar</span>} />
+      </Routes>
+      {offline && <OfflineScreen onRetry={() => false} />}
+    </MemoryRouter>;
+  }
+  const view = render(<App offline />);
+  await waitFor(() => expect(native.back).toBeDefined());
+  act(() => native.back!({ canGoBack: true }));
+  expect(screen.getByText("Novo desejo")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Novo desejo" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Explorar")).not.toBeInTheDocument();
+
+  view.rerender(<App offline={false} />);
+  act(() => native.back!({ canGoBack: true }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   act(() => native.back!({ canGoBack: true }));
   expect(screen.getByText("Explorar")).toBeInTheDocument();
 });

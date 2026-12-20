@@ -54,7 +54,6 @@ const NativeAppleSignIn = registerPlugin<NativeAppleSignInPlugin>("NativeAppleSi
 const NativeGoogleSignIn = registerPlugin<NativeGoogleSignInPlugin>("NativeGoogleSignIn");
 
 let initialized = false;
-const AUTH_EXCHANGE_TIMEOUT_MS = 20_000;
 const GOOGLE_PROVIDER_TIMEOUT_MS = 120_000;
 
 const googleWebClientId = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID;
@@ -123,22 +122,23 @@ const initializeGoogleSignIn = async () => {
   initialized = true;
 };
 
+const waitForGoogleAccount = <T,>(request: Promise<T>) => {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error(
+      "O Google não concluiu o login. Feche a tela de autorização e tente novamente.",
+    )), GOOGLE_PROVIDER_TIMEOUT_MS);
+  });
+  return Promise.race([request, timeout]).finally(() => clearTimeout(timeoutId));
+};
+
 const signInWithNativeProvider = async (provider: NativeProvider): Promise<NativeTokenResult> => {
   if (provider === "google") {
     const platform = Capacitor.getPlatform();
     const scopes = ["email", "profile"];
 
     if (platform === "ios") {
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error(
-          "O Google não concluiu o login. Feche a tela de autorização e tente novamente.",
-        )), GOOGLE_PROVIDER_TIMEOUT_MS);
-      });
-      const result = await Promise.race([
-        NativeGoogleSignIn.signIn({ clientId: googleWebClientId, scopes }),
-        timeout,
-      ]).finally(() => clearTimeout(timeoutId));
+      const result = await waitForGoogleAccount(NativeGoogleSignIn.signIn({ clientId: googleWebClientId, scopes }));
       const tokenNonce = decodeJwtPayload(result.idToken)?.nonce;
 
       return {
@@ -150,7 +150,7 @@ const signInWithNativeProvider = async (provider: NativeProvider): Promise<Nativ
 
     await initializeGoogleSignIn();
     const noncePair = await createGoogleNoncePair().catch(() => null);
-    const result = await GoogleSignIn.signIn(noncePair ? { nonce: noncePair.hashedNonce } : undefined);
+    const result = await waitForGoogleAccount(GoogleSignIn.signIn(noncePair ? { nonce: noncePair.hashedNonce } : undefined));
     const tokenNonce = decodeJwtPayload(result.idToken)?.nonce;
 
     return {
@@ -195,21 +195,12 @@ export const startNativeSocialSignIn = async (provider: NativeProvider): Promise
 
     stage = "session_exchange";
     logInfo("auth.native_stage", stage, traceId, { provider, platform: Capacitor.getPlatform() });
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => {
-        reject(new Error("O login demorou mais que o esperado. Verifique sua conexão e tente novamente."));
-      }, AUTH_EXCHANGE_TIMEOUT_MS);
+    const { data, error } = await supabase.auth.signInWithIdToken({
+      provider,
+      token,
+      ...(accessToken ? { access_token: accessToken } : {}),
+      ...(nonce ? { nonce } : {}),
     });
-    const { data, error } = await Promise.race([
-      supabase.auth.signInWithIdToken({
-        provider,
-        token,
-        ...(accessToken ? { access_token: accessToken } : {}),
-        ...(nonce ? { nonce } : {}),
-      }),
-      timeout,
-    ]).finally(() => clearTimeout(timeoutId));
 
     const sessionError = error
       ? error

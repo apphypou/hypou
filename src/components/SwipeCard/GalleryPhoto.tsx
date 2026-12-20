@@ -5,11 +5,12 @@ import { getDecodedImage } from "@/lib/mediaPreload";
 type Photo = ReactElement<ImgHTMLAttributes<HTMLImageElement>>;
 
 /** Keep the outgoing DOM image alive until the incoming layer has actually loaded. */
-export function GalleryPhoto({ children, previewSrc, onPhotoReady }: { children: Photo; previewSrc?: string; onPhotoReady?: (image: HTMLImageElement) => void }) {
+export function GalleryPhoto({ children, previewSrc, fallbackSrc, onPhotoReady }: { children: Photo; previewSrc?: string; fallbackSrc?: string; onPhotoReady?: (image: HTMLImageElement) => void }) {
   const identity = `${children.props.src}:${children.key ?? ""}`;
   const prepareSource = () => {
     const crossOrigin = children.props.crossOrigin === "anonymous" ? "anonymous" : undefined;
     const decoded = getDecodedImage(children.props.src, crossOrigin)
+      || getDecodedImage(fallbackSrc, crossOrigin)
       || (previewSrc ? getDecodedImage(previewSrc, crossOrigin) : undefined);
     return { source: decoded?.src || previewSrc || children.props.src, decoded: !!decoded };
   };
@@ -60,7 +61,13 @@ export function GalleryPhoto({ children, previewSrc, onPhotoReady }: { children:
       ...{ ref: imageRef, "data-media-source": children.props.src },
       src: preparedSource,
       onLoad: event => { children.props.onLoad?.(event); onPhotoReady?.(event.currentTarget); reveal(); },
-      onError: event => { if (!previewSrc) children.props.onError?.(event); },
+      onError: event => {
+        if (fallbackSrc && preparedSource !== fallbackSrc) {
+          setFrame(previous => previous.identity === identity ? { ...previous, source: fallbackSrc } : previous);
+          return;
+        }
+        if (!previewSrc || fallbackSrc) children.props.onError?.(event);
+      },
       className: `${children.props.className ?? ""}${frame.ready && frame.previous ? " swipe-photo-reveal" : ""}`,
       style: { ...children.props.style, opacity: frame.ready ? 1 : 0 },
     }),

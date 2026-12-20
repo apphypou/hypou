@@ -581,6 +581,7 @@
     inset: -7px 0;
   }
 
+  .swipe-owner-button:focus-visible,
   .swipe-card-shell button:focus-visible {
     outline: 2px solid hsl(var(--primary));
     outline-offset: 3px;
@@ -605,6 +606,34 @@
   .hypou-bottom-nav {
     background: linear-gradient(160deg, hsl(var(--on-media) / 0.16), hsl(var(--on-media) / 0.045)),
       hsl(var(--scrim) / 0.38);
+  }
+
+  .hypou-bottom-nav[data-android="true"] .hypou-nav-label {
+    display: flex;
+    justify-content: center;
+  }
+
+  .hypou-bottom-nav[data-android="true"] .hypou-nav-label > span {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .hypou-bottom-nav[data-compact-labels="true"] .hypou-nav-label > span {
+    transform: scale(var(--hypou-nav-label-scale));
+  }
+
+  .hypou-bottom-nav[data-compact-labels="true"] .hypou-nav-icon-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+  }
+
+  .hypou-bottom-nav[data-compact-labels="true"] .hypou-nav-badge {
+    position: static;
+    padding-inline: 2px;
+    font-size: 0.5rem;
   }
 
   .hypou-nav-active {

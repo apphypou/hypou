@@ -107,6 +107,8 @@ export async function resetTradeDatabase(db: PGlite) {
 // This adapter replaces only the RPC transport; services and PostgreSQL logic stay real.
 export async function tradeRpc(db: PGlite, name: string, params: Record<string, unknown>) {
   const queries: Record<string, [string, unknown[]]> = {
+    create_proposal_with_receipt: ["SELECT public.create_proposal_with_receipt($1::uuid,$2::uuid[],$3::uuid,$4::integer,$5::integer[]) AS value",
+      [params.p_request_id, params.p_my_item_ids, params.p_their_item_id, params.p_cash_amount_cents, params.p_quantities]],
     create_proposal: ["SELECT public.create_proposal($1::uuid[],$2::uuid,$3::integer) AS value",
       [params.p_my_item_ids, params.p_their_item_id, params.p_cash_amount_cents]],
     accept_match: ["SELECT public.accept_match($1::uuid) AS value", [params.p_match_id]],

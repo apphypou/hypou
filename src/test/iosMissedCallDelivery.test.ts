@@ -14,7 +14,8 @@ describe("iOS missed-call delivery", () => {
 
   it("marks a caller hangup before connection as missed", () => {
     const source = read("src/pages/Chamada.tsx");
-    expect(source).toContain("const unanswered = state!.isCaller");
+    expect(source).toContain("const unanswered = state.isCaller");
+    expect(source).toContain('callStatusRef.current === "ringing"');
     expect(source).toContain("unanswered ? markMissed");
   });
 

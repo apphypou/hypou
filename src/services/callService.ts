@@ -57,12 +57,59 @@ export async function declineCall(callSessionId: string) {
   if (error) throw error;
 }
 
-export async function endCall(callSessionId: string) {
-  const { error } = await supabase
-    .from("call_sessions")
-    .update({ status: "ended" })
-    .eq("id", callSessionId);
-  if (error) throw error;
+const pendingCallEndKey = (userId: string) => `hypou:pending-call-ends:${userId}`;
+const callEndsInFlight = new Map<string, Promise<void>>();
+
+function readPendingCallEnds(userId: string): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(pendingCallEndKey(userId)) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingCallEnds(userId: string, ids: string[]) {
+  try {
+    const key = pendingCallEndKey(userId);
+    if (ids.length) localStorage.setItem(key, JSON.stringify(ids));
+    else localStorage.removeItem(key);
+  } catch {
+    // Attempt the live request even if device storage is unavailable.
+  }
+}
+
+function sendCallEnd(userId: string, callSessionId: string): Promise<void> {
+  const key = `${userId}:${callSessionId}`;
+  const inFlight = callEndsInFlight.get(key);
+  if (inFlight) return inFlight;
+
+  const request = (async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user.id !== userId) return;
+
+    const { error } = await supabase
+      .from("call_sessions")
+      .update({ status: "ended" })
+      .eq("id", callSessionId)
+      .in("status", ["ringing", "accepted"])
+      .setHeader("Authorization", `Bearer ${session.access_token}`)
+      .abortSignal(AbortSignal.timeout(8000));
+    if (error) throw error;
+    writePendingCallEnds(userId, readPendingCallEnds(userId).filter((id) => id !== callSessionId));
+  })().finally(() => callEndsInFlight.delete(key));
+  callEndsInFlight.set(key, request);
+  return request;
+}
+
+export async function endCall(callSessionId: string, userId: string) {
+  const pending = readPendingCallEnds(userId);
+  if (!pending.includes(callSessionId)) writePendingCallEnds(userId, [...pending, callSessionId]);
+  await sendCallEnd(userId, callSessionId);
+}
+
+export function reconcilePendingCallEnds(userId: string) {
+  return Promise.allSettled(readPendingCallEnds(userId).map((id) => sendCallEnd(userId, id)));
 }
 
 export async function markMissed(callSessionId: string) {

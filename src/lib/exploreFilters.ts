@@ -1,5 +1,6 @@
 export const EXPLORE_FILTERS_KEY = "hypou:explore-filters";
-export const EXPLORE_FILTER_SLIDER_MAX_CENTS = 500_000_000;
+const LEGACY_UNLIMITED_PRICE = 500_000_000;
+const FILTERS_STORAGE_VERSION = 2;
 
 export type ExploreFilters = {
   categories: string[];
@@ -15,8 +16,8 @@ export const getInitialExploreFilters = (): ExploreFilters => {
     const parsed = JSON.parse(raw);
     const range = Array.isArray(parsed?.valueRange) ? parsed.valueRange : defaults.valueRange;
     const min = typeof range[0] === "number" && Number.isFinite(range[0]) ? Math.max(0, range[0]) : 0;
-    // The previous slider endpoint was also the default, so treat it as unlimited.
-    const max = typeof range[1] === "number" && Number.isFinite(range[1]) && range[1] !== EXPLORE_FILTER_SLIDER_MAX_CENTS
+    const legacyUnlimited = parsed?.version !== FILTERS_STORAGE_VERSION && range[1] === LEGACY_UNLIMITED_PRICE;
+    const max = typeof range[1] === "number" && Number.isFinite(range[1]) && !legacyUnlimited
       ? Math.max(min, range[1]) : null;
     return {
       categories: Array.isArray(parsed?.categories) ? parsed.categories.filter((category: unknown) => typeof category === "string") : [],
@@ -26,6 +27,22 @@ export const getInitialExploreFilters = (): ExploreFilters => {
     return defaults;
   }
 };
+
+export function saveExploreFilters(filters: ExploreFilters) {
+  try {
+    localStorage.setItem(EXPLORE_FILTERS_KEY, JSON.stringify({ ...filters, version: FILTERS_STORAGE_VERSION }));
+  } catch { /* Filters still work for this session when storage is unavailable. */ }
+}
+
+export function parseExplorePrice(input: string): number {
+  const value = input.trim().replace(/^R\$\s*/, "");
+  // A single dot with one or two following digits can come from a decimal keyboard.
+  const normalized = /^\d+\.\d{1,2}$/.test(value) ? value.replace(".", ",") : value;
+  if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(normalized)) return NaN;
+  const [whole, fraction = ""] = normalized.split(",");
+  const cents = Number(whole.replace(/\./g, "")) * 100 + Number(fraction.padEnd(2, "0"));
+  return Number.isSafeInteger(cents) ? cents : NaN;
+}
 
 export const filterExploreItems = <T extends { category?: string | null; market_value?: number | null }>(items: T[], filters: ExploreFilters): T[] => {
   const [minValue, maxValue] = filters.valueRange;

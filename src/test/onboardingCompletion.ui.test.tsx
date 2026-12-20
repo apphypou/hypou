@@ -21,13 +21,18 @@ import Perfil from "@/pages/Perfil";
 beforeEach(() => { vi.clearAllMocks(); updateProfile.mockResolvedValue({ onboarding_completed: true }); });
 afterEach(cleanup);
 
-async function reachFinalStep() {
+function renderOnboarding() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={["/perfil"]}><Routes>
     <Route path="/perfil" element={<Perfil />} />
     <Route path="/explorar" element={<p>Destino explorar</p>} />
     <Route path="/novo-item" element={<p>Destino novo item</p>} />
   </Routes></MemoryRouter></QueryClientProvider>);
+  return client;
+}
+
+async function reachFinalStep() {
+  const client = renderOnboarding();
   fireEvent.change(screen.getByPlaceholderText("Ex: Alessandro Silva"), { target: { value: "Pessoa QA" } });
   fireEvent.click(screen.getByRole("button", { name: /PRÓXIMO/i }));
   fireEvent.click(await screen.findByRole("button", { name: "Eletrônicos" }));
@@ -35,6 +40,14 @@ async function reachFinalStep() {
   await screen.findByRole("button", { name: /EXPLORAR TROCAS/i });
   return client;
 }
+
+it("opens the native file input from a named avatar button", () => {
+  renderOnboarding();
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const open = vi.spyOn(input, "click");
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar foto de perfil" }));
+  expect(open).toHaveBeenCalledOnce();
+});
 
 it.each([
   [/EXPLORAR TROCAS/i, "Destino explorar"],

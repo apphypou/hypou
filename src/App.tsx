@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
-import { BrowserRouter, useLocation } from "react-router-dom";
+import { BrowserRouter, useLocation, useNavigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -39,8 +39,9 @@ if (Capacitor.isNativePlatform()) {
 }
 
 function GlobalAlerts() {
+  const navigate = useNavigate();
   useGlobalRealtimeAlerts();
-  usePushRegistration();
+  usePushRegistration(navigate);
   useAppLifecycleSync();
   return null;
 }
@@ -48,21 +49,25 @@ function GlobalAlerts() {
 function useOnlineStatus() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
 
-  useEffect(() => {
-    const goOnline = () => setIsOnline(true);
-    const goOffline = () => setIsOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
+  const checkConnection = useCallback(() => {
+    const online = navigator.onLine;
+    setIsOnline(online);
+    return online;
   }, []);
 
-  return isOnline;
+  useEffect(() => {
+    window.addEventListener("online", checkConnection);
+    window.addEventListener("offline", checkConnection);
+    return () => {
+      window.removeEventListener("online", checkConnection);
+      window.removeEventListener("offline", checkConnection);
+    };
+  }, [checkConnection]);
+
+  return { isOnline, checkConnection };
 }
 
-function HostRoutes() {
+function HostRoutes({ isOnline }: { isOnline: boolean }) {
   const location = useLocation();
   const isMarketing = !Capacitor.isNativePlatform()
     && typeof window !== "undefined"
@@ -79,14 +84,14 @@ function HostRoutes() {
       <GlobalAlerts />
       <AppUpdatePrompt />
       <IncomingCallSheet />
-      <PendingTradeConfirmationDialog />
+      <PendingTradeConfirmationDialog isOnline={isOnline} />
       <ProductRoutes />
     </AuthProvider>
   );
 }
 
 export default function App() {
-  const isOnline = useOnlineStatus();
+  const { isOnline, checkConnection } = useOnlineStatus();
 
   useEffect(() => {
     const clearPrivateCache = () => queryClient.clear();
@@ -109,9 +114,9 @@ export default function App() {
         <TooltipProvider>
           <Toaster />
           <Sonner />
-          {!isOnline && <OfflineScreen />}
+          {!isOnline && <OfflineScreen onRetry={checkConnection} />}
           <BrowserRouter>
-            <HostRoutes />
+            <HostRoutes isOnline={isOnline} />
           </BrowserRouter>
         </TooltipProvider>
       </ThemeProvider>

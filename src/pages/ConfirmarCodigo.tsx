@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { ArrowLeft, EnvelopeOpen as MailCheck } from "@phosphor-icons/react";
 import { HYPOU_LOGO as logoHypou } from "@/config/brand";
 import NeonButton from "@/components/NeonButton";
@@ -32,6 +33,8 @@ const ConfirmarCodigo = () => {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [confirmationUncertain, setConfirmationUncertain] = useState(false);
+  const busy = loading || resending;
 
   useEffect(() => {
     if (!email) {
@@ -46,9 +49,9 @@ const ConfirmarCodigo = () => {
   }, [cooldown]);
 
   const handleVerify = async (token: string) => {
-    if (loading) return;
+    if (busy) return;
     setLoading(true);
-    const { data, error } = await supabase.auth.verifyOtp({
+    const { error } = await supabase.auth.verifyOtp({
       email,
       token,
       type: "signup",
@@ -56,6 +59,7 @@ const ConfirmarCodigo = () => {
 
     // Se já existe sessão (verificação anterior já passou), segue o fluxo
     if (error) {
+      const message = error.message;
       const { data: sess } = await supabase.auth.getSession();
       if (sess.session) {
         setLoading(false);
@@ -63,9 +67,18 @@ const ConfirmarCodigo = () => {
         return;
       }
       setLoading(false);
+      if (isAuthRetryableFetchError(error)) {
+        setConfirmationUncertain(true);
+        toast({
+          title: "Não foi possível confirmar a resposta",
+          description: "Tente o código novamente. Se o e-mail já foi confirmado, vá para o login.",
+          variant: "destructive",
+        });
+        return;
+      }
       toast({
         title: "Não rolou",
-        description: getConfirmationErrorMessage(error.message),
+        description: getConfirmationErrorMessage(message),
         variant: "destructive",
       });
       setCode("");
@@ -78,7 +91,7 @@ const ConfirmarCodigo = () => {
   };
 
   const handleResend = async () => {
-    if (cooldown > 0) return;
+    if (busy || cooldown > 0) return;
     setResending(true);
     const { error } = await supabase.auth.resend({ type: "signup", email });
     setResending(false);
@@ -125,7 +138,7 @@ const ConfirmarCodigo = () => {
             setCode(val);
             if (val.length === 6) handleVerify(val);
           }}
-          disabled={loading}
+          disabled={busy}
         >
           <InputOTPGroup>
             <InputOTPSlot index={0} />
@@ -139,7 +152,7 @@ const ConfirmarCodigo = () => {
 
         <NeonButton
           onClick={() => handleVerify(code)}
-          disabled={loading || code.length !== 6}
+          disabled={busy || code.length !== 6}
           className="w-full"
         >
           {loading ? "Confirmando..." : "Confirmar"}
@@ -148,7 +161,7 @@ const ConfirmarCodigo = () => {
         <button
           type="button"
           onClick={handleResend}
-          disabled={resending || cooldown > 0}
+          disabled={busy || cooldown > 0}
           className="text-sm text-muted-foreground hover:text-primary transition-colors disabled:opacity-50"
         >
           {cooldown > 0
@@ -157,6 +170,11 @@ const ConfirmarCodigo = () => {
               ? "Enviando..."
               : "Não recebi o código — reenviar"}
         </button>
+        {confirmationUncertain && (
+          <Link to="/login" className="text-sm font-medium text-primary hover:underline">
+            Ir para o login
+          </Link>
+        )}
       </div>
     </div>
   );

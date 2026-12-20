@@ -21,7 +21,12 @@ describe("item deletion contract", () => {
   });
 
   it("checks a focused explore item against its current active state", () => {
-    expect(explore).toContain("getItemById(focusedItemId!, true)");
-    expect(explore).toContain('invalidateKeys: [["explore-items"], ["recommended-items"], ["explore-focused-item"]]');
+    expect(explore).toContain("getItemById(focusedItemId!, true,");
+    for (const event of ["UPDATE", "DELETE"]) {
+      const subscription = explore.split("\n").find(line => line.includes(`table: "items", event: "${event}"`));
+      for (const key of ["explore-items", "recommended-items", "explore-focused-item", "wish-matches"]) {
+        expect(subscription).toContain(`["${key}"`);
+      }
+    }
   });
 });

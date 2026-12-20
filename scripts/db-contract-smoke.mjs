@@ -109,7 +109,7 @@ const requiredStoragePolicies = [
   "Users can upload own avatar",
   "Participants can read private chat media",
   "Participants can upload own private chat media",
-  "Owners can delete private chat media",
+  "Owners can delete unreferenced private chat media",
 ];
 const requiredPublicPolicies = [
   "Conversation archive rows are visible to participants",

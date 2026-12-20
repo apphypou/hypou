@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import { getOnboardingRouteState } from "@/lib/onboarding";
 
 const shouldRedirectToOnboarding = (user: any, profile: any) =>
-  !!user && getOnboardingRouteState({ profile, isLoading: false, isFetching: false, isError: false }) === "onboarding";
+  !!user && getOnboardingRouteState({ profile, isFetching: false, isError: false }) === "onboarding";
 
 const isValidGeo = (lat: number | null, lng: number | null) =>
   typeof lat === "number" && typeof lng === "number" &&
@@ -30,14 +30,12 @@ describe("E2E Onboarding", () => {
   it("05 mantém a rota durante a atualização de um profile em cache", () =>
     expect(getOnboardingRouteState({
       profile: { onboarding_completed: false },
-      isLoading: false,
       isFetching: true,
       isError: false,
     })).toBe("ready"));
   it("06 não manda para onboarding quando a consulta de profile falha", () =>
     expect(getOnboardingRouteState({
       profile: undefined,
-      isLoading: false,
       isFetching: false,
       isError: true,
     })).toBe("ready"));
@@ -54,8 +52,13 @@ describe("E2E Onboarding", () => {
   it("13 aguarda o primeiro carregamento sem profile em cache", () =>
     expect(getOnboardingRouteState({
       profile: undefined,
-      isLoading: false,
       isFetching: true,
+      isError: false,
+    })).toBe("loading"));
+  it("14 aguarda a consulta inicial pausada sem mandar a conta para o cadastro", () =>
+    expect(getOnboardingRouteState({
+      profile: undefined,
+      isFetching: false,
       isError: false,
     })).toBe("loading"));
 });

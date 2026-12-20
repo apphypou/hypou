@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getNativeProfilePathFromUrl } from '@/lib/profileLinks';
+import { getNativeSharedPathFromUrl } from '@/lib/sharedLinks';
 import { getNativeAuthPathFromUrl } from '@/lib/authRedirect';
 const StandardURL = URL;
 // Chromium before M130 exposes custom-scheme authority as part of the opaque path.
@@ -12,8 +12,8 @@ beforeEach(() => vi.stubGlobal('URL', LegacyURL));
 afterEach(() => vi.unstubAllGlobals());
 it('legacy WebView opens a valid native profile', () => {
   expect(new URL(`hypou://usuario/${id}`).hostname).toBe('');
-  expect(getNativeProfilePathFromUrl(`hypou://usuario/${id}`)).toBe(`/usuario/${id}`);
-  expect(getNativeProfilePathFromUrl(`https://app.hypou.app/usuario/${id}`)).toBe(`/usuario/${id}`);
+  expect(getNativeSharedPathFromUrl(`hypou://usuario/${id}`)).toBe(`/usuario/${id}`);
+  expect(getNativeSharedPathFromUrl(`https://app.hypou.app/usuario/${id}`)).toBe(`/usuario/${id}`);
 });
 it('legacy WebView preserves recovery path and route params without exposing codes or tokens', () => {
   expect(getNativeAuthPathFromUrl('hypou://auth-callback/reset-password?code=single-use&email=qa%40hypou.local#access_token=private')).toBe('/reset-password?email=qa%40hypou.local');
@@ -27,4 +27,4 @@ it.each([
 it.each([
   `hypou://usuario.evil/${id}`, `hypou://name@usuario/${id}`, `hypou://usuario:443/${id}`,
   `https://evil.example/usuario/${id}`, 'hypou://usuario/not-a-uuid',
-])('rejects an untrusted profile %s', (url) => expect(getNativeProfilePathFromUrl(url)).toBeNull());
+])('rejects an untrusted profile %s', (url) => expect(getNativeSharedPathFromUrl(url)).toBeNull());

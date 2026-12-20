@@ -11,10 +11,10 @@ describe("saved items UI", () => {
 
     expect(explore).toContain("getFavoriteItemIds");
     expect(explore).toContain("handleToggleFavorite");
-    expect(explore).toContain('aria-label={favoriteItemIdSet.has(currentItem.id) ? "Remover dos itens salvos" : "Salvar item"}');
-    expect(explore).toContain('queryClient.invalidateQueries({ queryKey: ["my-favorites", user.id] })');
+    expect(explore).toContain('favoriteItemIdSet.has(currentItem.id) ? "Remover dos itens salvos" : "Salvar item"');
+    expect(explore).toContain('refreshSavedItems(user.id, wasSaved ? { removeId: itemId } : { item })');
     expect(profile).toContain("Itens Salvos");
-    expect(profile).toContain("onClick={() => setShowFavorites(true)}");
-    expect(profile).toContain('onClick={() => navigate("/explorar", { state: { focusedItem: item } })}');
+    expect(profile).toContain('onClick={() => setProfileTab("salvos")}');
+    expect(profile).toContain('to={`/explorar?item=${encodeURIComponent(item.id)}`}');
   });
 });

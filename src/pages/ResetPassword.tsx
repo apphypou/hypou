@@ -1,4 +1,4 @@
-import { MIN_PASSWORD_LENGTH, passwordValidationError } from "@/lib/passwordPolicy";
+import { MIN_PASSWORD_LENGTH, passwordUpdateErrorMessage, passwordValidationError } from "@/lib/passwordPolicy";
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { Lock, Check, Eye, EyeSlash as EyeOff, ArrowLeft, EnvelopeOpen as MailCheck } from "@phosphor-icons/react";
@@ -8,6 +8,8 @@ import NeonButton from "@/components/NeonButton";
 import { useToast } from "@/hooks/use-toast";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { getErrorMessage } from "@/lib/utils";
+import { getAuthRedirectUrl, markOAuthPending } from "@/lib/authRedirect";
+import { Capacitor } from "@capacitor/core";
 
 const ResetPassword = () => {
   const [params] = useSearchParams();
@@ -24,6 +26,8 @@ const ResetPassword = () => {
   const [email, setEmail] = useState(emailParam);
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   // Password step
   const [password, setPassword] = useState("");
@@ -49,8 +53,44 @@ const ResetPassword = () => {
     return () => subscription.unsubscribe();
   }, [recoveryVerified]);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown(seconds => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
+  const handleResend = async () => {
+    if (resending || verifying || resendCooldown > 0) return;
+    if (!email.trim()) {
+      toast({ title: "Informe seu e-mail", variant: "destructive" });
+      return;
+    }
+    setResending(true);
+    try {
+      if (Capacitor.isNativePlatform()) markOAuthPending();
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: getAuthRedirectUrl("/reset-password"),
+      });
+      if (error) throw error;
+      setCode("");
+      setResendCooldown(60);
+      toast({
+        title: "Confira seu e-mail",
+        description: "Se houver uma conta com esse endereço, você receberá novas instruções.",
+      });
+    } catch (error) {
+      toast({
+        title: "Erro ao reenviar",
+        description: getErrorMessage(error, "Não foi possível reenviar o código. Tente novamente."),
+        variant: "destructive",
+      });
+    } finally {
+      setResending(false);
+    }
+  };
+
   const handleVerify = async (token: string) => {
-    if (verifying) return;
+    if (verifying || resending) return;
     if (!email) {
       toast({ title: "Informe seu e-mail", variant: "destructive" });
       return;
@@ -93,23 +133,25 @@ const ResetPassword = () => {
       return;
     }
     setLoading(true);
-    const { error } = await supabase.auth.updateUser({ password });
-    setLoading(false);
-
-    if (error) {
-      const msg = (error.message || "").toLowerCase();
-      const friendly =
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) throw error;
+      toast({ title: "Senha atualizada com sucesso!" });
+      navigate("/explorar");
+    } catch (error) {
+      const msg = error instanceof Error ? error.message.toLowerCase() : "";
+      const friendly = passwordUpdateErrorMessage(error) ?? (
         msg.includes("different from the old password") || msg.includes("same as the old password") || msg.includes("same password")
           ? "A nova senha precisa ser diferente da atual."
         : msg.includes("at least") || msg.includes("weak") || msg.includes("short")
           ? "Use no mínimo 12 caracteres, com letras e números."
         : msg.includes("rate limit")
           ? "Muitas tentativas, aguarde um momento."
-        : "Não foi possível atualizar a senha. Tente novamente.";
+        : "Não foi possível atualizar a senha. Tente novamente."
+      );
       toast({ title: "Erro", description: friendly, variant: "destructive" });
-    } else {
-      toast({ title: "Senha atualizada com sucesso!" });
-      navigate("/explorar");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -139,6 +181,7 @@ const ResetPassword = () => {
               placeholder="Seu e-mail"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              disabled={resending}
               className="w-full h-14 px-5 rounded-xl bg-secondary border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
             />
           )}
@@ -150,7 +193,7 @@ const ResetPassword = () => {
               setCode(val);
               if (val.length === 6) handleVerify(val);
             }}
-            disabled={verifying}
+            disabled={verifying || resending}
           >
             <InputOTPGroup>
               <InputOTPSlot index={0} />
@@ -164,15 +207,20 @@ const ResetPassword = () => {
 
           <NeonButton
             onClick={() => handleVerify(code)}
-            disabled={verifying || code.length !== 6}
+            disabled={verifying || resending || code.length !== 6}
             className="w-full"
           >
             {verifying ? "Verificando..." : "Confirmar"}
           </NeonButton>
 
-          <Link to="/recuperar-senha" className="text-sm text-muted-foreground hover:text-primary transition-colors">
-            Não recebi o código — reenviar
-          </Link>
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={resending || verifying || resendCooldown > 0}
+            className="min-h-11 px-2 text-sm text-muted-foreground hover:text-primary transition-colors disabled:opacity-60"
+          >
+            {resending ? "Reenviando..." : resendCooldown > 0 ? `Reenviar em ${resendCooldown}s` : "Não recebi o código — reenviar"}
+          </button>
         </div>
       </div>
     );
@@ -196,6 +244,7 @@ const ResetPassword = () => {
             placeholder="Nova senha (mín. 12 caracteres)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            disabled={loading}
             required
             minLength={MIN_PASSWORD_LENGTH}
             className="w-full h-14 pl-12 pr-12 rounded-xl bg-secondary border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
@@ -215,6 +264,7 @@ const ResetPassword = () => {
             placeholder="Confirmar nova senha"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
+            disabled={loading}
             required
             minLength={MIN_PASSWORD_LENGTH}
             className="w-full h-14 pl-12 pr-12 rounded-xl bg-secondary border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"

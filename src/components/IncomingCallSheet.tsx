@@ -67,9 +67,9 @@ export default function IncomingCallSheet() {
       });
     } catch (e: any) {
       if (accepted) {
-        try { await endCall(incoming.id); } catch (endError) {
+        void endCall(incoming.id, incoming.callee_id).catch((endError) => {
           console.error("[call] incoming-cleanup-failed", describeCallError(endError));
-        }
+        });
       }
       console.error("[call] incoming-accept-failed", {
         callSessionId: incoming.id,

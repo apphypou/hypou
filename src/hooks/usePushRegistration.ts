@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { notificationPath } from "@/lib/notificationPath";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { useAuth } from "@/hooks/useAuth";
@@ -11,12 +11,15 @@ import { rememberDevicePushToken } from "@/lib/devicePushToken";
  * Registers the native device for push and stores the token in `device_tokens`.
  * No-op on web — we keep in-app realtime notifications there.
  *
- * Also handles taps on incoming notifications (foreground & background) and
- * navigates to the right screen via window.location (works from outside Router).
+ * Routes taps on incoming notifications through the app router.
  */
-export function usePushRegistration() {
+export function usePushRegistration(navigate: (path: string) => void) {
   const { user } = useAuth();
   const userId = user?.id;
+  const navigateRef = useRef(navigate);
+  useEffect(() => {
+    navigateRef.current = navigate;
+  }, [navigate]);
 
   useEffect(() => {
     if (!userId) return;
@@ -94,8 +97,11 @@ export function usePushRegistration() {
 
         // User tapped a notification → navigate
         track(await PushNotifications.addListener("pushNotificationActionPerformed", (action) => {
+          if (cancelled) return;
           const data = action.notification?.data || {};
-          window.location.assign(notificationPath({ type: data.type, data }, "/chat"));
+          const path = notificationPath({ type: data.type, data }, "/chat");
+          const { pathname, search, hash } = window.location;
+          if (path !== pathname + search + hash) navigateRef.current(path);
         }));
         if (cancelled) return;
 

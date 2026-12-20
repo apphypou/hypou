@@ -85,3 +85,10 @@ describe("Site público de download", () => {
     expect(screen.getByRole("link", { name: "Abrir perfil no HYPOU" })).toHaveAttribute("href", "hypou://usuario/00000000-0000-4000-8000-000000000001");
     expect(screen.queryByTestId("native-shell")).not.toBeInTheDocument();
   });
+
+  it("offers to open a shared listing directly in the app", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    open(`/item/${id}`);
+    expect(await screen.findByRole("link", { name: "Abrir anúncio no HYPOU" })).toHaveAttribute("href", `hypou://item/${id}`);
+    expect(screen.queryByTestId("native-shell")).not.toBeInTheDocument();
+  });

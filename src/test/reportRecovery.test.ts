@@ -1,7 +1,16 @@
 import { beforeEach,expect,it,vi } from 'vitest';
 import { createReport } from '@/services/reportService';
-const state=vi.hoisted(()=>({write:vi.fn(),read:vi.fn()}));
-vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>({insert:(data:unknown)=>state.write(data),select:()=>{const q={eq:()=>q,maybeSingle:()=>state.read()};return q;}})}}));
+const state=vi.hoisted(()=>({write:vi.fn(),read:vi.fn(),writeSignal:vi.fn(),readSignal:vi.fn()}));
+vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>({
+ insert:(data:unknown)=>{
+  const outcome=state.write(data);
+  return Object.assign(outcome,{abortSignal:(signal:AbortSignal)=>{state.writeSignal(signal);return outcome;}});
+ },
+ select:()=>{
+  const q={eq:()=>q,abortSignal:(signal:AbortSignal)=>{state.readSignal(signal);return q;},maybeSingle:()=>state.read()};
+  return q;
+ },
+})}}));
 const payload={reason:'Golpe',description:'Relato fictício QA'};
 const send=()=>createReport('qa-reporter','qa-target',payload.reason,payload.description);
 beforeEach(()=>{vi.resetAllMocks();state.write.mockResolvedValue({error:null});state.read.mockResolvedValue({data:null,error:null});});
@@ -22,4 +31,21 @@ it('does not turn an unconfirmed failed write into success',async()=>{
 });
 it('does not add a readback to a successful report',async()=>{
  await send();expect(state.write).toHaveBeenCalledWith({reporter_id:'qa-reporter',reported_user_id:'qa-target',...payload});expect(state.read).not.toHaveBeenCalled();
+});
+
+it('gives the write and reconciliation separate deadlines', async () => {
+ const write = new AbortController(), receipt = new AbortController();
+ const timeout = vi.spyOn(AbortSignal, 'timeout')
+  .mockReturnValueOnce(write.signal)
+  .mockReturnValueOnce(receipt.signal);
+ state.write.mockResolvedValue({error: new Error('Report response expired')});
+ state.read.mockResolvedValue({data: payload, error: null});
+ try {
+  await expect(send()).resolves.toBeUndefined();
+  expect(timeout.mock.calls).toEqual([[8000], [4000]]);
+  expect(state.writeSignal).toHaveBeenCalledWith(write.signal);
+  expect(state.readSignal).toHaveBeenCalledWith(receipt.signal);
+ } finally {
+  timeout.mockRestore();
+ }
 });

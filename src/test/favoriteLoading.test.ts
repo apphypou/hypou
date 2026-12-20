@@ -30,3 +30,31 @@ it("does not hide a failed owner query as a successfully loaded list", async () 
   ));
   await expect(getFavorites("viewer")).rejects.toThrow("Offline");
 });
+
+it("applies the same deadline to saved items and owner details", async () => {
+  const favorites = makeQueryBuilder([{ items: item }]);
+  const profiles = makeQueryBuilder([{ user_id: "owner" }]);
+  mockSupabaseClient.from.mockReturnValueOnce(favorites).mockReturnValueOnce(profiles);
+
+  await getFavorites("viewer");
+
+  const signal = favorites.abortSignal.mock.calls[0]?.[0];
+  expect(signal).toBeInstanceOf(AbortSignal);
+  expect(profiles.abortSignal).toHaveBeenCalledWith(signal);
+});
+
+it("does not fetch saved items for a cancelled profile query", async () => {
+  mockSupabaseClient.from.mockReturnValue(makeQueryBuilder([]));
+  const controller = new AbortController();
+  controller.abort(new Error("Profile closed"));
+
+  await expect(getFavorites("viewer", controller.signal)).rejects.toThrow("Profile closed");
+  expect(mockSupabaseClient.from).not.toHaveBeenCalled();
+});
+
+it("filters out saved listings whose available stock is fully reserved", async () => {
+  const favorites = makeQueryBuilder([]);
+  mockSupabaseClient.from.mockReturnValueOnce(favorites);
+  await expect(getFavorites("viewer")).resolves.toEqual([]);
+  expect(favorites.gt).toHaveBeenCalledExactlyOnceWith("items.available_quantity", 0);
+});

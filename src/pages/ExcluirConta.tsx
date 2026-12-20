@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import DocumentLayout from "@/components/landing/DocumentLayout";
 
 export default function ExcluirConta() {
@@ -9,6 +10,9 @@ export default function ExcluirConta() {
       <Link to="/privacidade" className="inline-flex min-h-11 items-center text-primary">Política de Privacidade</Link>
       <h1 className="mt-4 text-2xl font-bold">{received ? "Exclusão solicitada" : "Excluir conta e dados do Hypou"}</h1>
       {received && <p role="status" className="mt-4">Sua solicitação foi recebida e a sessão neste aparelho foi encerrada. A remoção dos dados será processada em até 30 dias.</p>}
+      {received && Capacitor.isNativePlatform() && (
+        <Link to="/login" replace className="app-button-primary mt-4">Voltar para o login</Link>
+      )}
       <h2 className="mt-7 text-lg font-bold">Pelo aplicativo</h2>
       <p className="mt-2">Entre em Perfil → Configurações → Excluir conta e confirme. Você pode solicitar pelo Android ou iPhone, inclusive se a conta estiver vinculada à Apple.</p>
       <h2 className="mt-7 text-lg font-bold">Sem o aplicativo</h2>

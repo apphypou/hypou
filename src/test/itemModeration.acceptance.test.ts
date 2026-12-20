@@ -50,8 +50,8 @@ describe("item moderation acceptance", () => {
     const profilePage = source("src/pages/MeuPerfil.tsx");
     const videoService = source("src/services/videoService.ts");
     expect(service).toContain('functions.invoke("moderate-item"');
-    expect(createPage).toContain("await moderateItem(itemId, aiConsent)");
-    expect(editPage).toContain("await moderateItem(itemId, aiConsent)");
+    expect(createPage).toContain("await moderateItem(itemId, aiConsent, { ownerId: user.id, resume: retryingModeration })");
+    expect(editPage).toContain("await moderateItem(itemId, aiConsent,");
     expect(profilePage).not.toContain("await moderateItem(uploadingVideoItemId)");
     expect(videoService).toContain('.eq("item.status", "active")');
   });

@@ -11,9 +11,10 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "qa" } }) }));
 vi.mock("@/hooks/useRealtimeInvalidate", () => ({ useRealtimeInvalidate: () => {} }));
 vi.mock("@/components/ScreenLayout", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("@/components/BottomNav", () => ({ default: () => null }));
-let intersect: IntersectionObserverCallback;
+let intersect: IntersectionObserverCallback | undefined;
 beforeEach(() => {
   search.mockReset();
+  intersect = undefined;
   vi.stubGlobal("IntersectionObserver", class {
     constructor(callback: IntersectionObserverCallback) { intersect = callback; }
     observe() {}
@@ -43,7 +44,8 @@ it("preserves results on a failed next page and waits for explicit retry", async
   open();
   searchFor("Camera");
   await screen.findByText("Camera QA 0");
-  act(() => intersect([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver));
+  await waitFor(() => expect(intersect).toBeTypeOf("function"));
+  act(() => intersect?.([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver));
   expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível carregar mais itens");
   expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(20);
   await new Promise(resolve => setTimeout(resolve, 30));
@@ -58,7 +60,8 @@ it("ignores an old page failure after the search changes", async () => {
   let rejectPage!: (error: Error) => void;
   search.mockResolvedValueOnce(items).mockImplementationOnce(() => new Promise((_, reject) => { rejectPage = reject; })).mockResolvedValueOnce([]);
   open(); searchFor("Camera"); await screen.findByText("Camera QA 0");
-  act(() => intersect([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver));
+  await waitFor(() => expect(intersect).toBeTypeOf("function"));
+  act(() => intersect?.([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver));
   searchFor("Outro"); await waitFor(() => expect(search).toHaveBeenCalledTimes(3));
   await act(async () => rejectPage(new Error("old offline")));
   expect(await screen.findByText("Nenhum resultado")).toBeInTheDocument();

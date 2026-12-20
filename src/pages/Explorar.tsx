@@ -1,5 +1,6 @@
+import { createTraceId } from "@/lib/observability";
 import type { ItemQuantities } from "@/lib/inventory";
-import { BookmarkSimple as Bookmark, PlusCircle, ShareNetwork as Share2, SlidersHorizontal } from "@phosphor-icons/react";
+import { ArrowClockwise, BookmarkSimple as Bookmark, PlusCircle, ShareNetwork as Share2, SlidersHorizontal } from "@phosphor-icons/react";
 import emptyChestImg from "@/assets/empty-chest.png";
 import { SkeletonSwipeCard } from "@/components/SkeletonCard";
 import ScreenLayout from "@/components/ScreenLayout";
@@ -10,8 +11,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getItemById, getPublicExploreItems } from "@/services/itemService";
 import { createSwipe } from "@/services/swipeService";
 import { createProposal } from "@/services/matchService";
-import { addFavorite, getFavoriteItemIds, removeFavorite } from "@/services/favoriteService";
-import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
+import { addFavorite, getFavoriteItemIds, removeFavorite, type getFavorites } from "@/services/favoriteService";
+import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, type FormEvent } from "react";
 import SelectItemDialog from "@/components/SelectItemDialog";
 import GuestPromptDialog from "@/components/GuestPromptDialog";
 import { useToast } from "@/hooks/use-toast";
@@ -22,24 +23,26 @@ import {
   AnimatePresence,
 } from "framer-motion";
 import SwipeCard, { type SwipeCardHandle } from "@/components/SwipeCard";
+import WishMatches from "@/components/WishMatches";
 import SwipeToggle from "@/components/SwipeToggle";
 import { supabase } from "@/integrations/supabase/client";
 import { haptic } from "@/lib/haptics";
 import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Slider } from "@/components/ui/slider";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
 import { categories } from "@/constants/categories";
 import { formatValue, getErrorMessage } from "@/lib/utils";
 import { buildPublicItemUrl, shareContent } from "@/lib/share";
 import { getOnboardingRouteState } from "@/lib/onboarding";
 import { cdnFull, cdnBlur, cdnThumb } from "@/lib/imageUrl";
 import { preloadImage } from "@/lib/mediaPreload";
-import { EXPLORE_FILTERS_KEY, EXPLORE_FILTER_SLIDER_MAX_CENTS, filterExploreItems, getInitialExploreFilters, type ExploreFilters } from "@/lib/exploreFilters";
+import { pendingOfferKey as PENDING_LIKE_KEY, readProposalReminderDisabled } from "@/lib/proposalReminder";
+import { filterExploreItems, getInitialExploreFilters, parseExplorePrice, saveExploreFilters, type ExploreFilters } from "@/lib/exploreFilters";
 
-import { getAdaptiveExploreItems, EXPLORE_PAGE_SIZE } from "@/services/exploreService";
+import { getAdaptiveExploreItems, getAvailableExploreIds, EXPLORE_PAGE_SIZE } from "@/services/exploreService";
 
-const PENDING_LIKE_KEY = "hypou:pending-like-item";
 const ignoreSwipeComplete = () => undefined;
+type SavedItem = Awaited<ReturnType<typeof getFavorites>>[number];
 
 const Explorar = () => {
   const { user } = useAuth();
@@ -48,25 +51,55 @@ const Explorar = () => {
   const location = useLocation();
   const queryClient = useQueryClient();
   const isGuest = !user;
-  const focusedItemFromNavigation = (location.state as { focusedItem?: any } | null)?.focusedItem ?? null;
+  const navigationState = location.state as { focusedItem?: any; fromSavedItems?: boolean } | null;
+  const focusedItemFromNavigation = navigationState?.focusedItem ?? null;
+  const fromSavedItems = navigationState?.fromSavedItems === true;
   const focusedItemId = new URLSearchParams(location.search).get("item") || focusedItemFromNavigation?.id;
-  const [focusedItem, setFocusedItem] = useState<any>(null);
+  // Back navigation restores the same history key, but still needs a fresh lookup.
+  const focusedVisit = useMemo(() => createTraceId(`focused-${location.key}`), [location.key]);
 
-  const { data: focusedItemFromLink } = useQuery({
-    queryKey: ["explore-focused-item", focusedItemId],
-    queryFn: () => getItemById(focusedItemId!, true),
+  const focusedQueryKey = ["explore-focused-item", focusedItemId, user?.id, focusedVisit] as const;
+  const {
+    data: focusedItem, isLoading: focusedItemLoading, isError: focusedItemFailed, refetch: retryFocusedItem,
+  } = useQuery({
+    queryKey: focusedQueryKey,
+    queryFn: ({ signal }) => getItemById(focusedItemId!, true, AbortSignal.any([signal, AbortSignal.timeout(8000)])),
     enabled: !!focusedItemId,
+    networkMode: "always",
+    retry: false,
     staleTime: 0,
   });
 
+  const refreshSavedItems = useCallback(async (userId: string, change: { removeId: string } | { item: SavedItem }) => {
+    const queryKey = ["my-favorites", userId];
+    const previous = queryClient.getQueryCache().find({ queryKey, exact: true });
+    if (previous) {
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      if (queryClient.getQueryCache().find({ queryKey, exact: true }) !== previous) return;
+    }
+    queryClient.setQueryData<SavedItem[]>(queryKey, current => {
+      if ("removeId" in change) return current?.filter(item => item.id !== change.removeId);
+      if (current?.some(item => item.id === change.item.id)) return current;
+      return [change.item, ...(current ?? [])];
+    });
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+  }, [queryClient]);
+
   useEffect(() => {
-    setFocusedItem(focusedItemFromLink ?? null);
-  }, [focusedItemFromLink, focusedItemId]);
+    if (fromSavedItems && focusedItemId && focusedItem === null && !focusedItemFailed && user?.id) {
+      void refreshSavedItems(user.id, { removeId: focusedItemId });
+    }
+  }, [focusedItem, focusedItemFailed, focusedItemId, fromSavedItems, refreshSavedItems, user?.id]);
+
+  const continueExploring = useCallback(() => {
+    const params = new URLSearchParams(location.search);
+    params.delete("item");
+    navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true, state: null });
+  }, [location.hash, location.pathname, location.search, navigate]);
 
   // Onboarding guard
   const {
     data: onboardingProfile,
-    isLoading: onboardingLoading,
     isFetching: onboardingFetching,
     isError: onboardingError,
   } = useQuery({
@@ -89,7 +122,6 @@ const Explorar = () => {
 
   const onboardingState = getOnboardingRouteState({
     profile: onboardingProfile,
-    isLoading: onboardingLoading,
     isFetching: onboardingFetching,
     isError: onboardingError,
   });
@@ -100,25 +132,6 @@ const Explorar = () => {
     }
   }, [user, onboardingState, navigate]);
 
-  // Restore pending proposal context if user came back from /novo-item
-  // Pode ser desativado em Configurações (hypou:disable-pending-resume)
-  useEffect(() => {
-    if (!user) return;
-    try {
-      if (localStorage.getItem("hypou:disable-pending-resume") === "1") {
-        sessionStorage.removeItem(PENDING_LIKE_KEY);
-        return;
-      }
-      const raw = sessionStorage.getItem(PENDING_LIKE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed?.id) {
-        setPendingLikeItem(parsed);
-        setShowSelectItem(true);
-      }
-    } catch { /* ignore */ }
-  }, [user]);
-
   const [dismissedItemIds, setDismissedItemIds] = useState<Set<string>>(() => new Set());
   const swipingRef = useRef(false);
   const swipingItemIdRef = useRef<string | null>(null);
@@ -128,27 +141,102 @@ const Explorar = () => {
   const [showStreak, setShowStreak] = useState(false);
 
   // Guest prompt
-  const [showGuestPrompt, setShowGuestPrompt] = useState(false);
+  const [guestPromptItemId, setGuestPromptItemId] = useState<string | null>(null);
+  const showGuestPrompt = guestPromptItemId !== null;
 
   // SelectItemDialog state
   const [showSelectItem, setShowSelectItem] = useState(false);
-  const [pendingLikeItem, setPendingLikeItem] = useState<any>(null);
+  const [pendingOffer, setPendingLikeItem] = useState<any>(null);
+  const userId = user?.id;
+  const pendingLikeItem = pendingOffer?.proposer_id === userId ? pendingOffer : null;
+
+  // Restore the offer after returning from /novo-item, only for its proposer.
+  useEffect(() => {
+    setPendingLikeItem(null);
+    setShowSelectItem(false);
+    if (!userId) return;
+    try {
+      const raw = sessionStorage.getItem(PENDING_LIKE_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (!draft?.id || draft.proposer_id !== userId) {
+        sessionStorage.removeItem(PENDING_LIKE_KEY);
+        return;
+      }
+      let cancelled = false;
+      void readProposalReminderDisabled().then((disabled) => {
+        if (cancelled || sessionStorage.getItem(PENDING_LIKE_KEY) !== raw) return;
+        if (disabled) {
+          sessionStorage.removeItem(PENDING_LIKE_KEY);
+          return;
+        }
+        setPendingLikeItem(draft);
+        setShowSelectItem(true);
+      }).catch(() => { /* Leave the draft available if the preference could not be read. */ });
+      return () => { cancelled = true; };
+    } catch { /* Storage can be blocked. */ }
+  }, [userId]);
   const [proposalLoading, setProposalLoading] = useState(false);
+  const proposalSubmitting = useRef(false);
   const favoriteRequests = useRef(new Set<string>());
   const [savingFavoriteKeys, setSavingFavoriteKeys] = useState<string[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [exploreFilters, setExploreFilters] = useState<ExploreFilters>(getInitialExploreFilters);
+  const [draftCategories, setDraftCategories] = useState(exploreFilters.categories);
+  const [draftPrices, setDraftPrices] = useState({ min: "", max: "" });
+  const [priceError, setPriceError] = useState<{ field: "min" | "max"; message: string } | null>(null);
+
+  const openExploreFilters = () => {
+    const [min, max] = exploreFilters.valueRange;
+    setDraftCategories(exploreFilters.categories);
+    setDraftPrices({
+      min: min === 0 ? "" : (min / 100).toFixed(2).replace(".", ","),
+      max: max === null ? "" : (max / 100).toFixed(2).replace(".", ","),
+    });
+    setPriceError(null);
+    setFiltersOpen(true);
+  };
+
+  const updateDraftPrice = (field: "min" | "max", value: string) => {
+    setDraftPrices((current) => ({ ...current, [field]: value }));
+    setPriceError(null);
+  };
+
+  const applyExploreFilters = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const min = draftPrices.min.trim() === "" ? 0 : parseExplorePrice(draftPrices.min);
+    const max = draftPrices.max.trim() === "" ? null : parseExplorePrice(draftPrices.max);
+    let error: typeof priceError = null;
+    if (Number.isNaN(min)) {
+      error = { field: "min", message: "Digite um valor mínimo válido." };
+    } else if (Number.isNaN(max)) {
+      error = { field: "max", message: "Digite um valor máximo válido." };
+    } else if (max !== null && max < min) {
+      error = { field: "max", message: "O máximo deve ser igual ou maior que o mínimo." };
+    }
+
+    setPriceError(error);
+    if (error) {
+      (event.currentTarget.elements.namedItem(error.field) as HTMLInputElement | null)?.focus();
+      return;
+    }
+    setExploreFilters({ categories: draftCategories, valueRange: [min, max] });
+    setFiltersOpen(false);
+  };
 
   const dragDirectionValue = useMotionValue(0);
 
   // Live: novos itens publicados aparecem sem reload
   useRealtimeInvalidate(
     [
-      { table: "items", event: "DELETE", invalidateKeys: [["explore-items"], ["recommended-items"], ["explore-focused-item"]] },
+      { table: "items", event: "DELETE", invalidateKeys: [["explore-items"], ["recommended-items"], ["explore-focused-item"], ["wish-matches", user?.id]] },
       { table: "items", event: "INSERT", invalidateKeys: [["explore-items"], ["recommended-items"]] },
-      { table: "items", event: "UPDATE", invalidateKeys: [["explore-items"], ["recommended-items"], ["explore-focused-item"]] },
+      { table: "items", event: "UPDATE", invalidateKeys: [["explore-items"], ["recommended-items"], ["explore-focused-item"], ["wish-matches", user?.id]] },
       ...(user
         ? [
+            { table: "notifications", event: "INSERT" as const, filter: `user_id=eq.${user.id}`, invalidateKeys: [["wish-matches", user.id]] },
+            { table: "wishlist_items", filter: `user_id=eq.${user.id}`, invalidateKeys: [["wish-matches", user.id]] },
+            { table: "blocked_users", filter: `blocker_id=eq.${user.id}`, invalidateKeys: [["wish-matches", user.id]] },
             { table: "matches", invalidateKeys: [["explore-items", user.id], ["matches", user.id]] },
             { table: "favorites", filter: `user_id=eq.${user.id}`, invalidateKeys: [["favorite-item-ids", user.id]] },
           ]
@@ -160,54 +248,84 @@ const Explorar = () => {
   const feedIdentity = JSON.stringify([user?.id, exploreFilters]);
   const [excludedFeedIds, setExcludedFeedIds] = useState<string[]>([]);
   const [revisit, setRevisit] = useState(false);
+  const [unavailableCardIds, setUnavailableCardIds] = useState<Set<string>>(() => new Set());
   const [feedBuffer, setFeedBuffer] = useState<{ identity: string; items: any[] }>({ identity: feedIdentity, items: [] });
   useEffect(() => {
     setExcludedFeedIds([]);
     setRevisit(false);
+    setUnavailableCardIds(new Set());
     setFeedBuffer({ identity: feedIdentity, items: [] });
     setDismissedItemIds(new Set());
   }, [feedIdentity]);
 
   const { data: feedPage, isLoading: loadingFeed, isFetching: fetchingFeed, isError: feedFailed, refetch: refetchFeed } = useQuery({
     queryKey: ["explore-items", user?.id, exploreFilters, excludedFeedIds, revisit],
-    queryFn: async () => {
-      if (user) return getAdaptiveExploreItems(user.id, exploreFilters, excludedFeedIds, revisit);
-      const rows = await getPublicExploreItems(Math.floor(excludedFeedIds.length / EXPLORE_PAGE_SIZE), EXPLORE_PAGE_SIZE, exploreFilters);
-      return { items: rows, expanded: false, location_known: false, has_more: rows.length === EXPLORE_PAGE_SIZE };
+    queryFn: async ({ signal }) => {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+      const earlierIds = new Set(excludedFeedIds);
+      const previousVisibleIds = feedBuffer.identity === feedIdentity
+        ? feedBuffer.items.filter(item => earlierIds.has(item.id) && !dismissedItemIds.has(item.id)).map(item => item.id)
+        : [];
+      const pageRequest = user
+        ? getAdaptiveExploreItems(user.id, exploreFilters, excludedFeedIds, revisit, deadline)
+        : getPublicExploreItems(Math.floor(excludedFeedIds.length / EXPLORE_PAGE_SIZE), EXPLORE_PAGE_SIZE, exploreFilters, deadline)
+            .then(rows => ({ items: rows, expanded: false, location_known: false, has_more: rows.length === EXPLORE_PAGE_SIZE }));
+      const [page, availableIds] = await Promise.all([
+        pageRequest,
+        previousVisibleIds.length ? getAvailableExploreIds(previousVisibleIds, deadline) : [],
+      ]);
+      signal.throwIfAborted();
+      setUnavailableCardIds((current) => {
+        if (!current.size) return current;
+        const next = new Set(current);
+        for (const item of page.items) next.delete(item.id);
+        for (const id of availableIds) next.delete(id);
+        return next.size === current.size ? current : next;
+      });
+      const available = new Set(availableIds);
+      return { ...page, unavailableIds: previousVisibleIds.filter(id => !available.has(id)) };
     },
+    networkMode: "always",
+    retry: false,
     staleTime: 60 * 1000,
     refetchOnMount: "always",
     refetchOnReconnect: true,
   });
   const pageItems = Array.isArray(feedPage) ? feedPage : feedPage?.items;
+  const unavailableIds = !Array.isArray(feedPage) ? feedPage?.unavailableIds : undefined;
   const items = useMemo(() => {
     const previous = feedBuffer.identity === feedIdentity && excludedFeedIds.length > 0 ? feedBuffer.items : [];
-    const combined = new Map(previous.map(item => [item.id, item]));
-    for (const item of pageItems || []) combined.set(item.id, item);
+    if (!pageItems) return previous;
+    // The cursor contains the earlier pages. Replace the current page on refetch.
+    const earlierIds = new Set(excludedFeedIds);
+    const unavailable = new Set(unavailableIds);
+    const combined = new Map(previous.filter(item => earlierIds.has(item.id) && !unavailable.has(item.id)).map(item => [item.id, item]));
+    for (const item of pageItems) combined.set(item.id, item);
     return [...combined.values()];
-  }, [feedBuffer, feedIdentity, pageItems, excludedFeedIds.length]);
+  }, [feedBuffer, feedIdentity, pageItems, excludedFeedIds, unavailableIds]);
   useEffect(() => {
     if (!pageItems) return;
     setFeedBuffer(previous => {
-      const combined = new Map((previous.identity === feedIdentity && excludedFeedIds.length > 0 ? previous.items : []).map(item => [item.id, item]));
-      for (const item of pageItems) combined.set(item.id, item);
-      const updated = [...combined.values()];
-      if (previous.identity === feedIdentity && updated.length === previous.items.length && updated.every((item, index) => item === previous.items[index])) return previous;
-      return { identity: feedIdentity, items: updated };
+      if (previous.identity === feedIdentity && items.length === previous.items.length && items.every((item, index) => item === previous.items[index])) return previous;
+      return { identity: feedIdentity, items };
     });
-  }, [pageItems, feedIdentity, excludedFeedIds.length]);
-  const hasMoreFeed = !Array.isArray(feedPage) && !!feedPage?.has_more && items.length < 2000;
+  }, [pageItems, feedIdentity, items]);
+  const hasMoreFeed = !Array.isArray(feedPage) && !!feedPage?.has_more && excludedFeedIds.length < 2000;
   const isLoading = loadingFeed && items.length === 0;
 
-  const { data: favoriteItemIds = [], isLoading: favoritesLoading } = useQuery({
+  const { data: favoriteItemIds, isLoading: favoritesLoading, refetch: refetchFavorites } = useQuery({
     queryKey: ["favorite-item-ids", user?.id],
-    queryFn: () => getFavoriteItemIds(user!.id),
+    queryFn: ({ signal }) => getFavoriteItemIds(user!.id, signal),
     enabled: !!user,
+    networkMode: "always",
+    retry: false,
+    refetchOnReconnect: true,
   });
+  const favoritesUnavailable = !!user && favoriteItemIds === undefined && !favoritesLoading;
   const favoriteItemIdSet = useMemo(() => new Set(favoriteItemIds), [favoriteItemIds]);
 
   useEffect(() => {
-    localStorage.setItem(EXPLORE_FILTERS_KEY, JSON.stringify(exploreFilters));
+    saveExploreFilters(exploreFilters);
   }, [exploreFilters]);
 
   const filteredItems = useMemo(() => {
@@ -217,16 +335,38 @@ const Explorar = () => {
       : feedItems;
   }, [focusedItem, items, exploreFilters]);
 
-  const undismissedItems = useMemo(
-    () => filteredItems.filter((item: any) => !dismissedItemIds.has(item.id)),
-    [dismissedItemIds, filteredItems],
-  );
   const visibleItems = useMemo(
-    () => filteredItems.filter((item: any) => !dismissedItemIds.has(item.id)),
-    [dismissedItemIds, filteredItems],
+    () => filteredItems.filter((item: any) => !dismissedItemIds.has(item.id) && !unavailableCardIds.has(item.id)),
+    [dismissedItemIds, filteredItems, unavailableCardIds],
   );
+  const undismissedItems = visibleItems;
   const currentItem = visibleItems[0] ?? null;
   const nextItem = visibleItems[1] ?? null;
+  const currentItemId = currentItem?.id;
+  useQuery({
+    queryKey: ["explore-card-availability", user?.id, currentItemId],
+    queryFn: async ({ signal }) => {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+      const available = await getAvailableExploreIds([currentItemId!], deadline);
+      if (!available.length) {
+        const feedKey = { queryKey: ["explore-items", user?.id] };
+        await queryClient.cancelQueries(feedKey);
+        signal.throwIfAborted();
+        if (currentItemId === focusedItemId) {
+          await queryClient.cancelQueries({ queryKey: focusedQueryKey, exact: true });
+          signal.throwIfAborted();
+          queryClient.setQueryData(focusedQueryKey, null);
+        }
+        setUnavailableCardIds((current) => new Set(current).add(currentItemId!));
+        void queryClient.invalidateQueries(feedKey);
+      }
+      return available.length > 0;
+    },
+    enabled: !!currentItemId,
+    // A pause can make the row invisible to the viewer's Realtime subscription.
+    refetchInterval: 30_000,
+    retry: false,
+  });
   const currentMatchedOwnItem = useMemo(
     () => currentItem?.matched_own_item
       ? { ...currentItem.matched_own_item, count: currentItem.matched_items_count }
@@ -243,21 +383,21 @@ const Explorar = () => {
     exploreFilters.categories.length > 0 ||
     exploreFilters.valueRange[0] > 0 ||
     exploreFilters.valueRange[1] !== null;
-  const sliderMax = Math.max(EXPLORE_FILTER_SLIDER_MAX_CENTS, exploreFilters.valueRange[0] + 5_000, exploreFilters.valueRange[1] ?? 0);
-  const allCategoriesSelected = categories.every((category) => exploreFilters.categories.includes(category.label));
+  const allCategoriesSelected = categories.every((category) => draftCategories.includes(category.label));
 
   const handleRefresh = useCallback(async () => {
     setExcludedFeedIds([]);
     setFeedBuffer({ identity: feedIdentity, items: [] });
     setDismissedItemIds((current) => current.size === filteredItems.length ? new Set() : current);
+    if (user?.id) void queryClient.invalidateQueries({ queryKey: ["wish-matches", user.id] });
     await queryClient.invalidateQueries({ queryKey: ["explore-items", user?.id] });
   }, [feedIdentity, filteredItems.length, queryClient, user?.id]);
 
   useEffect(() => {
     if (undismissedItems.length >= 5 || !hasMoreFeed || fetchingFeed || feedFailed) return;
-    const ids = items.map(item => item.id);
-    if (ids.length && ids.length !== excludedFeedIds.length) setExcludedFeedIds(ids);
-  }, [undismissedItems.length, hasMoreFeed, fetchingFeed, feedFailed, items, excludedFeedIds.length]);
+    const ids = [...new Set([...excludedFeedIds, ...items.map(item => item.id)])].slice(0, 2000);
+    if (ids.length > excludedFeedIds.length) setExcludedFeedIds(ids);
+  }, [undismissedItems.length, hasMoreFeed, fetchingFeed, feedFailed, items, excludedFeedIds]);
 
   // Finish the current pass before restarting; revisit also recovers listings
   // hidden by swipe history when the user returns to a small marketplace.
@@ -274,14 +414,14 @@ const Explorar = () => {
   }, [restartingFeed, feedIdentity, revisit, excludedFeedIds.length, refetchFeed]);
 
   const advanceCard = useCallback((itemId: string) => {
-    if (focusedItem?.id === itemId) setFocusedItem(null);
+    if (focusedItemId === itemId) continueExploring();
     setDismissedItemIds((current) => {
       if (current.has(itemId)) return current;
       const next = new Set(current);
       next.add(itemId);
       return next;
     });
-  }, [focusedItem]);
+  }, [continueExploring, focusedItemId]);
 
   // Reset after React promotes the mounted standby card, never while it is
   // still underneath the departing one (which would expose an empty frame).
@@ -332,14 +472,14 @@ const Explorar = () => {
       swipingItemIdRef.current = item.id;
 
       // Guest mode: show prompt on like
-      if (isGuest && direction === "like") {
-        setShowGuestPrompt(true);
+      if (!user && direction === "like") {
+        setGuestPromptItemId(item.id);
         swipingRef.current = false;
         swipingItemIdRef.current = null;
         return;
       }
 
-      if (isGuest) {
+      if (!user) {
         advanceCard(item.id);
         swipingRef.current = false;
         swipingItemIdRef.current = null;
@@ -350,18 +490,19 @@ const Explorar = () => {
 
       if (direction === "like") {
         recordSwipeInBackground("like", item.id);
-        // Persist so the user can finish the proposal even after navigating to /novo-item
+        const draft = {
+          id: item.id,
+          user_id: item.user_id,
+          proposer_id: user.id,
+          name: item.name,
+          market_value: item.market_value,
+          margin_up: item.margin_up,
+          margin_down: item.margin_down,
+        };
         try {
-          sessionStorage.setItem(PENDING_LIKE_KEY, JSON.stringify({
-            id: item.id,
-            user_id: item.user_id,
-            name: item.name,
-            market_value: item.market_value,
-            margin_up: item.margin_up,
-            margin_down: item.margin_down,
-          }));
+          sessionStorage.setItem(PENDING_LIKE_KEY, JSON.stringify(draft));
         } catch { /* storage may be blocked */ }
-        setPendingLikeItem(item);
+        setPendingLikeItem(draft);
       } else {
         recordSwipeInBackground("dislike", item.id);
       }
@@ -371,12 +512,13 @@ const Explorar = () => {
       swipingRef.current = false;
       swipingItemIdRef.current = null;
     },
-    [user, isGuest, currentItem, advanceCard, triggerStreak, recordSwipeInBackground, toast]
+    [user, currentItem, advanceCard, triggerStreak, recordSwipeInBackground]
   );
 
-  const handleToggleFavorite = useCallback(async (itemId: string) => {
+  const handleToggleFavorite = useCallback(async (item: SavedItem) => {
+    const itemId = item.id;
     if (!user) {
-      setShowGuestPrompt(true);
+      setGuestPromptItemId(itemId);
       return;
     }
     const requestKey = `${user.id}:${itemId}`;
@@ -384,7 +526,12 @@ const Explorar = () => {
     const queryKey = ["favorite-item-ids", user.id];
     const favoriteQuery = queryClient.getQueryCache().find({ queryKey, exact: true });
     if (!favoriteQuery) return;
-    const wasSaved = (queryClient.getQueryData<string[]>(queryKey) ?? [...favoriteItemIdSet]).includes(itemId);
+    const savedIds = queryClient.getQueryData<string[]>(queryKey);
+    if (savedIds === undefined) {
+      void refetchFavorites();
+      return;
+    }
+    const wasSaved = savedIds.includes(itemId);
     favoriteRequests.current.add(requestKey);
     setSavingFavoriteKeys((keys) => [...keys, requestKey]);
 
@@ -397,43 +544,56 @@ const Explorar = () => {
       ));
       if (wasSaved) await removeFavorite(user.id, itemId);
       else await addFavorite(user.id, itemId);
-      queryClient.invalidateQueries({ queryKey: ["my-favorites", user.id] });
+      if (queryClient.getQueryCache().find({ queryKey, exact: true }) === favoriteQuery) {
+        await refreshSavedItems(user.id, wasSaved ? { removeId: itemId } : { item });
+      }
     } catch {
       if (queryClient.getQueryCache().find({ queryKey, exact: true }) !== favoriteQuery) return;
       queryClient.setQueryData<string[]>(queryKey, (current = []) => (
         wasSaved ? [...new Set([...current, itemId])] : current.filter((id) => id !== itemId)
       ));
-      void queryClient.invalidateQueries({ queryKey, exact: true });
       toast({ title: "Não foi possível atualizar os itens salvos", variant: "destructive" });
     } finally {
       favoriteRequests.current.delete(requestKey);
       setSavingFavoriteKeys((keys) => keys.filter((key) => key !== requestKey));
+      if (queryClient.getQueryCache().find({ queryKey, exact: true }) === favoriteQuery
+          && ![...favoriteRequests.current].some(key => key.startsWith(`${user.id}:`))) {
+        void queryClient.invalidateQueries({ queryKey, exact: true });
+      }
     }
-  }, [favoriteItemIdSet, favoritesLoading, queryClient, toast, user]);
+  }, [favoritesLoading, queryClient, refetchFavorites, refreshSavedItems, toast, user]);
 
   const handleProposalConfirm = useCallback(
     async (myItemIds: string[], cashAmountCents = 0, quantities?: ItemQuantities) => {
-      if (!user || !pendingLikeItem) return;
+      if (!user || !pendingLikeItem || proposalSubmitting.current) return;
+      proposalSubmitting.current = true;
       setProposalLoading(true);
       try {
         await createProposal(user.id, myItemIds, pendingLikeItem.id, pendingLikeItem.user_id, cashAmountCents, quantities);
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["matches", user.id] }),
-          queryClient.invalidateQueries({ queryKey: ["profile-stats", user.id] }),
-        ]);
+        void queryClient.invalidateQueries({ queryKey: ["matches", user.id] });
+        void queryClient.invalidateQueries({ queryKey: ["profile-stats", user.id] });
         toast({ title: "🤝 Proposta enviada!", description: myItemIds.length === 0 ? "Oferta em dinheiro enviada com sucesso." : "Proposta de troca enviada com sucesso." });
         haptic("success");
         setShowSelectItem(false);
         setPendingLikeItem(null);
         try { sessionStorage.removeItem(PENDING_LIKE_KEY); } catch { /* */ }
       } catch (err: any) {
-        if (err.message?.includes("duplicate")) {
+        if (err?.message === "Item alvo indisponível") {
+          setShowSelectItem(false);
+          setPendingLikeItem(null);
+          try { sessionStorage.removeItem(PENDING_LIKE_KEY); } catch { /* storage may be blocked */ }
+          void queryClient.invalidateQueries({ queryKey: ["explore-items", user.id] });
+          void queryClient.invalidateQueries({ queryKey: ["explore-focused-item", pendingLikeItem.id, user.id] });
+          toast({ title: "Anúncio indisponível", description: "Este item não está mais disponível para propostas.", variant: "destructive" });
+          haptic("error");
+        } else if (err.message?.includes("duplicate")) {
           toast({ title: "Proposta já existe", description: "Você já enviou uma proposta para este item." });
         } else {
           toast({ title: "Erro ao enviar proposta", description: getErrorMessage(err, "Não foi possível enviar a proposta."), variant: "destructive" });
           haptic("error");
         }
       } finally {
+        proposalSubmitting.current = false;
         setProposalLoading(false);
       }
     },
@@ -480,95 +640,130 @@ const Explorar = () => {
       </p>}
       {/* Main Card Area */}
       <main className="relative flex-1 flex flex-col items-center justify-start w-full pt-0 z-10 min-h-0" style={{ perspective: "1200px" }}>
-        {isLoading || restartingFeed || (hasMoreFeed && !feedFailed && visibleItems.length === 0) || (fetchingFeed && visibleItems.length === 0) ? (
+        {user && !filtersOpen && !showSelectItem && !showGuestPrompt && !feedFailed && (
+          <WishMatches key={user.id} userId={user.id} onSelect={(id) => {
+            setDismissedItemIds(previous => new Set([...previous].filter(value => value !== id)));
+            setUnavailableCardIds(previous => new Set([...previous].filter(value => value !== id)));
+            navigate("/explorar?item=" + encodeURIComponent(id));
+          }} />
+        )}
+        {focusedItemId && focusedItemLoading ? (
+          <div className="flex-1 flex items-center justify-center w-full"><SkeletonSwipeCard /></div>
+        ) : focusedItemId && !focusedItem && (focusedItemFailed || focusedItem === null) ? (
+          <div role="alert" className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-4">
+            <h2 className="text-xl font-bold text-foreground">
+              {focusedItemFailed ? "Não foi possível abrir este anúncio." : "Este anúncio não está mais disponível."}
+            </h2>
+            {focusedItemFailed && <button type="button" onClick={() => void retryFocusedItem()} className="app-button-primary">Tentar novamente</button>}
+            {fromSavedItems && (
+              <button type="button" onClick={() => navigate(-1)} className="app-button-secondary">Voltar aos itens salvos</button>
+            )}
+            <button type="button" onClick={continueExploring} className="app-button-secondary">Continuar explorando</button>
+          </div>
+        ) : visibleItems.length === 0 && (isLoading || restartingFeed || (hasMoreFeed && !feedFailed) || fetchingFeed) ? (
           <div className="flex-1 flex items-center justify-center w-full">
             <SkeletonSwipeCard />
           </div>
+        ) : feedFailed && visibleItems.length === 0 ? (
+          <div role="alert" className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-4">
+            <h2 className="text-xl font-bold text-foreground">Não foi possível carregar os produtos.</h2>
+            <button type="button" onClick={() => void refetchFeed()} className="app-button-primary">
+              Tentar novamente
+            </button>
+            <button type="button" onClick={openExploreFilters} className="app-button-secondary">
+              Ajustar filtros
+            </button>
+          </div>
         ) : feedEnded || visibleItems.length === 0 ? (
           /* ===== EMPTY STATE ===== */
-          <div className="flex-1 flex flex-col items-center justify-center text-center px-6">
-            <motion.div
-              className="mb-5"
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ type: "spring", stiffness: 300, damping: 20 }}
-            >
-              {filteredItems.length === 0 ? (
-                <img src={emptyChestImg} alt="Baú vazio" className="w-56 h-56 object-contain" />
-              ) : (
-                <span className="text-7xl">✅</span>
-              )}
-            </motion.div>
-            {feedFailed && <div role="alert" className="mb-4 text-sm text-muted-foreground">
-              Não foi possível carregar os produtos. <button type="button" onClick={() => void refetchFeed()} className="text-primary">Tentar novamente</button>
-            </div>}
-            <h2 className="text-xl font-bold text-foreground mb-2">
-              {filteredItems.length === 0
-                ? "Ainda não há itens por aqui"
-                : "Você já viu tudo!"}
-            </h2>
-            <p className="text-muted-foreground text-sm mb-6 max-w-xs">
-              {filteredItems.length === 0
-                ? hasActiveFilters
-                  ? "Não encontramos itens com esses filtros. Ajuste interesses ou faixa de valor."
-                  : isGuest
-                  ? "Crie sua conta e seja o primeiro a cadastrar um item!"
-                  : "Seja o primeiro a cadastrar um item ou convide amigos!"
-                : "Cadastre mais itens para ampliar suas possibilidades de troca."}
-            </p>
+          <div className="min-h-0 w-full flex-1 overflow-y-auto overscroll-contain">
+            <div className="flex min-h-full flex-col items-center justify-center px-6 pt-[var(--safe-area-top)] pb-[calc(6rem+var(--safe-area-bottom))] text-center">
+              <motion.div
+                className="mb-5"
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: "spring", stiffness: 300, damping: 20 }}
+              >
+                {filteredItems.length === 0 ? (
+                  <img src={emptyChestImg} alt="Baú vazio" className="h-56 max-h-[25dvh] w-56 max-w-full object-contain" />
+                ) : (
+                  <span className="text-7xl">✅</span>
+                )}
+              </motion.div>
+              <h2 className="text-xl font-bold text-foreground mb-2">
+                {filteredItems.length === 0
+                  ? "Ainda não há itens por aqui"
+                  : "Você já viu tudo!"}
+              </h2>
+              <p className="text-muted-foreground text-sm mb-6 max-w-xs">
+                {filteredItems.length === 0
+                  ? hasActiveFilters
+                    ? "Não encontramos itens com esses filtros. Ajuste interesses ou faixa de valor."
+                    : isGuest
+                    ? "Crie sua conta e seja o primeiro a cadastrar um item!"
+                    : "Seja o primeiro a cadastrar um item ou convide amigos!"
+                  : "Cadastre mais itens para ampliar suas possibilidades de troca."}
+              </p>
 
-            <div className="flex flex-col gap-3 w-full max-w-xs">
-              {hasActiveFilters ? (
-                <button
-                  onClick={() => setExploreFilters({ categories: [], valueRange: [0, null] })}
-                  className="w-full py-3 rounded-full bg-primary text-primary-foreground text-sm font-bold uppercase tracking-wider neon-glow transition-all flex items-center justify-center gap-2"
-                >
-                  Limpar filtros
-                </button>
-              ) : isGuest ? (
-                <>
-                  <button
-                    onClick={() => navigate("/cadastro")}
-                    className="w-full py-3 rounded-full bg-primary text-primary-foreground text-sm font-bold uppercase tracking-wider neon-glow transition-all flex items-center justify-center gap-2"
-                  >
-                    <PlusCircle className="h-4 w-4" />
-                    Criar conta grátis
-                  </button>
-                  <button
-                    onClick={() => navigate("/login")}
-                    className="w-full py-3 rounded-full bg-card border border-foreground/10 text-foreground text-sm font-bold uppercase tracking-wider hover:bg-card/80 transition-all flex items-center justify-center gap-2"
-                  >
-                    Já tenho conta
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    onClick={() => navigate("/novo-item")}
-                    className="w-full py-3 rounded-full bg-primary text-primary-foreground text-sm font-bold uppercase tracking-wider neon-glow transition-all flex items-center justify-center gap-2"
-                  >
-                    <PlusCircle className="h-4 w-4" />
-                    Cadastrar meu item
-                  </button>
+              <div className="flex flex-col gap-3 w-full max-w-xs">
+                {hasActiveFilters ? (
+                  <>
+                    <button type="button" onClick={openExploreFilters} className="app-button-primary">
+                      Ajustar filtros
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExploreFilters({ categories: [], valueRange: [0, null] })}
+                      className="app-button-secondary"
+                    >
+                      Limpar filtros
+                    </button>
+                  </>
+                ) : isGuest ? (
+                  <>
+                    <button
+                      onClick={() => navigate("/cadastro")}
+                      className="w-full py-3 rounded-full bg-primary text-primary-foreground text-sm font-bold uppercase tracking-wider neon-glow transition-all flex items-center justify-center gap-2"
+                    >
+                      <PlusCircle className="h-4 w-4" />
+                      Criar conta grátis
+                    </button>
+                    <button
+                      onClick={() => navigate("/login")}
+                      className="w-full py-3 rounded-full bg-card border border-foreground/10 text-foreground text-sm font-bold uppercase tracking-wider hover:bg-card/80 transition-all flex items-center justify-center gap-2"
+                    >
+                      Já tenho conta
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => navigate("/novo-item")}
+                      className="w-full py-3 rounded-full bg-primary text-primary-foreground text-sm font-bold uppercase tracking-wider neon-glow transition-all flex items-center justify-center gap-2"
+                    >
+                      <PlusCircle className="h-4 w-4" />
+                      Cadastrar meu item
+                    </button>
 
 
-                  <button
-                    onClick={() => {
-                      void shareContent({
-                        title: "Hypou — Troque seus itens",
-                        text: "Conheça o Hypou, o app de trocas inteligentes!",
-                        url: "https://app.hypou.app",
-                      }).catch((error) => {
-                        if (error?.name !== "AbortError") console.error("Falha ao compartilhar Hypou", error);
-                      });
-                    }}
-                    className="w-full py-3 rounded-full bg-card border border-foreground/10 text-foreground text-sm font-bold uppercase tracking-wider hover:bg-card/80 transition-all flex items-center justify-center gap-2"
-                  >
-                    <Share2 className="h-4 w-4" />
-                    Convidar amigos
-                  </button>
-                </>
-              )}
+                    <button
+                      onClick={() => {
+                        void shareContent({
+                          title: "Hypou — Troque seus itens",
+                          text: "Conheça o Hypou, o app de trocas inteligentes!",
+                          url: "https://app.hypou.app",
+                        }).catch((error) => {
+                          if (error?.name !== "AbortError") console.error("Falha ao compartilhar Hypou", error);
+                        });
+                      }}
+                      className="w-full py-3 rounded-full bg-card border border-foreground/10 text-foreground text-sm font-bold uppercase tracking-wider hover:bg-card/80 transition-all flex items-center justify-center gap-2"
+                    >
+                      <Share2 className="h-4 w-4" />
+                      Convidar amigos
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         ) : currentItem ? (
@@ -581,13 +776,17 @@ const Explorar = () => {
                 >
                   <button
                     type="button"
-                    onClick={() => void handleToggleFavorite(currentItem.id)}
+                    onClick={() => void handleToggleFavorite(currentItem)}
                     disabled={favoritesLoading || savingFavoriteKeys.includes(`${user?.id}:${currentItem.id}`)}
                     aria-busy={favoritesLoading || savingFavoriteKeys.includes(`${user?.id}:${currentItem.id}`)}
-                    aria-label={favoriteItemIdSet.has(currentItem.id) ? "Remover dos itens salvos" : "Salvar item"}
+                    aria-label={favoritesUnavailable
+                      ? "Tentar carregar itens salvos novamente"
+                      : favoriteItemIdSet.has(currentItem.id) ? "Remover dos itens salvos" : "Salvar item"}
                     className="swipe-toolbar-button relative h-9 w-9 rounded-full flex items-center justify-center active:scale-95 transition-transform disabled:opacity-60 disabled:cursor-wait"
                   >
-                    <Bookmark weight={favoriteItemIdSet.has(currentItem.id) ? "fill" : "regular"} className={`h-4 w-4 ${favoriteItemIdSet.has(currentItem.id) ? "text-primary" : "text-on-media"}`} />
+                    {favoritesUnavailable
+                      ? <ArrowClockwise className="h-4 w-4 text-on-media" />
+                      : <Bookmark weight={favoriteItemIdSet.has(currentItem.id) ? "fill" : "regular"} className={`h-4 w-4 ${favoriteItemIdSet.has(currentItem.id) ? "text-primary" : "text-on-media"}`} />}
                   </button>
                   <button
                     type="button"
@@ -607,7 +806,7 @@ const Explorar = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFiltersOpen(true)}
+                    onClick={openExploreFilters}
                     className="swipe-toolbar-button relative h-9 w-9 rounded-full flex items-center justify-center active:scale-95 transition-transform"
                     aria-label="Configurar interesses"
                   >
@@ -615,6 +814,16 @@ const Explorar = () => {
                     {hasActiveFilters && (
                       <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary ring-1 ring-scrim/70" />
                     )}
+                  </button>
+                </div>
+              )}
+
+              {feedFailed && !fetchingFeed && excludedFeedIds.length > 0 && !filtersOpen && !showSelectItem && !showGuestPrompt && (
+                <div role="status" className="absolute left-4 right-16 z-[70] flex justify-center pointer-events-none"
+                  style={{ top: "calc(var(--safe-area-top) + 3.5rem)" }}>
+                  <button type="button" onClick={() => void refetchFeed()}
+                    className="pointer-events-auto min-h-11 rounded-full border border-border bg-card px-4 py-2 text-xs font-semibold text-primary shadow-lg">
+                    Tentar carregar mais itens
                   </button>
                 </div>
               )}
@@ -677,21 +886,17 @@ const Explorar = () => {
         <SheetContent side="bottom" className="rounded-t-3xl border-foreground/10 bg-background pb-[calc(var(--safe-area-bottom)+1.5rem)]">
           <SheetHeader>
             <SheetTitle>Configurar busca</SheetTitle>
+            <SheetDescription className="sr-only">Selecione os interesses e a faixa de valor dos anúncios.</SheetDescription>
           </SheetHeader>
 
-          <div className="mt-5 space-y-6">
+          <form className="mt-5 space-y-5" onSubmit={applyExploreFilters}>
             <section>
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-bold text-foreground">Interesses</h3>
                 <button
                   type="button"
                   aria-pressed={allCategoriesSelected}
-                  onClick={() =>
-                    setExploreFilters((current) => ({
-                      ...current,
-                      categories: allCategoriesSelected ? [] : categories.map((category) => category.label),
-                    }))
-                  }
+                  onClick={() => setDraftCategories(allCategoriesSelected ? [] : categories.map((category) => category.label))}
                   className={`rounded-full px-2.5 py-1 text-xs font-bold transition ${
                     allCategoriesSelected ? "bg-primary text-primary-foreground" : "text-muted-foreground"
                   }`}
@@ -701,19 +906,16 @@ const Explorar = () => {
               </div>
               <div className="flex flex-wrap gap-2">
                 {categories.map((cat) => {
-                  const selected = exploreFilters.categories.includes(cat.label);
+                  const selected = draftCategories.includes(cat.label);
                   return (
                     <button
                       key={cat.label}
                       type="button"
                       aria-pressed={selected}
                       onClick={() =>
-                        setExploreFilters((current) => ({
-                          ...current,
-                          categories: selected
-                            ? current.categories.filter((value) => value !== cat.label)
-                            : [...current.categories, cat.label],
-                        }))
+                        setDraftCategories((current) => selected
+                          ? current.filter((value) => value !== cat.label)
+                          : [...current, cat.label])
                       }
                       className={`rounded-full border px-3 py-2 text-xs font-bold transition ${
                         selected
@@ -728,48 +930,59 @@ const Explorar = () => {
               </div>
             </section>
 
-            <section>
-              <div className="mb-4 flex items-center justify-between">
-                <h3 className="text-sm font-bold text-foreground">Média de valores</h3>
-                <span className="text-xs font-semibold text-primary">
-                  {formatValue(exploreFilters.valueRange[0])} - {exploreFilters.valueRange[1] === null ? "Sem limite" : formatValue(exploreFilters.valueRange[1])}
-                </span>
+            <fieldset className="min-w-0">
+              <legend className="text-sm font-bold text-foreground">Faixa de preço</legend>
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                {(["min", "max"] as const).map((field) => {
+                  const invalid = priceError?.field === field;
+                  return (
+                    <div key={field} className="min-w-0">
+                      <label htmlFor={`explore-price-${field}`} className="mb-1.5 block text-xs font-semibold text-muted-foreground">
+                        {field === "min" ? "Mínimo" : "Máximo"}
+                      </label>
+                      <div className="relative">
+                        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground">R$</span>
+                        <Input
+                          id={`explore-price-${field}`}
+                          name={field}
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={draftPrices[field]}
+                          placeholder={field === "min" ? "0,00" : "Sem limite"}
+                          onChange={(event) => updateDraftPrice(field, event.target.value)}
+                          aria-invalid={invalid}
+                          aria-describedby={invalid ? "explore-price-error" : undefined}
+                          className="h-12 rounded-xl border-foreground/10 bg-card pl-9 text-base tabular-nums aria-invalid:border-destructive"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-              <Slider
-                value={[exploreFilters.valueRange[0], exploreFilters.valueRange[1] ?? sliderMax]}
-                min={0}
-                max={sliderMax}
-                step={5_000}
-                onValueChange={(value) =>
-                  setExploreFilters((current) => ({
-                    ...current,
-                    valueRange: [value[0] ?? 0, value[1] === sliderMax ? null : value[1] ?? null],
-                  }))
-                }
-              />
-              <div className="mt-2 flex justify-between text-[11px] text-muted-foreground">
-                <span>R$ 0</span>
-                <span>Sem limite</span>
-              </div>
-            </section>
+              {priceError && <p id="explore-price-error" role="alert" className="mt-2 text-xs text-destructive">{priceError.message}</p>}
+            </fieldset>
 
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setExploreFilters({ categories: [], valueRange: [0, null] })}
+                onClick={() => {
+                  setDraftCategories([]);
+                  setDraftPrices({ min: "", max: "" });
+                  setPriceError(null);
+                }}
                 className="h-12 rounded-2xl border border-foreground/10 bg-card text-sm font-bold text-foreground"
               >
                 Limpar
               </button>
               <button
-                type="button"
-                onClick={() => setFiltersOpen(false)}
+                type="submit"
                 className="h-12 rounded-2xl bg-primary text-sm font-bold text-primary-foreground"
               >
                 Aplicar
               </button>
             </div>
-          </div>
+          </form>
         </SheetContent>
       </Sheet>
 
@@ -778,13 +991,14 @@ const Explorar = () => {
       {/* Guest prompt dialog */}
       <GuestPromptDialog
         open={showGuestPrompt}
-        onClose={() => setShowGuestPrompt(false)}
+        itemId={guestPromptItemId ?? undefined}
+        onClose={() => setGuestPromptItemId(null)}
       />
 
       {/* Select item dialog (authenticated only) */}
       {!isGuest && (
         <SelectItemDialog
-          open={showSelectItem}
+          open={showSelectItem && !!pendingLikeItem}
           onClose={(reason) => {
             setShowSelectItem(false);
             if (reason !== "create-item") {

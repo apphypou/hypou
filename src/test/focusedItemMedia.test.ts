@@ -25,12 +25,14 @@ const { itemsQuery, profilesQuery } = vi.hoisted(() => {
     order: vi.fn(() => items),
     single: vi.fn(async () => ({ data: state.focused, error: null })),
     maybeSingle: vi.fn(async () => ({ data: state.focused, error: null })),
+    abortSignal: vi.fn(() => items),
     range: vi.fn(async () => ({ data: state.rows, error: null })),
   };
   profiles = {
     select: vi.fn(() => profiles),
     eq: vi.fn(() => profiles),
     maybeSingle: vi.fn(async () => ({ data: state.profile, error: null })),
+    abortSignal: vi.fn(() => profiles),
     in: vi.fn(async () => ({ data: state.profiles, error: null })),
   };
   return { itemsQuery: items, profilesQuery: profiles };

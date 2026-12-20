@@ -748,6 +748,7 @@ export type Database = {
           message_type: string
           read_at: string | null
           recipient_id: string | null
+          request_id: string | null
           sender_id: string
         }
         Insert: {
@@ -761,6 +762,7 @@ export type Database = {
           message_type?: string
           read_at?: string | null
           recipient_id?: string | null
+          request_id?: string | null
           sender_id: string
         }
         Update: {
@@ -774,6 +776,7 @@ export type Database = {
           message_type?: string
           read_at?: string | null
           recipient_id?: string | null
+          request_id?: string | null
           sender_id?: string
         }
         Relationships: [
@@ -1545,6 +1548,14 @@ export type Database = {
       push_is_current: { Args: { p_user_id: string; p_data: Json }; Returns: boolean }
       media_is_referenced: { Args: { p_bucket: string; p_path: string }; Returns: boolean }
       accept_match: { Args: { p_match_id: string }; Returns: boolean }
+      append_item_image: {
+        Args: { p_item_id: string; p_image_url: string; p_focal_x: number; p_focal_y: number; p_focal_scale: number }
+        Returns: { id: string; position: number }[]
+      }
+      replace_item_video_if_current: {
+        Args: { p_item_id: string; p_expected_video_url: string | null; p_video_url: string; p_thumbnail_url: string | null }
+        Returns: { id: string }[]
+      }
       adaptive_feed: {
         Args: {
           p_excluded?: string[]
@@ -1608,6 +1619,17 @@ export type Database = {
         }
         Returns: Json[]
       }
+      create_proposal_with_receipt: {
+        Args: {
+          p_request_id: string
+          p_my_item_ids: string[]
+          p_their_item_id: string
+          p_cash_amount_cents: number
+          p_quantities: number[]
+        }
+        Returns: string
+      }
+      get_proposal_submission_receipt: { Args: { p_request_id: string }; Returns: string | null }
       create_proposal: {
         Args: {
           p_cash_amount_cents?: number
@@ -1626,11 +1648,24 @@ export type Database = {
         Returns: string
       }
       dispatch_background_jobs: { Args: never; Returns: undefined }
+      discard_pending_chat_audio: {
+        Args: { p_conversation_id: string; p_extension: string; p_request_id: string }
+        Returns: string
+      }
       enqueue_account_deletion: {
         Args: { p_user_id: string }
         Returns: undefined
       }
       expire_ringing_calls: { Args: never; Returns: number }
+      enqueue_current_item_moderation: {
+        Args: {
+          p_item_id: string
+          p_user_id: string
+          p_item_version: string
+          p_consent_version: string
+        }
+        Returns: boolean
+      }
       finish_background_job: {
         Args: {
           p_error?: string
@@ -1673,6 +1708,17 @@ export type Database = {
       get_profile_completed_trades: {
         Args: { p_user_id: string }
         Returns: number
+      }
+      get_wish_matches: {
+        Args: { p_offset?: number }
+        Returns: {
+          item_id: string
+          name: string
+          location: string | null
+          market_value: number
+          image_url: string
+          total: number
+        }[]
       }
       get_profile_wishlist: {
         Args: { p_user_id: string }
@@ -1732,6 +1778,15 @@ export type Database = {
       join_waitlist: {
         Args: { p_email: string; p_referred_by?: string }
         Returns: Json
+      }
+      my_item_moderation_receipt: {
+        Args: { p_item_id: string }
+        Returns: {
+          status: string
+          moderation_reason: string | null
+          moderation_reason_code: string | null
+          queued: boolean
+        }[]
       }
       my_match_counts: { Args: never; Returns: Json }
       my_unread_count: { Args: never; Returns: number }
@@ -1820,12 +1875,16 @@ export type Database = {
         Args: { p_categories: string[]; p_user_id: string }
         Returns: undefined
       }
+      reserve_avatar_cleanup: { Args: { p_path: string }; Returns: boolean }
+      can_delete_private_chat_media: { Args: { p_path: string }; Returns: boolean }
+      reserve_chat_media_cleanup: { Args: { p_path: string }; Returns: boolean }
       send_message: {
         Args: {
           p_content: string
           p_conversation_id: string
           p_media_url?: string
           p_message_type?: string
+          p_request_id?: string
         }
         Returns: {
           content: string
@@ -1838,6 +1897,7 @@ export type Database = {
           message_type: string
           read_at: string | null
           recipient_id: string | null
+          request_id: string | null
           sender_id: string
         }
         SetofOptions: {

@@ -50,6 +50,22 @@ it("stays silent when no update exists", async () => {
   mock.check.mockResolvedValue(null); render(<AppUpdatePrompt />);
   await act(async () => {}); expect(screen.queryByRole("alertdialog")).toBeNull();
 });
+it("keeps a confirmed update during an inconclusive recheck", async () => {
+  let now = 1000000;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  render(<AppUpdatePrompt />);
+  expect(await screen.findByRole("alertdialog")).toBeVisible();
+
+  mock.check.mockResolvedValue(undefined);
+  now += 300001;
+  await act(async () => { window.dispatchEvent(new Event("hypou:app-resumed")); });
+  expect(screen.getByRole("alertdialog")).toBeVisible();
+
+  mock.check.mockResolvedValue(null);
+  now += 300001;
+  await act(async () => { window.dispatchEvent(new Event("hypou:app-resumed")); });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
 it("never checks on web", () => {
   mock.native = false; render(<AppUpdatePrompt />); expect(mock.check).not.toHaveBeenCalled();
 });

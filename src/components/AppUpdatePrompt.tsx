@@ -27,7 +27,7 @@ export default function AppUpdatePrompt() {
       lastCheck = Date.now();
       try {
         const next = await checkForStoreUpdate();
-        if (active) setUpdate(next && !dismissed.current.has(next.key) ? next : null);
+        if (active && next !== undefined) setUpdate(next && !dismissed.current.has(next.key) ? next : null);
       } finally { inFlight = false; }
     };
     const recheck = () => { void check(); };

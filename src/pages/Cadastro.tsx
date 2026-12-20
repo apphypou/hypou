@@ -45,7 +45,7 @@ const Cadastro = () => {
       return;
     }
     setLoading(true);
-    const { error, user: newUser, emailAlreadyRegistered } = await signUp(email, password, "");
+    const { error, emailAlreadyRegistered } = await signUp(email, password, "", termsAccepted);
 
     if (error || emailAlreadyRegistered) {
       const msg = (error?.message || "").toLowerCase();
@@ -63,9 +63,6 @@ const Cadastro = () => {
         variant: "destructive",
       });
     } else {
-      if (newUser) {
-        await supabase.from("profiles").update({ terms_accepted_at: new Date().toISOString() }).eq("user_id", newUser.id);
-      }
       // Verifica se a sessão já foi criada (e-mail confirmation desativado).
       // Caso contrário, exige confirmação por código enviado ao e-mail.
       const { data: sess } = await supabase.auth.getSession();

@@ -21,9 +21,12 @@ vi.mock("@/components/MediaViewerDialog", () => ({ default: () => null }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   from: (table: string) => {
     if (table !== "profiles") throw new Error(`Unexpected table: ${table}`);
+    const write = (input: object) => ({
+      select: () => ({ abortSignal: () => ({ single: () => state.save(input) }) }),
+    });
     return {
-      upsert: (input: object) => ({ select: () => ({ single: () => state.save(input) }) }),
-      update: (input: object) => ({ eq: (_key: string, userId: string) => state.save({ ...input, user_id: userId }) }),
+      upsert: write,
+      update: (input: object) => ({ eq: (_key: string, userId: string) => write({ ...input, user_id: userId }) }),
     };
   },
 } }));
@@ -41,6 +44,7 @@ async function editProfile() {
 describe("profile save through the real page and service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.refetch.mockReset();
     state.profile = { user_id: "user-1", display_name: "Nome antigo", location: "Recife", bio: "Bio antiga" };
     state.save.mockImplementation(async (input) => {
       state.profile = { ...state.profile, ...input };
@@ -63,6 +67,17 @@ describe("profile save through the real page and service", () => {
       native.mockRestore();
       platform.mockRestore();
     }
+  });
+
+  it("exposes the profile form description and field labels to assistive technology", () => {
+    renderWithProviders(<MeuPerfil />);
+    fireEvent.click(screen.getByRole("button", { name: /Editar Perfil/i }));
+    const dialog = screen.getByRole("dialog", { name: "Editar Perfil" });
+    expect(dialog).toHaveAccessibleDescription("Atualize seu nome, sua localização e sua bio.");
+    const form = within(dialog);
+    expect(form.getByRole("textbox", { name: "Nome" })).toHaveValue("Nome antigo");
+    expect(form.getByRole("textbox", { name: "Localização" })).toHaveValue("Recife");
+    expect(form.getByRole("textbox", { name: "Bio" })).toHaveValue("Bio antiga");
   });
 
   it("saves name, location and bio together and shows them when reopened", async () => {
@@ -92,6 +107,16 @@ describe("profile save through the real page and service", () => {
     state.save.mockImplementation(save);
     fireEvent.click(form.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(state.profile.bio).toBe("Bio nova");
+  });
+
+  it("finishes a confirmed save without waiting on an independent profile read", async () => {
+    state.refetch.mockReturnValue(new Promise(() => {}));
+    const form = await editProfile();
+    fireEvent.click(form.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Perfil atualizado!" }));
     expect(state.profile.bio).toBe("Bio nova");
   });
 

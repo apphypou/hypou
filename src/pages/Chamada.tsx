@@ -3,15 +3,17 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
+  useConnectionState,
   useTracks,
   useLocalParticipant,
   useRoomContext,
   TrackRefContext,
   VideoTrack,
 } from "@livekit/components-react";
-import { Track, Room, RoomEvent } from "livekit-client";
+import { ConnectionState, Track, Room, RoomEvent } from "livekit-client";
 import { Microphone as Mic, MicrophoneSlash as MicOff, VideoCamera as Video, VideoCameraSlash as VideoOff, PhoneDisconnect as PhoneOff, CameraRotate as SwitchCamera, CircleNotch as Loader2 } from "@phosphor-icons/react";
 import { endCall, markMissed } from "@/services/callService";
+import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import {
   describeCallError,
@@ -32,6 +34,7 @@ interface CallNavState {
 export default function Chamada() {
   const location = useLocation();
   const navigate = useNavigate();
+  const userId = useAuth().user?.id;
   const state = location.state as CallNavState | undefined;
 
   const missedTimerRef = useRef<number | null>(null);
@@ -81,29 +84,24 @@ export default function Chamada() {
     return clearMissedTimer;
   }, [state?.isCaller, state?.callSessionId, navigate]);
 
-  const handleLeave = useCallback(async () => {
-    if (sessionEndedRef.current) {
-      navigate(-1);
-      return;
-    }
+  const handleLeave = useCallback(() => {
+    if (!state || !userId || sessionEndedRef.current) return;
     sessionEndedRef.current = true;
     clearMissedTimer();
-    try {
-      const unanswered = state!.isCaller &&
-        !remoteJoinedRef.current &&
-        callStatusRef.current === "ringing";
-      await (unanswered ? markMissed(state!.callSessionId) : endCall(state!.callSessionId));
-      console.info("[call] session-ended", redactCallRouteState(state));
-    } catch (error) {
-      console.warn("[call] end-call-failed", describeCallError(error));
-    }
+    const unanswered = state.isCaller &&
+      !remoteJoinedRef.current &&
+      callStatusRef.current === "ringing";
+    const saveEnd = unanswered ? markMissed(state.callSessionId) : endCall(state.callSessionId, userId);
+    void saveEnd
+      .then(() => console.info("[call] session-ended", redactCallRouteState(state)))
+      .catch((error) => console.warn("[call] end-call-failed", describeCallError(error)));
     navigate(-1);
-  }, [navigate, state]);
+  }, [navigate, state, userId]);
 
   // Realtime fallback: if the call_session is set to ended/declined/missed by the
   // other side, force-leave the room (handles abrupt drops).
   useEffect(() => {
-    if (!state?.callSessionId) return;
+    if (!state?.callSessionId || !userId) return;
     const channel = supabase
       .channel(`call-session-${state.callSessionId}`)
       .on(
@@ -117,10 +115,10 @@ export default function Chamada() {
             // If the callee cannot obtain a room token, do not leave the caller
             // waiting forever in the accepted state.
             if (state.isCaller && !remoteJoinedRef.current) {
-              missedTimerRef.current = window.setTimeout(async () => {
+              missedTimerRef.current = window.setTimeout(() => {
                 if (remoteJoinedRef.current || sessionEndedRef.current) return;
                 sessionEndedRef.current = true;
-                try { await endCall(state.callSessionId); } catch {/* noop */}
+                void endCall(state.callSessionId, userId).catch(() => {});
                 navigate(-1);
               }, 30000);
             }
@@ -134,7 +132,7 @@ export default function Chamada() {
       )
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [state?.callSessionId, state?.isCaller, navigate]);
+  }, [state?.callSessionId, state?.isCaller, userId, navigate]);
 
   if (!state?.token) return null;
 
@@ -213,6 +211,9 @@ function CallStage({
   onRemoteJoined: () => void;
 }) {
   const room = useRoomContext();
+  const connectionState = useConnectionState(room);
+  const reconnecting = connectionState === ConnectionState.Reconnecting ||
+    connectionState === ConnectionState.SignalReconnecting;
   const { localParticipant } = useLocalParticipant();
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(kind === "video");
@@ -336,7 +337,15 @@ function CallStage({
       {/* Remote video area */}
       <div className="flex-1 relative bg-scrim overflow-hidden">
         <RemoteRenderer kind={kind} />
-        {!connected && (
+        {reconnecting && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center p-4">
+            <div role="status" className="flex items-center gap-3 rounded-full bg-background px-4 py-3 text-sm font-medium text-foreground shadow-lg">
+              <Loader2 aria-hidden="true" className="h-5 w-5 shrink-0 text-primary motion-safe:animate-spin" />
+              <span>Conexão interrompida. Reconectando…</span>
+            </div>
+          </div>
+        )}
+        {!connected && !reconnecting && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-foreground/80">
             {connectionError ? (
               <>
@@ -357,7 +366,7 @@ function CallStage({
             )}
           </div>
         )}
-        {connected && (
+        {connected && !reconnecting && (
           <div className="absolute top-[max(env(safe-area-inset-top),1rem)] left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-card/60 backdrop-blur-xl border border-foreground/10 text-xs font-mono">
             {formatTime(callDuration)}
           </div>

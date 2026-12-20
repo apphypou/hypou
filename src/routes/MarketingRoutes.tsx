@@ -2,7 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import MarketingLayout from "@/components/landing/MarketingLayout";
 
-const PerfilCompartilhado = lazy(() => import("@/pages/PerfilCompartilhado"));
+const LinkCompartilhado = lazy(() => import("@/pages/LinkCompartilhado"));
 const Baixar = lazy(() => import("@/pages/Baixar"));
 const Teste = lazy(() => import("@/pages/Teste"));
 const Termos = lazy(() => import("@/pages/Termos"));
@@ -17,7 +17,8 @@ export default function MarketingRoutes() {
     <Route path="/teste" element={<Teste />} />
     <Route path="/termos" element={<Termos />} />
     <Route path="/privacidade" element={<Privacidade />} />
-    <Route path="/usuario/:userId" element={<PerfilCompartilhado />} />
+    <Route path="/usuario/:id" element={<LinkCompartilhado resource="usuario" />} />
+    <Route path="/item/:id" element={<LinkCompartilhado resource="item" />} />
     <Route path="/excluir-conta" element={<ExcluirConta />} />
     <Route path="*" element={<Navigate replace to="/" />} />
   </Route></Routes></Suspense>;

@@ -5,6 +5,7 @@ import { forceReconnect } from "@/lib/realtimeManager";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { trackProductEventSafely } from "@/services/productAnalyticsService";
+import { reconcilePendingCallEnds } from "@/services/callService";
 
 const PRESENCE_HEARTBEAT_MS = 15_000;
 
@@ -39,7 +40,11 @@ export function useAppLifecycleSync() {
       if (!userId) return;
       stopHeartbeat();
       setPresence(true);
-      heartbeat = window.setInterval(() => setPresence(true), PRESENCE_HEARTBEAT_MS);
+      void reconcilePendingCallEnds(userId);
+      heartbeat = window.setInterval(() => {
+        setPresence(true);
+        void reconcilePendingCallEnds(userId);
+      }, PRESENCE_HEARTBEAT_MS);
     };
 
     const syncNow = () => {
@@ -47,6 +52,7 @@ export function useAppLifecycleSync() {
       if (now - lastSync < 1500) return;
       lastSync = now;
       forceReconnect();
+      if (userId) void reconcilePendingCallEnds(userId);
       window.dispatchEvent(new Event("hypou:app-resumed"));
       // Active stale queries reconcile; fresh feed/media caches survive a resume.
       void queryClient.refetchQueries({ type: "active", stale: true });

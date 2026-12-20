@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { actors, items, createTradeDatabase, resetTradeDatabase, signIn, tradeRpc } from "./helpers/tradeDatabase";
@@ -9,7 +10,19 @@ const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
 vi.mock("@/services/productAnalyticsService", () => ({ trackProductEventSafely: vi.fn() }));
 let db: PGlite;
-beforeAll(async () => { db = await createTradeDatabase(); }, 30000);
+beforeAll(async () => {
+  db = await createTradeDatabase();
+  await db.exec(`
+    CREATE ROLE anon;
+    CREATE ROLE service_role;
+    CREATE SCHEMA private;
+    CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    INSERT INTO auth.users VALUES ('${actors.proposer}'), ('${actors.owner}'), ('${actors.outsider}');
+    CREATE FUNCTION public.create_quantity_proposal(uuid[], uuid, integer, integer[])
+    RETURNS uuid LANGUAGE sql AS $$ SELECT public.create_proposal($1, $2, $3) $$;
+  `);
+  await db.exec(readFileSync("supabase/migrations/20261107230000_proposal_submission_receipts.sql", "utf8"));
+}, 30000);
 beforeEach(async () => {
   await resetTradeDatabase(db);
   rpc.mockImplementation((name, params) => {

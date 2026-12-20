@@ -23,6 +23,19 @@ describe("match conversation navigation", () => {
     expect(query.maybeSingle).toHaveBeenCalled();
   });
 
+  it("forwards cancellation to the conversation lookup", async () => {
+    const query = makeQueryBuilder(null, null);
+    mockSupabaseClient.from.mockReturnValueOnce(query);
+    const { getConversationIdForMatch } = await import("@/services/messageService");
+    const request = new AbortController();
+
+    await getConversationIdForMatch("match-123", request.signal);
+    const signal = query.abortSignal.mock.calls[0][0] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    request.abort();
+    expect(signal.aborted).toBe(true);
+  });
+
   it("returns null when a match has no conversation yet", async () => {
     mockSupabaseClient.from.mockReturnValueOnce(makeQueryBuilder(null, null));
 

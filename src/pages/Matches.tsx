@@ -40,35 +40,115 @@ const Matches = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const [selectedMatch, setSelectedMatch] = useState<MatchWithDetails | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [confirmingTrade, setConfirmingTrade] = useState(false);
+  const [selectedMatch, setSelectedMatchState] = useState<MatchWithDetails | null>(null);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"all" | "received" | "sent" | "cancelled" | "completed">("received");
-  const { data: matches = [], isLoading, isError, refetch, counts, hasNextPage, fetchNextPage, isFetchingNextPage } = useMatches(activeTab);
-  const filterTabsRef = useRef<HTMLDivElement>(null);
-  const [showRating, setShowRating] = useState(false);
-  const [openingChatMatchId, setOpeningChatMatchId] = useState<string | null>(null);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const focusedProposalId = searchParams.get("proposta");
-  const focusedProposal = useMatch(focusedProposalId);
+  const [openingChatMatchId, setOpeningChatMatchId] = useState<string | null>(null);
+  const chatLookup = useRef<{ matchId: string; controller: AbortController } | null>(null);
+  const selectionVersion = useRef(0);
+  const [showRating, setShowRating] = useState(false);
+  const ratingPromptVersion = useRef<number | null>(null);
+  const openRating = useCallback(() => {
+    ratingPromptVersion.current = selectionVersion.current;
+    setShowRating(true);
+  }, []);
+  const promptRatingOnce = useCallback((version: number) => {
+    if (version === selectionVersion.current && ratingPromptVersion.current !== version) openRating();
+  }, [openRating]);
+  const setSelectedMatch = useCallback((match: MatchWithDetails | null) => {
+    selectionVersion.current += 1;
+    chatLookup.current?.controller.abort();
+    chatLookup.current = null;
+    setOpeningChatMatchId(null);
+    setSelectedMatchState(match);
+    setShowRating(false);
+    setPreviewItemId(null);
+    setCancelDialogOpen(false);
+  }, []);
 
   useEffect(() => {
-    if (!focusedProposalId || !focusedProposal.isFetched) return;
-    if (focusedProposal.data) {
-      setSelectedMatch(focusedProposal.data);
-    } else {
-      toast({ title: "Não foi possível abrir a proposta", description: "Confira suas propostas na aba Trocas.", variant: "destructive" });
-    }
+    setOpeningChatMatchId(null);
+    return () => {
+      selectionVersion.current += 1;
+      chatLookup.current?.controller.abort();
+      chatLookup.current = null;
+    };
+  }, [user?.id]);
+  type TradeAction = "accept" | "reject" | "cancel" | "confirm";
+  const tradeActions = useRef(new Map<string, TradeAction>());
+  const [pendingTradeActions, setPendingTradeActions] = useState<Map<string, TradeAction>>(() => new Map());
+  const pendingTradeAction = selectedMatch ? pendingTradeActions.get(selectedMatch.id) : undefined;
+  const confirming = pendingTradeAction === "accept";
+  const rejecting = pendingTradeAction === "reject";
+  const cancelling = pendingTradeAction === "cancel";
+  const confirmingTrade = pendingTradeAction === "confirm";
+  const setPendingTradeAction = useCallback((id: string, action?: TradeAction) => {
+    if (action) tradeActions.current.set(id, action);
+    else tradeActions.current.delete(id);
+    setPendingTradeActions(new Map(tradeActions.current));
+  }, []);
+  const [activeTab, setActiveTab] = useState<"all" | "received" | "sent" | "cancelled" | "completed">("received");
+  const {
+    data: matches = [], isLoading, isError, refetch, counts,
+    hasNextPage, fetchNextPage, isFetching, isFetchingNextPage, isFetchNextPageError,
+  } = useMatches(activeTab);
+  const filterTabsRef = useRef<HTMLDivElement>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const proposalParam = searchParams.get("proposta");
+  const focusedProposalId = proposalParam && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(proposalParam) ? proposalParam.toLowerCase() : null;
+  const invalidProposalLink = proposalParam !== null && !focusedProposalId;
+  const focusedProposal = useMatch(focusedProposalId);
+
+  const clearFocusedProposal = useCallback(() => {
     setSearchParams((params) => {
       const next = new URLSearchParams(params);
       next.delete("proposta");
       return next;
     }, { replace: true });
-  }, [focusedProposalId, focusedProposal.isFetched, focusedProposal.data, setSearchParams, toast]);
+  }, [setSearchParams]);
+
+  const openProposalFromList = (match: MatchWithDetails) => {
+    if (proposalParam !== null) clearFocusedProposal();
+    setSelectedMatch(match);
+  };
+
+  const openMatchId = selectedMatch?.id ?? null;
+  useEffect(() => {
+    if (!focusedProposalId) return;
+    if (focusedProposalId === openMatchId) {
+      clearFocusedProposal();
+      return;
+    }
+    if (!focusedProposal.isSuccess) {
+      if (openMatchId) setSelectedMatch(null);
+      return;
+    }
+    if (focusedProposal.data) {
+      setSelectedMatch(focusedProposal.data);
+    } else {
+      if (openMatchId) setSelectedMatch(null);
+      toast({ title: "Não foi possível abrir a proposta", description: "Confira suas propostas na aba Trocas.", variant: "destructive" });
+    }
+    clearFocusedProposal();
+  }, [focusedProposalId, focusedProposal.isSuccess, focusedProposal.data, openMatchId, clearFocusedProposal, setSelectedMatch, toast]);
+
+  const { data: latestMatch } = useMatch(openMatchId, true);
+
+  useEffect(() => {
+    if (!latestMatch || latestMatch.id !== openMatchId) return;
+    const actionable = latestMatch.status === "proposal" || latestMatch.status === "accepted";
+    if (!actionable) setCancelDialogOpen(false);
+    setSelectedMatchState((current) => {
+      if (!current || current.id !== latestMatch.id) return current;
+      if (actionable && current.status !== "proposal" && current.status !== "accepted") return current;
+      if (current.status === "accepted" && latestMatch.status === "proposal") return current;
+      return {
+        ...latestMatch,
+        confirmed_by_a: current.confirmed_by_a || latestMatch.confirmed_by_a,
+        confirmed_by_b: current.confirmed_by_b || latestMatch.confirmed_by_b,
+      };
+    });
+  }, [latestMatch, openMatchId]);
 
   const openItemDetails = (itemId?: string) => {
     if (itemId) setPreviewItemId(itemId);
@@ -87,10 +167,11 @@ const Matches = () => {
   // Auto-open rating dialog for completed matches without rating
   useEffect(() => {
     if (selectedMatch?.status === "completed" && existingRating === null && user) {
-      const timer = setTimeout(() => setShowRating(true), 500);
+      const version = selectionVersion.current;
+      const timer = setTimeout(() => promptRatingOnce(version), 500);
       return () => clearTimeout(timer);
     }
-  }, [selectedMatch?.status, existingRating, user]);
+  }, [selectedMatchId, selectedMatch?.status, existingRating, user, promptRatingOnce]);
 
   useEffect(() => {
     filterTabsRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')
@@ -98,78 +179,106 @@ const Matches = () => {
   }, [activeTab]);
 
 
+  const refreshTradeAfterFailure = useCallback((matchId: string) => {
+    void queryClient.invalidateQueries({ queryKey: ["match", matchId] });
+    void queryClient.invalidateQueries({ queryKey: ["matches"] });
+  }, [queryClient]);
+
   const handleRejectMatch = useCallback(async () => {
-    if (!selectedMatch || rejecting) return;
-    setRejecting(true);
+    if (!selectedMatch || tradeActions.current.has(selectedMatch.id)) return;
+    const version = selectionVersion.current;
+    setPendingTradeAction(selectedMatch.id, "reject");
     try {
       await rejectProposal(selectedMatch.id);
-      await queryClient.invalidateQueries({ queryKey: ["matches"] });
-      setSelectedMatch(null);
+      void queryClient.invalidateQueries({ queryKey: ["matches"] });
+      if (version === selectionVersion.current) setSelectedMatch(null);
       toast({ title: "Proposta recusada" });
     } catch (error: unknown) {
+      refreshTradeAfterFailure(selectedMatch.id);
       toast({ title: "Erro ao recusar proposta", description: getErrorMessage(error), variant: "destructive" });
     } finally {
-      setRejecting(false);
+      setPendingTradeAction(selectedMatch.id);
     }
-  }, [selectedMatch, rejecting, queryClient, toast]);
+  }, [selectedMatch, queryClient, toast, setSelectedMatch, setPendingTradeAction, refreshTradeAfterFailure]);
 
   const handleCancelProposal = useCallback(async () => {
-    if (!selectedMatch || cancelling) return;
-    setCancelling(true);
+    if (!selectedMatch || tradeActions.current.has(selectedMatch.id) || !user) return;
+    const version = selectionVersion.current;
+    setPendingTradeAction(selectedMatch.id, "cancel");
     try {
-      await cancelProposal(selectedMatch.id);
-      await queryClient.invalidateQueries({ queryKey: ["matches"] });
-      setSelectedMatch(null);
+      await cancelProposal(selectedMatch.id, user.id);
+      void queryClient.invalidateQueries({ queryKey: ["matches"] });
+      if (version === selectionVersion.current) setSelectedMatch(null);
       toast({ title: selectedMatch.status === "accepted" ? "Negociação cancelada" : "Proposta cancelada" });
     } catch (error: unknown) {
+      refreshTradeAfterFailure(selectedMatch.id);
       toast({ title: "Erro ao cancelar negociação", description: getErrorMessage(error), variant: "destructive" });
     } finally {
-      setCancelling(false);
+      setPendingTradeAction(selectedMatch.id);
     }
-  }, [selectedMatch, cancelling, queryClient, toast]);
+  }, [selectedMatch, queryClient, toast, user, setSelectedMatch, setPendingTradeAction, refreshTradeAfterFailure]);
   const handleConfirmTrade = useCallback(async () => {
-    if (!selectedMatch || confirmingTrade) return;
-    setConfirmingTrade(true);
+    if (!selectedMatch || tradeActions.current.has(selectedMatch.id) || !user) return;
+    const version = selectionVersion.current;
+    setPendingTradeAction(selectedMatch.id, "confirm");
     try {
-      await confirmTrade(selectedMatch.id, user!.id);
-      await queryClient.invalidateQueries({ queryKey: ["matches"] });
-      // Re-fetch the match to check if it transitioned to completed
-      const updatedMatch = await getMatch(selectedMatch.id, user!.id);
-      if (updatedMatch?.status === "completed") {
+      await confirmTrade(selectedMatch.id, user.id);
+      void queryClient.invalidateQueries({ queryKey: ["matches"] });
+      if (version !== selectionVersion.current) return;
+      const latestStatus = queryClient.getQueryData<MatchWithDetails | null>(["match", selectedMatch.id, user.id])?.status;
+      if (latestStatus === "cancelled" || latestStatus === "rejected") return;
+      setSelectedMatchState((current) => {
+        if (!current || current.id !== selectedMatch.id || current.status !== "accepted") return current;
+        return {
+          ...current,
+          ...(current.my_item_side === "a" ? { confirmed_by_a: true } : { confirmed_by_b: true }),
+        };
+      });
+      toast({ title: "Conclusão confirmada! ✅" });
+
+      void getMatch(selectedMatch.id, user.id).catch(() => null).then((updatedMatch) => {
+        if (!updatedMatch || updatedMatch.status === "accepted" || updatedMatch.status === "proposal"
+          || version !== selectionVersion.current) return;
         setSelectedMatch(updatedMatch);
+        if (updatedMatch.status !== "completed") return;
         toast({ title: selectedMatch.item_a ? "Troca concluída! 🎉" : "Negociação concluída! 🎉", description: "Avalie sua experiência." });
-        setTimeout(() => setShowRating(true), 600);
-      } else if (updatedMatch) {
-        setSelectedMatch(updatedMatch);
-        toast({ title: "Conclusão confirmada! ✅", description: "Quando ambos confirmarem, a negociação será concluída." });
-      } else {
-        setSelectedMatch(null);
-        toast({ title: "Conclusão confirmada! ✅" });
-      }
+        const completedVersion = selectionVersion.current;
+        setTimeout(() => promptRatingOnce(completedVersion), 600);
+      });
     } catch (error: unknown) {
+      refreshTradeAfterFailure(selectedMatch.id);
       toast({ title: "Erro ao confirmar negociação", description: getErrorMessage(error), variant: "destructive" });
     } finally {
-      setConfirmingTrade(false);
+      setPendingTradeAction(selectedMatch.id);
     }
-  }, [selectedMatch, confirmingTrade, queryClient, toast, user]);
+  }, [selectedMatch, queryClient, toast, user, setSelectedMatch, setPendingTradeAction, refreshTradeAfterFailure, promptRatingOnce]);
 
   const handleOpenChat = useCallback(async (matchId: string) => {
-    if (openingChatMatchId) return;
+    if (chatLookup.current?.matchId === matchId) return;
+    chatLookup.current?.controller.abort();
+    const request = { matchId, controller: new AbortController() };
+    chatLookup.current = request;
     setOpeningChatMatchId(matchId);
     try {
-      const conversationId = await getConversationIdForMatch(matchId);
+      const conversationId = await getConversationIdForMatch(matchId, request.controller.signal);
+      if (chatLookup.current !== request) return;
+      if (!conversationId) throw new Error("A conversa desta troca ainda não está disponível. Tente novamente.");
       setSelectedMatch(null);
-      navigate(conversationId ? `/chat/${conversationId}` : "/chat");
+      navigate(`/chat/${conversationId}`);
     } catch (error: unknown) {
+      if (chatLookup.current !== request) return;
       toast({
         title: "Erro ao abrir chat",
         description: getErrorMessage(error, "Não foi possível encontrar a conversa dessa proposta."),
         variant: "destructive",
       });
     } finally {
-      setOpeningChatMatchId(null);
+      if (chatLookup.current === request) {
+        chatLookup.current = null;
+        setOpeningChatMatchId(null);
+      }
     }
-  }, [navigate, openingChatMatchId, toast]);
+  }, [navigate, toast, setSelectedMatch]);
 
   const isReceivedProposal = (match: MatchWithDetails) =>
     match.status === "proposal" && match.my_item_side === "b";
@@ -187,20 +296,32 @@ const Matches = () => {
   };
 
   const handleConfirmMatch = useCallback(async () => {
-    if (!selectedMatch || confirming || !user) return;
-    setConfirming(true);
+    if (!selectedMatch || tradeActions.current.has(selectedMatch.id) || !user) return;
+    const version = selectionVersion.current;
+    setPendingTradeAction(selectedMatch.id, "accept");
     try {
-      await acceptProposal(selectedMatch.id, user.id);
-      queryClient.setQueryData<MatchWithDetails>(["match", selectedMatch.id], { ...selectedMatch, status: "accepted" });
-      await queryClient.invalidateQueries({ queryKey: ["matches"] });
-      setSelectedMatch(null);
-      navigate(`/match/${selectedMatch.id}`);
+      const status = await acceptProposal(selectedMatch.id, user.id);
+      void queryClient.invalidateQueries({ queryKey: ["matches"] });
+      const key = ["match", selectedMatch.id, user.id];
+      const latest = queryClient.getQueryData<MatchWithDetails | null>(key);
+      if (latest?.status === "cancelled" || latest?.status === "rejected") return;
+      const completed = status === "completed" || latest?.status === "completed";
+      queryClient.setQueryData<MatchWithDetails>(key, {
+        ...(latest ?? selectedMatch),
+        status: completed ? "completed" : status,
+        ...(completed ? { confirmed_by_a: true, confirmed_by_b: true } : {}),
+      });
+      if (version === selectionVersion.current) {
+        setSelectedMatch(null);
+        navigate(`/match/${selectedMatch.id}`);
+      }
     } catch (error: unknown) {
+      refreshTradeAfterFailure(selectedMatch.id);
       toast({ title: "Erro ao confirmar negociação", description: getErrorMessage(error), variant: "destructive" });
     } finally {
-      setConfirming(false);
+      setPendingTradeAction(selectedMatch.id);
     }
-  }, [selectedMatch, confirming, queryClient, navigate, toast, user]);
+  }, [selectedMatch, queryClient, navigate, toast, user, setSelectedMatch, setPendingTradeAction, refreshTradeAfterFailure]);
 
   const otherItem = selectedMatch
     ? !selectedMatch.item_a ? selectedMatch.item_b : selectedMatch.my_item_side === "a" ? selectedMatch.item_b : selectedMatch.item_a
@@ -331,12 +452,28 @@ const Matches = () => {
 
       {/* Main Content */}
       <main className="relative flex-1 w-full px-5 overflow-y-auto no-scrollbar z-10 pb-28">
+        {(invalidProposalLink || (focusedProposalId && !focusedProposal.data && focusedProposal.isError)) && (
+          <div role="alert" className="my-3 rounded-xl border border-destructive/30 p-4 text-sm">
+            <p>{invalidProposalLink ? "Este link de proposta é inválido." : "Não foi possível abrir a proposta."}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {!invalidProposalLink && (
+                <button type="button" disabled={focusedProposal.isFetching} className="app-button-secondary"
+                  onClick={() => void focusedProposal.refetch()}>
+                  {focusedProposal.isFetching ? "Carregando…" : "Tentar abrir a proposta novamente"}
+                </button>
+              )}
+              <button type="button" className="app-button-secondary" onClick={clearFocusedProposal}>
+                Dispensar
+              </button>
+            </div>
+          </div>
+        )}
         {pendingMyConfirmationMatches.length > 0 && (
           <button
             type="button"
             onClick={() => {
               setActiveTab(pendingMyConfirmationMatches[0].my_item_side === "a" ? "sent" : "received");
-              setSelectedMatch(pendingMyConfirmationMatches[0]);
+              openProposalFromList(pendingMyConfirmationMatches[0]);
             }}
             className="mb-4 w-full rounded-2xl border border-primary/25 bg-primary/10 px-4 py-3 text-left active:scale-[0.99]"
           >
@@ -354,8 +491,8 @@ const Matches = () => {
             <SkeletonItemCard />
             <SkeletonItemCard />
           </div>
-        ) : isError ? (
-          <div className="py-12 text-center"><p>Não foi possível carregar as propostas.</p><button className="mt-4 min-h-11 text-primary" onClick={() => void refetch()}>Tentar novamente</button></div>
+        ) : isError && matches.length === 0 ? (
+          <div role="alert" className="py-12 text-center"><p>Não foi possível carregar as propostas.</p><button className="mt-4 min-h-11 text-primary" onClick={() => void refetch()}>Tentar novamente</button></div>
         ) : displayedMatches.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center px-4">
             <div className="h-16 w-16 rounded-2xl bg-primary/8 border border-primary/10 flex items-center justify-center mb-5">
@@ -411,11 +548,11 @@ const Matches = () => {
                   tabIndex={0}
                   aria-label={`Abrir proposta: ${match.item_b.name}, ${cashOnly ? `oferta em dinheiro de ${formatValue(match.cash_amount_cents || 0)}` : `oferta de ${offeredItems.map(tradeItemLabel).join(", ")}`}, com ${match.other_user.display_name || "usuário"}`}
                   className="app-surface w-full cursor-pointer p-4 text-left transition-colors hover:bg-card/75 active:scale-[0.99]"
-                  onClick={() => setSelectedMatch(match)}
+                  onClick={() => openProposalFromList(match)}
                   onKeyDown={(event) => {
                     if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                       event.preventDefault();
-                      setSelectedMatch(match);
+                      openProposalFromList(match);
                     }
                   }}
                 >
@@ -496,10 +633,21 @@ const Matches = () => {
             })}
           </div>
         )}
-        {hasNextPage && <button type="button" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}
-          className="my-5 min-h-12 w-full rounded-2xl border border-primary/30 text-sm font-semibold text-primary">
-          {isFetchingNextPage ? "Carregando…" : "Carregar mais"}
-        </button>}
+        {hasNextPage && (
+          <div className="my-5">
+            {isFetchNextPageError && !isFetchingNextPage && (
+              <p role="alert" className="mb-2 text-sm text-destructive">Não foi possível carregar mais propostas.</p>
+            )}
+            <button
+              type="button"
+              disabled={isFetching}
+              onClick={() => void fetchNextPage({ cancelRefetch: false })}
+              className="min-h-12 w-full rounded-2xl border border-primary/30 text-sm font-semibold text-primary"
+            >
+              {isFetchingNextPage ? "Carregando…" : isFetching ? "Atualizando propostas…" : isFetchNextPageError ? "Tentar novamente" : "Carregar mais"}
+            </button>
+          </div>
+        )}
       </main>
 
       {/* ===== FULLSCREEN ITEM DETAIL POPUP ===== */}
@@ -515,6 +663,7 @@ const Matches = () => {
             {/* Back button */}
             <button
               onClick={() => setSelectedMatch(null)}
+              aria-label="Voltar às propostas"
               className="absolute top-4 left-4 z-50 h-11 w-11 flex items-center justify-center rounded-full bg-background/80 backdrop-blur-sm text-foreground shadow-lg border border-foreground/10 hover:bg-background transition-colors"
               style={{ marginTop: "env(safe-area-inset-top)" }}
             >
@@ -544,7 +693,7 @@ const Matches = () => {
                     <Repeat2 className="h-16 w-16 text-foreground/10" />
                   </div>
                 )}
-                <div className="absolute bottom-0 left-0 right-0 h-[65%]" style={{ background: 'linear-gradient(to top, hsl(var(--background)) 0%, hsl(var(--background)) 15%, hsl(var(--background) / 0.85) 35%, hsl(var(--background) / 0.4) 60%, hsl(var(--background) / 0.08) 85%, transparent 100%)' }} />
+                <div aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 right-0 h-[65%]" style={{ background: 'linear-gradient(to top, hsl(var(--background)) 0%, hsl(var(--background)) 15%, hsl(var(--background) / 0.85) 35%, hsl(var(--background) / 0.4) 60%, hsl(var(--background) / 0.08) 85%, transparent 100%)' }} />
               </div>
 
               {/* Content - overlaps image */}
@@ -781,7 +930,7 @@ const Matches = () => {
                   </div>
                   {existingRating === null && (
                     <button
-                      onClick={() => setShowRating(true)}
+                      onClick={openRating}
                       className="w-full h-12 rounded-2xl bg-primary text-primary-foreground font-bold text-sm flex items-center justify-center gap-2 shadow-[0_0_20px_hsl(var(--primary)/0.3)]"
                     >
                       <Star className="h-4 w-4" />
@@ -807,7 +956,7 @@ const Matches = () => {
                     {!myConfirmed ? (
                       <button
                         onClick={handleConfirmTrade}
-                        disabled={confirmingTrade}
+                        disabled={!!pendingTradeAction}
                         className="flex-[2] h-14 rounded-2xl bg-primary text-primary-foreground font-bold text-base flex items-center justify-center gap-2 shadow-[0_0_20px_hsl(var(--primary)/0.35)] disabled:opacity-50"
                       >
                         {confirmingTrade ? (
@@ -822,13 +971,13 @@ const Matches = () => {
                     ) : (
                       <div className="flex-[2] h-14 rounded-2xl bg-success/10 border border-success/20 text-success font-bold text-sm flex items-center justify-center gap-2">
                         <CheckCircle2 className="h-5 w-5" />
-                        Aguardando outro confirmar
+                        Sua confirmação foi registrada
                       </div>
                     )}
                   </div>
                   <button
                     onClick={() => setCancelDialogOpen(true)}
-                    disabled={cancelling}
+                    disabled={!!pendingTradeAction}
                     className="w-full h-11 rounded-2xl border border-destructive/30 bg-destructive/10 text-destructive text-sm font-bold disabled:opacity-50"
                   >
                     {cancelling ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Desistir da negociação"}
@@ -853,7 +1002,7 @@ const Matches = () => {
                   </div>
                   <button
                     onClick={() => setCancelDialogOpen(true)}
-                    disabled={cancelling}
+                    disabled={!!pendingTradeAction}
                     className="w-full h-14 rounded-2xl bg-card border border-foreground/10 text-foreground/70 font-bold text-base flex items-center justify-center gap-2 transition-all active:scale-[0.97] disabled:opacity-50"
                   >
                     {cancelling ? (
@@ -870,7 +1019,7 @@ const Matches = () => {
                 <div className="flex gap-3">
                   <button
                     onClick={handleRejectMatch}
-                    disabled={rejecting}
+                    disabled={!!pendingTradeAction}
                     className="flex-1 h-14 rounded-2xl bg-card border border-foreground/10 text-foreground/70 font-bold text-base flex items-center justify-center gap-2 transition-all active:scale-[0.97] disabled:opacity-50"
                   >
                     {rejecting ? (
@@ -884,7 +1033,7 @@ const Matches = () => {
                   </button>
                   <button
                     onClick={handleConfirmMatch}
-                    disabled={confirming}
+                    disabled={!!pendingTradeAction}
                     className="flex-[2] h-14 rounded-2xl bg-primary text-primary-foreground font-bold text-base flex items-center justify-center gap-2 shadow-[0_0_20px_hsl(var(--primary)/0.4)] disabled:opacity-50 transition-all active:scale-[0.97]"
                   >
                     {confirming ? (
@@ -918,9 +1067,9 @@ const Matches = () => {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={cancelling}>Voltar</AlertDialogCancel>
+            <AlertDialogCancel disabled={!!pendingTradeAction}>Voltar</AlertDialogCancel>
             <AlertDialogAction
-              disabled={cancelling}
+              disabled={!!pendingTradeAction}
               onClick={handleCancelProposal}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >

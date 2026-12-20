@@ -23,7 +23,11 @@ type Subscription = {
  *     { table: "ratings", filter: `rated_id=eq.${userId}`, invalidateKeys: [["ratings", userId]] },
  *   ], !!userId);
  */
-export function useRealtimeInvalidate(subs: Subscription[], enabled = true) {
+export function useRealtimeInvalidate(
+  subs: Subscription[],
+  enabled = true,
+  { reconcileOnFirstJoin = false }: { reconcileOnFirstJoin?: boolean } = {},
+) {
   const queryClient = useQueryClient();
 
   // Stable signature so we don't reconnect on every render.
@@ -39,7 +43,32 @@ export function useRealtimeInvalidate(subs: Subscription[], enabled = true) {
       .slice(2, 6)}`;
     let channel = supabase.channel(channelName);
 
+    let active = true;
+    let joined = false;
+    const subscribedKeys = new Map<string, string[]>();
+    const refresh = async (queryKey: string[]) => {
+      if (!active) return;
+      // Invalidation only replaces an in-flight request once it has cached data.
+      await queryClient.cancelQueries({
+        queryKey,
+        predicate: ({ state }) => state.data === undefined && state.fetchStatus === "fetching",
+      });
+      // Keep an explicitly requested page so the refresh can include it.
+      const pageRequests = queryClient.getQueryCache().findAll({
+        queryKey,
+        predicate: ({ state }) => state.fetchStatus === "fetching" && !!state.fetchMeta?.fetchMore,
+      });
+      if (pageRequests.length) {
+        await Promise.allSettled(pageRequests.map(query => query.promise));
+      }
+      if (active) await queryClient.invalidateQueries({ queryKey });
+    };
+
     subs.forEach((s) => {
+      const keys = s.invalidateKeys.map(key => typeof key === "string"
+        ? [key]
+        : key.filter((part): part is string => !!part));
+      keys.forEach(key => subscribedKeys.set(JSON.stringify(key), key));
       channel = channel.on(
         "postgres_changes" as any,
         {
@@ -48,17 +77,21 @@ export function useRealtimeInvalidate(subs: Subscription[], enabled = true) {
           table: s.table,
           ...(s.filter ? { filter: s.filter } : {}),
         },
-        () => {
-          s.invalidateKeys.forEach((key) => {
-            const queryKey = Array.isArray(key) ? key.filter(Boolean) : [key];
-            queryClient.invalidateQueries({ queryKey });
-          });
-        }
+        () => Promise.all(keys.map(refresh))
       );
     });
 
-    channel.subscribe();
-    return trackChannel(channel);
+    channel.subscribe((status) => {
+      if (status !== "SUBSCRIBED") return;
+      // The initial snapshot may predate the subscription becoming active.
+      if (joined || reconcileOnFirstJoin) void Promise.all([...subscribedKeys.values()].map(refresh));
+      joined = true;
+    });
+    const cleanup = trackChannel(channel);
+    return () => {
+      active = false;
+      cleanup();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, enabled, queryClient]);
+  }, [sig, enabled, queryClient, reconcileOnFirstJoin]);
 }

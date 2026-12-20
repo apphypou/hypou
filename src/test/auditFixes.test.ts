@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   messages: [] as any[],
   image: { id: "old-photo", item_id: "item", position: 2, image_url: "old-url" },
   imageWrite: null as any,
+  imageReadError: null as Error | null,
   validationError: null as string | null,
   upload: vi.fn(),
   signedUrl: vi.fn(),
@@ -25,7 +26,8 @@ vi.mock("@/integrations/supabase/client", () => ({
         abortSignal: () => query,
         update: (value: any) => { state.imageWrite = value; return query; },
         insert: (value: any) => { state.imageWrite = value; return query; },
-        maybeSingle: async () => ({ data: state.image, error: null }),
+        maybeSingle: async () => ({ data: state.imageReadError ? null : state.image, error: state.imageReadError }),
+        single: async () => ({ data: { id: "saved-photo" }, error: null }),
         then: (resolve: any) => Promise.resolve({ data: state.messages, error: null }).then(resolve),
       };
       return query;
@@ -50,13 +52,14 @@ vi.mock("@/lib/mediaDiagnostics", () => ({
 }));
 vi.mock("@/services/productAnalyticsService", () => ({ trackProductEventSafely: vi.fn() }));
 
-import { nextItemImagePosition, uploadItemImage } from "@/services/itemService";
+import { uploadItemImage } from "@/services/itemService";
 import { getMessages, sendMessage } from "@/services/messageService";
 
 describe("audit regression scenarios", () => {
   beforeEach(() => {
     state.validationError = null;
     state.imageWrite = null;
+    state.imageReadError = null;
     state.messages = [];
     state.upload.mockReset().mockResolvedValue({ error: null });
     state.signedUrl.mockReset().mockResolvedValue({ error: new Error("Object not found") });
@@ -65,12 +68,34 @@ describe("audit regression scenarios", () => {
   });
 
   it("preserves the photo after a gap when a new photo is added", async () => {
-    const position = nextItemImagePosition([{ position: 0 }, { position: 2 }]);
-    expect(position).toBe(3);
-    await uploadItemImage("user", "item", new File(["new"], "photo.jpg", { type: "image/jpeg" }), position);
+    state.rpc.mockReturnValue({ single: async () => ({ data: { id: "saved-photo", position: 3 }, error: null }) });
+    await expect(uploadItemImage("user", "item", new File(["new"], "photo.jpg", { type: "image/jpeg" }), "append"))
+      .resolves.toMatchObject({ id: "saved-photo", position: 3 });
     expect(state.upload).toHaveBeenCalledWith("user/item/new-unique-photo.jpg", expect.any(File),
       expect.objectContaining({ upsert: false }));
-    expect(state.imageWrite).toMatchObject({ position: 3 });
+    expect(state.rpc).toHaveBeenCalledWith("append_item_image", expect.objectContaining({ p_item_id: "item" }));
+    expect(state.imageWrite).toBeNull();
+  });
+
+  it("retries an unconfirmed photo append with the same storage path", async () => {
+    const nextId = vi.fn().mockReturnValueOnce("first-upload").mockReturnValueOnce("new-selection");
+    vi.stubGlobal("crypto", { randomUUID: nextId });
+    const lostReply = new Error("Append response lost");
+    state.imageReadError = new Error("Readback unavailable");
+    state.rpc
+      .mockReturnValueOnce({ single: async () => ({ data: null, error: lostReply, status: 503 }) })
+      .mockReturnValue({ single: async () => ({ data: { id: "saved-photo", position: 3 }, error: null }) });
+    const file = new File(["new"], "photo.jpg", { type: "image/jpeg" });
+
+    await expect(uploadItemImage("user", "item", file, "append")).rejects.toBe(lostReply);
+    await expect(uploadItemImage("user", "item", file, "append")).resolves.toMatchObject({ id: "saved-photo", position: 3 });
+    await uploadItemImage("user", "item", new File(["new"], "photo.jpg", { type: "image/jpeg" }), "append");
+
+    expect(state.upload.mock.calls.map(([path]) => path)).toEqual([
+      "user/item/first-upload.jpg", "user/item/first-upload.jpg", "user/item/new-selection.jpg",
+    ]);
+    expect(state.rpc.mock.calls[0]).toEqual(state.rpc.mock.calls[1]);
+    expect(state.rpc.mock.calls[2]).not.toEqual(state.rpc.mock.calls[1]);
   });
 
   it("rejects an invalid image before upload", async () => {

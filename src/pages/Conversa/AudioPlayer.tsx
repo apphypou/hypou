@@ -2,7 +2,8 @@ import { Play, Pause } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 
 interface AudioPlayerProps {
-  src: string;
+  src: string | null;
+  onRetry?: () => Promise<unknown>;
   mine?: boolean;
 }
 
@@ -56,15 +57,18 @@ const findPlayableOffset = (buffer: ArrayBuffer) => {
   return -1;
 };
 
-export const AudioPlayer = ({ src, mine }: AudioPlayerProps) => {
+export const AudioPlayer = ({ src, mine, onRetry }: AudioPlayerProps) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [duration, setDuration] = useState(0);
   const [current, setCurrent] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [ready, setReady] = useState(false);
   const [errored, setErrored] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!src) return;
     let cancelled = false;
     let repairing = false;
     let repairedUrl: string | null = null;
@@ -82,6 +86,7 @@ export const AudioPlayer = ({ src, mine }: AudioPlayerProps) => {
 
     const onLoaded = async () => {
       const d = await fixDuration(audio);
+      if (cancelled) return;
       setDuration(d);
       setReady(true);
     };
@@ -99,7 +104,7 @@ export const AudioPlayer = ({ src, mine }: AudioPlayerProps) => {
           const buffer = await response.arrayBuffer();
           const offset = findPlayableOffset(buffer);
           if (!cancelled && offset > 0) {
-            console.warn("[audio] repairing corrupted prefix", { offset, src });
+            console.warn("[audio] repairing corrupted prefix", { offset });
             repairedUrl = URL.createObjectURL(new Blob([buffer.slice(offset)], { type: "audio/webm" }));
             setErrored(false);
             audio.src = repairedUrl;
@@ -110,7 +115,9 @@ export const AudioPlayer = ({ src, mine }: AudioPlayerProps) => {
           console.error("[audio] repair failed", e);
         }
       }
-      console.error("[audio] player error", audio.error, src);
+      if (cancelled) return;
+      console.error("[audio] player error", audio.error?.code);
+      setPlaying(false);
       setErrored(true);
       setReady(true);
     };
@@ -132,7 +139,7 @@ export const AudioPlayer = ({ src, mine }: AudioPlayerProps) => {
       if (repairedUrl) URL.revokeObjectURL(repairedUrl);
       audioRef.current = null;
     };
-  }, [src]);
+  }, [src, attempt]);
 
   const toggle = () => {
     const a = audioRef.current;
@@ -164,6 +171,26 @@ export const AudioPlayer = ({ src, mine }: AudioPlayerProps) => {
   const accentText = mine ? "text-white/85" : "text-foreground/70";
   const btnBg = mine ? "bg-white/25 text-white" : "bg-primary/15 text-primary";
 
+  if (!src && !onRetry) return <span className="text-sm italic text-current/60">Mídia indisponível</span>;
+
+  if (errored || !src) {
+    return (
+      <button type="button" disabled={retrying} className="min-h-11 text-sm underline" onClick={async () => {
+        setRetrying(true);
+        try {
+          await onRetry?.();
+        } catch {
+          // Reload the current source if renewal fails.
+        } finally {
+          setAttempt((value) => value + 1);
+          setRetrying(false);
+        }
+      }}>
+        {retrying ? "Carregando áudio..." : "Tentar carregar áudio novamente"}
+      </button>
+    );
+  }
+
   return (
     <div className="flex items-center gap-3 min-w-[200px]">
       <button
@@ -187,11 +214,7 @@ export const AudioPlayer = ({ src, mine }: AudioPlayerProps) => {
           />
         </div>
         <span className={`text-xs font-mono tabular-nums ${accentText}`}>
-          {errored
-            ? "erro ao carregar"
-            : ready
-              ? formatTime(playing || current > 0 ? current : duration)
-              : "0:00"}
+          {ready ? formatTime(playing || current > 0 ? current : duration) : "0:00"}
         </span>
       </div>
     </div>

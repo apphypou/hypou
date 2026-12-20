@@ -163,6 +163,11 @@ const SwipeCard = memo(
       const [imageRatios, setImageRatios] = useState<Record<string, number>>({});
       const [mediaTone, setMediaTone] = useState<MediaTone>("neutral");
       const videoRef = useRef<HTMLVideoElement>(null);
+      const videoWaitingTimer = useRef<ReturnType<typeof setTimeout>>();
+      const clearVideoWaiting = useCallback(() => {
+        clearTimeout(videoWaitingTimer.current);
+        videoWaitingTimer.current = undefined;
+      }, []);
       const exitingRef = useRef(false);
       const hapticDirectionRef = useRef<"like" | "dislike" | null>(null);
 
@@ -202,6 +207,7 @@ const SwipeCard = memo(
           if (!totalSlides) return;
           const normalizedIndex = (nextIndex + totalSlides) % totalSlides;
           const request = ++slideRequestRef.current;
+          clearVideoWaiting();
           activeImageIndexRef.current = normalizedIndex;
           setGalleryStatus("loading");
           const nextImage = normalizedIndex < images.length
@@ -213,12 +219,18 @@ const SwipeCard = memo(
 
           if (!nextVideo) setActiveImageIndex(normalizedIndex);
 
+          const optimizedImage = nextImage ? cdnFull(nextImage) : null;
           const nextMediaReady = nextVideo
-            ? preloadVideo(nextVideo)
-            : preloadImage(nextImage ? cdnFull(nextImage) : null, "anonymous", "high");
-          void nextMediaReady.then(() => {
+            ? preloadVideo(nextVideo).then(() => null)
+            : preloadImage(optimizedImage, "anonymous", "high")
+                .then(() => optimizedImage)
+                .catch(async (error: unknown) => {
+                  if (!nextImage || nextImage === optimizedImage || request !== slideRequestRef.current) throw error;
+                  await preloadImage(nextImage, "anonymous", "high");
+                  return nextImage;
+                });
+          void nextMediaReady.then((source) => {
             if (request !== slideRequestRef.current) return;
-            const source = nextImage ? cdnFull(nextImage) : null;
             const decoded = getDecodedImage(source, "anonymous");
             if (decoded && source && decoded.naturalWidth && decoded.naturalHeight) {
               const ratio = decoded.naturalWidth / decoded.naturalHeight;
@@ -232,7 +244,7 @@ const SwipeCard = memo(
             if (request === slideRequestRef.current) setGalleryStatus("error");
           });
         },
-        [images, totalSlides, videos]
+        [clearVideoWaiting, images, totalSlides, videos]
       );
 
       useEffect(() => {
@@ -354,8 +366,11 @@ const SwipeCard = memo(
       }, []);
 
       const handleBackgroundError = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
-        const fallback = backgroundImage ? cdnFull(backgroundImage) : "";
-        if (fallback && event.currentTarget.getAttribute("src") !== fallback) event.currentTarget.src = fallback;
+        if (!backgroundImage) return;
+        const source = event.currentTarget.getAttribute("src");
+        if (source === backgroundImage) return;
+        const full = cdnFull(backgroundImage);
+        event.currentTarget.src = source === full ? backgroundImage : full;
       }, [backgroundImage]);
 
       useEffect(() => {
@@ -421,7 +436,8 @@ const SwipeCard = memo(
       useEffect(() => {
         setVideoReady(false);
         setMediaTone("neutral");
-      }, [currentVideo]);
+        return clearVideoWaiting;
+      }, [clearVideoWaiting, currentVideo]);
 
       useEffect(() => {
         if (standby) return;
@@ -442,13 +458,45 @@ const SwipeCard = memo(
       }, [activeImageIndex, backgroundImage, hasVideo, images, standby, totalSlides, videos]);
 
       const revealVideoWhenFrameIsReady = useCallback((video: HTMLVideoElement) => {
+        const reveal = () => {
+          if (videoRef.current === video && !video.error) setVideoReady(true);
+        };
         if ("requestVideoFrameCallback" in video) {
-          video.requestVideoFrameCallback(() => setVideoReady(true));
+          video.requestVideoFrameCallback(reveal);
           return;
         }
 
-        requestAnimationFrame(() => setVideoReady(true));
+        requestAnimationFrame(reveal);
       }, []);
+
+      const watchVideoWaiting = useCallback((video: HTMLVideoElement) => {
+        const isWaiting = () => !standby && videoRef.current === video
+          && activeImageIndexRef.current === activeImageIndex
+          && !video.paused && !video.error && !document.hidden
+          && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+        if (videoWaitingTimer.current !== undefined || !isWaiting()) return;
+        videoWaitingTimer.current = setTimeout(() => {
+          videoWaitingTimer.current = undefined;
+          if (!isWaiting()) return;
+          setVideoReady(false);
+          setGalleryStatus("error");
+        }, 8000);
+      }, [activeImageIndex, standby]);
+
+      useEffect(() => {
+        if (!currentVideo || standby || galleryStatus === "error") return;
+        const checkVideo = () => {
+          if (document.hidden) clearVideoWaiting();
+          else if (videoRef.current) watchVideoWaiting(videoRef.current);
+        };
+        document.addEventListener("visibilitychange", checkVideo);
+        window.addEventListener("hypou:app-resumed", checkVideo);
+        return () => {
+          document.removeEventListener("visibilitychange", checkVideo);
+          window.removeEventListener("hypou:app-resumed", checkVideo);
+          clearVideoWaiting();
+        };
+      }, [clearVideoWaiting, currentVideo, galleryStatus, standby, watchVideoWaiting]);
 
       const doExit = useCallback(
         (direction: "like" | "dislike", velocity?: PanInfo["velocity"]) => {
@@ -509,9 +557,10 @@ const SwipeCard = memo(
       );
 
       const ownerProfile = item?.profiles as any;
+      const ownerId = ownerProfile?.user_id ?? item?.user_id;
       const conditionLabel = translateCondition(item?.condition);
       const compactLocation = formatCompactLocation(item?.location);
-      const { data: rating } = useUserRating(ownerProfile?.user_id);
+      const { data: rating } = useUserRating(ownerId);
       const currentImageSrc = currentImage ? cdnFull(currentImage) : null;
       // The outgoing photo stays visible while its replacement loads. Keep its
       // fitted frame too; the selected URL may not have dimensions yet.
@@ -607,7 +656,7 @@ const SwipeCard = memo(
                   )}
                   <video
                     ref={videoRef}
-                    key={`video-${currentVideo}`}
+                    key={`video-${currentVideo}-${imageRevision}`}
                     className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-150 ${
                       videoReady ? "opacity-100" : "opacity-0"
                     }`}
@@ -621,7 +670,18 @@ const SwipeCard = memo(
                     draggable={false}
                     onLoadedData={(event) => revealVideoWhenFrameIsReady(event.currentTarget)}
                     onCanPlay={(event) => revealVideoWhenFrameIsReady(event.currentTarget)}
-                    onPlaying={(event) => revealVideoWhenFrameIsReady(event.currentTarget)}
+                    onPlaying={(event) => {
+                      clearVideoWaiting();
+                      revealVideoWhenFrameIsReady(event.currentTarget);
+                    }}
+                    onPause={clearVideoWaiting}
+                    onWaiting={(event) => watchVideoWaiting(event.currentTarget)}
+                    onError={(event) => {
+                      if (videoRef.current !== event.currentTarget || activeImageIndexRef.current !== activeImageIndex) return;
+                      clearVideoWaiting();
+                      setVideoReady(false);
+                      setGalleryStatus("error");
+                    }}
                   />
                 </>
               ) : currentImage ? (
@@ -655,7 +715,7 @@ const SwipeCard = memo(
                       top: fittedHeight ? photoTop : 12,
                     } : undefined}
                   >
-                  <GalleryPhoto key={item.id} onPhotoReady={handlePhotoReady} previewSrc={galleryStatus === "loading" ? cdnThumb(currentImage) : undefined}>
+                  <GalleryPhoto key={item.id} onPhotoReady={handlePhotoReady} previewSrc={galleryStatus === "loading" ? cdnThumb(currentImage) : undefined} fallbackSrc={currentImage ?? undefined}>
                   <img
                     key={`${activeImageIndex}-${imageRevision}`}
                     alt={item.name}
@@ -693,52 +753,14 @@ const SwipeCard = memo(
               )}
             </div>
 
-            {!standby && !expanded && galleryStatus === "error" && (
-              <div className="absolute inset-x-4 z-30 flex justify-center" style={{ top: "calc(var(--safe-area-top) + 5.5rem)" }}>
+            {!standby && galleryStatus === "error" && (
+              <div className="absolute inset-x-4 z-40 flex justify-center" style={{ top: "calc(var(--safe-area-top) + 5.5rem)" }}>
                 <button type="button" className="min-h-11 rounded-full bg-black/80 px-4 text-xs text-white"
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={() => showSlide(activeImageIndexRef.current)}>
                   Não foi possível carregar. Tentar novamente
                 </button>
               </div>
-            )}
-
-            {/* Owner mini-profile */}
-            {ownerProfile && !expanded && (
-              <button
-                disabled={standby}
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  navigate(`/usuario/${ownerProfile.user_id}`);
-                }}
-                className="swipe-owner-button absolute left-4 z-30 flex items-center gap-1.5 max-w-[calc(50%-4.5rem)] pl-1 pr-2.5 py-1 rounded-full hover:border-on-media/30 active:scale-95 transition-all cursor-pointer"
-                style={{ top: "calc(var(--safe-area-top) + 0.75rem)" }}
-              >
-                {ownerProfile.avatar_url ? (
-                  <img
-                    src={ownerProfile.avatar_url}
-                    alt=""
-                    className="h-5 w-5 rounded-full object-cover border border-on-media/30 shrink-0"
-                  />
-                ) : (
-                  <div className="h-5 w-5 rounded-full bg-on-media/20 flex items-center justify-center text-on-media text-[9px] font-bold shrink-0">
-                    {(ownerProfile.display_name || "?")[0]?.toUpperCase()}
-                  </div>
-                )}
-                <span className="text-on-media text-xs font-semibold truncate min-w-0">
-                  {(ownerProfile.display_name || "Usuário").trim().split(/\s+/)[0]}
-                </span>
-                {rating && (
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <Star weight="fill" className="h-2.5 w-2.5 text-yellow-400" />
-                    <span className="text-yellow-400 text-[10px] font-bold">
-                      {Number(rating.average).toFixed(1)}
-                    </span>
-                  </div>
-                )}
-              </button>
             )}
 
             {/* Slide dots */}
@@ -938,6 +960,42 @@ const SwipeCard = memo(
             )}
           </div>
         </motion.div>
+        {/* Keep the advertiser control stationary while the card moves. */}
+        {!standby && !expanded && ownerProfile && ownerId && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate(`/usuario/${ownerId}`);
+            }}
+            className="swipe-owner-button absolute left-4 z-[70] flex items-center gap-1.5 max-w-[calc(50%-4.5rem)] pl-1 pr-2.5 py-1 rounded-full hover:border-on-media/30 active:scale-95 transition-all cursor-pointer"
+            style={{ top: "calc(var(--safe-area-top) + 0.75rem)" }}
+          >
+            {ownerProfile.avatar_url ? (
+              <img
+                src={ownerProfile.avatar_url}
+                alt=""
+                className="h-5 w-5 rounded-full object-cover border border-on-media/30 shrink-0"
+              />
+            ) : (
+              <div className="h-5 w-5 rounded-full bg-on-media/20 flex items-center justify-center text-on-media text-[9px] font-bold shrink-0">
+                {(ownerProfile.display_name || "?")[0]?.toUpperCase()}
+              </div>
+            )}
+            <span className="text-on-media text-xs font-semibold truncate min-w-0">
+              {(ownerProfile.display_name || "Usuário").trim().split(/\s+/)[0]}
+            </span>
+            {rating && (
+              <div className="flex items-center gap-0.5 shrink-0">
+                <Star weight="fill" className="h-2.5 w-2.5 text-yellow-400" />
+                <span className="text-yellow-400 text-[10px] font-bold">
+                  {Number(rating.average).toFixed(1)}
+                </span>
+              </div>
+            )}
+          </button>
+        )}
         {!standby && !expanded && (
           <div className="swipe-fixed-actions absolute inset-x-0 bottom-[calc(var(--safe-area-bottom)+5.25rem)] z-[70] pointer-events-none" onPointerDown={(event) => event.stopPropagation()}>
             <SwipeActionButtons

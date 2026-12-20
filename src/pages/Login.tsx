@@ -8,7 +8,7 @@ import AuthSocialButtons from "@/components/auth/AuthSocialButtons";
 import { useToast } from "@/hooks/use-toast";
 import { startOAuthSignIn } from "@/lib/oauth";
 import { getErrorMessage } from "@/lib/utils";
-import { getNativeProfilePathFromUrl } from "@/lib/profileLinks";
+import { getNativeSharedPathFromUrl } from "@/lib/sharedLinks";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -19,7 +19,7 @@ const Login = () => {
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const { search } = useLocation();
-  const redirect = getNativeProfilePathFromUrl(`https://app.hypou.app${new URLSearchParams(search).get("redirect") || ""}`) || "/explorar";
+  const redirect = getNativeSharedPathFromUrl(`https://app.hypou.app${new URLSearchParams(search).get("redirect") || ""}`) || "/explorar";
   const { toast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {

@@ -26,3 +26,19 @@ it('reports dimensions of a complete cached photo without another load event', (
     expect(ready.mock.calls[0][0].naturalWidth / ready.mock.calls[0][0].naturalHeight).toBe(16 / 9);
   } finally { complete.mockRestore(); width.mockRestore(); height.mockRestore(); }
 });
+
+it.each([undefined, '/photo.jpg?variant=thumb'])('tries the original once when a variant fails (%s)', (previewSrc) => {
+  const error = vi.fn();
+  const { getByRole } = render(
+    <GalleryPhoto previewSrc={previewSrc} fallbackSrc="/photo.jpg">
+      <img src="/photo.jpg?variant=full" alt="Produto" onError={error} />
+    </GalleryPhoto>,
+  );
+  const photo = getByRole('img', { name: 'Produto' });
+  expect(photo).toHaveAttribute('src', previewSrc ?? '/photo.jpg?variant=full');
+  fireEvent.error(photo);
+  expect(photo).toHaveAttribute('src', '/photo.jpg');
+  expect(error).not.toHaveBeenCalled();
+  fireEvent.error(photo);
+  expect(error).toHaveBeenCalledOnce();
+});

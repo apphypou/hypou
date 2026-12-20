@@ -21,10 +21,12 @@ if ("caches" in window) {
 
 // Initialize native plugins when running on a native platform
 if (Capacitor.isNativePlatform()) {
-  import("@capacitor/status-bar").then(({ StatusBar, Style }) => {
-    StatusBar.setStyle({ style: Style.Dark });
-    StatusBar.setBackgroundColor({ color: "#1C1C1C" });
-  });
+  if (Capacitor.getPlatform() === "ios") {
+    import("@capacitor/status-bar").then(({ StatusBar, Style }) => {
+      StatusBar.setStyle({ style: Style.Dark });
+      StatusBar.setBackgroundColor({ color: "#1C1C1C" });
+    });
+  }
 
   import("@capacitor/keyboard").then(({ Keyboard, KeyboardResize }) => {
     void configureNativeKeyboardResize(Keyboard, KeyboardResize.Native);

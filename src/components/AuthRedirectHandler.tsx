@@ -1,10 +1,11 @@
-import { getNativeProfilePathFromUrl } from "@/lib/profileLinks";
+import { getNativeSharedPathFromUrl } from "@/lib/sharedLinks";
 import { parseNativeAppUrl } from "@/lib/nativeAppUrl";
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { consumeOAuthPending, getNativeAuthPathFromUrl } from "@/lib/authRedirect";
 import { getPostLoginRedirectDecision } from "@/lib/authRedirectState";
@@ -37,8 +38,8 @@ const AuthRedirectHandler = () => {
     let listener: { remove: () => Promise<void> } | undefined;
 
     const parseAuthCallback = async (url: string) => {
-      const profilePath = getNativeProfilePathFromUrl(url);
-      if (profilePath && !cancelled) { navigate(profilePath); return; }
+      const sharedPath = getNativeSharedPathFromUrl(url);
+      if (sharedPath && !cancelled) { navigate(sharedPath); return; }
       const route = getNativeAuthPathFromUrl(url);
       if (!route || cancelled) {
         return;
@@ -57,14 +58,20 @@ const AuthRedirectHandler = () => {
       if (callbackError) throw new Error(callbackError);
       if (!code || !consumeOAuthPending()) throw new Error("Fluxo de autenticação inválido ou expirado.");
 
+      const isPasswordRecovery = route.split("?")[0] === "/reset-password";
       const { error } = await supabase.auth.exchangeCodeForSession(code);
-      if (error) throw error;
+      if (error) {
+        if (isPasswordRecovery && isAuthRetryableFetchError(error)) {
+          throw new Error("Não foi possível confirmar o link. Solicite um novo e-mail de recuperação.");
+        }
+        throw error;
+      }
 
       await Browser.close().catch(() => undefined);
       // Manual native PKCE exchange emits SIGNED_IN rather than PASSWORD_RECOVERY.
       navigate(route, {
         replace: true,
-        ...(route.split("?")[0] === "/reset-password"
+        ...(isPasswordRecovery
           ? { state: { passwordRecoveryVerified: true } }
           : {}),
       });

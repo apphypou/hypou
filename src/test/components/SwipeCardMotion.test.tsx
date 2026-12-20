@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { motionValue, type HTMLMotionProps, type PanInfo } from "framer-motion";
 import type { ReactNode } from "react";
+import { Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SwipeCard from "@/components/SwipeCard";
 import { renderWithProviders } from "../helpers/renderWithProviders";
@@ -248,7 +249,7 @@ describe("SwipeCard motion", () => {
     expect(screen.queryByText("Carregando foto…")).toBeNull();
   });
 
-  it("falls back to the prepared full image if the tiny backdrop fails", () => {
+  it("falls back from the tiny backdrop to the full image and then to the original", () => {
     const { container } = renderWithProviders(<SwipeCard item={{ ...item, item_images: [
       { image_url: "https://example.test/storage/v1/object/public/items/photo.jpg" },
     ] }} onSwipeComplete={vi.fn()} />);
@@ -256,9 +257,10 @@ describe("SwipeCard motion", () => {
     expect(background.src).toContain("width=64");
     fireEvent.error(background);
     expect(background.src).toContain("width=1080");
-    const fallback = background.src;
     fireEvent.error(background);
-    expect(background.src).toBe(fallback);
+    expect(background.src).toBe("https://example.test/storage/v1/object/public/items/photo.jpg");
+    fireEvent.error(background);
+    expect(background.src).toBe("https://example.test/storage/v1/object/public/items/photo.jpg");
   });
 
   it("uses one accessible gallery control and supports previous/next arrow keys", async () => {
@@ -275,13 +277,58 @@ describe("SwipeCard motion", () => {
   });
 
   it("shows the first name without artificial ellipsis and exposes the details action", () => {
-    renderWithProviders(<SwipeCard item={{ ...item, profiles: { display_name: "Evlyn Santos" } }} onSwipeComplete={vi.fn()} />);
+    renderWithProviders(<SwipeCard item={{ ...item, user_id: "evlyn", profiles: { display_name: "Evlyn Santos" } }} onSwipeComplete={vi.fn()} />);
     expect(screen.getByText("Evlyn")).toBeVisible();
     expect(screen.queryByText("Evlyn...")).toBeNull();
     expect(screen.getByText("Detalhes")).toBeVisible();
     expect(screen.getByText("Detalhes").compareDocumentPosition(screen.getByText(item.category)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Ver detalhes do item" }));
     expect(screen.getByText("Recolher")).toBeVisible();
+  });
+
+  it("keeps the profile control outside the moving card and opens the current advertiser", () => {
+    const onSwipeComplete = vi.fn();
+    const current = { ...item, user_id: "evlyn", profiles: { display_name: "Evlyn Santos" } };
+    const next = { ...item, id: "two", user_id: "ana", profiles: { user_id: "ana", display_name: "Ana Lima" } };
+    const feed = (active: typeof current, standby: typeof current) => (
+      <Routes>
+        <Route path="/" element={
+          <>
+            <SwipeCard key={standby.id} item={standby} standby onSwipeComplete={onSwipeComplete} />
+            <SwipeCard key={active.id} item={active} onSwipeComplete={onSwipeComplete} />
+          </>
+        } />
+        <Route path="/usuario/evlyn" element={<h1>Perfil de Evlyn</h1>} />
+      </Routes>
+    );
+
+    const { container, rerender } = renderWithProviders(feed(next, current));
+    expect(screen.getByRole("button", { name: /Ana/ }).closest(".swipe-card-shell")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Evlyn/ })).toBeNull();
+
+    rerender(feed(current, next));
+    const profileButton = screen.getByRole("button", { name: /Evlyn/ });
+    expect(profileButton.parentElement).toBe(container);
+    expect(screen.queryByRole("button", { name: /Ana/ })).toBeNull();
+    fireEvent.click(profileButton);
+    expect(screen.getByRole("heading", { name: "Perfil de Evlyn" })).toBeVisible();
+    expect(onSwipeComplete).not.toHaveBeenCalled();
+  });
+
+  it("retries failed video playback without closing the item details", async () => {
+    const { container } = renderWithProviders(<SwipeCard item={{ ...item,
+      item_images: [{ image_url: "/first.jpg" }],
+      item_videos: [{ video_url: "/clip.mp4" }],
+    }} onSwipeComplete={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Fotos do item: 1 de 2/ }));
+    await waitFor(() => expect(container.querySelector("video")).not.toBeNull());
+    const failedPlayer = container.querySelector("video");
+    fireEvent.click(screen.getByRole("button", { name: "Ver detalhes do item" }));
+    fireEvent.error(failedPlayer!);
+    fireEvent.click(screen.getByRole("button", { name: /Tentar novamente/ }));
+    await waitFor(() => expect(container.querySelector("video")).not.toBe(failedPlayer));
+    expect(screen.getByRole("button", { name: "Recolher" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Tentar novamente/ })).toBeNull();
   });
 
   it("keeps the shadow fitted to the visible photo while the next aspect ratio loads", () => {

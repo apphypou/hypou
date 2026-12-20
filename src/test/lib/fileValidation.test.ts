@@ -1,10 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   validateImageFile,
   validateVideoFile,
   validateAudioFile,
   validateChatMedia,
   isHeicFile,
+  normalizeVideoFile,
+  verifyVideoDecoding,
 } from "@/lib/fileValidation";
 
 const makeFile = (name: string, type: string, sizeBytes: number) => {
@@ -72,5 +74,47 @@ describe("fileValidation", () => {
   });
   it("17 rejeita HEIC acima de 15MB", () => {
     expect(validateImageFile(makeFile("foto.heic", "image/heic", 16 * 1024 * 1024))).toMatch(/15MB/);
+  });
+
+  it.each([
+    ["anexo.WEBM", "application/octet-stream", "anexo.webm", "video/webm"],
+    ["camera", "video/quicktime", "camera.mov", "video/quicktime"],
+    ["anexo.M4V", "video/x-m4v", "anexo.m4v", "video/x-m4v"],
+    ["camera.mov", "", "camera.mov", "video/quicktime"],
+    ["camera.mp4", "video/webm", "camera.webm", "video/webm"],
+  ])("normaliza %s com tipo %s", (name, type, expectedName, expectedType) => {
+    const source = makeFile(name, type, 32);
+    const normalized = normalizeVideoFile(source);
+    expect(normalized).toMatchObject({ name: expectedName, type: expectedType, size: source.size, lastModified: source.lastModified });
+  });
+
+  it("preserva um vídeo com nome e MIME já canônicos", () => {
+    const source = makeFile("clip.mp4", "video/mp4", 32);
+    expect(normalizeVideoFile(source)).toBe(source);
+  });
+
+  it.each(["loadeddata", "error", "timeout"] as const)("termina a validação de vídeo em %s", async (event) => {
+    vi.useFakeTimers();
+    const player = document.createElement("video");
+    const create = vi.spyOn(document, "createElement").mockReturnValueOnce(player);
+    const url = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:video");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    try {
+      Object.defineProperties(player, { videoWidth: { value: 320 }, videoHeight: { value: 240 } });
+      const result = verifyVideoDecoding(makeFile("clip.mp4", "video/mp4", 64));
+      const verified = event === "loadeddata"
+        ? expect(result).resolves.toBeUndefined()
+        : expect(result).rejects.toThrow("Não foi possível abrir este vídeo");
+      if (event === "timeout") await vi.advanceTimersByTimeAsync(8000);
+      else player.dispatchEvent(new Event(event));
+      await verified;
+      expect(player.hasAttribute("src")).toBe(false);
+      expect(revoke).toHaveBeenCalledWith("blob:video");
+    } finally {
+      create.mockRestore();
+      url.mockRestore();
+      revoke.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

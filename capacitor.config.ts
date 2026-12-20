@@ -22,6 +22,11 @@ const config: CapacitorConfig = {
       style: 'DARK',
       backgroundColor: '#1C1C1C',
     },
+    SystemBars: {
+      style: 'DARK',
+      // Android reserves system bars natively from the first frame.
+      ...(process.env.HYPOU_MOBILE_PLATFORM === 'android' ? {} : { initialViewportFitValueHint: 'cover' }),
+    },
     Keyboard: {
       resize: KeyboardResize.Native,
       // Capacitor 8 SystemBars already applies IME insets on Android.

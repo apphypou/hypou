@@ -11,7 +11,7 @@ describe("wishlist feature acceptance", () => {
     const service = readSource("src/services/wishlistService.ts");
 
     expect(profile).toContain("Meus desejos");
-    expect(profile).toContain('setProfileTab("wishes")');
+    expect(profile).toContain('setProfileTab("desejos")');
     expect(profile).toContain("Adicionar desejo");
     expect(profile).toContain("Pausar aviso");
     expect(profile).toContain("Excluir desejo");

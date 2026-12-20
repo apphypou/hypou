@@ -361,7 +361,7 @@ describe("mobile visual layout", () => {
 
     expect(source).not.toContain('import PullToRefresh from "@/components/PullToRefresh"');
     expect(source).toContain("<ScreenLayout onRefresh={handleRefresh}>");
-    expect(source).toContain('className="relative flex-1 w-full z-10 pb-28 overflow-y-auto no-scrollbar"');
+    expect(source).toMatch(/className="[^"]*overflow-y-auto no-scrollbar"/);
   });
 
   it("keeps archive actions in chat selection and open conversation menu", () => {

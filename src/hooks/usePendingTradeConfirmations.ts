@@ -1,18 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
-import { getMatches } from "@/services/matchService";
-import { getTradeConfirmationState } from "@/lib/tradeConfirmation";
+import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
+import { getPendingTradeConfirmations } from "@/services/matchService";
 
 export function usePendingTradeConfirmations() {
   const { user } = useAuth();
+  const userId = user?.id;
+  const queryKey = ["pending-trade-confirmations", userId];
+
+  useRealtimeInvalidate(userId ? [
+    { table: "matches", event: "UPDATE", filter: `user_a_id=eq.${userId}`, invalidateKeys: [queryKey] },
+    { table: "matches", event: "UPDATE", filter: `user_b_id=eq.${userId}`, invalidateKeys: [queryKey] },
+  ] : [], !!userId);
 
   return useQuery({
-    queryKey: ["pending-trade-confirmations", user?.id],
-    enabled: !!user,
-    queryFn: async () => {
-      const matches = await getMatches(user!.id);
-      return matches.filter((match) => getTradeConfirmationState(match).needsMyConfirmation);
-    },
+    queryKey,
+    enabled: !!userId,
+    queryFn: () => getPendingTradeConfirmations(userId!),
     staleTime: 15_000,
   });
 }

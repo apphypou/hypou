@@ -4,8 +4,6 @@ import { useMatch } from "@/hooks/useMatches";
 import { Navigate, useParams, useNavigate } from "react-router-dom";
 import { getConversationIdForMatch } from "@/services/messageService";
 import { useAuth } from "@/hooks/useAuth";
-import { useMatchRating } from "@/hooks/useRatings";
-import RatingDialog from "@/components/RatingDialog";
 import { useState, useEffect, useRef } from "react";
 import { formatValue } from "@/lib/utils";
 import { cdnMedium } from "@/lib/imageUrl";
@@ -82,36 +80,51 @@ const Confetti = () => {
 
 const Match = () => {
   const { matchId } = useParams<{ matchId: string }>();
-  const { data: match, isLoading } = useMatch(matchId || null);
+  const { data: match, isLoading, isError, isFetching, refetch } = useMatch(matchId || null, true);
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [showRating, setShowRating] = useState(false);
   const [conversationLoading, setConversationLoading] = useState(false);
   const [conversationError, setConversationError] = useState(false);
+  const chatRequest = useRef<AbortController | null>(null);
 
-  const otherUserId = match
-    ? (match.my_item_side === "a" ? match.other_user.user_id : match.other_user.user_id)
-    : undefined;
-
-  const { data: existingRating } = useMatchRating(matchId || undefined, user?.id);
+  useEffect(() => {
+    setConversationLoading(false);
+    setConversationError(false);
+    return () => {
+      chatRequest.current?.abort();
+      chatRequest.current = null;
+    };
+  }, [matchId, user?.id]);
 
   const handleStartChat = async () => {
-    if (!matchId || conversationLoading) return;
+    if (!matchId || chatRequest.current) return;
+    const request = new AbortController();
+    chatRequest.current = request;
     setConversationLoading(true);
     setConversationError(false);
     try {
-      const id = await getConversationIdForMatch(matchId);
+      const id = await getConversationIdForMatch(matchId, request.signal);
+      if (chatRequest.current !== request) return;
       if (id) navigate(`/chat/${encodeURIComponent(id)}`, { replace: true });
       else setConversationError(true);
     } catch {
-      setConversationError(true);
+      if (chatRequest.current === request) setConversationError(true);
     } finally {
-      setConversationLoading(false);
+      if (chatRequest.current === request) {
+        chatRequest.current = null;
+        setConversationLoading(false);
+      }
     }
   };
 
+  const leaveMatch = (path: string) => {
+    chatRequest.current?.abort();
+    chatRequest.current = null;
+    navigate(path);
+  };
 
-  if (isLoading) {
+
+  if (isLoading || (isFetching && !match)) {
     return (
       <div className="flex h-[100dvh] items-center justify-center bg-background">
         <Loader2 className="h-10 w-10 text-primary animate-spin" />
@@ -123,13 +136,16 @@ const Match = () => {
     return (
       <div className="flex h-[100dvh] flex-col items-center justify-center bg-background text-center px-6">
         <span className="text-6xl mb-4">🤷</span>
-        <h2 className="text-xl font-bold text-foreground mb-2">Match não encontrado</h2>
-        <NeonButton variant="ghost" onClick={() => navigate("/partidas")}>Voltar</NeonButton>
+        <h2 role={isError ? "alert" : undefined} className="text-xl font-bold text-foreground mb-2">
+          {isError ? "Não foi possível carregar a negociação." : "Match não encontrado"}
+        </h2>
+        {isError && <NeonButton onClick={() => void refetch()}>Tentar novamente</NeonButton>}
+        <NeonButton variant="ghost" onClick={() => leaveMatch("/partidas")}>Voltar</NeonButton>
       </div>
     );
   }
 
-  if (match.status !== "accepted" && match.status !== "completed") {
+  if (match.status !== "accepted") {
     return <Navigate to={`/partidas?proposta=${encodeURIComponent(match.id)}`} replace />;
   }
 
@@ -159,7 +175,7 @@ const Match = () => {
       <div className="flex shrink-0 items-center px-6 pb-6 pt-[calc(1.5rem+var(--safe-area-top))] justify-between relative z-10">
         <button
           aria-label="Voltar para Trocas"
-          onClick={() => navigate("/partidas")}
+          onClick={() => leaveMatch("/partidas")}
           className="flex items-center justify-center h-10 w-10 rounded-full bg-foreground/5 backdrop-blur-sm border border-foreground/10 text-foreground hover:bg-foreground/10 transition-colors"
         >
           <X className="h-5 w-5" />
@@ -233,22 +249,11 @@ const Match = () => {
         <NeonButton variant="primary" icon={MessageSquare} iconPosition="left" onClick={handleStartChat} disabled={conversationLoading} className="shadow-[0_0_20px_hsl(var(--primary)/0.4)] hover:shadow-[0_0_30px_hsl(var(--primary)/0.6)]">
           Iniciar conversa
         </NeonButton>
-        <NeonButton variant="ghost" size="sm" onClick={() => navigate("/explorar")}>
+        <NeonButton variant="ghost" size="sm" onClick={() => leaveMatch("/explorar")}>
           Ver mais trocas
         </NeonButton>
       </div>
 
-      {/* Rating Dialog */}
-      {user && matchId && otherUserId && (
-        <RatingDialog
-          open={showRating}
-          onClose={() => setShowRating(false)}
-          matchId={matchId}
-          raterId={user.id}
-          ratedId={otherUserId}
-          ratedName={match.other_user.display_name || "Usuário"}
-        />
-      )}
     </div>
   );
 };

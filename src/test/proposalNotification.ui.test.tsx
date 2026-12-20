@@ -65,3 +65,11 @@ it("opens chat on explicit retry after the accepted proposal's conversation beco
   fireEvent.click(screen.getByRole("button", { name: "Iniciar conversa" }));
   expect(await screen.findByText("/chat/conversation")).toBeVisible();
 });
+
+it("opens the completed trade details from a match link", async () => {
+  state.status = "completed";
+  openMatch();
+  expect(await screen.findByText("/partidas?proposta=trade")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Iniciar conversa" })).not.toBeInTheDocument();
+  expect(state.conversation).not.toHaveBeenCalled();
+});

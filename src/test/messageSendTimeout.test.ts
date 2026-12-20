@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
-import { getConversationIdForMatch, sendMessage } from "@/services/messageService";
+import { getConversationIdForMatch, getConversations, sendMessage } from "@/services/messageService";
 
 const state = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("@/integrations/supabase/client", async () => {
@@ -16,6 +16,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 it.each([
   ["send", () => sendMessage("qa-conversation", "qa-user", "Keep this draft")],
   ["conversation lookup", () => getConversationIdForMatch("qa-match")],
+  ["conversation list", () => getConversations("qa-user")],
 ] as const)("aborts %s when the HTTP connection never responds", async (_name, request) => {
   vi.useFakeTimers();
   vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {

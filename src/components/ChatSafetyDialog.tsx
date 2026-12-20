@@ -36,14 +36,28 @@ const ChatSafetyDialog = ({ open, userId, onAccepted }: ChatSafetyDialogProps) =
     setSaving(true);
     setSaveError(false);
     try {
-      const { data, error } = await supabase
+      const { data, error, status } = await supabase
         .from("profiles")
-        .update({ chat_terms_accepted_at: new Date().toISOString() } as any)
+        .update({ chat_terms_accepted_at: new Date().toISOString() })
         .eq("user_id", userId)
         .select("chat_terms_accepted_at")
+        .abortSignal(AbortSignal.timeout(8000))
         .single();
-      if (error || !data?.chat_terms_accepted_at) throw error || new Error("Acceptance not saved");
-      onAccepted();
+
+      if (!error && data?.chat_terms_accepted_at) {
+        onAccepted();
+        return;
+      }
+
+      if (error && (status === 0 || status >= 500)) {
+        const receipt = await supabase.from("profiles").select("chat_terms_accepted_at")
+          .eq("user_id", userId).abortSignal(AbortSignal.timeout(4000)).single();
+        if (!receipt.error && receipt.data?.chat_terms_accepted_at) {
+          onAccepted();
+          return;
+        }
+      }
+      setSaveError(true);
     } catch {
       setSaveError(true);
     } finally {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Star, CircleNotch as Loader2 } from "@phosphor-icons/react";
 import { Content as DialogContent } from "@radix-ui/react-dialog";
 import { Dialog, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
@@ -18,7 +18,20 @@ interface RatingDialogProps {
   ratedName: string;
 }
 
-const RatingDialog = ({ open, onClose, matchId, raterId, ratedId, ratedName }: RatingDialogProps) => {
+async function saveRecommendation(userId: string, score: number, comment: string) {
+  const { error } = await supabase.from("nps_responses").insert({
+    user_id: userId,
+    score,
+    comment: comment || null,
+  }).abortSignal(AbortSignal.timeout(8000));
+  if (!error) trackProductEventSafely("nps_answered", userId, { score });
+}
+
+const RatingDialog = (props: RatingDialogProps) => props.open
+  ? <RatingForm key={`${props.raterId}:${props.matchId}:${props.ratedId}`} {...props} />
+  : null;
+
+const RatingForm = ({ open, onClose, matchId, raterId, ratedId, ratedName }: RatingDialogProps) => {
   const [score, setScore] = useState(0);
   const [hovered, setHovered] = useState(0);
   const [comment, setComment] = useState("");
@@ -26,6 +39,12 @@ const RatingDialog = ({ open, onClose, matchId, raterId, ratedId, ratedName }: R
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const mounted = useRef(false);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const handleSubmit = async () => {
     if (score === 0) {
@@ -41,14 +60,6 @@ const RatingDialog = ({ open, onClose, matchId, raterId, ratedId, ratedName }: R
         score,
         comment: comment.trim() || undefined,
       });
-      if (npsScore !== null) {
-        const { error: npsError } = await supabase.from("nps_responses").insert({
-          user_id: raterId,
-          score: npsScore,
-          comment: comment.trim() || null,
-        });
-        if (!npsError) trackProductEventSafely("nps_answered", raterId, { score: npsScore });
-      }
       queryClient.invalidateQueries({ queryKey: ["match-rating"] });
       queryClient.invalidateQueries({ queryKey: ["user-rating"] });
       queryClient.invalidateQueries({ queryKey: ["user-ratings-list"] });
@@ -56,7 +67,10 @@ const RatingDialog = ({ open, onClose, matchId, raterId, ratedId, ratedName }: R
       queryClient.invalidateQueries({ queryKey: ["matches"] });
       queryClient.invalidateQueries({ queryKey: ["match", matchId] });
       toast({ title: "Avaliação enviada!" });
-      onClose();
+      if (mounted.current) onClose();
+      if (npsScore !== null) {
+        void saveRecommendation(raterId, npsScore, comment.trim()).catch(() => undefined);
+      }
     } catch (err: any) {
       if (err.message?.includes("duplicate")) {
         toast({ title: "Você já avaliou esta troca", variant: "destructive" });
@@ -64,7 +78,7 @@ const RatingDialog = ({ open, onClose, matchId, raterId, ratedId, ratedName }: R
         toast({ title: "Erro ao avaliar", description: getErrorMessage(err), variant: "destructive" });
       }
     } finally {
-      setSaving(false);
+      if (mounted.current) setSaving(false);
     }
   };
 

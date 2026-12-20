@@ -1,5 +1,5 @@
 import { WarningCircle as AlertCircle, Check, Checks as CheckCheck, Clock as Clock3, CircleNotch as Loader2, Play } from "@phosphor-icons/react";
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AudioPlayer } from "./AudioPlayer";
 import MediaViewerDialog, { type MediaViewerItem } from "@/components/MediaViewerDialog";
 import { getMessageDeliveryLabel, getMessageDeliveryStatus } from "@/lib/messageDeliveryStatus";
@@ -8,11 +8,14 @@ import type { Message } from "@/services/messageService";
 interface MessageListProps {
   messages: Message[];
   isLoading: boolean;
+  hideEmptyState?: boolean;
   currentUserId: string | undefined;
   onDeleteMessage?: (messageId: string) => void;
   hasOlderMessages?: boolean;
   isLoadingOlder?: boolean;
+  olderMessagesFailed?: boolean;
   onLoadOlder?: () => void;
+  onRetryMedia?: () => Promise<unknown>;
 }
 
 const formatTime = (dateStr: string) => {
@@ -20,38 +23,41 @@ const formatTime = (dateStr: string) => {
   return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 };
 
-const renderMessageContent = (msg: Message, isMine: boolean, openMedia: (media: MediaViewerItem) => void) => {
-  if (msg.deleted_at) {
-    return <span className="text-sm italic text-current/60">Mensagem apagada</span>;
-  }
+function ChatVisualMedia({ url, type, onOpen, onRetry }: {
+  url: string | null;
+  type: "image" | "video";
+  onOpen: (url: string) => void;
+  onRetry?: () => Promise<unknown>;
+}) {
+  const label = type === "video" ? "vídeo" : "imagem";
+  const [failed, setFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
-  const type = msg.message_type || "text";
-  const mediaUrl = msg.media_url;
+  if (!url && !onRetry) return <span className="text-sm italic text-current/60">Mídia indisponível</span>;
 
-  if ((type === "image" || type === "video" || type === "audio") && !mediaUrl) {
-    return <span className="text-sm italic text-current/60">Mídia indisponível</span>;
-  }
-
-  if (type === "image" && mediaUrl) {
+  if (failed || !url) {
     return (
-      <button type="button" onClick={() => openMedia({ url: mediaUrl, type: "image", alt: "Imagem do chat" })}>
-        <img
-          src={mediaUrl}
-          alt="Imagem"
-          className="rounded-xl max-w-full max-h-60 object-cover cursor-pointer"
-        />
+      <button type="button" disabled={retrying} className="min-h-11 text-sm underline" onClick={async () => {
+        setRetrying(true);
+        try {
+          await onRetry?.();
+        } catch {
+          // Try the existing URL even when renewing it fails.
+        } finally {
+          setRetrying(false);
+          setFailed(false);
+        }
+      }}>
+        {retrying ? `Carregando ${label}...` : `Tentar carregar ${label} novamente`}
       </button>
     );
   }
-  if (type === "video" && mediaUrl) {
+
+  if (type === "video") {
     return (
-      <button
-        type="button"
-        onClick={() => openMedia({ url: mediaUrl, type: "video", alt: "Vídeo do chat" })}
-        className="relative overflow-hidden rounded-xl"
-      >
-        <video src={mediaUrl} muted playsInline className="rounded-xl max-w-full max-h-60" preload="metadata" />
-        <span className="absolute inset-0 grid place-items-center bg-black/25">
+      <button type="button" aria-label="Abrir vídeo do chat" onClick={() => onOpen(url)} className="relative aspect-video w-56 max-w-full overflow-hidden rounded-xl bg-black">
+        <video src={url} onError={() => setFailed(true)} muted playsInline aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" preload="metadata" />
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center bg-black/25">
           <span className="grid h-12 w-12 place-items-center rounded-full bg-white/18 text-white backdrop-blur-md">
             <Play weight="fill" className="h-5 w-5" />
           </span>
@@ -59,18 +65,51 @@ const renderMessageContent = (msg: Message, isMine: boolean, openMedia: (media: 
       </button>
     );
   }
-  if (type === "audio" && mediaUrl) {
-    return <AudioPlayer src={mediaUrl} mine={isMine} />;
+  return (
+    <button type="button" onClick={() => onOpen(url)}>
+      <img src={url} alt="Imagem" onError={() => setFailed(true)}
+        className="rounded-xl max-w-full max-h-60 object-cover cursor-pointer" />
+    </button>
+  );
+}
+
+const renderMessageContent = (msg: Message, isMine: boolean, openMedia: (media: MediaViewerItem) => void, onRetryMedia?: () => Promise<unknown>) => {
+  if (msg.deleted_at) {
+    return <span className="text-sm italic text-current/60">Mensagem apagada</span>;
+  }
+
+  const type = msg.message_type || "text";
+  const mediaUrl = msg.media_url;
+
+  if (type === "image" || type === "video") {
+    return (
+      <ChatVisualMedia key={mediaUrl} url={mediaUrl} type={type} onRetry={onRetryMedia}
+        onOpen={(url) => openMedia({ url, type, alt: type === "image" ? "Imagem do chat" : "Vídeo do chat" })} />
+    );
+  }
+  if (type === "audio") {
+    return <AudioPlayer src={mediaUrl} mine={isMine} onRetry={onRetryMedia} />;
   }
   return <p className="min-w-0 whitespace-pre-wrap break-words text-sm leading-relaxed">{msg.content}</p>;
 };
 
 export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
-  ({ messages, isLoading, currentUserId, onDeleteMessage, hasOlderMessages, isLoadingOlder, onLoadOlder }, ref) => {
-    const [mediaViewer, setMediaViewer] = useState<MediaViewerItem | null>(null);
+  ({ messages, isLoading, hideEmptyState, currentUserId, onDeleteMessage, hasOlderMessages, isLoadingOlder, olderMessagesFailed, onLoadOlder, onRetryMedia }, ref) => {
+    const [mediaViewer, setMediaViewer] = useState<{ messageId: string; media: MediaViewerItem } | null>(null);
+    const viewerMessage = mediaViewer && messages.find((message) => message.id === mediaViewer.messageId);
+    const viewerMessageAvailable = !!viewerMessage && !viewerMessage.deleted_at;
+    useEffect(() => {
+      if (mediaViewer && !viewerMessageAvailable) setMediaViewer(null);
+    }, [mediaViewer, viewerMessageAvailable]);
     const deleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const followBottomRef = useRef(true);
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const latestMessageId = messages[messages.length - 1]?.id;
+
+    useLayoutEffect(() => {
+      const container = containerRef.current;
+      if (container && followBottomRef.current) container.scrollTop = container.scrollHeight;
+    }, [latestMessageId, isLoading]);
 
     useEffect(() => {
       const container = containerRef.current;
@@ -99,7 +138,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
             if (typeof ref === "function") ref(container);
             else if (ref) ref.current = container;
           }}
-          className="flex-1 overflow-y-auto no-scrollbar px-4 py-4 space-y-3"
+          className="flex-1 overflow-y-auto no-scrollbar px-4 py-4 space-y-3 [overflow-anchor:none]"
           onScroll={(event) => {
             const container = event.currentTarget;
             followBottomRef.current = container.scrollHeight - container.scrollTop - container.clientHeight <= 32;
@@ -115,7 +154,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
             <div className="flex items-center justify-center py-20">
               <Loader2 className="h-8 w-8 text-primary animate-spin" />
             </div>
-          ) : messages.length === 0 ? (
+          ) : messages.length === 0 ? !hideEmptyState && (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <span className="text-4xl mb-3">🤝</span>
               <p className="text-muted-foreground text-sm">
@@ -125,7 +164,10 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
           ) : (
             <>
               {hasOlderMessages && (
-                <div className="flex justify-center pb-2">
+                <div className="flex flex-col items-center gap-2 pb-2 text-center">
+                  {olderMessagesFailed && !isLoadingOlder && (
+                    <p role="alert" className="text-xs text-destructive">Não foi possível carregar as mensagens anteriores.</p>
+                  )}
                   <button
                     type="button"
                     onClick={onLoadOlder}
@@ -133,7 +175,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
                     className="inline-flex min-h-9 items-center gap-2 rounded-full border border-foreground/10 bg-card/70 px-4 text-xs font-medium text-foreground/65 disabled:opacity-50"
                   >
                     {isLoadingOlder && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    Mensagens anteriores
+                    {olderMessagesFailed && !isLoadingOlder ? "Tentar novamente" : "Mensagens anteriores"}
                   </button>
                 </div>
               )}
@@ -146,7 +188,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
 
               if (isSystem) {
                 return (
-                  <div key={msg.id} className="flex justify-center my-2">
+                  <div key={msg.id} data-chat-message className="flex justify-center my-2">
                     <div className="max-w-[85%] rounded-full bg-foreground/5 border border-foreground/10 px-4 py-2 text-center">
                       <p className="text-xs text-foreground/70 leading-relaxed">{msg.content}</p>
                     </div>
@@ -155,7 +197,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
               }
 
               return (
-                <div key={msg.id} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
+                <div key={msg.id} data-chat-message className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
                   <div
                     className={`relative w-fit max-w-[82%] rounded-2xl px-4 py-3 ${
                       isMine
@@ -179,7 +221,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
                     onPointerCancel={clearDeleteTimer}
                     onPointerMove={clearDeleteTimer}
                   >
-                    {renderMessageContent(msg, isMine, setMediaViewer)}
+                    {renderMessageContent(msg, isMine, (media) => setMediaViewer({ messageId: msg.id, media }), onRetryMedia)}
                     <div className={`flex items-center gap-1 mt-1 ${isMine ? "justify-end" : "justify-start"}`}>
                       <span className={`text-xs ${isMine ? "text-primary-foreground/60" : "text-muted-foreground"}`}>
                         {formatTime(msg.created_at)}
@@ -207,7 +249,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
             </>
           )}
         </div>
-        <MediaViewerDialog media={mediaViewer} onOpenChange={(open) => !open && setMediaViewer(null)} />
+        <MediaViewerDialog media={viewerMessageAvailable ? mediaViewer?.media ?? null : null} onOpenChange={(open) => !open && setMediaViewer(null)} />
       </>
     );
   }

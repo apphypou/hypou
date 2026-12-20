@@ -1,4 +1,4 @@
-import { passwordValidationError } from "@/lib/passwordPolicy";
+import { passwordUpdateErrorMessage, passwordValidationError } from "@/lib/passwordPolicy";
 import { ArrowLeft, CaretRight as ChevronRight, CircleNotch as Loader2, Check, Trash as Trash2 } from "@phosphor-icons/react";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
@@ -9,10 +9,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getBlockedUsers, unblockUser } from "@/services/reportService";
 import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
-import { saveUserCategories } from "@/services/profileService";
+import { getUserCategories, saveUserCategories } from "@/services/profileService";
 import { categories as ALL_CATEGORIES } from "@/constants/categories";
 import {
   AlertDialog,
@@ -32,6 +32,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { getErrorMessage } from "@/lib/utils";
+import { pendingOfferKey, readProposalReminderDisabled, writeProposalReminderDisabled } from "@/lib/proposalReminder";
+
+const proposalReminderKey = ["proposal-reminder-disabled"];
 
 const Configuracoes = () => {
   const navigate = useNavigate();
@@ -63,22 +66,29 @@ const Configuracoes = () => {
 
   // Blocked users state
   const [blockedDialogOpen, setBlockedDialogOpen] = useState(false);
+  const [unblockingIds, setUnblockingIds] = useState<string[]>([]);
 
   // Pending-resume preference (mostra "Você curtiu! Monte sua oferta" ao voltar para o Explorar)
-  const [disablePendingResume, setDisablePendingResume] = useState(
-    typeof window !== "undefined" && localStorage.getItem("hypou:disable-pending-resume") === "1"
-  );
+  const reminderQuery = useQuery({
+    queryKey: proposalReminderKey,
+    queryFn: readProposalReminderDisabled,
+    retry: false,
+  });
+  const disablePendingResume = reminderQuery.data;
+  const saveReminder = useMutation({
+    mutationFn: writeProposalReminderDisabled,
+    onSuccess: async (_, next) => {
+      await queryClient.cancelQueries({ queryKey: proposalReminderKey });
+      queryClient.setQueryData(proposalReminderKey, next);
+      if (next) {
+        try { sessionStorage.removeItem(pendingOfferKey); } catch { /* Session storage can be unavailable. */ }
+      }
+      toast({ title: next ? "Lembrete desativado" : "Lembrete ativado" });
+    },
+    onError: () => toast({ title: "Não foi possível salvar o lembrete", variant: "destructive" }),
+  });
   const togglePendingResume = () => {
-    const next = !disablePendingResume;
-    setDisablePendingResume(next);
-    if (next) {
-      localStorage.setItem("hypou:disable-pending-resume", "1");
-      sessionStorage.removeItem("hypou:pending-like-item");
-      toast({ title: "Lembrete desativado", description: "Não vamos mais reabrir a proposta ao voltar para o Explorar." });
-    } else {
-      localStorage.removeItem("hypou:disable-pending-resume");
-      toast({ title: "Lembrete ativado" });
-    }
+    if (disablePendingResume !== undefined && !saveReminder.isPending) saveReminder.mutate(!disablePendingResume);
   };
 
   // Categories preferences state
@@ -93,8 +103,9 @@ const Configuracoes = () => {
     !!user
   );
 
+  const blockedQueryKey = ["blocked-users", user?.id];
   const blockedQuery = useQuery({
-    queryKey: ["blocked-users", user?.id],
+    queryKey: blockedQueryKey,
     queryFn: () => getBlockedUsers(),
     enabled: !!user && blockedDialogOpen,
     retry: false,
@@ -106,14 +117,7 @@ const Configuracoes = () => {
     enabled: categoriesDialogOpen && !!user,
     staleTime: 0,
     retry: false,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("user_categories")
-        .select("category")
-        .eq("user_id", user!.id);
-      if (error) throw error;
-      return (data || []).map((row) => row.category);
-    },
+    queryFn: () => getUserCategories(user!.id),
   });
   const categoriesReady = categoriesQuery.isSuccess && !categoriesQuery.isFetching;
   const selectedCategories = selectedCategoriesDraft ?? categoriesQuery.data ?? [];
@@ -144,7 +148,13 @@ const Configuracoes = () => {
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
-      await signOut();
+      const scope = await signOut();
+      if (scope === "device") {
+        toast({
+          title: "Você saiu deste aparelho",
+          description: "A saída nos outros dispositivos não pôde ser confirmada.",
+        });
+      }
       navigate("/");
     } catch {
       toast({ title: "Não foi possível sair da conta", description: "Verifique sua conexão e tente novamente.", variant: "destructive" });
@@ -171,20 +181,19 @@ const Configuracoes = () => {
       setPasswordDialogOpen(false);
       setNewPassword("");
       setConfirmPassword("");
-    } catch (err: any) {
-      toast({ title: "Erro ao alterar senha", description: getErrorMessage(err), variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Erro ao alterar senha", description: passwordUpdateErrorMessage(error) ?? getErrorMessage(error), variant: "destructive" });
     } finally {
       setChangingPassword(false);
     }
   };
 
   const handleDeleteAccount = async () => {
-    if (!user) return;
+    if (!user || deleting) return;
     setDeleting(true);
     try {
-      await deleteAccount();
+      if (!(await deleteAccount())) return;
       queryClient.clear();
-      toast({ title: "Exclusão solicitada. Seus dados serão removidos." });
       navigate("/excluir-conta?solicitada=1", { replace: true });
     } catch (err: any) {
       toast({ title: "Erro ao excluir conta", description: getErrorMessage(err), variant: "destructive" });
@@ -194,13 +203,20 @@ const Configuracoes = () => {
   };
 
   const handleUnblock = async (blockedId: string) => {
-    if (!user) return;
+    if (!user || unblockingIds.includes(blockedId)) return;
+    setUnblockingIds((current) => [...current, blockedId]);
     try {
       await unblockUser(user.id, blockedId);
-      refetchBlocked();
+      await queryClient.cancelQueries({ queryKey: blockedQueryKey, exact: true });
+      queryClient.setQueryData<Awaited<ReturnType<typeof getBlockedUsers>>>(blockedQueryKey, (current) =>
+        current?.filter((blocked) => blocked.user_id !== blockedId));
+      void queryClient.invalidateQueries({ queryKey: blockedQueryKey, exact: true });
+      void queryClient.invalidateQueries({ queryKey: ["my-favorites", user.id], exact: true });
       toast({ title: "Usuário desbloqueado" });
     } catch {
       toast({ title: "Erro ao desbloquear", variant: "destructive" });
+    } finally {
+      setUnblockingIds((current) => current.filter((id) => id !== blockedId));
     }
   };
 
@@ -244,8 +260,13 @@ const Configuracoes = () => {
                   <div>
                     <label htmlFor="proposal-reminder" className="text-[15px]">Lembrete de proposta</label>
                     <p id="proposal-reminder-description" className="mt-1 max-w-64 text-xs leading-relaxed text-foreground/60">Lembrar de montar uma oferta ao voltar ao Explorar.</p>
+                    {reminderQuery.isError && (
+                      <button type="button" onClick={() => void reminderQuery.refetch()} className="min-h-11 text-xs text-primary underline">
+                        Tentar carregar o lembrete novamente
+                      </button>
+                    )}
                   </div>
-                  <button id="proposal-reminder" type="button" role="switch" aria-checked={!disablePendingResume} aria-label="Lembrete de proposta" aria-describedby="proposal-reminder-description" onClick={togglePendingResume} className="group flex min-h-11 w-12 shrink-0 items-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                  <button id="proposal-reminder" type="button" role="switch" aria-checked={!disablePendingResume} aria-label="Lembrete de proposta" aria-describedby="proposal-reminder-description" disabled={disablePendingResume === undefined || saveReminder.isPending} onClick={togglePendingResume} className="group flex min-h-11 w-12 shrink-0 items-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
                     <span className={`flex h-7 w-12 items-center rounded-full p-0.5 transition-colors ${disablePendingResume ? "bg-foreground/25" : "bg-primary"}`}>
                       <span className={`h-6 w-6 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${disablePendingResume ? "translate-x-0" : "translate-x-5"}`} />
                     </span>
@@ -259,7 +280,15 @@ const Configuracoes = () => {
           {loggingOut && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
           {loggingOut ? "Saindo…" : "Sair da conta"}
         </button>
-        <button type="button" onClick={() => setDeleteConfirmOpen(true)} className="mt-3 min-h-11 rounded-lg px-4 py-2 text-sm text-destructive">Excluir conta</button>
+        <button
+          type="button"
+          onClick={() => setDeleteConfirmOpen(true)}
+          disabled={deleting}
+          aria-busy={deleting}
+          className="mt-3 min-h-11 rounded-lg px-4 py-2 text-sm text-destructive disabled:opacity-60"
+        >
+          {deleting ? "Solicitando exclusão…" : "Excluir conta"}
+        </button>
         <p className="mt-5 px-4 text-xs text-foreground/50">Hypou{appVersion ? ` · ${appVersion}` : ""}</p>
       </main>
 
@@ -287,6 +316,7 @@ const Configuracoes = () => {
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
+                disabled={changingPassword}
                 placeholder="Mínimo 12 caracteres, com letras e números"
                 className="app-field"
               />
@@ -297,6 +327,7 @@ const Configuracoes = () => {
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
+                disabled={changingPassword}
                 placeholder="Repita a senha"
                 className="app-field"
               />
@@ -345,10 +376,12 @@ const Configuracoes = () => {
                     <p className="text-sm font-semibold text-foreground">{blocked.display_name || "Usuário"}</p>
                   </div>
                   <button
+                    type="button"
+                    disabled={unblockingIds.includes(blocked.user_id)}
                     onClick={() => handleUnblock(blocked.user_id)}
-                    className="text-xs font-bold text-primary uppercase tracking-wider"
+                    className="text-xs font-bold text-primary uppercase tracking-wider disabled:opacity-50"
                   >
-                    Desbloquear
+                    {unblockingIds.includes(blocked.user_id) ? "Desbloqueando…" : "Desbloquear"}
                   </button>
                 </div>
               ))}

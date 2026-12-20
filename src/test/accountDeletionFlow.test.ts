@@ -10,7 +10,9 @@ vi.mock("@/lib/nativeSocialAuth", () => ({ authorizeAppleAccountDeletion: state.
 vi.mock("@/lib/devicePushToken", () => ({ forgetDevicePushToken: vi.fn(), getRememberedDevicePushToken: () => null }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   functions: { invoke: state.invoke }, auth: {
-    getSession: async () => ({ data: { session: { user: { id: "owner", identities: [{ provider: "apple" }] } } } }),
+    getSession: async () => ({ data: { session: {
+      user: { id: "owner", identities: [{ provider: "apple" }] }, access_token: "owner-access",
+    } } }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: state.signOut,
   },
 } }));
@@ -27,7 +29,11 @@ it("deletes an Apple-linked account from Android without invoking an iOS-only pr
   await waitFor(() => expect(result.current.user?.id).toBe("owner"));
   await act(() => result.current.deleteAccount());
   expect(state.appleCode).not.toHaveBeenCalled();
-  expect(state.invoke).toHaveBeenCalledWith("delete-account", { body: {} });
+  expect(state.invoke).toHaveBeenCalledWith("delete-account", {
+    body: {},
+    headers: { Authorization: "Bearer owner-access" },
+    signal: expect.any(AbortSignal),
+  });
   expect(result.current.user).toBeNull();
 });
 it("retains fresh Apple authorization on iOS and does not delete on cancellation", async () => {
@@ -38,7 +44,11 @@ it("retains fresh Apple authorization on iOS and does not delete on cancellation
   await expect(act(() => result.current.deleteAccount())).rejects.toThrow("cancelled");
   expect(state.invoke).not.toHaveBeenCalled();
   await act(() => result.current.deleteAccount());
-  expect(state.invoke).toHaveBeenCalledWith("delete-account", { body: { apple_authorization_code: "fresh-code" } });
+  expect(state.invoke).toHaveBeenCalledWith("delete-account", {
+    body: { apple_authorization_code: "fresh-code" },
+    headers: { Authorization: "Bearer owner-access" },
+    signal: expect.any(AbortSignal),
+  });
 });
 it("queues data deletion without a token and reports manual revocation honestly", async () => {
   const revoke = vi.fn(), enqueue = vi.fn();

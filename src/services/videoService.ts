@@ -1,8 +1,9 @@
+import { confirmStorageUpload } from "@/lib/storageUploadReceipt";
 import { supabase } from "@/integrations/supabase/client";
 import { getBlockedUserIds } from "@/services/reportService";
-import { validateVideoFile } from "@/lib/fileValidation";
+import { normalizeVideoFile, verifyVideoDecoding } from "@/lib/fileValidation";
 import { describeMediaFile, logMediaDiagnostic, logMediaError } from "@/lib/mediaDiagnostics";
-import { canonicalItemMediaUrl, previewItemMedia, storedItemMediaUrl } from "@/services/itemMediaService";
+import { canonicalItemMediaUrl, storedItemMediaUrl } from "@/services/itemMediaService";
 
 export interface ShortVideo {
   id: string;
@@ -111,33 +112,40 @@ export const incrementView = async (videoId: string): Promise<void> => {
   await supabase.rpc("increment_video_view", { p_video_id: videoId });
 };
 
+export type VideoReplacement = { expectedVideoUrl: string | null; uploadId: string };
+const VIDEO_CHANGED_MESSAGE = "O vídeo deste anúncio mudou em outra sessão. Reabra a edição para ver a versão atual.";
+
 export const uploadVideo = async (
   userId: string,
   itemId: string,
   file: File,
   fallbackThumbnailUrl?: string | null,
   traceId?: string,
+  replacement?: VideoReplacement,
 ): Promise<{ videoUrl: string; videoId: string }> => {
   logMediaDiagnostic("storage.video.validation_started", describeMediaFile(file), traceId);
-  const validationError = validateVideoFile(file);
-  if (validationError) {
-    logMediaDiagnostic("storage.video.validation_rejected", { validationError }, traceId);
-    throw new Error(validationError);
+  let uploadFile: File;
+  try {
+    uploadFile = normalizeVideoFile(file);
+  } catch (error) {
+    logMediaError("storage.video.validation_rejected", error, undefined, traceId);
+    throw error;
   }
+  await verifyVideoDecoding(uploadFile);
 
-  const ext = file.name.toLowerCase().split(".").pop() || "mp4";
-  const path = `${userId}/${itemId}/${crypto.randomUUID()}.${ext}`;
+  const ext = uploadFile.name.slice(uploadFile.name.lastIndexOf(".") + 1);
+  const path = `${userId}/${itemId}/${replacement?.uploadId ?? crypto.randomUUID()}.${ext}`;
 
   logMediaDiagnostic("storage.video.upload_started", { extension: ext }, traceId);
   const { error: uploadError } = await supabase.storage
     .from("item-videos")
-    .upload(path, file, {
+    .upload(path, uploadFile, {
       upsert: false,
-      contentType: file.type || (ext === "mov" ? "video/quicktime" : "video/mp4"),
+      contentType: uploadFile.type,
     });
   if (uploadError) {
     logMediaError("storage.video.upload_failed", uploadError, undefined, traceId);
-    throw uploadError;
+    await confirmStorageUpload("item-videos", path, uploadError);
   }
   logMediaDiagnostic("storage.video.upload_completed", undefined, traceId);
 
@@ -148,31 +156,38 @@ export const uploadVideo = async (
   let thumbnailUrl: string | null = fallbackThumbnailUrl ? canonicalItemMediaUrl(fallbackThumbnailUrl) : null;
   try {
     logMediaDiagnostic("storage.video.thumbnail_started", undefined, traceId);
-    generatedThumbnail = await generateThumbnail(file, userId, itemId);
+    generatedThumbnail = await generateThumbnail(uploadFile, userId, itemId, replacement?.uploadId);
     thumbnailUrl = generatedThumbnail?.url ?? thumbnailUrl;
   } catch (e) {
     logMediaError("storage.video.thumbnail_failed", e, undefined, traceId);
   }
 
-  const { data: record, error: dbError } = await supabase
-    .from("item_videos")
-    .upsert({
-      item_id: itemId,
-      user_id: userId,
-      video_url: videoUrl,
-      thumbnail_url: thumbnailUrl,
-    }, { onConflict: "item_id" })
-    .select()
+  const write = replacement
+    ? supabase.rpc("replace_item_video_if_current", {
+        p_item_id: itemId,
+        p_expected_video_url: replacement.expectedVideoUrl,
+        p_video_url: videoUrl,
+        p_thumbnail_url: thumbnailUrl,
+      })
+    : supabase.from("item_videos").upsert({
+        item_id: itemId,
+        user_id: userId,
+        video_url: videoUrl,
+        thumbnail_url: thumbnailUrl,
+      }, { onConflict: "item_id" }).select();
+  const { data: record, error: dbError, status } = await write
+    .abortSignal(AbortSignal.timeout(8000))
     .single();
   if (dbError) {
     logMediaError("storage.video.record_write_failed", dbError, undefined, traceId);
     // A failed response can hide a committed upsert; read back before removing bytes.
     try {
       const { data: saved, error: readbackError } = await supabase.from("item_videos")
-        .select("id").eq("item_id", itemId).eq("video_url", videoUrl).maybeSingle();
+        .select("id").eq("item_id", itemId).eq("video_url", videoUrl).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
       if (readbackError) throw readbackError;
-      if (saved) return { videoUrl: await previewItemMedia(videoUrl), videoId: saved.id };
-      const uploads = [["item-videos", path], ...(generatedThumbnail ? [["item-images", generatedThumbnail.path]] : [])];
+      if (saved) return { videoUrl, videoId: saved.id };
+      // A replacement reuses its paths on retry; the staged-media worker cleans abandoned uploads.
+      const uploads = replacement || status === 0 || status >= 500 ? [] : [["item-videos", path], ...(generatedThumbnail ? [["item-images", generatedThumbnail.path]] : [])];
       for (const [bucket, uploadPath] of uploads) {
         try {
           const { error } = await supabase.storage.from(bucket).remove([uploadPath]);
@@ -184,24 +199,40 @@ export const uploadVideo = async (
     } catch (readbackError) {
       logMediaError("storage.video.record_readback_failed", readbackError, undefined, traceId);
     }
+    if (dbError.message === "item_video_changed") {
+      throw new Error(VIDEO_CHANGED_MESSAGE);
+    }
     throw dbError;
   }
   logMediaDiagnostic("storage.video.record_write_completed", undefined, traceId);
 
-  return { videoUrl: await previewItemMedia(videoUrl), videoId: record.id };
+  return { videoUrl, videoId: record.id };
 };
 
-export const deleteVideo = async (videoId: string) => {
-  const { error } = await supabase
+export const deleteVideo = async (videoId: string, expectedVideoUrl: string) => {
+  const { data: removed, error, status } = await supabase
     .from("item_videos")
     .delete()
-    .eq("id", videoId);
-  if (error) throw error;
+    .eq("id", videoId)
+    .eq("video_url", expectedVideoUrl)
+    .select("id")
+    .abortSignal(AbortSignal.timeout(8000))
+    .maybeSingle();
+  if (removed) return;
+  if (error && status > 0 && status < 500) throw error;
+
+  const current = await supabase.from("item_videos")
+    .select("video_url").eq("id", videoId).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
+  if (current.error) throw error ?? current.error;
+  if (!current.data) return;
+  if (current.data.video_url !== expectedVideoUrl) throw new Error(VIDEO_CHANGED_MESSAGE);
+  throw error ?? new Error("Não foi possível confirmar a remoção do vídeo.");
 };
 
 export const deleteItemVideo = async (itemId: string, userId: string) => {
   const { error } = await supabase.from("item_videos")
-    .delete().eq("item_id", itemId).eq("user_id", userId);
+    .delete().eq("item_id", itemId).eq("user_id", userId)
+    .abortSignal(AbortSignal.timeout(8000));
   if (error) throw error;
 };
 
@@ -209,7 +240,8 @@ export const deleteItemVideo = async (itemId: string, userId: string) => {
 async function generateThumbnail(
   file: File,
   userId: string,
-  itemId: string
+  itemId: string,
+  uploadId?: string,
 ): Promise<{ url: string; path: string } | null> {
   return new Promise((resolve) => {
     const video = document.createElement("video");
@@ -243,12 +275,12 @@ async function generateThumbnail(
 
       canvas.toBlob(async (blob) => {
         if (settled || !blob) { finish(null); return; }
-        const path = `${userId}/${itemId}/thumb_${crypto.randomUUID()}.jpg`;
+        const path = `${userId}/${itemId}/thumb_${uploadId ?? crypto.randomUUID()}.jpg`;
         try {
           const { error } = await supabase.storage
             .from("item-images")
             .upload(path, blob, { upsert: false, contentType: "image/jpeg" });
-          if (error) throw error;
+          if (error && !settled) await confirmStorageUpload("item-images", path, error);
           if (!settled) {
             finish({ url: storedItemMediaUrl("item-images", path), path });
             return;

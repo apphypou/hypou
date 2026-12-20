@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { getNativeProfilePathFromUrl } from "@/lib/profileLinks";
+import { getNativeSharedPathFromUrl } from "@/lib/sharedLinks";
 import { buildPublicProfileUrl, shareContent } from "@/lib/share";
 import SelectItemDialog from "@/components/SelectItemDialog";
 import ProfileShareButton from "@/components/ProfileShareButton";
 import { createProposal } from "@/services/matchService";
-import { mockSupabaseClient } from "./helpers/mockSupabase";
+import { makeQueryBuilder, mockSupabaseClient } from "./helpers/mockSupabase";
 const state=vi.hoisted(()=>({items:[] as any[],failed:false,toast:vi.fn()}));
 vi.mock("@/hooks/useAuth",()=>({useAuth:()=>({user:{id:'buyer'}})}));
 vi.mock("@/hooks/use-toast",()=>({useToast:()=>({toast:state.toast})}));
@@ -31,11 +31,12 @@ it('blocks excessive, fractional and empty units and reports inventory loading f
  expect(confirm).not.toHaveBeenCalled();view.unmount();state.failed=true;
  render(<SelectItemDialog open onClose={vi.fn()} onConfirm={confirm}/>);expect(screen.getByRole('alert')).toHaveTextContent('carregar seu estoque');
 });
-it('uses the quantity RPC only when needed and rejects invalid payloads before sending',async()=>{
- mockSupabaseClient.rpc.mockResolvedValue({data:'match-id',error:null});
+it('sends quantities with a receipt key and rejects invalid payloads before sending',async()=>{
+ mockSupabaseClient.rpc.mockImplementationOnce(() => makeQueryBuilder('match-id'));
  await createProposal('buyer',['phone'],'target','owner',200,{phone:3});
- expect(mockSupabaseClient.rpc).toHaveBeenCalledWith('create_quantity_proposal',{p_my_item_ids:['phone'],p_their_item_id:'target',p_cash_amount_cents:200,p_quantities:[3]});
+ expect(mockSupabaseClient.rpc).toHaveBeenCalledWith('create_proposal_with_receipt',{p_request_id:expect.any(String),p_my_item_ids:['phone'],p_their_item_id:'target',p_cash_amount_cents:200,p_quantities:[3]});
  await expect(createProposal('buyer',['phone'],'target','owner',0,{phone:1.5})).rejects.toThrow('Quantidade inválida');
+ expect(mockSupabaseClient.rpc).toHaveBeenCalledTimes(1);
 });
 it('shares my profile and someone else’s using a public link',async()=>{
  vi.mocked(shareContent).mockResolvedValue(undefined);
@@ -48,6 +49,6 @@ it('shares my profile and someone else’s using a public link',async()=>{
 it('routes only trusted profile links and preserves their exact destination',()=>{
  const id='00000000-0000-4000-8000-000000000001';
  expect(buildPublicProfileUrl(id)).toBe('https://app.hypou.app/usuario/'+id);
- for(const url of ['hypou://usuario/'+id,'https://app.hypou.app/usuario/'+id])expect(getNativeProfilePathFromUrl(url)).toBe('/usuario/'+id);
- for(const url of ['https://evil.test/usuario/'+id,'hypou://auth-callback/usuario/'+id,'hypou://usuario/not-valid','https://app.hypou.app/usuario/'+id+'/extra'])expect(getNativeProfilePathFromUrl(url)).toBeNull();
+ for(const url of ['hypou://usuario/'+id,'https://app.hypou.app/usuario/'+id])expect(getNativeSharedPathFromUrl(url)).toBe('/usuario/'+id);
+ for(const url of ['https://evil.test/usuario/'+id,'hypou://auth-callback/usuario/'+id,'hypou://usuario/not-valid','https://app.hypou.app/usuario/'+id+'/extra'])expect(getNativeSharedPathFromUrl(url)).toBeNull();
 });

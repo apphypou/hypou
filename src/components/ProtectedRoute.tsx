@@ -15,7 +15,7 @@ const ProtectedRoute = ({ children, requireOnboarding = true }: ProtectedRoutePr
   const { user, loading: authLoading, accountDeletionRequested } = useAuth();
   const location = useLocation();
 
-  const { data: profile, isLoading: profileLoading, isFetching: profileFetching, isError: profileError } = useQuery({
+  const { data: profile, isFetching: profileFetching, isError: profileError } = useQuery({
     queryKey: ["onboarding-check", user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -35,7 +35,6 @@ const ProtectedRoute = ({ children, requireOnboarding = true }: ProtectedRoutePr
 
   const onboardingState = getOnboardingRouteState({
     profile,
-    isLoading: profileLoading,
     isFetching: profileFetching,
     isError: profileError,
   });

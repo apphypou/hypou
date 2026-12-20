@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { shouldShowInMainConversationList } from "@/lib/conversationArchive";
 
 describe("shouldShowInMainConversationList", () => {
@@ -21,4 +21,24 @@ describe("shouldShowInMainConversationList", () => {
       ),
     ).toBe(true);
   });
+});
+
+
+vi.mock("@/integrations/supabase/client", async () => ({
+  supabase: (await import("./helpers/mockSupabase")).mockSupabaseClient,
+}));
+
+it("confirms all archived conversations after losing the write response", async () => {
+  const { archiveConversations } = await import("@/services/messageService");
+  const { makeQueryBuilder, mockSupabaseClient } = await import("./helpers/mockSupabase");
+  const write = makeQueryBuilder(null, { message: "Timeout" });
+  write.then = (resolve: (result: unknown) => void) => Promise.resolve({ error: { message: "Timeout" }, status: 0 }).then(resolve);
+  const read = makeQueryBuilder([{ conversation_id: "a" }, { conversation_id: "b" }]);
+  read.in = vi.fn(() => read);
+  mockSupabaseClient.from.mockReturnValueOnce(write).mockReturnValueOnce(read);
+
+  await expect(archiveConversations(["a", "b"], "viewer")).resolves.toBeUndefined();
+  expect(write.abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+  expect(read.eq).toHaveBeenCalledWith("user_id", "viewer");
+  expect(read.in).toHaveBeenCalledWith("conversation_id", ["a", "b"]);
 });

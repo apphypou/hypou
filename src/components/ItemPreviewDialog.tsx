@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, X } from "@phosphor-icons/react";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { useLayoutEffect, useRef, useState } from "react";
+import { CaretLeft as ChevronLeft, CaretRight as ChevronRight } from "@phosphor-icons/react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { GalleryPhoto } from "@/components/SwipeCard/GalleryPhoto";
 import { supabase } from "@/integrations/supabase/client";
-import { formatValue } from "@/lib/utils";
+import { formatValue, translateCondition } from "@/lib/utils";
 import { cdnFull } from "@/lib/imageUrl";
+import { resolveItemMedia } from "@/services/itemMediaService";
 
 interface ItemPreviewDialogProps {
   itemId: string | null;
@@ -20,75 +22,123 @@ const useItemPreview = (itemId: string | null) =>
       if (!itemId) return null;
       const { data, error } = await supabase
         .from("items")
-        .select("id, name, description, category, condition, market_value, location, item_images(image_url, position)")
+        .select("id, name, description, category, condition, market_value, location, status, item_images(id, image_url, position)")
         .eq("id", itemId)
         .single();
       if (error) throw error;
-      return data;
+      return resolveItemMedia(data);
     },
   });
 
+function PreviewLoadError({ message, onRetry, retrying = false }: {
+  message: string;
+  onRetry: () => void;
+  retrying?: boolean;
+}) {
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-12 text-center text-sm text-muted-foreground">
+      <p role="alert">{message}</p>
+      <button type="button" className="app-button-secondary" disabled={retrying} onClick={onRetry}>
+        Tentar novamente
+      </button>
+    </div>
+  );
+}
+
+function PreviewPhoto({ source, alt, refreshSource }: { source: string; alt: string; refreshSource?: () => void }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return <PreviewLoadError message="Não foi possível carregar a foto." onRetry={() => {
+      refreshSource?.();
+      setFailed(false);
+    }} />;
+  }
+  return (
+    <GalleryPhoto fallbackSrc={source}>
+      <img src={cdnFull(source)} alt={alt} className="w-full h-full object-cover" onError={() => setFailed(true)} />
+    </GalleryPhoto>
+  );
+}
+
 const ItemPreviewDialog = ({ itemId, open, onOpenChange }: ItemPreviewDialogProps) => {
-  const { data: item, isLoading } = useItemPreview(open ? itemId : null);
-  const [idx, setIdx] = useState(0);
+  const { data: item, isLoading, isError, isFetching, refetch } = useItemPreview(open ? itemId : null);
+  const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
+  const previewTrigger = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open) setSelectedPhotoId(null);
+  }, [open, itemId]);
 
   const images = (item?.item_images || [])
-    .slice()
-    .sort((a: any, b: any) => a.position - b.position)
-    .map((i: any) => i.image_url);
+    .filter((image) => image.image_url)
+    .sort((a, b) => a.position - b.position);
 
+  const idx = Math.max(0, images.findIndex((image) => image.id === selectedPhotoId));
   const current = images[idx];
   const hasMany = images.length > 1;
+  const photoPosition = hasMany ? `Foto ${idx + 1} de ${images.length}` : "";
+  const photoAlt = photoPosition && item ? `${item.name}. ${photoPosition}` : item?.name ?? "";
+  const conditionLabel = translateCondition(item?.condition);
+  const unavailableMessage = item?.status === "pending_moderation"
+    ? "Fotos indisponíveis durante a moderação."
+    : "Fotos indisponíveis.";
+  const emptyMessage = item?.item_images.length ? unavailableMessage : "Sem foto";
 
-  const prev = () => setIdx((i) => (i - 1 + images.length) % images.length);
-  const next = () => setIdx((i) => (i + 1) % images.length);
+  const movePhoto = (offset: -1 | 1) => {
+    setSelectedPhotoId(images[(idx + offset + images.length) % images.length].id);
+  };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        onOpenChange(o);
-        if (!o) setIdx(0);
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-sm w-[92vw] p-0 overflow-hidden rounded-3xl border border-foreground/10 bg-card/70 backdrop-blur-2xl shadow-2xl"
+        aria-describedby={undefined}
+        onOpenAutoFocus={() => {
+          const focused = document.activeElement;
+          previewTrigger.current = focused instanceof HTMLElement ? focused : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const trigger = previewTrigger.current;
+          if (trigger?.isConnected && document.activeElement === document.body) {
+            trigger.focus({ preventScroll: true });
+          }
+        }}
+        className="max-w-sm w-[92vw] p-0 overflow-hidden rounded-3xl border border-foreground/10 bg-card/70 backdrop-blur-2xl shadow-2xl [&>button:last-child]:bg-background/70"
       >
-        <button
-          onClick={() => onOpenChange(false)}
-          className="absolute top-3 right-3 z-20 h-8 w-8 rounded-full bg-background/60 backdrop-blur-xl border border-foreground/10 flex items-center justify-center text-foreground hover:bg-background/80 transition-colors"
-          aria-label="Fechar"
-        >
-          <X className="h-4 w-4" />
-        </button>
-
         {/* Image */}
         <div className="relative aspect-square w-full bg-muted overflow-hidden">
-          {current ? (
-            <img src={cdnFull(current)} alt={item?.name || ""} className="w-full h-full object-cover" />
+          {isError && !item ? (
+            <PreviewLoadError message="Não foi possível carregar os detalhes do item." onRetry={() => void refetch()} retrying={isFetching} />
+          ) : current?.image_url ? (
+            <PreviewPhoto
+              key={current.image_url}
+              source={current.image_url}
+              alt={photoAlt}
+              refreshSource={item?.status === "active" ? undefined : () => void refetch()}
+            />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-foreground/40 text-xs">
-              {isLoading ? "Carregando..." : "Sem foto"}
+            <div className="flex h-full w-full items-center justify-center px-6 text-center text-sm text-muted-foreground" aria-live="polite">
+              {isLoading ? "Carregando..." : emptyMessage}
             </div>
           )}
 
           {hasMany && (
             <>
               <button
-                onClick={prev}
+                onClick={() => movePhoto(-1)}
                 className="absolute left-2 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full bg-background/60 backdrop-blur-xl border border-foreground/10 flex items-center justify-center text-foreground hover:bg-background/80 transition-colors"
                 aria-label="Anterior"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>
               <button
-                onClick={next}
+                onClick={() => movePhoto(1)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full bg-background/60 backdrop-blur-xl border border-foreground/10 flex items-center justify-center text-foreground hover:bg-background/80 transition-colors"
                 aria-label="Próximo"
               >
                 <ChevronRight className="h-5 w-5" />
               </button>
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-1.5">
+              <span role="status" className="sr-only">{photoPosition}</span>
+              <div aria-hidden="true" className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-1.5">
                 {images.map((_, i) => (
                   <span
                     key={i}
@@ -105,9 +155,9 @@ const ItemPreviewDialog = ({ itemId, open, onOpenChange }: ItemPreviewDialogProp
         {/* Info */}
         <div className="p-5 space-y-3">
           <div className="flex items-start justify-between gap-3">
-            <h2 className="text-lg font-bold text-foreground leading-tight">
-              {item?.name || (isLoading ? "Carregando..." : "Item")}
-            </h2>
+            <DialogTitle className="text-lg font-bold text-foreground leading-tight tracking-normal">
+              {item?.name || "Detalhes do item"}
+            </DialogTitle>
             {item?.market_value ? (
               <span className="text-sm font-bold text-primary shrink-0">
                 {formatValue(item.market_value)}
@@ -115,16 +165,16 @@ const ItemPreviewDialog = ({ itemId, open, onOpenChange }: ItemPreviewDialogProp
             ) : null}
           </div>
 
-          {(item?.category || item?.condition || item?.location) && (
+          {(item?.category || conditionLabel || item?.location) && (
             <div className="flex flex-wrap gap-1.5">
               {item?.category && (
                 <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-foreground/5 border border-foreground/10 text-foreground/70">
                   {item.category}
                 </span>
               )}
-              {item?.condition && (
+              {conditionLabel && (
                 <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-foreground/5 border border-foreground/10 text-foreground/70">
-                  {item.condition}
+                  {conditionLabel}
                 </span>
               )}
               {item?.location && (

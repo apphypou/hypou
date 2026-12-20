@@ -27,6 +27,7 @@ vi.mock("@/components/ui/sheet", () => ({
   SheetContent: ({ children }: { children: ReactNode }) => <section>{children}</section>,
   SheetHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
   SheetTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+  SheetDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
 vi.mock("@/components/ui/slider", () => ({ Slider: () => <div /> }));
 

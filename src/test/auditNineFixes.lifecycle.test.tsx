@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state=vi.hoisted(()=>({
   user:{id:"me"} as {id:string}|null,
   handlers:new Map<string,(payload:any)=>void>(),
-  profile:vi.fn(),latest:vi.fn(),permissions:vi.fn(),register:vi.fn(),addListener:vi.fn(),
+  profile:vi.fn(),latest:vi.fn(),permissions:vi.fn(),register:vi.fn(),addListener:vi.fn(),navigate:vi.fn(),
   removed:[] as ReturnType<typeof vi.fn>[],
 }));
 vi.mock("@/hooks/useAuth",()=>({useAuth:()=>({user:state.user})}));
@@ -52,14 +52,14 @@ describe("auditNineFixes async lifecycle",()=>{
   });
   it("does not add push listeners after unmount during permissions",async()=>{
     const pending=deferred<any>();state.permissions.mockReturnValue(pending.promise);
-    const {unmount}=renderHook(()=>usePushRegistration());
+    const {unmount}=renderHook(()=>usePushRegistration(state.navigate));
     await waitFor(()=>expect(state.permissions).toHaveBeenCalled());unmount();
     await act(async()=>pending.resolve({receive:"granted"}));
     expect(state.addListener).not.toHaveBeenCalled();expect(state.register).not.toHaveBeenCalled();
   });
   it("removes listeners when unmounted while native registration is pending",async()=>{
     const pending=deferred<void>();state.register.mockReturnValue(pending.promise);
-    const {unmount}=renderHook(()=>usePushRegistration());
+    const {unmount}=renderHook(()=>usePushRegistration(state.navigate));
     await waitFor(()=>expect(state.register).toHaveBeenCalled());unmount();
     await act(async()=>pending.resolve());
     expect(state.removed).toHaveLength(4);state.removed.forEach(remove=>expect(remove).toHaveBeenCalledTimes(1));
@@ -67,15 +67,40 @@ describe("auditNineFixes async lifecycle",()=>{
   it("removes a listener whose asynchronous creation finishes after unmount",async()=>{
     const pending=deferred<any>();const remove=vi.fn().mockResolvedValue(undefined);
     state.addListener.mockReturnValueOnce(pending.promise);
-    const {unmount}=renderHook(()=>usePushRegistration());
+    const {unmount}=renderHook(()=>usePushRegistration(state.navigate));
     await waitFor(()=>expect(state.addListener).toHaveBeenCalledTimes(1));unmount();
     await act(async()=>pending.resolve({remove}));
     expect(remove).toHaveBeenCalledTimes(1);expect(state.register).not.toHaveBeenCalled();
   });
   it("cleans all listeners when native registration fails",async()=>{
     state.register.mockRejectedValue(new Error("native failure"));
-    renderHook(()=>usePushRegistration());
+    renderHook(()=>usePushRegistration(state.navigate));
     await waitFor(()=>expect(state.removed).toHaveLength(4));
     await waitFor(()=>state.removed.forEach(remove=>expect(remove).toHaveBeenCalledTimes(1)));
+  });
+  it("uses the current router without restarting push registration on navigation", async () => {
+    const nextNavigate = vi.fn();
+    const view = renderHook(navigate => usePushRegistration(navigate), { initialProps: state.navigate });
+    await waitFor(() => expect(state.register).toHaveBeenCalledOnce());
+    const onTap = state.addListener.mock.calls.find(([event]) => event === "pushNotificationActionPerformed")?.[1];
+    expect(onTap).toBeTypeOf("function");
+    view.rerender(nextNavigate);
+    const action = { notification: { data: { type: "message", conversation_id: "chat-qa" } } };
+    act(() => onTap(action));
+    expect(nextNavigate).toHaveBeenCalledWith("/chat/chat-qa");
+    expect(state.navigate).not.toHaveBeenCalled();
+    expect(state.register).toHaveBeenCalledOnce();
+
+    const currentUrl = window.location.href;
+    window.history.replaceState(null, "", "/chat/chat-qa");
+    try {
+      act(() => onTap(action));
+      expect(nextNavigate).toHaveBeenCalledOnce();
+      view.unmount();
+      act(() => onTap({ notification: { data: { type: "proposal", match_id: "trade-qa" } } }));
+      expect(nextNavigate).toHaveBeenCalledOnce();
+    } finally {
+      window.history.replaceState(null, "", currentUrl);
+    }
   });
 });

@@ -6,7 +6,7 @@ import SelectItemDialog from "@/components/SelectItemDialog";
 import { getConversations } from "@/services/messageService";
 import { Capacitor } from "@capacitor/core";
 
-const queryState = vi.hoisted(() => ({ items: [] as Array<{ id: string; name: string; market_value: number; category: string; item_images: [] }> }));
+const queryState = vi.hoisted(() => ({ stockFailed: false, items: [] as Array<{ id: string; name: string; market_value: number; category: string; item_images: [] }> }));
 const navigate = vi.hoisted(() => vi.fn());
 
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "buyer" } }) }));
@@ -14,7 +14,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: mockSupabaseClient 
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: string[] }) =>
-    queryKey[0] === "my-active-items" ? { data: queryState.items, isLoading: false } : { data: queryState.items.length },
+    queryKey[0] === "my-active-items" ? { data: queryState.items, isLoading: false, isError: queryState.stockFailed } : { data: queryState.items.length },
 }));
 vi.mock("@/components/ui/drawer", () => ({
   Drawer: ({ children, repositionInputs }: any) => <div data-testid="proposal-drawer" data-reposition-inputs={String(repositionInputs)}>{children}</div>,
@@ -25,13 +25,28 @@ vi.mock("@/components/ui/drawer", () => ({
 }));
 
 describe("cash-only offer flow", () => {
-  beforeEach(() => { vi.clearAllMocks(); queryState.items = []; });
+  beforeEach(() => { vi.clearAllMocks(); queryState.items = []; queryState.stockFailed = false; });
 
   it.each([true, false])("avoids duplicate viewport resizing on native=%s", (native) => {
     const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(native);
     render(<SelectItemDialog open onClose={vi.fn()} onConfirm={vi.fn()} />);
     expect(screen.getByTestId("proposal-drawer")).toHaveAttribute("data-reposition-inputs", String(!native));
     platform.mockRestore();
+  });
+
+  it("keeps the pending offer and its inputs locked until submission settles", () => {
+    queryState.items = [{ id: "buyer-item", name: "Teclado", market_value: 5000, category: "Eletrônicos", item_images: [] }];
+    const onClose = vi.fn();
+    const onConfirm = vi.fn();
+    const view = render(<SelectItemDialog open onClose={onClose} onConfirm={onConfirm} />);
+    fireEvent.click(screen.getByRole("button", { name: "Oferecer dinheiro" }));
+    view.rerender(<SelectItemDialog open loading onClose={onClose} onConfirm={onConfirm} />);
+    expect(screen.getByRole("textbox", { name: "Valor da oferta em dinheiro" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Selecionar Teclado" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Oferecer dinheiro" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 
   it("lets a buyer with no items enter and submit money", () => {
@@ -44,6 +59,35 @@ describe("cash-only offer flow", () => {
     expect(submit).toBeEnabled();
     fireEvent.click(submit);
     expect(onConfirm).toHaveBeenCalledWith([], 5000);
+  });
+
+  it("allows a valid cash-only offer if the inventory read fails", () => {
+    queryState.stockFailed = true;
+    const onConfirm = vi.fn();
+    render(<SelectItemDialog open onClose={vi.fn()} onConfirm={onConfirm} targetItemValue={5000} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Não foi possível carregar seu estoque.");
+    fireEvent.change(screen.getByRole("textbox", { name: "Valor da oferta em dinheiro" }), { target: { value: "5000" } });
+    const submit = screen.getByRole("button", { name: "Enviar oferta em dinheiro" });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(onConfirm).toHaveBeenCalledWith([], 5000);
+  });
+
+  it("blocks submission when selected items cannot be revalidated", () => {
+    queryState.items = [{ id: "buyer-item", name: "Teclado", market_value: 5000, category: "Eletrônicos", item_images: [] }];
+    const onConfirm = vi.fn();
+    const props = { open: true, onClose: vi.fn(), onConfirm, targetItemValue: 5000 };
+    const view = render(<SelectItemDialog {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Selecionar Teclado" }));
+    expect(screen.getByRole("button", { name: "Enviar proposta" })).toBeEnabled();
+
+    queryState.stockFailed = true;
+    view.rerender(<SelectItemDialog {...props} />);
+    const submit = screen.getByRole("button", { name: "Enviar proposta" });
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 
   it("distinguishes registering an item from cancelling the offer", () => {
@@ -103,11 +147,11 @@ describe("cash-only offer flow", () => {
   });
 
   it("keeps the listed product visible in chat for both buyer and seller", async () => {
-    mockSupabaseClient.rpc.mockResolvedValue({data:[{
+    mockSupabaseClient.rpc.mockImplementation(() => makeQueryBuilder([{
       id:"chat", cash_only:true, cash_amount_cents:5000,
       other_item:{name:"Colar",market_value:5000,image_url:"photo"},
       my_item:{name:"Item"},
-    }],error:null});
+    }]));
 
     for (const userId of ["buyer", "seller"]) {
       const [conversation] = await getConversations(userId, "all");

@@ -36,6 +36,7 @@ const Shorts = () => {
   const [tradeDialogOpen, setTradeDialogOpen] = useState(false);
   const [pendingTradeVideo, setPendingTradeVideo] = useState<ShortVideo | null>(null);
   const [proposalLoading, setProposalLoading] = useState(false);
+  const proposalSubmitting = useRef(false);
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -118,7 +119,8 @@ const Shorts = () => {
   }, [user, navigate]);
 
   const handleProposalConfirm = useCallback(async (myItemIds: string[], cashAmountCents = 0, quantities?: ItemQuantities) => {
-    if (!user || !pendingTradeVideo?.item) return;
+    if (!user || !pendingTradeVideo?.item || proposalSubmitting.current) return;
+    proposalSubmitting.current = true;
     setProposalLoading(true);
     try {
       await createProposal(
@@ -129,10 +131,8 @@ const Shorts = () => {
         cashAmountCents,
         quantities
       );
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["matches", user.id] }),
-        queryClient.invalidateQueries({ queryKey: ["profile-stats", user.id] }),
-      ]);
+      void queryClient.invalidateQueries({ queryKey: ["matches", user.id] });
+      void queryClient.invalidateQueries({ queryKey: ["profile-stats", user.id] });
       toast({
         title: "Proposta enviada! 🎉",
         description: `Sua proposta de troca por "${pendingTradeVideo.item.name}" foi enviada.`,
@@ -146,6 +146,7 @@ const Shorts = () => {
         variant: "destructive",
       });
     } finally {
+      proposalSubmitting.current = false;
       setProposalLoading(false);
     }
   }, [user, pendingTradeVideo, queryClient]);

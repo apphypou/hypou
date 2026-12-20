@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { checkForStoreUpdate, openUpdateStore } from "@/services/storeUpdateService";
 const mock = vi.hoisted(() => ({ native: true, platform: "ios", get: vi.fn(), open: vi.fn(), device: vi.fn() }));
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => mock.native, getPlatform: () => mock.platform } }));
-vi.mock("@capawesome/capacitor-app-update", () => ({ AppUpdate: { getAppUpdateInfo: mock.get, openAppStore: mock.open }, AppUpdateAvailability: { UPDATE_AVAILABLE: 2 } }));
+vi.mock("@capawesome/capacitor-app-update", () => ({ AppUpdate: { getAppUpdateInfo: mock.get, openAppStore: mock.open }, AppUpdateAvailability: { UNKNOWN: 0, UPDATE_AVAILABLE: 2 } }));
 vi.mock("@capacitor/device", () => ({ Device: { getInfo: mock.device } }));
 const info = { currentVersionName: "1.1.3", availableVersionName: "1.1.4", currentVersionCode: "74", availableVersionCode: "75", minimumOsVersion: "15.0", updateAvailability: 2 };
 beforeEach(() => {
@@ -39,9 +39,9 @@ describe("store update boundary", () => {
     mock.device.mockResolvedValue({ osVersion: "15.0.0" });
     expect(await checkForStoreUpdate()).not.toBeNull();
   });
-  it("fails silently when OS compatibility cannot be confirmed", async () => {
+  it("reports an inconclusive check when OS compatibility cannot be determined", async () => {
     mock.device.mockRejectedValue(new Error("missing plugin"));
-    expect(await checkForStoreUpdate()).toBeNull();
+    expect(await checkForStoreUpdate()).toBeUndefined();
   });
   it("uses Play eligibility and increasing versionCode, not versionName", async () => {
     mock.platform = "android";
@@ -53,24 +53,28 @@ describe("store update boundary", () => {
     mock.platform = "android"; mock.get.mockResolvedValue({ ...info, availableVersionCode: code });
     expect(await checkForStoreUpdate()).toBeNull();
   });
-  it.each([0, 1, 3])("does not prompt for unavailable/unknown/in-progress state %s", async updateAvailability => {
+  it.each([1, 3])("does not prompt for unavailable or in-progress state %s", async updateAvailability => {
     mock.get.mockResolvedValue({ ...info, updateAvailability }); expect(await checkForStoreUpdate()).toBeNull();
+  });
+  it("distinguishes an unknown store response from no update", async () => {
+    mock.get.mockResolvedValue({ ...info, updateAvailability: 0 });
+    expect(await checkForStoreUpdate()).toBeUndefined();
   });
   it("never checks from the website", async () => {
     mock.native = false; expect(await checkForStoreUpdate()).toBeNull(); expect(mock.get).not.toHaveBeenCalled();
   });
   it("never checks offline", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    expect(await checkForStoreUpdate()).toBeNull(); expect(mock.get).not.toHaveBeenCalled();
+    expect(await checkForStoreUpdate()).toBeUndefined(); expect(mock.get).not.toHaveBeenCalled();
   });
   it("fails silently for a store or plugin error", async () => {
-    mock.get.mockRejectedValue(new Error("store offline")); expect(await checkForStoreUpdate()).toBeNull();
+    mock.get.mockRejectedValue(new Error("store offline")); expect(await checkForStoreUpdate()).toBeUndefined();
   });
   it("returns promptly on timeout and ignores late lookup completion", async () => {
     vi.useFakeTimers(); let resolve!: (value: typeof info) => void;
     mock.get.mockReturnValue(new Promise(r => { resolve = r; }));
     const pending = checkForStoreUpdate(); await vi.advanceTimersByTimeAsync(8000);
-    expect(await pending).toBeNull(); resolve(info); await Promise.resolve();
+    expect(await pending).toBeUndefined(); resolve(info); await Promise.resolve();
   });
   it("registers the store-update and device bridges on both native platforms", () => {
     const spm = readFileSync("ios/App/CapApp-SPM/Package.swift", "utf8");

@@ -84,24 +84,28 @@ export async function handleModeration(req: Request): Promise<Response> {
     }
 
     if (!internal) {
-    const { data: quotaAvailable, error: quotaError } = await admin.rpc("consume_ai_validation_quota", {
-      p_user_id: user.id,
-      p_limit: 5,
-      p_window_seconds: 60,
-    });
-    if (quotaError) return respond({ error: "Moderação temporariamente indisponível" }, 503);
-    if (!quotaAvailable) return respond({ error: "Aguarde alguns segundos para tentar novamente" }, 429);
+      const { data: quotaAvailable, error: quotaError } = await admin.rpc("consume_ai_validation_quota", {
+        p_user_id: user.id,
+        p_limit: 5,
+        p_window_seconds: 60,
+      });
+      if (quotaError) return respond({ error: "Moderação temporariamente indisponível" }, 503);
+      if (!quotaAvailable) return respond({ error: "Aguarde alguns segundos para tentar novamente" }, 429);
 
-    const { error: consentError } = await admin.from("ai_consent_receipts").upsert({
-      user_id: user.id, purpose: "moderation", version: body.ai_consent_version, granted_at: new Date().toISOString(),
-    });
-    if (consentError) return respond({ error: "Não foi possível registrar a autorização" }, 503);
-    const { error: jobError } = await admin.from("background_jobs").upsert({
-      kind: "moderation", dedupe_key: `moderation:${item.id}:${item.updated_at}`,
-      payload: { item_id: item.id, user_id: user.id, item_version: item.updated_at, ai_consent_version: body.ai_consent_version },
-    }, { onConflict: "dedupe_key", ignoreDuplicates: true });
-    if (jobError) return respond({ error: "Não foi possível agendar a análise" }, 503);
-    return respond({ queued: true, approved: false, reason: "Anúncio recebido e aguardando análise", reason_code: "queued" }, 202);
+      const { error: consentError } = await admin.from("ai_consent_receipts").upsert({
+        user_id: user.id, purpose: "moderation", version: body.ai_consent_version, granted_at: new Date().toISOString(),
+      });
+      if (consentError) return respond({ error: "Não foi possível registrar a autorização" }, 503);
+
+      const { data: queued, error: jobError } = await admin.rpc("enqueue_current_item_moderation", {
+        p_item_id: item.id,
+        p_user_id: user.id,
+        p_item_version: item.updated_at,
+        p_consent_version: body.ai_consent_version,
+      });
+      if (jobError) return respond({ error: "Não foi possível agendar a análise" }, 503);
+      if (queued !== true) return respond({ error: "O anúncio mudou enquanto a análise era solicitada. Reabra o anúncio e tente novamente." }, 409);
+      return respond({ queued: true, approved: false, reason: "Anúncio recebido e aguardando análise", reason_code: "queued" }, 202);
     }
     const openRouterKey = Deno.env.get("OPENROUTER_API_KEY");
     if (!openRouterKey) return respond({ error: "Moderação temporariamente indisponível" }, 503);

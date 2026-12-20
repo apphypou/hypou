@@ -16,11 +16,12 @@ function compareVersions(left: string, right: string): number | null {
   return 0;
 }
 
-async function lookup(): Promise<StoreUpdate | null> {
+async function lookup(): Promise<StoreUpdate | null | undefined> {
   const platform = Capacitor.getPlatform();
   if (platform !== "ios" && platform !== "android") return null;
   // Hypou's public storefront is Brazil. This endpoint never reads TestFlight.
   const info = await AppUpdate.getAppUpdateInfo(platform === "ios" ? { country: "BR" } : undefined);
+  if (info.updateAvailability === AppUpdateAvailability.UNKNOWN) return undefined;
   if (info.updateAvailability !== AppUpdateAvailability.UPDATE_AVAILABLE) return null;
   if (platform === "android") {
     const available = info.availableVersionCode;
@@ -36,17 +37,18 @@ async function lookup(): Promise<StoreUpdate | null> {
   return { key: `ios:${available}`, store: "App Store" };
 }
 
-/** Best effort: store outages and missing native plugins never hold up app startup. */
-export async function checkForStoreUpdate(): Promise<StoreUpdate | null> {
-  if (!Capacitor.isNativePlatform() || !navigator.onLine) return null;
+/** Returns null for no actionable update and undefined when the check is inconclusive. */
+export async function checkForStoreUpdate(): Promise<StoreUpdate | null | undefined> {
+  if (!Capacitor.isNativePlatform()) return null;
+  if (!navigator.onLine) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       lookup(),
-      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), CHECK_TIMEOUT_MS); }),
+      new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), CHECK_TIMEOUT_MS); }),
     ]);
   } catch {
-    return null;
+    return undefined;
   } finally {
     clearTimeout(timer);
   }

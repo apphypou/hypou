@@ -1,5 +1,5 @@
-import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { useCallback, useEffect } from "react";
+import { replaceEqualDeep, useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
 import {
@@ -36,12 +36,13 @@ export const useConversations = (archiveMode: ConversationArchiveMode = "main") 
           { table: "messages", filter: `sender_id=eq.${user.id}`, invalidateKeys: [["conversations", user.id]] },
         ]
       : [],
-    !!user
+    !!user,
+    { reconcileOnFirstJoin: true },
   );
 
   return useInfiniteQuery({
     queryKey: ["conversations", user?.id, archiveMode],
-    queryFn: ({ pageParam }) => getConversations(user!.id, archiveMode, pageParam || undefined),
+    queryFn: ({ pageParam, signal }) => getConversations(user!.id, archiveMode, pageParam || undefined, signal),
     initialPageParam: null as ConversationCursor | null,
     getNextPageParam: (page) => {
       const last = page.at(-1);
@@ -50,11 +51,19 @@ export const useConversations = (archiveMode: ConversationArchiveMode = "main") 
     },
     select: data => [...new Map(data.pages.flat().map(row => [row.id, row])).values()],
     enabled: !!user,
+    networkMode: "always",
+    retry: false,
     staleTime: 30_000,
   });
 };
 
 type MessagePages = InfiniteData<Message[], MessageCursor | null>;
+
+function preserveMessageState(previous: Message | undefined, incoming: Message): Message {
+  if (previous?.deleted_at && !incoming.deleted_at) return previous;
+  if (previous?.read_at && !incoming.read_at) return { ...incoming, read_at: previous.read_at };
+  return incoming;
+}
 
 const upsertMessageInPages = (current: MessagePages | undefined, message: Message): MessagePages => {
   if (!current) return { pages: [[message]], pageParams: [null] };
@@ -63,30 +72,83 @@ const upsertMessageInPages = (current: MessagePages | undefined, message: Messag
   const pages = current.pages.map((page) => page.map((existing) => {
     if (existing.id !== message.id) return existing;
     found = true;
-    return message;
+    return preserveMessageState(existing, message);
   }));
 
   if (!found) pages[0] = [...(pages[0] || []), message];
   return { ...current, pages };
 };
 
+function preserveMessageHistory(previous: unknown, incoming: unknown, liveIds?: Set<string>) {
+  const oldHistory = previous as MessagePages | undefined;
+  const nextHistory = incoming as MessagePages | undefined;
+  if (!oldHistory?.pages || !nextHistory?.pages) return replaceEqualDeep(previous, incoming);
+
+  const known = new Map<string, Message>();
+  for (const page of [...oldHistory.pages, ...nextHistory.pages]) {
+    for (const message of page) {
+      if (message.deleted_at || message.read_at) known.set(message.id, preserveMessageState(known.get(message.id), message));
+    }
+  }
+  if (!known.size && !liveIds?.size) return replaceEqualDeep(previous, incoming);
+  const pages = nextHistory.pages.map(page => page.map(message =>
+    preserveMessageState(known.get(message.id), message)));
+  if (liveIds?.size && pages[0]) {
+    const fetchedIds = new Set(pages.flat().map(message => message.id));
+    // Append live inserts without changing the first row that defines the cursor.
+    for (const message of oldHistory.pages[0] ?? []) {
+      if (liveIds.has(message.id) && !fetchedIds.has(message.id)) pages[0].push(message);
+    }
+  }
+  return replaceEqualDeep(oldHistory, { ...nextHistory, pages });
+}
+
 export const useMessages = (conversationId: string | null) => {
   const { user } = useAuth();
   const userId = user?.id;
   const queryClient = useQueryClient();
 
+  const activeHistoryRead = useRef<{ signal: AbortSignal; liveIds: Set<string> }>();
+  const receiptScope = useRef<AbortController>();
+
+  useEffect(() => {
+    const cancelReceipts = () => {
+      receiptScope.current?.abort();
+      receiptScope.current = undefined;
+    };
+    const cancelIfHidden = () => {
+      if (document.visibilityState !== "visible") cancelReceipts();
+    };
+    document.addEventListener("visibilitychange", cancelIfHidden);
+    return () => {
+      document.removeEventListener("visibilitychange", cancelIfHidden);
+      cancelReceipts();
+    };
+  }, [conversationId, userId]);
+
   const markConversationAsRead = useCallback(async () => {
     if (!conversationId || !userId || document.visibilityState !== "visible") return;
-    await markMessagesAsRead(conversationId, userId);
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["unread-count"] }),
-      queryClient.invalidateQueries({ queryKey: ["conversations"] }),
-    ]);
+    const { signal } = (receiptScope.current ??= new AbortController());
+    await markMessagesAsRead(conversationId, userId, signal);
+    if (signal.aborted) return;
+    const unread = { queryKey: ["unread-count", userId] };
+    const conversations = { queryKey: ["conversations", userId] };
+    // Invalidation alone reuses an initial request that has no cached data yet.
+    await Promise.all([queryClient.cancelQueries(unread), queryClient.cancelQueries(conversations)]);
+    await Promise.all([queryClient.invalidateQueries(unread), queryClient.invalidateQueries(conversations)]);
   }, [conversationId, queryClient, userId]);
 
   const query = useInfiniteQuery({
     queryKey: ["messages", userId, conversationId],
-    queryFn: ({ pageParam }) => getMessages(conversationId!, pageParam || undefined),
+    structuralSharing: (previous, incoming) =>
+      preserveMessageHistory(previous, incoming, activeHistoryRead.current?.liveIds),
+    queryFn: ({ pageParam, signal }) => {
+      // TanStack uses the same signal for every page in a single refresh.
+      if (activeHistoryRead.current?.signal !== signal) {
+        activeHistoryRead.current = { signal, liveIds: new Set() };
+      }
+      return getMessages(conversationId!, pageParam || undefined);
+    },
     retry: false,
     networkMode: "always",
     initialPageParam: null as MessageCursor | null,
@@ -121,10 +183,14 @@ export const useMessages = (conversationId: string | null) => {
     if (!conversationId || !userId) return;
     let active = true;
 
-    const unsubscribe = subscribeToMessages(conversationId, (raw: any) => {
+    const historyKey = ["messages", userId, conversationId];
+    const unsubscribe = subscribeToMessages(conversationId, (raw, inserted) => {
       if (!active || !raw?.id) return;
       const newMsg: Message = { ...raw, message_type: raw.message_type as MessageType };
-      queryClient.setQueryData<MessagePages>(["messages", userId, conversationId], (old) =>
+      if (inserted && queryClient.getQueryState(historyKey)?.fetchStatus === "fetching") {
+        activeHistoryRead.current?.liveIds.add(newMsg.id);
+      }
+      queryClient.setQueryData<MessagePages>(historyKey, (old) =>
         upsertMessageInPages(old, newMsg));
 
       // Also refresh conversations list for last_message update
@@ -140,6 +206,18 @@ export const useMessages = (conversationId: string | null) => {
       if (userId && newMsg.sender_id !== userId) {
         void markConversationAsRead().catch(() => undefined);
       }
+    }, async () => {
+      if (!active) return;
+      void queryClient.invalidateQueries({
+        queryKey: ["conversation-detail", conversationId, userId],
+        exact: true,
+      });
+      const filter = { queryKey: historyKey, exact: true };
+      const history = queryClient.getQueryCache().find(filter);
+      if (history?.state.fetchStatus === "fetching") {
+        await history.promise?.catch(() => undefined);
+      }
+      if (active) await queryClient.invalidateQueries(filter);
     });
 
     return () => {
@@ -171,12 +249,27 @@ export const useDeleteMessage = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ messageId }: { messageId: string; conversationId: string }) => {
+    mutationFn: async ({ messageId }: { messageId: string; conversationId: string }) => {
       if (!user) throw new Error("Not authenticated");
-      return deleteMessage(messageId, user.id);
+      await deleteMessage(messageId, user.id);
+      return user.id;
     },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["messages", user?.id, variables.conversationId] });
+    onSuccess: async (senderId, { messageId, conversationId }) => {
+      const queryKey = ["messages", senderId, conversationId];
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      const deletedAt = new Date().toISOString();
+      queryClient.setQueryData<MessagePages>(queryKey, (history) => {
+        if (!history) return undefined;
+        return {
+          ...history,
+          pages: history.pages.map((page) => page.map((message) =>
+            message.id === messageId && !message.deleted_at
+              ? { ...message, content: "", media_url: null, message_type: "text", deleted_at: deletedAt, deleted_by: senderId }
+              : message,
+          )),
+        };
+      });
+      void queryClient.invalidateQueries({ queryKey, exact: true });
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
     },
   });
@@ -187,9 +280,16 @@ export const useSendMessage = (conversationId: string | null) => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ content, messageType = 'text', mediaUrl = null }: { content: string; messageType?: MessageType; mediaUrl?: string | null }) => {
+    mutationFn: ({ content, messageType = 'text', mediaUrl = null, requestId }: { content: string; messageType?: MessageType; mediaUrl?: string | null; requestId?: string }) => {
       if (!conversationId || !user) throw new Error("Not ready");
-      return sendMessage(conversationId, user.id, content, messageType, mediaUrl);
+      return requestId
+        ? sendMessage(conversationId, user.id, content, messageType, mediaUrl, requestId)
+        : sendMessage(conversationId, user.id, content, messageType, mediaUrl);
+    },
+    onError: (error) => {
+      if (conversationId && user && error?.message === "conversation_closed") {
+        void queryClient.invalidateQueries({ queryKey: ["conversation-detail", conversationId, user.id] });
+      }
     },
     onSuccess: (newMsg) => {
       const key = ["messages", newMsg.sender_id, newMsg.conversation_id];
@@ -206,9 +306,11 @@ export const useUploadChatMedia = (conversationId: string | null) => {
   const { user } = useAuth();
 
   return useMutation({
-    mutationFn: ({ file, type }: { file: File; type: MessageType }) => {
+    mutationFn: ({ file, type, requestId }: { file: File; type: MessageType; requestId?: string }) => {
       if (!user || !conversationId) throw new Error("Not ready");
-      return uploadChatMedia(conversationId, user.id, file, type);
+      return requestId
+        ? uploadChatMedia(conversationId, user.id, file, type, requestId)
+        : uploadChatMedia(conversationId, user.id, file, type);
     },
   });
 };

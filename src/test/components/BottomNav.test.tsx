@@ -37,16 +37,19 @@ describe("BottomNav", () => {
     const { container } = renderWithProviders(<BottomNav activeTab="explorar" />);
     const links = container.querySelectorAll("a");
     links.forEach((link) => {
-      const heightClass = Array.from(link.classList).find((className) => /^h-\d+$/.test(className));
-      const height = Number(heightClass?.replace("h-", ""));
+      const heightClass = Array.from(link.classList).find((className) => /^min-h-\d+$/.test(className));
+      const height = Number(heightClass?.replace("min-h-", ""));
       expect(height).toBeGreaterThanOrEqual(12);
     });
   });
 
-  it("06 usa a altura compacta planejada", () => {
+  it("06 permite que a aba cresça quando o texto precisa quebrar", () => {
     const { container } = renderWithProviders(<BottomNav activeTab="explorar" />);
     const links = container.querySelectorAll("a");
-    links.forEach((link) => expect(link).toHaveClass("h-12"));
+    links.forEach((link) => {
+      expect(link).toHaveClass("min-h-12");
+      expect(Array.from(link.classList).some((className) => /^h-\d+$/.test(className))).toBe(false);
+    });
   });
 
   it("07 limita a largura e reduz o espaçamento do container", () => {

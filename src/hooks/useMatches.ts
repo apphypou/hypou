@@ -1,7 +1,17 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { getMatchesPage, getMatchCounts, getMatch, type MatchScope, type MatchCursor } from "@/services/matchService";
+import { useInfiniteQuery, useQuery, type InfiniteData } from "@tanstack/react-query";
+import { getMatchesPage, getMatchCounts, getMatch, type MatchScope, type MatchCursor, type MatchPage, type MatchWithDetails } from "@/services/matchService";
 import { useAuth } from "@/hooks/useAuth";
 import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
+
+function selectUniqueMatches(data: InfiniteData<MatchPage, MatchCursor | undefined>) {
+  const matches = new Map<string, MatchWithDetails>();
+  for (const page of data.pages) {
+    for (const match of page.items) {
+      if (!matches.has(match.id)) matches.set(match.id, match);
+    }
+  }
+  return [...matches.values()];
+}
 
 export const useMatches = (scope: MatchScope = "all") => {
   const { user } = useAuth();
@@ -12,7 +22,8 @@ export const useMatches = (scope: MatchScope = "all") => {
       { table: "matches", invalidateKeys: [["matches", user?.id]] },
       { table: "match_items", invalidateKeys: [["matches", user?.id]] },
     ],
-    !!user
+    !!user,
+    { reconcileOnFirstJoin: true },
   );
 
   const counts = useQuery({ queryKey: ["matches", user?.id, "counts"], queryFn: getMatchCounts, enabled: !!user, networkMode: "always", retry: false, staleTime: 30_000 });
@@ -21,6 +32,7 @@ export const useMatches = (scope: MatchScope = "all") => {
     initialPageParam: undefined as MatchCursor | undefined,
     queryFn: ({ pageParam }) => getMatchesPage(user!.id, scope, pageParam),
     getNextPageParam: lastPage => lastPage.next ?? undefined,
+    select: selectUniqueMatches,
     enabled: !!user,
     retry: false,
     networkMode: "always",
@@ -28,10 +40,10 @@ export const useMatches = (scope: MatchScope = "all") => {
     refetchOnMount: true,
     refetchOnReconnect: true,
   });
-  return { ...query, data: query.data?.pages.flatMap(page => page.items), counts: counts.data };
+  return { ...query, counts: counts.data };
 };
 
-export const useMatch = (matchId: string | null) => {
+export const useMatch = (matchId: string | null, live = false) => {
   const { user } = useAuth();
 
   useRealtimeInvalidate(
@@ -45,9 +57,13 @@ export const useMatch = (matchId: string | null) => {
   );
 
   return useQuery({
-    queryKey: ["match", matchId],
+    queryKey: ["match", matchId, user?.id],
     queryFn: () => getMatch(matchId!, user!.id),
     enabled: !!user && !!matchId,
+    refetchInterval: live ? (query) => {
+      const status = query.state.data?.status;
+      return status === "proposal" || status === "accepted" || query.state.data === undefined ? 10_000 : false;
+    } : false,
     staleTime: 30_000,
     refetchOnMount: true,
     refetchOnReconnect: true,

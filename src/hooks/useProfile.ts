@@ -1,9 +1,11 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 import { useRealtimeInvalidate } from "./useRealtimeInvalidate";
 import { isTradedProfileItem, sortProfileItemsByTradeStatus } from "@/lib/profileItems";
-import { resolveItemsMedia } from "@/services/itemMediaService";
+import { getRatingSummary } from "@/services/ratingSummaryService";
+import { previewItemMediaUrls } from "@/services/itemMediaService";
 
 export const useProfile = () => {
   const { user } = useAuth();
@@ -18,11 +20,11 @@ export const useProfile = () => {
             invalidateKeys: [["profile", user.id]],
           },
           {
+            // User edits to item media also update the parent item.
             table: "items",
             filter: `user_id=eq.${user.id}`,
             invalidateKeys: [["my-items", user.id], ["profile-stats", user.id]],
           },
-          { table: "item_images", invalidateKeys: [["my-items", user.id]] },
           { table: "matches", invalidateKeys: [["profile-stats", user.id]] },
           {
             table: "ratings",
@@ -36,38 +38,45 @@ export const useProfile = () => {
 
   const profileQuery = useQuery({
     queryKey: ["profile", user?.id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from("profiles")
         .select("*")
         .eq("user_id", user!.id)
+        .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(8000)]))
         .single();
       if (error) throw error;
       return data;
     },
     enabled: !!user,
+    networkMode: "always",
+    retry: false,
+    refetchOnReconnect: true,
   });
 
   const itemsQuery = useQuery({
     queryKey: ["my-items", user?.id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
       const [{ data, error }, { data: completedMatches, error: completedError }] = await Promise.all([
         supabase
           .from("items")
           .select("*, item_images(*)")
           .eq("user_id", user!.id)
           .neq("status", "deleted")
-          .order("created_at", { ascending: false }),
+          .order("created_at", { ascending: false })
+          .abortSignal(deadline),
         supabase
           .from("matches")
           .select("id,item_a_id,item_b_id,status")
           .or(`user_a_id.eq.${user!.id},user_b_id.eq.${user!.id}`)
-          .eq("status", "completed"),
+          .eq("status", "completed")
+          .abortSignal(deadline),
       ]);
       if (error) throw error;
       if (completedError) throw completedError;
 
-      const items = await resolveItemsMedia(data || []);
+      const items = data ?? [];
       if (items.length === 0) return items;
 
       const itemIds = new Set(items.map((item) => item.id));
@@ -83,7 +92,8 @@ export const useProfile = () => {
         const { data: matchItems, error: matchItemsError } = await (supabase as any)
           .from("match_items")
           .select("item_id,match_id")
-          .in("match_id", completedMatchIds);
+          .in("match_id", completedMatchIds)
+          .abortSignal(deadline);
         if (matchItemsError) throw matchItemsError;
 
         for (const row of (matchItems || []) as Array<{ item_id: string }>) {
@@ -99,51 +109,68 @@ export const useProfile = () => {
       );
     },
     enabled: !!user,
+    networkMode: "always",
+    retry: false,
+    refetchOnReconnect: true,
+  });
+
+  const previewUrls = useMemo(() => [...new Set(
+    (itemsQuery.data ?? []).flatMap(item => item.status === "active"
+      ? []
+      : item.item_images.map(image => image.image_url)),
+  )], [itemsQuery.data]);
+
+  const itemPreviewsQuery = useQuery({
+    queryKey: ["my-item-previews", user?.id, previewUrls],
+    queryFn: () => previewItemMediaUrls(previewUrls),
+    enabled: !!user && previewUrls.length > 0,
+    staleTime: 5 * 60_000,
+    retry: false,
+    refetchOnReconnect: true,
   });
 
   const statsQuery = useQuery({
     queryKey: ["profile-stats", user?.id],
-    queryFn: async () => {
-      const [proposalsResult, tradesResult, ratingsResult] = await Promise.all([
-        supabase
-          .from("matches")
-          .select("id", { count: "exact", head: true })
-          .or(`user_a_id.eq.${user!.id},user_b_id.eq.${user!.id}`),
+    queryFn: async ({ signal }) => {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+      const [proposalsResult, tradesResult, ratings] = await Promise.all([
         supabase
           .from("matches")
           .select("id", { count: "exact", head: true })
           .or(`user_a_id.eq.${user!.id},user_b_id.eq.${user!.id}`)
-          .eq("status", "completed"),
+          .abortSignal(deadline),
         supabase
-          .from("ratings")
-          .select("score")
-          .eq("rated_id", user!.id),
+          .from("matches")
+          .select("id", { count: "exact", head: true })
+          .or(`user_a_id.eq.${user!.id},user_b_id.eq.${user!.id}`)
+          .eq("status", "completed")
+          .abortSignal(deadline),
+        getRatingSummary(user!.id, deadline),
       ]);
-      for (const result of [proposalsResult, tradesResult, ratingsResult]) {
+      for (const result of [proposalsResult, tradesResult]) {
         if (result.error) throw result.error;
       }
       const totalProposals = proposalsResult.count;
       const totalTrades = tradesResult.count;
-      const ratings = ratingsResult.data;
-
-      let avgRating: number | null = null;
-      if (ratings && ratings.length > 0) {
-        avgRating = Math.round((ratings.reduce((s, r) => s + r.score, 0) / ratings.length) * 10) / 10;
-      }
-
       return {
         totalProposals: totalProposals ?? 0,
         totalTrades: totalTrades ?? 0,
-        rating: avgRating,
-        ratingCount: ratings?.length ?? 0,
+        rating: ratings?.average ?? null,
+        ratingCount: ratings?.count ?? 0,
       };
     },
     enabled: !!user,
+    networkMode: "always",
+    retry: false,
+    refetchOnReconnect: true,
   });
 
   return {
     profile: profileQuery.data,
     items: itemsQuery.data ?? [],
+    itemPreviewUrls: itemPreviewsQuery.data,
+    isItemPreviewsError: itemPreviewsQuery.isError,
+    refetchItemPreviews: itemPreviewsQuery.refetch,
     stats: statsQuery.data,
     isLoading: profileQuery.isLoading,
     isProfileError: profileQuery.isError,

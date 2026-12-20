@@ -2,7 +2,7 @@ import { firstGrapheme } from "@/lib/profileText";
 import ProfileShareButton from "@/components/ProfileShareButton";
 import LocationSearch from "@/components/LocationSearch";
 import { GearSix as Settings, MapPin, PencilSimple as Pencil, PlusCircle, Camera, CircleNotch as Loader2, Trash as Trash2, Warning as AlertTriangle, NotePencil as Edit3, DotsThreeVertical, Star, CheckCircle as CheckCircle2, Pause, Play } from "@phosphor-icons/react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState, useRef } from "react";
 import ScreenLayout from "@/components/ScreenLayout";
 import BottomNav from "@/components/BottomNav";
@@ -38,8 +38,9 @@ import { pickAvatar } from "@/lib/nativeCamera";
 import { useRealtimeInvalidate } from "@/hooks/useRealtimeInvalidate";
 import MediaViewerDialog, { type MediaViewerItem } from "@/components/MediaViewerDialog";
 import { useUserRatingsList } from "@/hooks/useRatings";
+import { clearDurableWriteAttempt, getDurableWriteAttempt } from "@/lib/writeAttempt";
 import { cdnThumb } from "@/lib/imageUrl";
-import { createWishlistItem, deleteWishlistItem, getWishlistItems, updateWishlistItem, type WishlistInput } from "@/services/wishlistService";
+import { createWishlistItem, deleteWishlistItem, getWishlistItems, updateWishlistItem, WishlistEditConflictError, WishlistRequestConflictError, WishlistUnavailableError, type WishlistInput } from "@/services/wishlistService";
 
 const ProfileLoadError = ({ message, onRetry }: { message: string; onRetry: () => unknown }) => (
   <div role="alert" className="w-full rounded-2xl border border-destructive/30 p-4 text-base">
@@ -53,7 +54,7 @@ const ProfileLoadError = ({ message, onRetry }: { message: string; onRetry: () =
 const MeuPerfil = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { profile, items, stats, isLoading, isProfileError, isItemsLoading, isItemsError, isStatsLoading, isStatsError, refetchStats, refetchProfile, refetchItems } = useProfile();
+  const { profile, items, itemPreviewUrls, isItemPreviewsError, refetchItemPreviews, stats, isLoading, isProfileError, isItemsLoading, isItemsError, isStatsLoading, isStatsError, refetchStats, refetchProfile, refetchItems } = useProfile();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -66,26 +67,36 @@ const MeuPerfil = () => {
   const [saving, setSaving] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [deleteItemId, setDeleteItemId] = useState<string | null>(null);
+  const itemDeletions = useRef(new Set<string>());
+  const [pendingItemDeletions, setPendingItemDeletions] = useState<string[]>([]);
   const [mediaViewer, setMediaViewer] = useState<MediaViewerItem | null>(null);
   const [showRatings, setShowRatings] = useState(false);
-  const { data: receivedRatings = [], isLoading: loadingRatings } = useUserRatingsList(showRatings ? user?.id : undefined);
+  const {
+    data: receivedRatings = [], isLoading: loadingRatings, isError: ratingsError,
+    isFetchNextPageError: ratingsPageError, hasNextPage: hasMoreRatings,
+    isFetching: fetchingRatings, fetchNextPage: loadRatingsPage, refetch: retryRatings,
+  } = useUserRatingsList(showRatings ? user?.id : undefined);
 
   // Favorites
-  const [profileTab, setProfileTab] = useState<"items" | "favorites" | "wishes">("items");
-  const [showFavorites, setShowFavorites] = useState(false);
-  const [showWishes, setShowWishes] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("aba");
+  const showFavorites = tab === "salvos";
+  const showWishes = tab === "desejos";
+  const setProfileTab = (value: "salvos" | "desejos" | "itens") => {
+    const params = new URLSearchParams(searchParams);
+    if (value === "itens") params.delete("aba");
+    else params.set("aba", value);
+    setSearchParams(params, { replace: true });
+  };
   const [wishSheetOpen, setWishSheetOpen] = useState(false);
-  const [editingWish, setEditingWish] = useState<any>(null);
+  const [editingWish, setEditingWish] = useState<Awaited<ReturnType<typeof getWishlistItems>>[number] | null>(null);
   const [wishName, setWishName] = useState("");
   const [wishDetails, setWishDetails] = useState("");
   const [savingWish, setSavingWish] = useState(false);
   const savingWishRef = useRef(false);
+  const wishActions = useRef(new Set<string>());
+  const [pendingWishActions, setPendingWishActions] = useState<string[]>([]);
   const [wishError, setWishError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!showFavorites) return;
-    setProfileTab("favorites");
-    setShowWishes(false);
-  }, [showFavorites]);
   useRealtimeInvalidate(
     user
       ? [{ table: "favorites", filter: `user_id=eq.${user.id}`, invalidateKeys: [["my-favorites", user.id]] }]
@@ -94,8 +105,13 @@ const MeuPerfil = () => {
   );
   const { data: favorites = [], isLoading: loadingFavorites, isError: favoritesFailed, refetch: refetchFavorites } = useQuery({
     queryKey: ["my-favorites", user?.id],
-    queryFn: () => getFavorites(user!.id),
+    queryFn: ({ signal }) => getFavorites(user!.id, signal),
     enabled: !!user,
+    networkMode: "always",
+    retry: false,
+    // An item that becomes unavailable can disappear from the viewer's Realtime scope.
+    refetchInterval: showFavorites ? 15_000 : false,
+    refetchOnReconnect: true,
   });
   useRealtimeInvalidate(
     user
@@ -105,8 +121,11 @@ const MeuPerfil = () => {
   );
   const { data: wishes = [], isLoading: loadingWishes, isError: wishesFailed, refetch: refetchWishes } = useQuery({
     queryKey: ["wishlist-items", user?.id],
-    queryFn: () => getWishlistItems(user!.id),
+    queryFn: ({ signal }) => getWishlistItems(user!.id, signal),
     enabled: !!user,
+    networkMode: "always",
+    retry: false,
+    refetchOnReconnect: true,
   });
 
   const resetWishForm = () => {
@@ -116,12 +135,38 @@ const MeuPerfil = () => {
     setWishError(null);
   };
 
-  const openWishForm = (wish?: any) => {
+  const openWishForm = (wish?: Awaited<ReturnType<typeof getWishlistItems>>[number]) => {
     setEditingWish(wish ?? null);
     setWishName(wish?.name ?? "");
     setWishDetails(wish?.details ?? "");
     setWishError(null);
     setWishSheetOpen(true);
+  };
+
+  const prepareWishCacheUpdate = (userId: string) => {
+    const queryKey = ["wishlist-items", userId];
+    const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+    const sameQuery = () => query && queryClient.getQueryCache().find({ queryKey, exact: true }) === query;
+    const refresh = () => {
+      if (sameQuery()) void queryClient.invalidateQueries({ queryKey, exact: true });
+    };
+    const apply = async (wishId: string, saved: (typeof wishes)[number] | null, insertMissing = false) => {
+      void queryClient.invalidateQueries({ queryKey: ["wish-matches", userId] });
+      if (!sameQuery()) return;
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      if (!sameQuery()) return;
+      queryClient.setQueryData<typeof wishes>(queryKey, current => {
+        if (!saved) return current?.filter(wish => wish.id !== wishId);
+        if (insertMissing && !current?.some(wish => wish.id === wishId)) {
+          return [...(current ?? []), saved].sort((a, b) =>
+            b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+        }
+        // Both versions are UTC timestamps serialized by PostgREST.
+        return current?.map(wish => wish.id === wishId && wish.updated_at <= saved.updated_at ? saved : wish);
+      });
+      refresh();
+    };
+    return { apply, sameQuery };
   };
 
   const saveWish = async () => {
@@ -139,15 +184,39 @@ const MeuPerfil = () => {
     setWishError(null);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    const cache = prepareWishCacheUpdate(user.id);
     try {
-      if (editingWish) await updateWishlistItem(editingWish.id, input, controller.signal);
-      else await createWishlistItem(user.id, input, controller.signal);
-      queryClient.invalidateQueries({ queryKey: ["wishlist-items", user.id] });
+      if (editingWish) {
+        const saved = await updateWishlistItem(user.id, editingWish.id, input, controller.signal, editingWish.updated_at);
+        await cache.apply(editingWish.id, saved);
+      } else {
+        const draft = JSON.stringify([user.id, input.name, input.details]);
+        const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(draft));
+        const attemptKey = "hypou:wish-attempt:" + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+        const requestId = await getDurableWriteAttempt(attemptKey);
+        const saved = await createWishlistItem(user.id, input, controller.signal, requestId);
+        await clearDurableWriteAttempt(attemptKey, requestId).catch(() => {
+          console.warn("Não foi possível limpar a tentativa confirmada de cadastro do desejo.");
+        });
+        await cache.apply(saved.id, saved, true);
+      }
       setWishSheetOpen(false);
       resetWishForm();
       toast({ title: editingWish ? "Desejo atualizado" : "Desejo adicionado" });
-    } catch {
-      setWishError("Não foi possível salvar. Tente novamente em instantes. Seus dados foram mantidos.");
+    } catch (error) {
+      if (error instanceof WishlistRequestConflictError) {
+        void queryClient.invalidateQueries({ queryKey: ["wishlist-items", user.id] });
+        setWishError("Este desejo já está cadastrado com outros dados. Confira a lista em Meus desejos.");
+      } else if (error instanceof WishlistEditConflictError) {
+        await cache.apply(error.latest.id, error.latest);
+        setWishError("Este desejo foi alterado em outro aparelho. Confira a versão atual antes de editar novamente.");
+      } else if (error instanceof WishlistUnavailableError) {
+        if (editingWish) await cache.apply(editingWish.id, null);
+        setEditingWish(null);
+        setWishError("Este desejo não está mais disponível. Você pode adicionar o texto como um novo desejo.");
+      } else {
+        setWishError("Não foi possível salvar. Tente novamente em instantes. Seus dados foram mantidos.");
+      }
     } finally {
       window.clearTimeout(timeout);
       savingWishRef.current = false;
@@ -155,22 +224,39 @@ const MeuPerfil = () => {
     }
   };
 
-  const toggleWish = async (wish: any) => {
-    try {
-      await updateWishlistItem(wish.id, { is_active: !wish.is_active });
-      queryClient.invalidateQueries({ queryKey: ["wishlist-items", user?.id] });
-    } catch {
-      toast({ title: "Não foi possível atualizar o aviso", variant: "destructive" });
-    }
-  };
+  const changeWish = async (wishId: string, action: boolean | "delete", expectedUpdatedAt?: string) => {
+    if (!user) return;
+    const actionKey = `${user.id}:${wishId}`;
+    if (wishActions.current.has(actionKey)) return;
+    const cache = prepareWishCacheUpdate(user.id);
 
-  const removeWish = async (wishId: string) => {
+    wishActions.current.add(actionKey);
+    setPendingWishActions(keys => [...keys, actionKey]);
     try {
-      await deleteWishlistItem(wishId);
-      queryClient.invalidateQueries({ queryKey: ["wishlist-items", user?.id] });
-      toast({ title: "Desejo excluído" });
-    } catch {
-      toast({ title: "Não foi possível excluir o desejo", variant: "destructive" });
+      if (action === "delete") {
+        await deleteWishlistItem(user.id, wishId, expectedUpdatedAt);
+        await cache.apply(wishId, null);
+        if (cache.sameQuery()) toast({ title: "Desejo excluído" });
+      } else {
+        const saved = await updateWishlistItem(user.id, wishId, { is_active: action });
+        await cache.apply(wishId, saved);
+      }
+    } catch (error) {
+      if (!cache.sameQuery()) return;
+      const unavailable = error instanceof WishlistUnavailableError;
+      const conflict = error instanceof WishlistEditConflictError;
+      if (conflict) await cache.apply(wishId, error.latest);
+      else if (unavailable) await cache.apply(wishId, null);
+      if (!cache.sameQuery()) return;
+      toast({
+        title: conflict ? "O desejo mudou. Confira a versão atual antes de excluir."
+          : unavailable ? "Este desejo não está mais disponível"
+          : action === "delete" ? "Não foi possível excluir o desejo" : "Não foi possível atualizar o aviso",
+        variant: "destructive",
+      });
+    } finally {
+      wishActions.current.delete(actionKey);
+      setPendingWishActions(keys => keys.filter(key => key !== actionKey));
     }
   };
 
@@ -182,18 +268,24 @@ const MeuPerfil = () => {
     setEditOpen(true);
   };
 
+  const applySavedProfile = async (saved: Awaited<ReturnType<typeof updateProfile>>) => {
+    const queryKey = ["profile", saved.user_id];
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    queryClient.setQueryData(queryKey, previous => previous ? saved : undefined);
+  };
+
   const handleSaveProfile = async () => {
     if (!user) return;
     setSaving(true);
     try {
-      await updateProfile(user.id, {
+      const saved = await updateProfile(user.id, {
         display_name: editName,
         location: editLocation,
         latitude: editCoordinates?.lat ?? null,
         longitude: editCoordinates?.lng ?? null,
         bio: editBio,
       });
-      await refetchProfile();
+      await applySavedProfile(saved);
       setEditOpen(false);
       toast({ title: "Perfil atualizado!" });
     } catch {
@@ -215,8 +307,8 @@ const MeuPerfil = () => {
       const file = selectedFile ?? picked?.file;
       if (!file) return;
       const url = await uploadAvatar(user.id, file);
-      await updateProfile(user.id, { avatar_url: url });
-      await refetchProfile();
+      const saved = await updateProfile(user.id, { avatar_url: url });
+      await applySavedProfile(saved);
       toast({ title: "Foto atualizada!" });
     } catch {
       toast({ title: "Erro ao enviar foto", variant: "destructive" });
@@ -226,16 +318,24 @@ const MeuPerfil = () => {
   };
 
   const handleDeleteItem = async (itemId: string) => {
+    if (!user || itemDeletions.current.has(itemId)) return;
+    itemDeletions.current.add(itemId);
+    setPendingItemDeletions(ids => [...ids, itemId]);
     try {
-      await softDeleteItem(itemId);
-      await refetchItems();
-      queryClient.invalidateQueries({ queryKey: ["my-items"] });
+      await softDeleteItem(itemId, user.id);
+      const queryKey = ["my-items", user.id];
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData<typeof items>(queryKey, current => current?.filter(item => item.id !== itemId));
+      void queryClient.invalidateQueries({ queryKey, exact: true });
       queryClient.invalidateQueries({ queryKey: ["explore-focused-item", itemId] });
       queryClient.invalidateQueries({ queryKey: ["explore-items"] });
       queryClient.invalidateQueries({ queryKey: ["matches"] });
       toast({ title: "Item removido!" });
     } catch {
       toast({ title: "Erro ao remover item", variant: "destructive" });
+    } finally {
+      itemDeletions.current.delete(itemId);
+      setPendingItemDeletions(ids => ids.filter(id => id !== itemId));
     }
   };
 
@@ -335,7 +435,6 @@ const MeuPerfil = () => {
           </div>
 
           {/* Stats */}
-          {isStatsError && <p role="alert" className="mb-2 text-sm text-muted-foreground">Não foi possível atualizar as estatísticas. <button type="button" onClick={() => void refetchStats()} className="inline-flex min-h-11 items-center text-primary underline">Tentar novamente</button></p>}
           <div className="mb-6 grid w-full grid-cols-3 divide-x divide-foreground/10 border-y border-foreground/10 py-4">
             {statsList.map((stat) => (
               <button
@@ -345,8 +444,9 @@ const MeuPerfil = () => {
                 disabled={stat.label !== "avaliações"}
                 className="flex min-h-12 flex-col items-center justify-center px-2 text-center"
               >
-                <span className="mb-1 text-xl font-semibold tabular-nums text-foreground">
-                  {isStatsLoading ? <Skeleton className="h-6 w-8" /> : stat.value}
+                <span className="relative mb-1 min-w-8 text-xl font-semibold tabular-nums text-foreground">
+                  <span className={isStatsLoading ? "invisible" : undefined}>{stat.value}</span>
+                  {isStatsLoading && <span aria-hidden="true" className="absolute inset-0 m-auto h-6 w-8 animate-pulse rounded-md bg-muted" />}
                 </span>
                 <span
                   className="text-xs text-foreground/65"
@@ -370,40 +470,41 @@ const MeuPerfil = () => {
             <div className="flex items-center gap-4 border-b border-foreground/10 px-1 overflow-x-auto no-scrollbar">
               <button
                 type="button"
-                onClick={() => {
-                  setProfileTab("items");
-                  setShowFavorites(false);
-                  setShowWishes(false);
-                }}
+                onClick={() => setProfileTab("itens")}
                 className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 pb-2 text-sm font-semibold transition-colors ${
-                  profileTab === "items" ? "border-primary text-foreground" : "border-transparent text-foreground/65"
+                  !showFavorites && !showWishes ? "border-primary text-foreground" : "border-transparent text-foreground/65"
                 }`}
               >
                 Meus Itens
               </button>
               <button
                 type="button"
-                onClick={() => setShowFavorites(true)}
+                onClick={() => setProfileTab("salvos")}
                 className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 pb-2 text-sm font-semibold transition-colors ${
-                  profileTab === "favorites" ? "border-primary text-foreground" : "border-transparent text-foreground/65"
+                  showFavorites ? "border-primary text-foreground" : "border-transparent text-foreground/65"
                 }`}
               >
                 Itens Salvos
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setProfileTab("wishes");
-                  setShowFavorites(false);
-                  setShowWishes(true);
-                }}
+                onClick={() => setProfileTab("desejos")}
                 className={`whitespace-nowrap min-h-11 shrink-0 whitespace-nowrap border-b-2 pb-2 text-sm font-semibold transition-colors ${
-                  profileTab === "wishes" ? "border-primary text-foreground" : "border-transparent text-foreground/65"
+                  showWishes ? "border-primary text-foreground" : "border-transparent text-foreground/65"
                 }`}
               >
                 Meus desejos
               </button>
             </div>
+
+            {isStatsError && (
+              <p role="alert" className="text-sm text-muted-foreground">
+                Não foi possível atualizar as estatísticas.{" "}
+                <button type="button" onClick={() => void refetchStats()} className="inline-flex min-h-11 items-center text-primary underline">
+                  Tentar novamente
+                </button>
+              </p>
+            )}
 
             {showWishes ? (
               loadingWishes ? (
@@ -421,13 +522,17 @@ const MeuPerfil = () => {
                     <PlusCircle className="h-4 w-4" />
                     Adicionar desejo
                   </button>
-                  {wishesFailed ? (
-                    <ProfileLoadError message="Não foi possível carregar seus desejos." onRetry={refetchWishes} />
-                  ) : wishes.length === 0 ? (
+                  {wishesFailed && (
+                    <ProfileLoadError
+                      message={wishes.length > 0 ? "Não foi possível atualizar seus desejos." : "Não foi possível carregar seus desejos."}
+                      onRetry={refetchWishes}
+                    />
+                  )}
+                  {wishes.length === 0 && !wishesFailed ? (
                     <GlassCard className="p-5 flex flex-col items-center gap-2.5 text-center">
                       <h3 className="text-base font-bold text-foreground">O que você procura?</h3>
                       <p className="text-muted-foreground text-sm max-w-[280px] leading-relaxed">
-                        Adicione um desejo e avisaremos quando ele aparecer no Hypou.
+                        Adicione um desejo para encontrar anúncios em Explorar e receber avisos de novos matches.
                       </p>
                     </GlassCard>
                   ) : wishes.map((wish: any) => (
@@ -444,13 +549,17 @@ const MeuPerfil = () => {
                           {wish.is_active ? "Aviso ativo" : "Pausado"}
                         </span>
                       </div>
-                      <div className="mt-4 flex gap-2">
+                      <fieldset
+                        className="mt-4 flex min-w-0 gap-2 disabled:opacity-60"
+                        disabled={pendingWishActions.includes(`${user?.id}:${wish.id}`)}
+                        aria-busy={pendingWishActions.includes(`${user?.id}:${wish.id}`)}
+                      >
                         <button type="button" onClick={() => openWishForm(wish)} className="app-button-secondary min-h-11 flex-1 px-2 py-2 text-xs">Editar</button>
-                        <button type="button" onClick={() => toggleWish(wish)} className="app-button-secondary min-h-11 flex-1 px-2 py-2 text-xs">
+                        <button type="button" onClick={() => changeWish(wish.id, !wish.is_active)} className="app-button-secondary min-h-11 flex-1 px-2 py-2 text-xs">
                           {wish.is_active ? <><Pause className="mr-1 inline h-3.5 w-3.5" />Pausar aviso</> : <><Play className="mr-1 inline h-3.5 w-3.5" />Ativar aviso</>}
                         </button>
-                        <button type="button" aria-label="Excluir desejo" onClick={() => removeWish(wish.id)} className="app-icon-button text-destructive"><Trash2 className="h-4 w-4" /></button>
-                      </div>
+                        <button type="button" aria-label="Excluir desejo" onClick={() => changeWish(wish.id, "delete", wish.updated_at)} className="app-icon-button text-destructive"><Trash2 className="h-4 w-4" /></button>
+                      </fieldset>
                     </GlassCard>
                   ))}
                 </div>
@@ -472,14 +581,18 @@ const MeuPerfil = () => {
                 </GlassCard>
               ) : (
                 <div className="space-y-3 pb-24">
+                  {favoritesFailed && (
+                    <ProfileLoadError message="Não foi possível atualizar seus itens salvos." onRetry={refetchFavorites} />
+                  )}
                   {favorites.map((item: any) => {
                     const mainImage = [...(item.item_images || [])].sort((a: any, b: any) => a.position - b.position)[0];
                     return (
-                      <GlassCard
+                      <Link
                         key={item.id}
-                        hoverable
-                        onClick={() => navigate("/explorar", { state: { focusedItem: item } })}
-                        className="p-3 flex gap-4 active:scale-[0.99] cursor-pointer"
+                        to={`/explorar?item=${encodeURIComponent(item.id)}`}
+                        state={{ fromSavedItems: true }}
+                        aria-label={`Abrir anúncio ${item.name}`}
+                        className="app-surface flex gap-4 overflow-hidden p-3 transition-colors duration-200 hover:border-foreground/20 hover:bg-card/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary active:scale-[0.99]"
                       >
                         <div className="h-20 w-20 flex-shrink-0 rounded-xl overflow-hidden bg-muted border border-foreground/10">
                           {mainImage ? (
@@ -495,7 +608,7 @@ const MeuPerfil = () => {
                           <span className="text-foreground text-sm font-semibold">{formatValue(item.market_value)}</span>
                             {item.stock_quantity > 1 && <span className="text-xs text-muted-foreground">{item.available_quantity} disponíveis · {item.reserved_quantity} reservadas</span>}
                         </div>
-                      </GlassCard>
+                      </Link>
                     );
                   })}
                 </div>
@@ -516,8 +629,17 @@ const MeuPerfil = () => {
                 </GlassCard>
             ) : (
                 <div className="space-y-3 pb-24">
+                  {isItemPreviewsError && (
+                    <p role="alert" className="text-sm text-muted-foreground">
+                      Não foi possível carregar algumas fotos.{" "}
+                      <button type="button" onClick={() => void refetchItemPreviews()} className="inline-flex min-h-11 items-center text-primary underline">
+                        Tentar novamente
+                      </button>
+                    </p>
+                  )}
                   {items.map((item: any) => {
-                    const mainImage = item.item_images?.sort((a: any, b: any) => a.position - b.position)[0];
+                    const mainImage = item.item_images?.slice().sort((a: any, b: any) => a.position - b.position)[0];
+                    const imageUrl = mainImage && (item.status === "active" ? mainImage.image_url : itemPreviewUrls?.get(mainImage.image_url));
                     return (
                       <GlassCard
                         key={item.id}
@@ -539,16 +661,16 @@ const MeuPerfil = () => {
                           }}
                           className="h-20 w-20 flex-shrink-0 rounded-xl overflow-hidden bg-muted border border-foreground/10"
                         >
-                          {mainImage ? (
+                          {imageUrl ? (
                             <img
                               alt={item.name}
                               className="w-full h-full object-cover"
-                              src={cdnThumb(mainImage.image_url)}
+                              src={cdnThumb(imageUrl)}
                               draggable={false}
                             />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-foreground/20 text-xs">
-                              Sem foto
+                              {mainImage ? "Foto indisponível" : "Sem foto"}
                             </div>
                           )}
                         </button>
@@ -585,6 +707,7 @@ const MeuPerfil = () => {
                               <Edit3 className="h-4 w-4" /> Editar item
                             </DropdownMenuItem>
                             <DropdownMenuItem
+                              disabled={pendingItemDeletions.includes(item.id)}
                               onSelect={() => setDeleteItemId(item.id)}
                               onPointerUp={(event) => {
                                 if (event.pointerType === "touch") {
@@ -618,6 +741,10 @@ const MeuPerfil = () => {
           <div className="space-y-3 overflow-y-auto pb-4">
             {loadingRatings ? (
               <p className="py-8 text-center text-sm text-muted-foreground">Carregando avaliações...</p>
+            ) : ratingsError && receivedRatings.length === 0 ? (
+              <button type="button" onClick={() => void retryRatings()} className="app-button-secondary">
+                Tentar carregar avaliações novamente
+              </button>
             ) : receivedRatings.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">Você ainda não recebeu avaliações.</p>
             ) : (
@@ -636,6 +763,11 @@ const MeuPerfil = () => {
                 </div>
               ))
             )}
+            {hasMoreRatings && (
+              <button type="button" disabled={fetchingRatings} onClick={() => void loadRatingsPage({ cancelRefetch: false })} className="app-button-secondary w-full">
+                {fetchingRatings ? "Carregando…" : ratingsPageError ? "Tentar carregar mais avaliações novamente" : "Carregar mais avaliações"}
+              </button>
+            )}
           </div>
         </SheetContent>
       </Sheet>
@@ -648,7 +780,7 @@ const MeuPerfil = () => {
         <SheetContent side="bottom" className="max-h-[82dvh] overflow-y-auto rounded-t-3xl border-t border-foreground/10 bg-background px-6 pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
           <SheetHeader className="mb-6">
             <SheetTitle className="text-foreground text-lg font-bold">{editingWish ? "Editar desejo" : "Novo desejo"}</SheetTitle>
-            <SheetDescription>Avisaremos quando um produto parecido aparecer.</SheetDescription>
+            <SheetDescription>Buscamos nos anúncios disponíveis e avisamos quando aparecer um novo match.</SheetDescription>
           </SheetHeader>
           <form onSubmit={(event) => { event.preventDefault(); void saveWish(); }} className="flex flex-col gap-4">
             <div>
@@ -677,19 +809,20 @@ const MeuPerfil = () => {
         <SheetContent side="bottom" className="bg-background border-t border-foreground/10 rounded-t-3xl px-6 pb-8">
           <SheetHeader className="mb-6">
             <SheetTitle className="text-foreground text-lg font-bold">Editar Perfil</SheetTitle>
+            <SheetDescription className="sr-only">Atualize seu nome, sua localização e sua bio.</SheetDescription>
           </SheetHeader>
           <div className="flex flex-col gap-4">
             <div>
-              <label className="app-label">Nome</label>
-              <Input maxLength={80} value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Seu nome" className="app-field" />
+              <label htmlFor="profile-edit-name" className="app-label">Nome</label>
+              <Input id="profile-edit-name" maxLength={80} value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Seu nome" className="app-field" />
             </div>
             <div>
-              <label className="app-label">Localização</label>
-              <LocationSearch value={editLocation} onChange={(value) => { setEditLocation(value); setEditCoordinates(null); }} onSelect={(_, coords) => setEditCoordinates(coords)} />
+              <label htmlFor="profile-edit-location" className="app-label">Localização</label>
+              <LocationSearch id="profile-edit-location" value={editLocation} onChange={(value) => { setEditLocation(value); setEditCoordinates(null); }} onSelect={(_, coords) => setEditCoordinates(coords)} />
             </div>
             <div>
-              <label className="app-label">Bio</label>
-              <Textarea maxLength={500} value={editBio} onChange={(e) => setEditBio(e.target.value)} placeholder="Conte um pouco sobre você..." rows={3} className="app-field resize-none" />
+              <label htmlFor="profile-edit-bio" className="app-label">Bio</label>
+              <Textarea id="profile-edit-bio" maxLength={500} value={editBio} onChange={(e) => setEditBio(e.target.value)} placeholder="Conte um pouco sobre você..." rows={3} className="app-field resize-none" />
             </div>
             <button
               onClick={handleSaveProfile}

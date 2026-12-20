@@ -3,7 +3,7 @@ const state = vi.hoisted(() => ({ rpc: vi.fn(), or: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => {
   const query: any = { select:()=>query, eq:()=>query, gt:()=>query, neq:()=>query, order:()=>query,
     or:(value:string)=>(state.or(value),query), range:async()=>({data:[],error:null}) };
-  return {supabase:{from:()=>query,rpc:state.rpc}};
+  return {supabase:{from:()=>query,rpc:(...args:unknown[])=>({abortSignal:()=>state.rpc(...args)})}};
 });
 vi.mock("@/services/reportService", () => ({getBlockedUserIds:async()=>[]}));
 vi.mock("@/services/productAnalyticsService", () => ({trackProductEventSafely:()=>{}}));

@@ -4,10 +4,14 @@
  * across the trade lifecycle (proposal → accepted → completed → rejected).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, screen, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "../helpers/renderWithProviders";
 import TradeContextCard from "@/components/TradeContextCard";
 import RatingDialog from "@/components/RatingDialog";
+
+const { saveSurvey, saveRating } = vi.hoisted(() => ({
+  saveSurvey: vi.fn(), saveRating: vi.fn().mockResolvedValue({ error: null }),
+}));
 
 // Mock supabase used by RatingDialog
 vi.mock("@/integrations/supabase/client", () => ({
@@ -25,6 +29,10 @@ vi.mock("@/integrations/supabase/client", () => ({
         return { select: () => query };
       }
 
+      if (table === "nps_responses") return { insert: saveSurvey };
+      if (table === "ratings") {
+        return { insert: () => ({ abortSignal: saveRating }) };
+      }
       return {
         insert: () => Promise.resolve({ error: null }),
       };
@@ -164,6 +172,66 @@ describe("RatingDialog — real component", () => {
     fireEvent.click(screen.getByRole("button", { name: /Enviar/i }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
+  it("confirms the trade rating before the optional survey completes", async () => {
+    let finishSurvey!: (value: { error: null }) => void;
+    const pendingSurvey = new Promise<{ error: null }>(resolve => { finishSurvey = resolve; });
+    saveSurvey.mockReturnValueOnce(Object.assign(pendingSurvey, { abortSignal: () => pendingSurvey }));
+    const onClose = vi.fn();
+    renderWithProviders(<RatingDialog {...baseProps} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "4 estrelas" }));
+    fireEvent.click(screen.getByRole("button", { name: "8" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+
+    try {
+      await waitFor(() => expect(saveSurvey).toHaveBeenCalledOnce());
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      finishSurvey({ error: null });
+    }
+  });
+
+  it("opens a clean form after skipping an evaluation", () => {
+    const view = renderWithProviders(<RatingDialog {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "4 estrelas" }));
+    fireEvent.click(screen.getByRole("button", { name: "8" }));
+    fireEvent.change(screen.getByPlaceholderText(/Comentário/i), { target: { value: "rascunho" } });
+
+    view.rerender(<RatingDialog {...baseProps} open={false} />);
+    view.rerender(<RatingDialog {...baseProps} />);
+
+    expect(screen.getByRole("button", { name: "Enviar" })).toBeDisabled();
+    expect(screen.getByPlaceholderText(/Comentário/i)).toHaveValue("");
+    expect(screen.getByRole("button", { name: "8" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("does not copy a draft when an open dialog changes trade", () => {
+    const view = renderWithProviders(<RatingDialog {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "4 estrelas" }));
+    fireEvent.change(screen.getByPlaceholderText(/Comentário/i), { target: { value: "comentário da Alice" } });
+
+    view.rerender(<RatingDialog {...baseProps} matchId="m2" ratedName="Bia" />);
+
+    expect(screen.getByText(/experiência com Bia/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enviar" })).toBeDisabled();
+    expect(screen.getByPlaceholderText(/Comentário/i)).toHaveValue("");
+  });
+
+  it("does not close a newer form when an earlier submission finishes", async () => {
+    let finishRating!: (value: { error: null }) => void;
+    saveRating.mockReturnValueOnce(new Promise(resolve => { finishRating = resolve; }));
+    const onClose = vi.fn();
+    const view = renderWithProviders(<RatingDialog {...baseProps} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "4 estrelas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(saveRating).toHaveBeenCalledOnce());
+
+    view.rerender(<RatingDialog {...baseProps} matchId="m2" ratedName="Bia" onClose={onClose} />);
+    await act(async () => finishRating({ error: null }));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(/experiência com Bia/)).toBeInTheDocument();
+  });
+
 });
 
 describe("Trade flow integration — status labels match service contract", () => {
