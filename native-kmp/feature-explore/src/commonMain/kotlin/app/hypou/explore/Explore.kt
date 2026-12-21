@@ -1,0 +1,162 @@
+package app.hypou.explore
+
+/** All values are integer centavos, including filter boundaries. IDs are opaque backend identities. */
+data class ExploreAd(val id: String, val sellerId: String, val name: String, val category: String,
+                     val cents: Long, val description: String = "", val location: String = "",
+                     val condition: String = "", val imageUrls: List<String> = emptyList()) { val bodyText: String get() = description }
+data class Advertiser(val id: String, val name: String, val location: String = "", val bio: String = "")
+data class ExploreCriteria(val term: String = "", val categories: Set<String> = emptySet(),
+                           val min: Long = 0, val max: Long = -1, val condition: String = "", val order: String = "recent")
+data class ExplorePageKey(val offset: Int = 0, val seen: List<String> = emptyList())
+data class ExploreBatch(val items: List<ExploreAd>, val next: ExplorePageKey?)
+enum class ExploreSurface { FEED, DETAIL, SELLER }
+enum class ExplorePhase { IDLE, LOADING, READY, MISSING, FAILED }
+data class ExploreState(val criteria: ExploreCriteria = ExploreCriteria(), val rows: List<ExploreAd> = emptyList(),
+                        val cursor: ExplorePageKey? = null, val feedPhase: ExplorePhase = ExplorePhase.IDLE,
+                        val surface: ExploreSurface = ExploreSurface.FEED, val active: ExploreAd? = null,
+                        val seller: Advertiser? = null, val surfacePhase: ExplorePhase = ExplorePhase.IDLE,
+                        val feedAnchorId: String? = null, val feedAnchorOffset: Int = 0,
+                        val detailScrollOffset: Int = 0, val dismissed: Set<String> = emptySet())
+
+/** Complete on the UI actor/main thread. Success(null) means confirmed absent, failure means not verified.
+ * User identity changes must replace the controller and transport. No auth secrets/production data persisted.
+ */
+interface ExplorePort {
+    fun page(criteria: ExploreCriteria, after: ExplorePageKey?, success: (ExploreBatch) -> Unit, failure: () -> Unit)
+    fun listing(id: String, success: (ExploreAd?) -> Unit, failure: () -> Unit)
+    fun advertiser(id: String, success: (Advertiser?) -> Unit, failure: () -> Unit)
+}
+
+object ExploreRules {
+    val categories = listOf("Celulares","Carros & Motos","Moda","Itens de Casa","Imóveis","Videogames",
+        "Eletrônicos","Esportes","Livros","Instrumentos","Ferramentas","Outros")
+    val conditions = listOf("new","like_new","used","worn")
+    private val grammar = Regex("""(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,[0-9]{1,2})?""")
+    fun parseCents(raw: String): Long? {
+        val clean = raw.trim().removePrefix("R$").trim()
+        val s = if (Regex("""[0-9]+\.[0-9]{1,2}""").matches(clean)) clean.replace('.', ',') else clean
+        if (!grammar.matches(s)) return null
+        val parts = s.replace(".", "").split(',')
+        return (parts[0] + parts.getOrElse(1){""}.padEnd(2,'0')).toLongOrNull()?.takeIf { it <= 9_007_199_254_740_991L }
+    }
+    fun formatCents(cents: Long): String = "R$ " + (cents / 100).toString().reversed().chunked(3).joinToString(".").reversed() +
+        "," + (cents % 100).toString().padStart(2, '0')
+    private fun normalize(value: String) = value.lowercase().map { c -> when(c) {
+        in "áàãâä" -> 'a'; in "éèêë" -> 'e'; in "íìîï" -> 'i'; in "óòôõö" -> 'o'; in "úùûü" -> 'u'; 'ç' -> 'c'; else -> c
+    }}.joinToString("")
+    fun accepts(item: ExploreAd, criteria: ExploreCriteria): Boolean =
+        (criteria.categories.isEmpty() || item.category in criteria.categories) &&
+        item.cents >= criteria.min && (criteria.max < 0 || item.cents <= criteria.max) &&
+        (criteria.condition.isEmpty() || item.condition == criteria.condition) &&
+        listOf(item.name,item.description,item.category,item.location).any { normalize(it).contains(normalize(criteria.term.trim())) }
+}
+
+/** Platform-neutral state, including id + pixel scroll anchor. UI can reattach without losing state.
+ * Feed and detail requests have independent epochs; stale or repeated completions cannot change the current view.
+ */
+class ExploreController(private val port: ExplorePort) {
+    var state = ExploreState(); private set
+    private var observe: ((ExploreState) -> Unit)? = null
+    private var feedEpoch = 0L
+    private var surfaceEpoch = 0L
+    private var retryReplace = true
+    fun attach(observer: (ExploreState) -> Unit) { observe = observer; observer(state) }
+    fun detach() { observe = null }
+    private fun apply(s: ExploreState) { state = s; observe?.invoke(s) }
+    fun start() { if (state.feedPhase == ExplorePhase.IDLE) refresh() }
+    fun filters(term: String, categories: List<String>, minimum: String, maximum: String, condition: String, order: String): Boolean {
+        val lo = if (minimum.isBlank()) 0 else ExploreRules.parseCents(minimum) ?: return false
+        val hi = if (maximum.isBlank()) -1 else ExploreRules.parseCents(maximum) ?: return false
+        if (hi >= 0 && lo > hi || condition.isNotEmpty() && condition !in ExploreRules.conditions ||
+            order !in listOf("recent","price_asc","price_desc") || !ExploreRules.categories.containsAll(categories)) return false
+        val next = ExploreCriteria(term.trim(), categories.toSet(),lo,hi,condition,order)
+        if (state.criteria != next) {
+            ++feedEpoch; ++surfaceEpoch
+            apply(ExploreState(criteria=next,dismissed=state.dismissed)); refresh()
+        }
+        return true
+    }
+    fun search(value: String) {
+        val q=state.criteria
+        filters(value, q.categories.toList(), ExploreRules.formatCents(q.min),
+            if(q.max<0) "" else ExploreRules.formatCents(q.max),q.condition,q.order)
+    }
+    fun refresh() = fetch(true)
+    fun more() { if (state.cursor != null && state.feedPhase != ExplorePhase.LOADING) fetch(false) }
+    fun retry() {
+        when(state.surface) {
+            ExploreSurface.FEED -> if (state.feedPhase == ExplorePhase.FAILED) fetch(retryReplace)
+            ExploreSurface.DETAIL -> state.active?.let { showDetail(it) }
+            ExploreSurface.SELLER -> showSeller(state.detailScrollOffset)
+        }
+    }
+    private fun fetch(replace: Boolean) {
+        val token = ++feedEpoch; retryReplace=replace
+        val cursor = if(replace) null else state.cursor
+        apply(state.copy(feedPhase=ExplorePhase.LOADING))
+        port.page(state.criteria,cursor,{ page ->
+            if (token == feedEpoch) {
+                ++feedEpoch
+                val rows = ((if(replace) emptyList() else state.rows) + page.items)
+                    .filterNot { it.id in state.dismissed }.distinctBy { it.id }
+                apply(state.copy(rows=rows, cursor=page.next?.takeIf { it != cursor },feedPhase=ExplorePhase.READY))
+            }
+        }, { if (token == feedEpoch) { ++feedEpoch; apply(state.copy(feedPhase=ExplorePhase.FAILED)) } })
+    }
+    fun anchor(id:String, offset:Int) { state = state.copy(feedAnchorId=id,feedAnchorOffset=offset.coerceAtLeast(0)) }
+    fun openListing(id: String) { state.rows.firstOrNull { it.id == id }?.let { showDetail(it) } }
+    private fun showDetail(item: ExploreAd) {
+        val token=++surfaceEpoch
+        apply(state.copy(surface=ExploreSurface.DETAIL,active=item,seller=null,surfacePhase=ExplorePhase.LOADING,detailScrollOffset=0))
+        port.listing(item.id,{ row ->
+            if (token==surfaceEpoch) {
+                ++surfaceEpoch
+                apply(state.copy(active=row ?: item,surfacePhase=if(row==null) ExplorePhase.MISSING else ExplorePhase.READY))
+            }
+        }, { if(token==surfaceEpoch) { ++surfaceEpoch; apply(state.copy(surfacePhase=ExplorePhase.FAILED)) } })
+    }
+    fun showSeller(detailOffset:Int) {
+        val item=state.active ?: return
+        val token=++surfaceEpoch
+        apply(state.copy(surface=ExploreSurface.SELLER,seller=null,surfacePhase=ExplorePhase.LOADING,detailScrollOffset=detailOffset.coerceAtLeast(0)))
+        port.advertiser(item.sellerId,{ seller ->
+            if (token==surfaceEpoch) {
+                ++surfaceEpoch
+                apply(state.copy(seller=seller,surfacePhase=if(seller==null) ExplorePhase.MISSING else ExplorePhase.READY))
+            }
+        }, { if(token==surfaceEpoch) { ++surfaceEpoch; apply(state.copy(surfacePhase=ExplorePhase.FAILED)) } })
+    }
+    fun back() {
+        ++surfaceEpoch
+        when(state.surface) {
+            ExploreSurface.FEED -> Unit
+            ExploreSurface.SELLER -> apply(state.copy(surface=ExploreSurface.DETAIL,seller=null,surfacePhase=ExplorePhase.READY))
+            ExploreSurface.DETAIL -> {
+                val absent = if (state.surfacePhase == ExplorePhase.MISSING) state.active?.id else null
+                if(absent!=null) dismiss(absent)
+                apply(state.copy(surface=ExploreSurface.FEED,active=null,seller=null,surfacePhase=ExplorePhase.IDLE))
+            }
+        }
+    }
+    fun dismiss(id:String) {
+        apply(state.copy(dismissed=state.dismissed + id,rows=state.rows.filterNot { it.id==id }))
+    }
+}
+
+/** Deliberately explicit, deterministic smoke fixture; never substitute this for a live transport. */
+class ExploreFixturePort(private val pageSize:Int=2) : ExplorePort {
+    private val seller = Advertiser("fixture-author","Perfil de demonstração","Minas Gerais")
+    private val rows = listOf(
+        ExploreAd("bike",seller.id,"Bicicleta de passeio","Esportes",78000,location=seller.location,condition="used"),
+        ExploreAd("guitar",seller.id,"Guitarra azul","Instrumentos",125000,location=seller.location,condition="used"),
+        ExploreAd("books",seller.id,"Coleção de livros","Livros",9000,location=seller.location,condition="like_new")
+    )
+    override fun page(criteria:ExploreCriteria, after:ExplorePageKey?, success:(ExploreBatch)->Unit, failure:()->Unit) {
+        var all=rows.filter { ExploreRules.accepts(it,criteria) }
+        all=when(criteria.order) { "price_asc" -> all.sortedBy{it.cents}; "price_desc" -> all.sortedByDescending{it.cents}; else -> all }
+        val start=(after?.offset ?: 0).coerceIn(0,all.size); val end=(start+pageSize.coerceIn(1,100)).coerceAtMost(all.size)
+        success(ExploreBatch(all.subList(start,end),if(end<all.size) ExplorePageKey(end) else null))
+    }
+    override fun listing(id:String,success:(ExploreAd?)->Unit,failure:()->Unit) = success(rows.find { it.id==id })
+    override fun advertiser(id:String,success:(Advertiser?)->Unit,failure:()->Unit) = success(seller.takeIf { it.id==id })
+}
