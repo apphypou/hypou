@@ -38,7 +38,7 @@ class AccountWorkflowIsolationTest {
         val f=Fx();f.vault.raw=token(a,1030);f.api.configureEmailLinks(AccountEmailLinks(f.pkce,AccountPKCEFactory{AccountPKCE("v".repeat(43),"c".repeat(43))}))
         f.replies+="{}";f.api.sendCode("qa@example.invalid",CodePurpose.RECOVERY);val pending=assertNotNull(f.pkce.raw)
         f.replies+=token(a);assertNotNull(f.api.tokenFor(a));assertEquals(pending,f.pkce.raw)
-        f.replies+=token(a);assertEquals(CodePurpose.RECOVERY,f.api.consumeAuthCallback("hypou://auth-callback/reset-password?code=fixture"))
+        f.replies+=token(a);assertEquals(CodePurpose.RECOVERY,f.api.consumeAuthCallback("app.hypou.nativepreview://auth-callback/reset-password?code=fixture"))
     }
     @Test fun recoveryOwnerChangeRequiresNewProof()=runTest {
         val f=Fx();f.replies+=token(a);f.api.verify("qa@example.invalid","123456",CodePurpose.RECOVERY)

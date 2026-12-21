@@ -63,7 +63,7 @@ public struct AccountScreen: View {
                 }
             }.disabled(busy).task { await run("RESTORE",bridge) }
             .sheet(isPresented:$settingsOpen) { if let owner, let settings { NativeAccountSettingsPanel(bridge:settings,owner:owner) } }
-            .onOpenURL { url in guard url.scheme == "hypou", url.host == "auth-callback" else{return}; Task { do { let result=try await bridge.callback(url:url.absoluteString);apply(result) } catch {status="Não foi possível confirmar o link."} } }
+            .onOpenURL { url in guard bridge.acceptsCallback(url:url.absoluteString) else{return}; Task { do { let result=try await bridge.callback(url:url.absoluteString);apply(result) } catch {status="Não foi possível confirmar o link."} } }
         } else { preview }
         #else
         preview

@@ -110,8 +110,12 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         host.authorizationURL(provider,pkce)
     }
     suspend fun consumeAuthCallback(url:String):CodePurpose = mutex.withLock {
-        val callback=links?.consume(url,saved()?.account?.userId,life.nowEpochSeconds()) ?: fail(AccountIssue.UNAUTHORIZED)
+        val originalOwner=saved()?.account?.userId
+        val callback=links?.consume(url,originalOwner,life.nowEpochSeconds()) ?: fail(AccountIssue.UNAUTHORIZED)
         val s=fresh(call("POST","auth/v1/token",obj("auth_code" to callback.code,"code_verifier" to callback.verifier),query=mapOf("grant_type" to "pkce")))
+        if(saved()?.account?.userId!=originalOwner || (originalOwner!=null && s.account.userId!=originalOwner)){
+            recovery=null;recoveryOwner=null;fail(AccountIssue.UNAUTHORIZED)
+        }
         if(callback.purpose==CodePurpose.RECOVERY){recovery=s;recoveryOwner=saved()?.account?.userId}else{install(saved()?.account?.userId,s)}
         callback.purpose
     }
@@ -127,7 +131,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         val j = buildJsonObject { put("email",AccountRules.email(email));put("password",password);put("data",buildJsonObject { put("display_name",""); put("terms_accepted",true) }) }
         val pkce=links?.start(CodePurpose.SIGNUP,saved()?.account?.userId,life.nowEpochSeconds())
         val payload=if(pkce==null)j else JsonObject(j+mapOf("code_challenge" to JsonPrimitive(pkce),"code_challenge_method" to JsonPrimitive("s256")))
-        val raw = call("POST","auth/v1/signup",payload,query=mapOf("redirect_to" to "hypou://auth-callback/onboarding"))
+        val raw = call("POST","auth/v1/signup",payload,query=if(pkce!=null) mapOf("redirect_to" to NativePreviewRedirect.url("onboarding")) else emptyMap())
         val r = parsed(raw)
         if (r.containsKey("access_token")) { val s = fresh(raw); install(saved()?.account?.userId,s); s.account }
         else { if (r.str("id")?.matches(userID) != true) fail(AccountIssue.UNCONFIRMED_WRITE); if ((r["identities"] as? JsonArray)?.isEmpty() == true) fail(AccountIssue.DUPLICATE); null }
@@ -135,7 +139,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     suspend fun sendCode(email:String,purpose:CodePurpose) = mutex.withLock {
         val e=AccountRules.email(email)
         when(purpose) { CodePurpose.SIGNUP -> call("POST","auth/v1/resend",obj("email" to e,"type" to "signup"))
-            CodePurpose.RECOVERY -> { recovery=null; val pkce=links?.start(CodePurpose.RECOVERY,saved()?.account?.userId,life.nowEpochSeconds());val body=buildJsonObject{put("email",e);pkce?.let{put("code_challenge",it);put("code_challenge_method","s256")}};call("POST","auth/v1/recover",body,query=mapOf("redirect_to" to "hypou://auth-callback/reset-password")) } }; Unit
+            CodePurpose.RECOVERY -> { recovery=null; val pkce=links?.start(CodePurpose.RECOVERY,saved()?.account?.userId,life.nowEpochSeconds());val body=buildJsonObject{put("email",e);pkce?.let{put("code_challenge",it);put("code_challenge_method","s256")}};call("POST","auth/v1/recover",body,query=if(pkce!=null) mapOf("redirect_to" to NativePreviewRedirect.url("reset-password")) else emptyMap()) } }; Unit
     }
     suspend fun verify(email:String,code:String,purpose:CodePurpose): PublicAccount? = mutex.withLock {
         AccountRules.code(code)

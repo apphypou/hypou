@@ -56,38 +56,65 @@ class SettingsLinksTest {
         val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY)
         val body=Json.parseToJsonElement(f.requests.single().payload!!).jsonObject
         assertEquals("c".repeat(43),body.getValue("code_challenge").jsonPrimitive.content);assertFalse(body.toString().contains("v".repeat(43)))
-        val url="hypou://auth-callback/reset-password?code=fixture-code";f.reply(session())
+        val url="app.hypou.nativepreview://auth-callback/reset-password?code=fixture-code";f.reply(session())
         assertEquals(CodePurpose.RECOVERY,f.svc.consumeAuthCallback(url));assertNull(f.svc.accessToken());assertNull(f.pending.value)
         assertEquals("v".repeat(43),Json.parseToJsonElement(f.requests.last().payload!!).jsonObject.getValue("code_verifier").jsonPrimitive.content)
         assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(url)};assertEquals(2,f.requests.size)
     }
     @Test fun invalidLinkAndRoutingMixupsDoNotExchange()=runTest {
         val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY)
-        listOf("https://other.example.invalid/?code=x","hypou://auth-callback/reset-password?code=x&code=y","hypou://auth-callback/reset-password?code=x#error",
-               "hypou://auth-callback/explorar?code=x","hypou://auth-callback/reset-password?code=x&redirect_to=https://other.example.invalid")
+        listOf("https://other.example.invalid/?code=x","app.hypou.nativepreview://auth-callback/reset-password?code=x&code=y","app.hypou.nativepreview://auth-callback/reset-password?code=x#error",
+               "app.hypou.nativepreview://auth-callback/explorar?code=x","app.hypou.nativepreview://auth-callback/reset-password?code=x&redirect_to=https://other.example.invalid")
             .forEach {assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(it)}}
         assertEquals(1,f.requests.size)
     }
     @Test fun expiredAndSwappedOwnerCallbacksFailBeforeAnyExchange()=runTest{
-        val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);val url="hypou://auth-callback/reset-password?code=x"
+        val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);val url="app.hypou.nativepreview://auth-callback/reset-password?code=x"
         f.stored.value=session(b);assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(url)};f.stored.value=null
         f.now+=24*60*60+1;assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(url)};assertNull(f.pending.value);assertEquals(1,f.requests.size)
     }
     @Test fun coldStartRestoreCannotEraseVerifiedRecoveryRoute()=runTest {
         val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);val c=AccountController(f.svc);f.reply(session())
-        assertEquals(AccountPage.RESET_PASSWORD,c.callback("hypou://auth-callback/reset-password?code=fixture").page)
+        assertEquals(AccountPage.RESET_PASSWORD,c.callback("app.hypou.nativepreview://auth-callback/reset-password?code=fixture").page)
         assertEquals(AccountPage.RESET_PASSWORD,c.perform(AccountAction.RESTORE,AccountFields()).page);assertNull(f.svc.accessToken())
     }
     @Test fun verifiedOtpDisarmsPendingEmailLink()=runTest {
         val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);f.reply(session())
         f.svc.verify(email,"123456",CodePurpose.RECOVERY);assertNull(f.pending.value)
-        assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback("hypou://auth-callback/reset-password?code=fixture")}
+        assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback("app.hypou.nativepreview://auth-callback/reset-password?code=fixture")}
+    }
+    @Test fun previewRejectsExistingAppSchemeWithoutConsumingVerifier()=runTest {
+        val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);val pending=assertNotNull(f.pending.value)
+        assertEquals("app.hypou.nativepreview://auth-callback/reset-password",f.requests.single().query["redirect_to"])
+        val invalid=listOf("hypou://auth-callback/reset-password?code=x","app.hypou.nativepreview://auth-callback.evil/reset-password?code=x","APP.HYPOU.NATIVEPREVIEW://auth-callback/reset-password?code=x","app.hypou.nativepreview://auth-callback:443/reset-password?code=x")
+        invalid.forEach {assertFalse(NativePreviewRedirect.accepts(it));assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(it)}}
+        assertEquals(pending,f.pending.value);assertEquals(1,f.requests.size)
+    }
+    @Test fun existingSessionCannotBeReplacedByOtherOwnerFromCallback()=runTest{
+        val f=Fixture();f.stored.value=session(a);f.links();f.svc.beginOAuth(SocialProvider.GOOGLE);f.reply(session(b))
+        assertEquals(AccountIssue.UNAUTHORIZED,assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback("app.hypou.nativepreview://auth-callback/explorar?code=x")}.issue)
+        assertEquals(a,f.svc.restore()?.userId);assertNull(f.pending.value)
+    }
+    @Test fun signedInRecoveryRefusesDifferentAccountReceiptBeforeOpeningPasswordFlow()=runTest{
+        val f=Fixture();f.stored.value=session(a);f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);f.reply(session(b))
+        assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback("app.hypou.nativepreview://auth-callback/reset-password?code=x")}
+        val calls=f.requests.size;assertFailsWith<AccountProblem>{f.svc.updatePassword("fixturepass123",true)}
+        assertEquals(calls,f.requests.size);assertEquals(a,f.svc.restore()?.userId)
+    }
+    @Test fun matchingSignedInOwnerCanFinishOwnRecovery()=runTest{
+        val f=Fixture();f.stored.value=session(a);f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);f.reply(session(a))
+        assertEquals(CodePurpose.RECOVERY,f.svc.consumeAuthCallback("app.hypou.nativepreview://auth-callback/reset-password?code=x"))
+        f.reply("""{"id":"$a"}""");assertEquals(a,f.svc.updatePassword("fixturepass123",true).userId)
+    }
+    @Test fun bareOtpModeDoesNotAdvertiseAppCallback()=runTest{
+        val f=Fixture();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY)
+        assertFalse(f.requests.single().query.containsKey("redirect_to"));assertFalse(f.requests.single().payload!!.contains("code_challenge"))
     }
     @Test fun oauthNeedsInitiatedFlowAndBoundRoute()=runTest{
-        val f=Fixture();f.links();val url="hypou://auth-callback/explorar?code=fixture"
+        val f=Fixture();f.links();val url="app.hypou.nativepreview://auth-callback/explorar?code=fixture"
         assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(url)}
         assertTrue(f.svc.beginOAuth(SocialProvider.GOOGLE).startsWith("https://sandbox.example.invalid/"))
-        assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback("hypou://auth-callback/onboarding?code=fixture")}
+        assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback("app.hypou.nativepreview://auth-callback/onboarding?code=fixture")}
         f.reply(session());f.svc.consumeAuthCallback(url);assertEquals(a,f.svc.restore()?.userId)
     }
 }

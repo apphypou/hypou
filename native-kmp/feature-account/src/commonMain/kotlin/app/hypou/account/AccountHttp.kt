@@ -32,7 +32,7 @@ class AccountHttp(engine: HttpClientEngine, origin: String, private val publisha
     }
     override fun authorizationURL(provider:SocialProvider,challenge:String):String=URLBuilder(base).apply {
         appendPathSegments("auth","v1","authorize");parameters.append("provider",provider.wire)
-        parameters.append("redirect_to","hypou://auth-callback/explorar");parameters.append("code_challenge_method","s256");parameters.append("code_challenge",challenge)
+        parameters.append("redirect_to",NativePreviewRedirect.url("explorar"));parameters.append("code_challenge_method","s256");parameters.append("code_challenge",challenge)
     }.buildString()
     override suspend fun upload(owner:String,id:String,jpeg:ByteArray,token:String):String {
         require(userID.matches(owner) && userID.matches(id));val filename="avatar-"+id+".jpg"
