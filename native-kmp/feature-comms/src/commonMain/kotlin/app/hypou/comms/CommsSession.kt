@@ -2,7 +2,7 @@ package app.hypou.comms
 
 data class ChatPageKey(val stamp: String, val id: String)
 data class CommsThread(val id: String, val name: String, val lastStamp: String, val unread: Int)
-data class CommsMessage(val id: String, val thread: String, val sender: String, val stamp: String, val text: String, val kind: String, val deleted: Boolean, val request: String?) {
+data class CommsMessage(val id: String, val thread: String, val sender: String, val stamp: String, val text: String, val kind: String, val deleted: Boolean, val request: String?, val mediaRef:String?=null, val readAt:String?=null) {
     fun caption(): String = when {
         deleted -> "Mensagem excluída"
         kind == "text" || kind == "system" -> text
