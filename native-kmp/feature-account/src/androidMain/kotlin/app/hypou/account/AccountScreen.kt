@@ -1,0 +1,59 @@
+package app.hypou.account
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+/** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
+@Composable fun AccountScreen() { Text("Conta Hypou • prévia sem conexão",modifier=Modifier.padding(24.dp)) }
+@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={}) {
+    var state by remember(controller){mutableStateOf(AccountSnapshot(AccountPage.LOGIN,"",null,"",null))}
+    var busy by remember(controller){mutableStateOf(false)}
+    val page=state.page
+    var email by remember(page,controller){mutableStateOf(state.email)}
+    var pw by remember(page,controller){mutableStateOf("")};var confirm by remember(page,controller){mutableStateOf("")}
+    var code by remember(page,controller){mutableStateOf("")};var accepted by remember(page,controller){mutableStateOf(false)}
+    var name by remember(page,controller){mutableStateOf(state.profile?.name.orEmpty())};var location by remember(page,controller){mutableStateOf(state.profile?.location.orEmpty())};var bio by remember(page,controller){mutableStateOf(state.profile?.bio.orEmpty())}
+    var interests by remember(page,controller){mutableStateOf(listOf<String>())}
+    val scope=rememberCoroutineScope()
+    val run:(AccountAction)->Unit={ action ->
+        if(!busy){busy=true;scope.launch { try {
+            val result=controller.perform(action,AccountFields(email,pw,confirm,code,accepted,name,location,bio,interests))
+            if(result.userId!=state.userId)onIdentityChanged(result.userId);state=result
+        } finally {busy=false} }}
+    }
+    LaunchedEffect(controller){busy=true;try{state=controller.perform(AccountAction.RESTORE,AccountFields());onIdentityChanged(state.userId)}finally{busy=false}}
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        Text(page.title(),style=MaterialTheme.typography.headlineMedium)
+        if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RECOVER)) OutlinedTextField(email,{email=it},label={Text("E-mail")},singleLine=true)
+        if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD)) OutlinedTextField(pw,{pw=it},label={Text("Senha")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+        if(page in listOf(AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD))OutlinedTextField(confirm,{confirm=it},label={Text("Confirme a senha")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+        if(page in listOf(AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE)){Text("Código enviado para "+state.email);OutlinedTextField(code,{code=it},label={Text("Código de seis dígitos")},singleLine=true)}
+        if(page in listOf(AccountPage.REGISTER,AccountPage.DELETE_CONFIRM)){Row { Checkbox(accepted,{accepted=it}); Text(if(page==AccountPage.REGISTER)"Aceito os Termos de Uso" else "Confirmo a exclusão permanente") }}
+        if(page==AccountPage.EDIT_PROFILE){
+            OutlinedTextField(name,{name=it},label={Text("Nome")});OutlinedTextField(location,{location=it},label={Text("Localização")});OutlinedTextField(bio,{bio=it},label={Text("Bio")})
+        }
+        if(page==AccountPage.INTERESTS) AccountRules.interests.forEach { label -> Row { Checkbox(label in interests,{yes->interests=if(yes)interests+label else interests-label});Text(label) } }
+        if(page==AccountPage.HOME){Text(state.profile?.name.orEmpty());Text(state.email)}
+        if(state.status.isNotEmpty())Text(state.status)
+        if(busy)CircularProgressIndicator()
+        if(page!=AccountPage.HOME)Button({run(AccountAction.SUBMIT)},enabled=!busy){Text(if(page==AccountPage.DELETE_CONFIRM)"Excluir minha conta" else if(page==AccountPage.LOAD_PROFILE)"Tentar novamente" else "Continuar")}
+        val links=when(page){
+            AccountPage.LOGIN -> listOf("Criar conta" to AccountAction.REGISTER,"Esqueci a senha" to AccountAction.RECOVER)
+            AccountPage.HOME -> listOf("Editar perfil" to AccountAction.EDIT,"Alterar senha" to AccountAction.CHANGE_PASSWORD,"Sair" to AccountAction.LOGOUT,"Excluir conta" to AccountAction.REQUEST_DELETE)
+            AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE -> listOf("Reenviar código" to AccountAction.RESEND,"Voltar" to AccountAction.BACK)
+            AccountPage.LOAD_PROFILE -> listOf("Sair" to AccountAction.LOGOUT)
+            else -> listOf("Voltar" to AccountAction.BACK)
+        }
+        links.forEach { (label,action)->TextButton({run(action)},enabled=!busy){Text(label)} }
+    }
+}
+private fun AccountPage.title()=when(this){
+    AccountPage.LOGIN->"Entre no Hypou";AccountPage.REGISTER->"Crie sua conta";AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE->"Confirme seu e-mail";AccountPage.RECOVER->"Recupere o acesso";AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD->"Nova senha";AccountPage.LOAD_PROFILE->"Carregar perfil";AccountPage.EDIT_PROFILE->"Seu perfil";AccountPage.INTERESTS->"Seus interesses";AccountPage.HOME->"Minha conta";AccountPage.DELETE_CONFIRM->"Excluir conta"
+}

@@ -1,0 +1,90 @@
+package app.hypou.account
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+
+/** UI-neutral workflow. Native views collect input and render a snapshot; they never handle tokens. */
+enum class AccountPage { LOGIN, REGISTER, SIGNUP_CODE, RECOVER, RECOVERY_CODE, RESET_PASSWORD, LOAD_PROFILE, EDIT_PROFILE, INTERESTS, HOME, CHANGE_PASSWORD, DELETE_CONFIRM }
+enum class AccountAction { RESTORE, BACK, REGISTER, RECOVER, EDIT, CHANGE_PASSWORD, REQUEST_DELETE, SUBMIT, RESEND, LOGOUT }
+class AccountFields(val email:String="", val password:String="", val confirm:String="", val code:String="", val accepted:Boolean=false,
+                    val name:String="", val location:String="", val bio:String="", val interests:List<String> = emptyList(), val appleCode:String?=null)
+class AccountSnapshot(val page:AccountPage, val email:String, val profile:AccountProfile?, val status:String, val userId:String?)
+class AccountController(private val service:AccountService) {
+    private val guard=Mutex()
+    private var page=AccountPage.LOGIN
+    private var email=""
+    private var owner:PublicAccount?=null
+    private var profile:AccountProfile?=null
+    private fun snapshot(status:String="")=AccountSnapshot(page,email,profile,status,owner?.userId)
+    private suspend fun loadProfile() {
+        page=AccountPage.LOAD_PROFILE
+        profile=service.profile()
+        page=if(profile?.onboarded==true) AccountPage.HOME else AccountPage.EDIT_PROFILE
+    }
+    private suspend fun entered(u:PublicAccount) { owner=u; profile=null;email=u.email.orEmpty();loadProfile() }
+    private fun cleared() { owner=null; profile=null; email="";page=AccountPage.LOGIN }
+    private fun message(problem:AccountProblem)=when(problem.issue) {
+        AccountIssue.CONFIRM_EMAIL -> "Confirme o código enviado para seu e-mail."
+        AccountIssue.DUPLICATE -> "Use o login ou a recuperação de senha para continuar."
+        AccountIssue.INVALID_EMAIL -> "Informe um e-mail válido."
+        AccountIssue.INVALID_CREDENTIALS -> "E-mail, senha ou código inválido."
+        AccountIssue.INVALID_PASSWORD -> "Use 12 ou mais caracteres, com letras e números."
+        AccountIssue.INVALID_CODE -> "Digite os seis dígitos do código."
+        AccountIssue.TERMS -> "Aceite os Termos de Uso para continuar."
+        AccountIssue.INVALID_NAME -> "Informe um nome de até 80 caracteres e uma bio de até 500."
+        AccountIssue.INVALID_INTERESTS -> "Escolha ao menos um dos interesses da lista."
+        AccountIssue.UNAUTHORIZED -> "Sua sessão não está disponível."
+        AccountIssue.RATE_LIMIT -> "Aguarde antes de tentar de novo."
+        AccountIssue.SAME_PASSWORD -> "Essa senha já está em uso."
+        AccountIssue.NEED_APPLE -> "Confirme sua identidade com a Apple."
+        AccountIssue.UNCONFIRMED_WRITE -> "Não foi possível confirmar a alteração."
+        AccountIssue.UNAVAILABLE -> "Serviço indisponível. Tente novamente."
+    }
+    suspend fun perform(action:AccountAction,fields:AccountFields):AccountSnapshot {
+        if(!guard.tryLock()) return snapshot("Aguarde a operação em andamento.")
+        try {
+            when(action) {
+                AccountAction.RESTORE -> { val u=service.restore();if(u!=null) entered(u) else cleared() }
+                AccountAction.BACK -> {
+                    service.discardRecovery()
+                    if(owner==null) { page=AccountPage.LOGIN;email="" }
+                    else if(profile?.onboarded==true) page=AccountPage.HOME else page=AccountPage.EDIT_PROFILE
+                }
+                AccountAction.REGISTER -> if(owner==null) page=AccountPage.REGISTER
+                AccountAction.RECOVER -> if(owner==null) page=AccountPage.RECOVER
+                AccountAction.EDIT -> if(owner!=null) page=AccountPage.EDIT_PROFILE
+                AccountAction.CHANGE_PASSWORD -> if(owner!=null) page=AccountPage.CHANGE_PASSWORD
+                AccountAction.REQUEST_DELETE -> if(owner!=null) page=AccountPage.DELETE_CONFIRM
+                AccountAction.LOGOUT -> { service.logout();cleared() }
+                AccountAction.RESEND -> {
+                    val purpose=when(page) { AccountPage.SIGNUP_CODE -> CodePurpose.SIGNUP; AccountPage.RECOVERY_CODE -> CodePurpose.RECOVERY; else -> return snapshot() }
+                    service.sendCode(email,purpose);return snapshot("Confira sua caixa de entrada.")
+                }
+                AccountAction.SUBMIT -> when(page) {
+                    AccountPage.LOGIN -> {email=AccountRules.email(fields.email);entered(service.login(email,fields.password))}
+                    AccountPage.REGISTER -> {
+                        if(fields.password!=fields.confirm)return snapshot("As senhas não coincidem.")
+                        email=AccountRules.email(fields.email);val u=service.signup(email,fields.password,fields.accepted)
+                        if(u==null)page=AccountPage.SIGNUP_CODE else entered(u)
+                    }
+                    AccountPage.SIGNUP_CODE -> service.verify(email,fields.code,CodePurpose.SIGNUP)?.let { entered(it) }
+                    AccountPage.RECOVER -> {email=AccountRules.email(fields.email);service.sendCode(email,CodePurpose.RECOVERY);page=AccountPage.RECOVERY_CODE}
+                    AccountPage.RECOVERY_CODE -> {service.verify(email,fields.code,CodePurpose.RECOVERY);page=AccountPage.RESET_PASSWORD}
+                    AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD -> {
+                        if(fields.password!=fields.confirm)return snapshot("As senhas não coincidem.")
+                        val u=service.updatePassword(fields.password,page==AccountPage.RESET_PASSWORD);entered(u)
+                    }
+                    AccountPage.LOAD_PROFILE -> loadProfile()
+                    AccountPage.EDIT_PROFILE -> {profile=service.saveProfile(fields.name,fields.bio,fields.location);page=if(profile?.onboarded==true) AccountPage.HOME else AccountPage.INTERESTS}
+                    AccountPage.INTERESTS -> {service.onboard(fields.interests);loadProfile()}
+                    AccountPage.DELETE_CONFIRM -> { if(!fields.accepted)return snapshot("Confirme a exclusão permanente.");service.deleteAccount(fields.appleCode);cleared() }
+                    AccountPage.HOME -> Unit
+                }
+            }
+            return snapshot()
+        } catch(e:CancellationException){throw e}
+          catch(e:AccountProblem){ if(e.issue==AccountIssue.CONFIRM_EMAIL && page==AccountPage.LOGIN)page=AccountPage.SIGNUP_CODE;return snapshot(message(e)) }
+          catch(e:Exception){return snapshot("Não foi possível confirmar a operação. Tente novamente.")}
+        finally {guard.unlock()}
+    }
+}
