@@ -7,6 +7,7 @@ import HypouMarket
 /// The no-argument entry point is explicitly LOCAL, with no account or network fallback.
 public struct MarketScreen: View {
     private let adapter: KmpMarketAdapter
+    @State private var selectedTrade: SelectedContract?
     private let fixture: Bool
     private let outbox: DurableMarketplace?
     public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil }
@@ -17,8 +18,37 @@ public struct MarketScreen: View {
         VStack(spacing:0) {
             if fixture { Text("Demonstração local · dados de exemplo").font(.caption).foregroundColor(.secondary) }
             if let outbox { PendingMarketAttempts(outbox:outbox) }
-            MarketRootView(service: adapter)
+            if let source=adapter.repository as? any MarketTradeDetailsSource {
+                MarketRootView(service:adapter,showTradeDetail:{selectedTrade=SelectedContract(id:$0)})
+                  .sheet(item:$selectedTrade){ pick in MarketContractSheet(id:pick.id,source:source) }
+            } else { MarketRootView(service:adapter) }
         }
+    }
+}
+private struct SelectedContract: Identifiable {let id:UUID}
+private struct MarketContractSheet:View {
+    let id:UUID, source:any MarketTradeDetailsSource
+    @Environment(\.dismiss) private var dismiss
+    @State private var detail:MarketTradeDetail?,message="Carregando negociação…",refresh=0
+    var body:some View { NavigationView {List {
+        if !message.isEmpty{Text(message)}
+        if let d=detail {
+            Text(d.statusText).bold()
+            side("Sua parte",d.mine,Int(d.myCash),d,true);side("Parte da outra pessoa",d.theirs,Int(d.theirCash),d,false)
+            if d.unassignedCash>0 {Text("Valor sem pagador identificado: "+d.money(cents:Int64(d.unassignedCash)))}
+            if let c=d.confirmations{Text(c)};if let c=d.closure{Text(c)}
+        }
+        Button("Recarregar detalhes"){refresh+=1}
+    }.navigationTitle("Detalhes da negociação").toolbar{ToolbarItem(placement:.cancellationAction){Button("Voltar"){dismiss()}}} }
+    .navigationViewStyle(.stack).task(id:refresh){await load()} }
+    @ViewBuilder private func side(_ title:String,_ lines:[MarketContractLine],_ cash:Int,_ d:MarketTradeDetail,_ mine:Bool)->some View {
+        Section(title){ForEach(Array(lines.enumerated()),id:\.offset){row in Text(d.describe(line:row.element))}
+            if cash>0 {Text("Dinheiro combinado: "+d.money(cents:Int64(cash)))}
+            Text(d.subtotalText(isMine:mine));if lines.isEmpty && cash==0 {Text("Nenhum item ou valor identificado.")}}
+    }
+    @MainActor private func load()async {detail=nil;message="Carregando negociação…"
+        do {let d=try await source.tradeDetail(id:id.uuidString.lowercased());try Task.checkCancellation();detail=d;message=d==nil ? "Negociação não encontrada." : ""}
+        catch{if !Task.isCancelled{message="Não foi possível carregar a negociação."}}
     }
 }
 private struct PendingMarketAttempts: View {
