@@ -8,4 +8,5 @@ cd "$out";isim new FourTabs --org app.hypou.fixture --tests
 python3 "$here/prepare.py" "$out/FourTabs"
 cd FourTabs
 isim build -project FourTabs.xcodeproj -scheme FourTabs
+python3 "$here/verify-journey.py" build/FourTabs.app "$out/journey"
 isim test -project FourTabs.xcodeproj -scheme FourTabs -only-testing:FourTabsUITests/FourTabsUITests/testExploreTradeChatAccountAndReturn
