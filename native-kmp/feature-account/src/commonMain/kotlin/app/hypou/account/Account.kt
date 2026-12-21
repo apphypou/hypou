@@ -85,6 +85,13 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             install(old.account.userId,s); s
         } catch (p: AccountProblem) { if (p.issue == AccountIssue.UNAUTHORIZED) install(old.account.userId,null); throw p }
     }
+    /** Atomically bind a credential lookup to the expected feature owner. Do not combine restore() then accessToken(). */
+    suspend fun tokenFor(expectedUserId:String):String? = mutex.withLock {
+        val observed=saved() ?: return@withLock null
+        if(observed.account.userId!=expectedUserId)return@withLock null
+        val current=active()
+        if(current.account.userId==expectedUserId) current.access else null
+    }
     override suspend fun accessToken(): String? = mutex.withLock { if (saved() == null) null else active().access }
     internal suspend fun currentOwner(): String? = mutex.withLock { saved()?.account?.userId }
     suspend fun restore(): PublicAccount? = mutex.withLock { if (saved() == null) null else active().account }
@@ -135,8 +142,9 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         call("POST","auth/v1/logout",token=s.access,query=mapOf("scope" to "global"))
         install(s.account.userId,null)
     }
-    suspend fun deleteAccount(appleCode:String?) = mutex.withLock {
-        val s=active()
+    suspend fun deleteAccount(appleCode:String?, expectedUserId:String) = mutex.withLock {
+        if(saved()?.account?.userId != expectedUserId)fail(AccountIssue.UNAUTHORIZED)
+        val s=active();if(s.account.userId!=expectedUserId)fail(AccountIssue.UNAUTHORIZED)
         if(!s.knownIdentities) fail(AccountIssue.UNCONFIRMED_WRITE)
         if(s.account.appleLinked && appleCode.isNullOrBlank()) fail(AccountIssue.NEED_APPLE)
         val b=if(s.account.appleLinked) obj("apple_authorization_code" to appleCode.orEmpty()) else obj()

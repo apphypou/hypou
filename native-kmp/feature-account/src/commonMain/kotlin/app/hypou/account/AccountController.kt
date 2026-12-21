@@ -87,7 +87,7 @@ class AccountController(private val service:AccountService) {
                     AccountPage.LOAD_PROFILE -> loadProfile()
                     AccountPage.EDIT_PROFILE -> {profile=service.saveProfile(fields.name,fields.bio,fields.location);page=if(profile?.onboarded==true) AccountPage.HOME else AccountPage.INTERESTS}
                     AccountPage.INTERESTS -> {service.onboard(fields.interests);loadProfile()}
-                    AccountPage.DELETE_CONFIRM -> { if(!fields.accepted)return snapshot("Confirme a exclusão permanente.");service.deleteAccount(fields.appleCode);cleared() }
+                    AccountPage.DELETE_CONFIRM -> { if(!fields.accepted)return snapshot("Confirme a exclusão permanente.");val expected=owner?.userId ?: return snapshot();service.deleteAccount(fields.appleCode,expected);cleared() }
                     AccountPage.HOME -> Unit
                 }
             }
