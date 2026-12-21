@@ -95,3 +95,13 @@ class ProposalTarget private constructor(val listingID:String,val sellerID:Strin
         }
     }
 }
+
+/** Native UI hints can close screens or request verification, not grant membership.
+ * The only issuing authority remains HostGraph.refresh after a fresh profile read. */
+object HostAdmission {
+    fun dropMember(currentOwner:String?, reportedOwner:String?):Boolean =
+        currentOwner != null && (reportedOwner == null || !currentOwner.equals(reportedOwner,true))
+    fun shouldRefresh(previousOwner:String?, reportedOwner:String?, previousPage:String, page:String, failed:Boolean):Boolean =
+        !previousOwner.equals(reportedOwner,ignoreCase=true) ||
+            (reportedOwner != null && validOwner(reportedOwner) && !failed && previousPage=="INTERESTS" && page=="HOME")
+}

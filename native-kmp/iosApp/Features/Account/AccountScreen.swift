@@ -120,7 +120,12 @@ public struct AccountScreen: View {
             if result.page != page || result.userId != owner { password = "";confirmation = "";code = "";accepted = false;interests.removeAll();name = result.name;bio = result.bio;location = result.location;email = result.email }
             // Refresh confirmed profile values even when HOME reloads in place; never erase an active draft on failure.
             if result.page == "HOME" { name=result.name; location=result.location; bio=result.bio; email=result.email }
-            if owner != result.userId { settingsOpen=false; onIdentityChanged(result.userId) }
+            if owner != result.userId { settingsOpen=false }
+            // Onboarding completion is a second admission signal even though this is still the
+            // same identity. The host verifies its API profile before opening any member views.
+            if HostAdmission.shared.shouldRefresh(previousOwner:owner,reportedOwner:result.userId,previousPage:page,page:result.page,failed:!result.status.isEmpty) {
+                onIdentityChanged(result.userId)
+            }
             owner = result.userId;page = result.page;status = result.status
     }
     #endif

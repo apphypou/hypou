@@ -46,7 +46,10 @@ class HostGraph private constructor(
         val owner=verified?.userId?.lowercase()
         if (refreshHint != null && refreshHint.lowercase() != owner) { gate.invalidateIfUnchanged(check); return null }
         if (owner == null) { gate.invalidateIfUnchanged(check); return null }
-        val profile=account.profile()
+        val profile=try { account.profile() } catch(e:CancellationException) {throw e} catch(e:Exception) {
+            // A foreign/malformed/failed response cannot leave a previously granted lease usable.
+            gate.invalidateIfUnchanged(check);throw e
+        }
         if (profile?.onboarded!=true || profile.userId.lowercase()!=owner) { gate.invalidateIfUnchanged(check); return null }
         val lease=gate.bindIfCurrent(check,owner) ?: return null
         val provider=gate.tokenSource(lease,credentials)

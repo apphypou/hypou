@@ -96,6 +96,14 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
                current === prior { clear();refresh(prior.member.userID) }
         }
     }
+    // Treat a UI identity as a deactivation hint, never as authorization to show member data.
+    // Drop the prior view/requests locally BEFORE awaiting account.restore/network. A nil signal
+    // from AccountScreen is sign-out, unlike the explicit "continuar" button's refresh(nil).
+    func identityChanged(_ hint:String?) {
+        if HostAdmission.shared.dropMember(currentOwner:current?.member.userID,reportedOwner:hint) { clear() }
+        guard let hint else { generation += 1; return }
+        refresh(hint)
+    }
     func refresh(_ hint:String?){
         generation += 1;let stamp=generation
         Task { @MainActor in
@@ -139,7 +147,7 @@ private struct OfferTarget:Identifiable { let id:UUID;let seller:UUID }
                 } chat: {
                     CommsScreen(service:current.chat,onPeerBlocked:{peer in state.blocked(peer,by:current)})
                 } account: {
-                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $pendingURL : .constant(nil),onIdentityChanged:state.refresh)
+                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $pendingURL : .constant(nil),onIdentityChanged:{ hint in if state.current === current {state.identityChanged(hint)} })
                 }.id(current.id).sheet(item:$offer) { target in
                     MarketProposalScreen(target:target.id,expectedSeller:target.seller,session:current.market)
                 }
@@ -151,7 +159,7 @@ private struct OfferTarget:Identifiable { let id:UUID;let seller:UUID }
             } else {
                 VStack {
                     if let error=state.error {Text(error).foregroundStyle(.secondary)}
-                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $pendingURL : .constant(nil),onIdentityChanged:state.refresh)
+                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $pendingURL : .constant(nil),onIdentityChanged:{ hint in if state.current == nil {state.identityChanged(hint)} })
                     Button("Continuar com a sessão atual"){state.refresh(nil)}.padding()
                     Button("Explorar sem entrar"){guest=installation.graph.guest()}.padding()
                 }
