@@ -9,4 +9,17 @@ class ChatMediaTest {
     @Test fun unknownPhotoReceiptNeverCreatesDuplicate(){val b=file("image/jpeg");val a=ChatMediaAttempt(b);assertFalse(a.beginWrite());assertTrue(a.startUpload());a.uploadConfirmed();assertTrue(a.beginWrite());assertFalse(a.beginWrite());assertFalse(a.confirm(ack(b).copy(sender=id)));assertTrue(a.confirm(ack(b)));assertFalse(a.beginWrite())}
     @Test fun audioRetryIsIdenticalAndRequiresServerRequestID(){val b=file("audio/mp4");val a=ChatMediaAttempt(b);a.startUpload();a.uploadConfirmed();a.beginWrite();assertTrue(a.beginWrite());assertFalse(a.confirm(ack(b).copy(request=null)));assertTrue(a.confirm(ack(b)))}
     @Test fun deleteOnlyOwnVisibleNonSystemMessages(){val b=file("image/jpeg");assertTrue(rules.canDelete(ack(b),b.owner));assertFalse(rules.canDelete(ack(b),id));assertFalse(rules.canDelete(ack(b).copy(deleted=true),b.owner));assertFalse(rules.canDelete(ack(b).copy(kind="system"),b.owner))}
+
+    @Test fun pendingDiscardNeverAllowsAnotherWriteEvenIfItsReplyIsLost(){
+        val b=file("audio/mp4");val a=ChatMediaAttempt(b)
+        assertFalse(a.beginDiscard());a.startUpload();a.uploadConfirmed();assertTrue(a.beginWrite())
+        assertTrue(a.beginDiscard());assertTrue(a.beginDiscard());assertFalse(a.beginExplicitAudioRetry());assertFalse(a.beginWrite())
+        assertTrue(a.confirm(ack(b)));assertFalse(a.beginDiscard())
+    }
+    @Test fun photoCannotRetryOrDiscardAndUnsupportedAudioCannotRequestCleanup(){
+        for(t in listOf("image/jpeg","video/mp4","audio/mpeg")){
+          val a=ChatMediaAttempt(file(t));a.startUpload();a.uploadConfirmed();a.beginWrite()
+          assertFalse(a.beginDiscard());assertEquals(t=="audio/mpeg",a.beginExplicitAudioRetry())
+        }
+    }
 }

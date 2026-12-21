@@ -77,3 +77,18 @@ extension SupabaseChatService:ChatAttachmentTransport {
         _=try await data("rest/v1/rpc/soft_delete_message","POST",body:["p_message_id":message.id.uuidString])
     }
 }
+
+public enum ChatAudioDisposition:String,Decodable,Sendable {case discarded,sent}
+public protocol ChatPendingAudioDisposal:ChatAttachmentTransport {
+    func discardPendingAudio(_ file:NativeChatFile) async throws -> ChatAudioDisposition
+}
+extension SupabaseChatService:ChatPendingAudioDisposal {
+    public func discardPendingAudio(_ f:NativeChatFile) async throws -> ChatAudioDisposition {
+        guard f.kind=="audio",["m4a","ogg","webm"].contains(f.ext) else{throw CommsError.invalidDraft}
+        let payload=try await data("rest/v1/rpc/discard_pending_chat_audio","POST",body:[
+            "p_conversation_id":f.thread.uuidString,"p_request_id":f.id.uuidString,"p_extension":f.ext
+        ])
+        guard let receipt=try? JSONDecoder().decode(ChatAudioDisposition.self,from:payload) else{throw CommsError.invalidReceipt}
+        return receipt
+    }
+}
