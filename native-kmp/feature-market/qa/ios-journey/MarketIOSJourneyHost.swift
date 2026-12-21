@@ -5,7 +5,10 @@ import HypouShared
 // Add to a disposable debug host ONLY. Use MarketIOSJourneyHost as its root view.
 // Both sheets are the real production feature SwiftUI; only the repository is a no-network fixture.
 struct MarketIOSJourneyHost:View {
-    @State private var fixture=MarketIOSJourneyFixture(),section=0,photos=0,note=""
+    @State private var fixture=MarketIOSJourneyFixture()
+    @State private var section=0
+    @State private var photos=0
+    @State private var note=""
     var body:some View {NavigationView {List{
         Section("Preparação • somente teste"){
             Text("Nenhum dado é enviado para o Hypou.")
