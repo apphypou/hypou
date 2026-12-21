@@ -9,17 +9,20 @@ public struct AccountScreen: View {
     private let bridge: AccountBridge?
     private let social: NativeAccountSocial?
     private let settings: SettingsBridge?
-    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
-        self.bridge = bridge; self.social = social; self.settings = settings; self.onIdentityChanged = onIdentityChanged
+    private let incomingURL: Binding<URL?>?
+    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, incomingURL: Binding<URL?>? = nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
+        self.bridge = bridge; self.social = social; self.settings = settings; self.incomingURL = incomingURL; self.onIdentityChanged = onIdentityChanged
     }
     #endif
     private let onIdentityChanged: (String?) -> Void
     public init() {
         #if canImport(HypouShared)
-        bridge = nil; social = nil; settings = nil
+        bridge = nil; social = nil; settings = nil; incomingURL = nil
         #endif
         onIdentityChanged = { _ in }
     }
+    @State private var standaloneURL: URL?
+    @State private var restored = false
     @State private var busy = false
     @State private var page = "LOGIN", status = "", email = "", password = "", confirmation = "", code = ""
     @State private var name = "", location = "", bio = ""
@@ -33,27 +36,17 @@ public struct AccountScreen: View {
         if let bridge = bridge {
             Form {
                 Section(header: Text(title).font(.headline)) {
-                    if ["LOGIN","REGISTER","RECOVER"].contains(page) {
-                        TextField("E-mail", text:$email).textContentType(.emailAddress).keyboardType(.emailAddress).textInputAutocapitalization(.never).disableAutocorrection(true)
-                    }
-                    if ["LOGIN","REGISTER","CHANGE_PASSWORD","RESET_PASSWORD"].contains(page) {
-                        SecureField("Senha",text:$password).textContentType(page == "LOGIN" ? .password : .newPassword)
-                    }
-                    if ["REGISTER","CHANGE_PASSWORD","RESET_PASSWORD"].contains(page) {
-                        SecureField("Confirme a senha",text:$confirmation).textContentType(.newPassword)
-                    }
-                    if page == "REGISTER" { Link("Ler Termos de Uso",destination:URL(string:"https://app.hypou.app/termos")!); Toggle("Aceito os Termos de Uso",isOn:$accepted) }
-                    if page.hasSuffix("_CODE") { Text("Enviado para "+email); TextField("Código de seis dígitos",text:$code).keyboardType(.numberPad).textContentType(.oneTimeCode) }
+                    AccountEntryFields(page:page,email:$email,password:$password,confirmation:$confirmation,code:$code,accepted:$accepted)
                     if page == "EDIT_PROFILE" { TextField("Nome",text:$name); TextField("Localização",text:$location); TextField("Bio",text:$bio) }
                     if page == "INTERESTS" { ForEach(bridge.categories(),id:\.self) { item in
                         Toggle(item,isOn:Binding(get:{interests.contains(item)},set:{if $0 {interests.insert(item)} else {interests.remove(item)}}))
                     } }
                     if page == "DELETE_CONFIRM" { Toggle("Confirmo a exclusão permanente",isOn:$accepted) }
                     if page == "HOME" { Text(name);Text(email).foregroundStyle(.secondary); if settings != nil {Button("Preferências e bloqueios"){settingsOpen=true}} }
-                    if !status.isEmpty { Text(status).accessibilityIdentifier("account.status") }
+                    if !status.isEmpty { Label(status, systemImage:"info.circle").accessibilityIdentifier("account.status") }
                     if busy { ProgressView("Aguarde") }
                 }
-                if page != "HOME" { Button(page == "DELETE_CONFIRM" ? "Excluir minha conta" : (page == "LOAD_PROFILE" ? "Tentar novamente" : "Continuar")) { Task { await run("SUBMIT",bridge) } } }
+                if page != "HOME" { AccountSubmitButton(page:page) { Task { await run("SUBMIT",bridge) } }.disabled(page.hasSuffix("_CODE") && !AccountEntryCopy.completeCode(code) || page == "DELETE_CONFIRM" && !accepted) }
                 if page == "LOGIN" { if let social { ForEach(social.providers,id:\.self) { provider in Button("Continuar com "+provider.capitalized) { Task { await runSocial(provider,social,bridge) } } } }; command("Criar conta","REGISTER",bridge);command("Esqueci a senha","RECOVER",bridge) }
                 else if page == "HOME" {
                     command("Editar perfil","EDIT",bridge);command("Alterar senha","CHANGE_PASSWORD",bridge);command("Sair","LOGOUT",bridge);command("Excluir conta","REQUEST_DELETE",bridge)
@@ -61,17 +54,40 @@ public struct AccountScreen: View {
                     if page.hasSuffix("_CODE") { command("Reenviar código","RESEND",bridge) }
                     if page == "LOAD_PROFILE" { command("Sair","LOGOUT",bridge) } else { command("Voltar","BACK",bridge) }
                 }
-            }.disabled(busy).task { await run("RESTORE",bridge) }
+            }.disabled(busy || !restored)
+            .task {
+                guard !restored else { return }
+                await run("RESTORE",bridge)
+                guard !Task.isCancelled else { return }
+                restored=true
+                await drainCallback(bridge)
+            }
+            .onChange(of: incomingURL?.wrappedValue) { _ in Task { await drainCallback(bridge) } }
+            .onChange(of: busy) { isBusy in if !isBusy { Task { await drainCallback(bridge) } } }
             .sheet(isPresented:$settingsOpen) { if let owner, let settings { NativeAccountSettingsPanel(bridge:settings,owner:owner) } }
-            .onOpenURL { url in guard bridge.acceptsCallback(url:url.absoluteString) else{return}; Task { do { let result=try await bridge.callback(url:url.absoluteString);apply(result) } catch {status="Não foi possível confirmar o link."} } }
+            .onOpenURL { url in
+                guard incomingURL == nil, bridge.acceptsCallback(url:url.absoluteString) else { return }
+                standaloneURL=url
+                Task { await drainCallback(bridge) }
+            }
         } else { preview }
         #else
         preview
         #endif
     }
-    private var preview: some View { VStack(spacing:12) { Image(systemName:"person.crop.circle").font(.largeTitle); Text("Conta Hypou").font(.headline);Text("Prévia sem conexão").foregroundStyle(.secondary) }.accessibilityElement(children:.combine) }
+    private var preview: some View { AccountEntryPreview() }
     private var title: String { ["LOGIN":"Entre no Hypou","REGISTER":"Crie sua conta","SIGNUP_CODE":"Confirme seu e-mail","RECOVER":"Recupere o acesso","RECOVERY_CODE":"Código de recuperação","RESET_PASSWORD":"Nova senha","LOAD_PROFILE":"Carregar perfil","EDIT_PROFILE":"Seu perfil","INTERESTS":"Seus interesses","HOME":"Minha conta","CHANGE_PASSWORD":"Alterar senha","DELETE_CONFIRM":"Excluir conta"][page] ?? "Conta" }
     #if canImport(HypouShared)
+    /// A non-nil host binding owns delivery; the standalone listener never consumes the same URL.
+    /// Wait for restore and other commands before claiming. Clear *before* awaiting the one-shot exchange.
+    @MainActor private func drainCallback(_ bridge: AccountBridge) async {
+        guard restored, !busy, let url = (incomingURL != nil ? incomingURL?.wrappedValue : standaloneURL) else { return }
+        if let slot=incomingURL { slot.wrappedValue=nil } else { standaloneURL=nil }
+        guard bridge.acceptsCallback(url:url.absoluteString) else { return }
+        busy=true; defer { busy=false }
+        do { let result=try await bridge.callback(url:url.absoluteString); apply(result) }
+        catch { if !Task.isCancelled {status="Não foi possível confirmar o link. Use o código enviado por e-mail."} }
+    }
     private func command(_ label:String,_ action:String,_ bridge:AccountBridge) -> some View { Button(label) { Task { await run(action,bridge) } } }
     @MainActor private func run(_ action:String,_ bridge:AccountBridge) async {
         guard !busy else { return };busy = true;defer { busy = false }
@@ -90,10 +106,115 @@ public struct AccountScreen: View {
     @MainActor private func apply(_ result:NativeAccountState) {
             needsApple=result.needsApple
             if result.page != page || result.userId != owner { password = "";confirmation = "";code = "";accepted = false;interests.removeAll();name = result.name;bio = result.bio;location = result.location;email = result.email }
-            if owner != result.userId { onIdentityChanged(result.userId) }
+            if owner != result.userId { settingsOpen=false; onIdentityChanged(result.userId) }
             owner = result.userId;page = result.page;status = result.status
     }
     #endif
+}
+
+// The SAME native fields/labels/CTA render in the KMP-backed screen and the isolated offline fixture.
+enum AccountEntryCopy {
+    static func normalizeCode(_ input:String) -> String {
+        // OTP AutoFill and pasted email codes can contain spaces, line breaks or a separator.
+        // Do not silently truncate a longer code, reinterpret letters, or submit on paste.
+        input.filter { !$0.isWhitespace && $0 != "-" }
+    }
+    static func completeCode(_ value:String) -> Bool {
+        value.utf8.count == 6 && value.utf8.allSatisfy { 48...57 ~= $0 }
+    }
+    static func action(_ page:String) -> String {
+        switch page {
+        case "LOGIN": return "Entrar"
+        case "REGISTER": return "Criar conta"
+        case "RECOVER": return "Enviar código"
+        case "SIGNUP_CODE","RECOVERY_CODE": return "Confirmar código"
+        case "RESET_PASSWORD","CHANGE_PASSWORD": return "Salvar nova senha"
+        case "LOAD_PROFILE": return "Tentar novamente"
+        case "EDIT_PROFILE": return "Salvar perfil"
+        case "INTERESTS": return "Salvar interesses"
+        case "DELETE_CONFIRM": return "Excluir minha conta"
+        default: return "Continuar"
+        }
+    }
+}
+
+private struct AccountEntryFields: View {
+    let page:String
+    @Binding var email:String, password:String, confirmation:String, code:String
+    @Binding var accepted:Bool
+    var body: some View {
+        Group {
+            if ["LOGIN","REGISTER","RECOVER"].contains(page) {
+                TextField("E-mail",text:$email).textContentType(.emailAddress).keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never).disableAutocorrection(true).accessibilityIdentifier("account.email")
+            }
+            if ["LOGIN","REGISTER","CHANGE_PASSWORD","RESET_PASSWORD"].contains(page) {
+                SecureField(page == "LOGIN" ? "Senha" : "Nova senha",text:$password)
+                    .textContentType(page == "LOGIN" ? .password : .newPassword).accessibilityIdentifier("account.password")
+            }
+            if ["REGISTER","CHANGE_PASSWORD","RESET_PASSWORD"].contains(page) {
+                SecureField("Confirme a senha",text:$confirmation).textContentType(.newPassword).accessibilityIdentifier("account.confirm")
+                Text("Use pelo menos 12 caracteres, com letras e números.").font(.footnote).foregroundStyle(.secondary)
+            }
+            if page == "REGISTER" {
+                Link("Ler Termos de Uso",destination:URL(string:"https://app.hypou.app/termos")!)
+                Toggle("Aceito os Termos de Uso",isOn:$accepted).accessibilityIdentifier("account.terms")
+            }
+            if page.hasSuffix("_CODE") {
+                Text(email.isEmpty ? "Confira o código no seu e-mail." : "Código enviado para "+email)
+                TextField("Código de seis dígitos",text:Binding(get:{code},set:{code=AccountEntryCopy.normalizeCode($0)}))
+                    .keyboardType(.numberPad).textContentType(.oneTimeCode).accessibilityIdentifier("account.code")
+                if !code.isEmpty && !AccountEntryCopy.completeCode(code) {Text("Digite os seis números do código.").font(.footnote).foregroundStyle(.secondary)}
+            }
+        }
+    }
+}
+
+private struct AccountSubmitButton: View {
+    let page: String
+    let perform: () -> Void
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var body: some View {
+        Group {
+            if page == "DELETE_CONFIRM" {
+                Button(AccountEntryCopy.action(page),role:.destructive,action:perform).buttonStyle(.bordered)
+            } else {
+                #if compiler(>=6.2) && !HYPOU_ISIM
+                if #available(iOS 26, *), !reduceTransparency {
+                    Button(AccountEntryCopy.action(page),action:perform).buttonStyle(.glassProminent)
+                } else {
+                    Button(AccountEntryCopy.action(page),action:perform).buttonStyle(.borderedProminent)
+                }
+                #else
+                Button(AccountEntryCopy.action(page),action:perform).buttonStyle(.borderedProminent)
+                #endif
+            }
+        }.accessibilityIdentifier("account.submit")
+    }
+}
+
+/// No framework, backend or synthetic identity. Runs the same iOS form; no action claims authentication.
+public struct AccountEntryPreview: View {
+    @State private var stage:String, email="", password="", confirmation="", code="", notice=""
+    @State private var accepted=false
+    public init(initialStage:String="LOGIN") {
+        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","RECOVERY_CODE","RESET_PASSWORD"].contains(initialStage) ? initialStage:"LOGIN")
+    }
+    public var body: some View {
+        Form {
+            Section(header:Text("Conta Hypou")) {
+                Text("Prévia local • sem conexão").font(.footnote).foregroundStyle(.secondary)
+                Picker("Tela",selection:$stage) {
+                    Text("Entrar").tag("LOGIN"); Text("Cadastro").tag("REGISTER"); Text("Recuperar acesso").tag("RECOVER")
+                    Text("Código").tag("RECOVERY_CODE"); Text("Nova senha").tag("RESET_PASSWORD")
+                }
+                AccountEntryFields(page:stage,email:$email,password:$password,confirmation:$confirmation,code:$code,accepted:$accepted)
+                AccountSubmitButton(page:stage){ notice="Prévia local: nenhum dado foi enviado." }
+                    .disabled(stage.hasSuffix("_CODE") && !AccountEntryCopy.completeCode(code))
+                if !notice.isEmpty {Text(notice)}
+            }
+        }.onChange(of:stage) { _ in password="";confirmation="";code="";accepted=false;notice="" }
+    }
 }
 
 #if canImport(HypouShared)
