@@ -56,6 +56,7 @@ private fun decode(raw: String): Session {
 class AccountService(private val wire: AccountWire, private val vault: AccountVault, private val life: AccountLifecycle) : AccessTokenProvider {
     private val mutex = Mutex()
     private var recovery: Session? = null
+    private var recoveryOwner: String? = null
     private var links: AccountEmailLinks? = null
     private suspend fun call(method: String, path: String, body: JsonObject? = null, token: String? = null, query: Map<String,String> = emptyMap(), prefer: String? = null): String {
         val r = wire.send(AccountRequest(method,path,query,body?.toString(),token,prefer))
@@ -73,17 +74,19 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     private suspend fun install(old: String?, next: Session?) {
         // Fail closed: never expose next credentials before clearing the prior identity's state.
         if (next == null || old != next.account.userId) { vault.store(null); life.clearPrivateData(old) }
-        vault.store(next?.wire); recovery = null;links?.forget()
+        vault.store(next?.wire); recovery = null;recoveryOwner=null;links?.forget()
     }
     private fun saved() = vault.load()?.let(::decode)
     private fun fresh(raw:String): Session = decode(raw).also { if (it.expires <= life.nowEpochSeconds()) fail(AccountIssue.UNCONFIRMED_WRITE) }
-    private suspend fun active(): Session {
+    private suspend fun active(expected:String?=null): Session {
         val old = saved() ?: fail(AccountIssue.UNAUTHORIZED)
+        if(expected!=null && expected!=old.account.userId)fail(AccountIssue.UNAUTHORIZED)
         if (old.expires > life.nowEpochSeconds() + 60) return old
         return try {
             val s = fresh(call("POST","auth/v1/token",obj("refresh_token" to old.refresh),query=mapOf("grant_type" to "refresh_token")))
             if (s.account.userId != old.account.userId) fail(AccountIssue.UNAUTHORIZED)
-            install(old.account.userId,s); s
+            // A refresh is not an identity transition: preserve any pending recovery/PKCE flow.
+            vault.store(s.wire); s
         } catch (p: AccountProblem) { if (p.issue == AccountIssue.UNAUTHORIZED) install(old.account.userId,null); throw p }
     }
     /** Atomically bind a credential lookup to the expected feature owner. Do not combine restore() then accessToken(). */
@@ -109,7 +112,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     suspend fun consumeAuthCallback(url:String):CodePurpose = mutex.withLock {
         val callback=links?.consume(url,saved()?.account?.userId,life.nowEpochSeconds()) ?: fail(AccountIssue.UNAUTHORIZED)
         val s=fresh(call("POST","auth/v1/token",obj("auth_code" to callback.code,"code_verifier" to callback.verifier),query=mapOf("grant_type" to "pkce")))
-        if(callback.purpose==CodePurpose.RECOVERY){recovery=s}else{install(saved()?.account?.userId,s)}
+        if(callback.purpose==CodePurpose.RECOVERY){recovery=s;recoveryOwner=saved()?.account?.userId}else{install(saved()?.account?.userId,s)}
         callback.purpose
     }
     internal suspend fun currentOwner(): String? = mutex.withLock { saved()?.account?.userId }
@@ -137,12 +140,16 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     suspend fun verify(email:String,code:String,purpose:CodePurpose): PublicAccount? = mutex.withLock {
         AccountRules.code(code)
         val s=fresh(call("POST","auth/v1/verify",obj("email" to AccountRules.email(email),"token" to code,"type" to purpose.wire)))
-        if (purpose == CodePurpose.RECOVERY) { recovery=s; links?.forget(); null } else { install(saved()?.account?.userId,s); s.account }
+        if (purpose == CodePurpose.RECOVERY) { recovery=s; recoveryOwner=saved()?.account?.userId;links?.forget(); null } else { install(saved()?.account?.userId,s); s.account }
     }
-    suspend fun discardRecovery() = mutex.withLock { recovery=null;links?.forget();Unit }
-    suspend fun updatePassword(password:String,fromRecovery:Boolean): PublicAccount = mutex.withLock {
+    suspend fun discardRecovery() = mutex.withLock { recovery=null;recoveryOwner=null;links?.forget();Unit }
+    suspend fun updatePassword(password:String,fromRecovery:Boolean): PublicAccount = updatePasswordFor(password,fromRecovery,null)
+    internal suspend fun updatePasswordFor(password:String,fromRecovery:Boolean,expected:String?): PublicAccount = mutex.withLock {
         AccountRules.password(password)
-        val s=if (fromRecovery) recovery?.takeIf { it.expires > life.nowEpochSeconds() } ?: fail(AccountIssue.UNAUTHORIZED) else active()
+        val s=if (fromRecovery) {
+            if(recoveryOwner!=saved()?.account?.userId){recovery=null;recoveryOwner=null;fail(AccountIssue.UNAUTHORIZED)}
+            recovery?.takeIf { it.expires > life.nowEpochSeconds() } ?: fail(AccountIssue.UNAUTHORIZED)
+        } else active(expected)
         val r=parsed(call("PUT","auth/v1/user",obj("password" to password),s.access))
         if (r.str("id") != s.account.userId) fail(AccountIssue.UNCONFIRMED_WRITE)
         if (fromRecovery) install(saved()?.account?.userId,s)
@@ -154,8 +161,9 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         val s=fresh(call("POST","auth/v1/token",b,query=mapOf("grant_type" to "id_token")))
         install(saved()?.account?.userId,s);s.account
     }
-    suspend fun logout() = mutex.withLock {
-        val s=active()
+    suspend fun logout() = logoutFor(null)
+    internal suspend fun logoutFor(expected:String?) = mutex.withLock {
+        val s=active(expected)
         life.devicePushToken()?.let {
             call("POST","rest/v1/rpc/unregister_device_token",obj("p_token" to it),s.access)
             life.forgetDevicePushToken()
@@ -178,20 +186,23 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             if(r.str("user_id") != id) fail(AccountIssue.UNCONFIRMED_WRITE)
             AccountProfile(id,r.str("display_name").orEmpty(),r.str("location").orEmpty(),r.str("bio").orEmpty(),(r["onboarding_completed"] as? JsonPrimitive)?.booleanOrNull == true) }
     }
-    suspend fun profile(): AccountProfile? = mutex.withLock {
-        val s=active(); profiles(call("GET","rest/v1/profiles",token=s.access,query=mapOf("select" to "user_id,display_name,location,bio,onboarding_completed","user_id" to "eq."+s.account.userId,"limit" to "1")),s.account.userId).firstOrNull()
+    suspend fun profile(): AccountProfile? = profileFor(null)
+    internal suspend fun profileFor(expected:String?): AccountProfile? = mutex.withLock {
+        val s=active(expected); profiles(call("GET","rest/v1/profiles",token=s.access,query=mapOf("select" to "user_id,display_name,location,bio,onboarding_completed","user_id" to "eq."+s.account.userId,"limit" to "1")),s.account.userId).firstOrNull()
     }
-    suspend fun saveProfile(name:String,bio:String,location:String): AccountProfile = mutex.withLock {
+    suspend fun saveProfile(name:String,bio:String,location:String): AccountProfile = saveProfileFor(name,bio,location,null)
+    internal suspend fun saveProfileFor(name:String,bio:String,location:String,expected:String?): AccountProfile = mutex.withLock {
         if(name.trim().isEmpty() || name.trim().length>80 || bio.length>500) fail(AccountIssue.INVALID_NAME)
-        val s=active()
+        val s=active(expected)
         val r=profiles(call("POST","rest/v1/profiles",obj("user_id" to s.account.userId,"display_name" to name.trim(),"bio" to bio,"location" to location),
             s.access,mapOf("on_conflict" to "user_id"),"resolution=merge-duplicates,return=representation"),s.account.userId).singleOrNull()
         if(r==null || r.name != name.trim() || r.bio != bio || r.location != location) fail(AccountIssue.UNCONFIRMED_WRITE); r
     }
-    suspend fun onboard(categories:List<String>) = mutex.withLock {
+    suspend fun onboard(categories:List<String>) = onboardFor(categories,null)
+    internal suspend fun onboardFor(categories:List<String>,expected:String?) = mutex.withLock {
         val c=categories.distinct()
         if(c.isEmpty() || !AccountRules.interests.containsAll(c)) fail(AccountIssue.INVALID_INTERESTS)
-        val s=active()
+        val s=active(expected)
         call("POST","rest/v1/rpc/replace_user_categories",buildJsonObject { put("p_user_id",s.account.userId);put("p_categories",buildJsonArray { c.sorted().forEach { add(it) } }) },s.access)
         val r=profiles(call("PATCH","rest/v1/profiles",buildJsonObject { put("onboarding_completed",true) },s.access,mapOf("user_id" to "eq."+s.account.userId),"return=representation"),s.account.userId)
         if(r.singleOrNull()?.onboarded != true) fail(AccountIssue.UNCONFIRMED_WRITE)

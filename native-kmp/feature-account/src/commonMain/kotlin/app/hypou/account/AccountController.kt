@@ -18,7 +18,7 @@ class AccountController(private val service:AccountService) {
     private fun snapshot(status:String="")=AccountSnapshot(page,email,profile,status,owner?.userId,owner?.appleLinked==true)
     private suspend fun loadProfile() {
         page=AccountPage.LOAD_PROFILE
-        profile=service.profile()
+        profile=service.profileFor(owner?.userId ?: fail(AccountIssue.UNAUTHORIZED))
         page=if(profile?.onboarded==true) AccountPage.HOME else AccountPage.EDIT_PROFILE
     }
     private suspend fun entered(u:PublicAccount) { owner=u; profile=null;email=u.email.orEmpty();loadProfile() }
@@ -76,7 +76,7 @@ class AccountController(private val service:AccountService) {
                 AccountAction.EDIT -> if(owner!=null) page=AccountPage.EDIT_PROFILE
                 AccountAction.CHANGE_PASSWORD -> if(owner!=null) page=AccountPage.CHANGE_PASSWORD
                 AccountAction.REQUEST_DELETE -> if(owner!=null) page=AccountPage.DELETE_CONFIRM
-                AccountAction.LOGOUT -> { service.logout();cleared() }
+                AccountAction.LOGOUT -> { service.logoutFor(owner?.userId ?: fail(AccountIssue.UNAUTHORIZED));cleared() }
                 AccountAction.RESEND -> {
                     val purpose=when(page) { AccountPage.SIGNUP_CODE -> CodePurpose.SIGNUP; AccountPage.RECOVERY_CODE -> CodePurpose.RECOVERY; else -> return snapshot() }
                     service.sendCode(email,purpose);return snapshot("Confira sua caixa de entrada.")
@@ -93,18 +93,19 @@ class AccountController(private val service:AccountService) {
                     AccountPage.RECOVERY_CODE -> {service.verify(email,fields.code,CodePurpose.RECOVERY);page=AccountPage.RESET_PASSWORD}
                     AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD -> {
                         if(fields.password!=fields.confirm)return snapshot("As senhas não coincidem.")
-                        val u=service.updatePassword(fields.password,page==AccountPage.RESET_PASSWORD);entered(u)
+                        val isRecovery=page==AccountPage.RESET_PASSWORD
+                        val u=service.updatePasswordFor(fields.password,isRecovery,if(isRecovery)null else owner?.userId ?: fail(AccountIssue.UNAUTHORIZED));entered(u)
                     }
                     AccountPage.LOAD_PROFILE -> loadProfile()
-                    AccountPage.EDIT_PROFILE -> {profile=service.saveProfile(fields.name,fields.bio,fields.location);page=if(profile?.onboarded==true) AccountPage.HOME else AccountPage.INTERESTS}
-                    AccountPage.INTERESTS -> {service.onboard(fields.interests);loadProfile()}
+                    AccountPage.EDIT_PROFILE -> {profile=service.saveProfileFor(fields.name,fields.bio,fields.location,owner?.userId ?: fail(AccountIssue.UNAUTHORIZED));page=if(profile?.onboarded==true) AccountPage.HOME else AccountPage.INTERESTS}
+                    AccountPage.INTERESTS -> {service.onboardFor(fields.interests,owner?.userId ?: fail(AccountIssue.UNAUTHORIZED));loadProfile()}
                     AccountPage.DELETE_CONFIRM -> { if(!fields.accepted)return snapshot("Confirme a exclusão permanente.");val expected=owner?.userId ?: return snapshot();service.deleteAccount(fields.appleCode,expected);cleared() }
                     AccountPage.HOME -> Unit
                 }
             }
             return snapshot()
         } catch(e:CancellationException){throw e}
-          catch(e:AccountProblem){ if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()==null)cleared(); if(e.issue==AccountIssue.CONFIRM_EMAIL && page==AccountPage.LOGIN)page=AccountPage.SIGNUP_CODE;return snapshot(message(e)) }
+          catch(e:AccountProblem){ if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()!=owner?.userId)cleared(); if(e.issue==AccountIssue.CONFIRM_EMAIL && page==AccountPage.LOGIN)page=AccountPage.SIGNUP_CODE;return snapshot(message(e)) }
           catch(e:Exception){return snapshot("Não foi possível confirmar a operação. Tente novamente.")}
         finally {guard.unlock()}
     }
