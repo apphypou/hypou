@@ -1,0 +1,61 @@
+{
+  "source": "966f7fd3d73205277315af7237cfe320ee15dd69",
+  "account_git_blobs": {
+    "feature-account/src/commonMain/kotlin/app/hypou/account/AccountEmailLinks.kt": "71a976d62e8bc22b2cfadef63b176a2f1c773233",
+    "feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt": "393038408680a235146762e46169c65e441fd415",
+    "feature-account/src/commonTest/kotlin/app/hypou/account/SettingsLinksTest.kt": "78895e4812bc93dacd3ad262b3b9955b5b4e0464",
+    "feature-account/src/commonMain/kotlin/app/hypou/account/AccountSettings.kt": "a2201e0e179e82b002fb856c0b4ae218d56fb21e",
+    "feature-account/src/commonMain/kotlin/app/hypou/account/AccountBridge.kt": "4a3c1c646ebd68045785cef1efa78b40fcf51e14",
+    "feature-account/src/commonTest/kotlin/app/hypou/account/AccountOtpOwnerTest.kt": "fdd72b4c471cb47233389643b09e74a0e45ff48c",
+    "feature-account/src/commonMain/kotlin/app/hypou/account/Account.kt": "53f15d4ebe163bdd07221da82b3f7cba2f2573e7",
+    "feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt": "07cdbdcd3843768d38c8a50938ba1d34315ee2b2",
+    "feature-account/src/commonTest/kotlin/app/hypou/account/AccountTest.kt": "2018700f9760cfd07128a06692b268de6f34a13d",
+    "feature-account/src/commonMain/kotlin/app/hypou/account/SettingsBridge.kt": "bafedb23cae88db0b6202e8a4eff648d74b10328",
+    "feature-account/src/commonTest/kotlin/app/hypou/account/AccountWorkflowIsolationTest.kt": "ac5e73f6ef312790cd0ac8711a722fb0d2b5dd92",
+    "feature-account/src/commonTest/kotlin/app/hypou/account/AccountHttpTest.kt": "2c7cbefa2adf008964faed4dc9866a2d09aaf59b"
+  },
+  "shared_input": "30f8027be2e81a016748c9499e64e7481c4490b1 checked commonMain shared sources",
+  "verified_ui_blobs": {
+    "AccountScreen.swift": "bfc1392c9ab07642e12be0deadee2c7764d64d80",
+    "fixtures/preview-isim.sh": "f046eaf2eac96363783d65ed11c974715ae80fa7",
+    "fixtures/test-forms-isim.py": "8389923d3f548a6dc13b073c4bd1ef10186fb427",
+    "fixtures/AccountFixtureUITests.swift.in": "c73f1f91ab96290bd23edd79822c53149e3ef621"
+  },
+  "independent_result": {
+    "account_tests_jvm": 60,
+    "tested_with": "Kotlin 2.2.20, JUnit4, Swift 6.2.4 + open-source isim 0.36.0 on Debian Linux, no hosted CI",
+    "ui_fresh_compiles": 5,
+    "fixture_states": 10,
+    "names": [
+      "INTERESTS empty",
+      "INTERESTS choose",
+      "INTERESTS clear",
+      "WELCOME explore",
+      "WELCOME new_item",
+      "RESEND_ACK ready",
+      "RESEND_ACK confirmed",
+      "RESEND_OFFLINE retry_available",
+      "PROFILE_RETRY failed_read",
+      "PROFILE_RETRY retry"
+    ],
+    "limits": "Local disconnected production SwiftUI presentation fixtures. Does not demonstrate app-level routing, email delivery, actual Apple authentication, production data, Apple simulator or device."
+  },
+  "run_output_sha256": {
+    "INTERESTS.png": "abf3c53749829b2b1e8c8e4365401681e6ee393c0ea7736ae407f670385db51d",
+    "PROFILE_RETRY.png": "1cd917ec1904784d2b9ec4ab20f1bbc15ea76c2ec0b2f7308ec24469f368e491",
+    "RESEND_ACK.png": "2035690cebfffb325f751cf19c2e5d122dd8208f2ca148f8a1693d7e96deb065",
+    "RESEND_OFFLINE.png": "260f16482c28f1a7da3be399115d5158cc13a7aefae9ab951ae12087ce199f39",
+    "WELCOME.png": "d678536071dfe95d7ae3707fd2a42a729171b1e8fed7cb5ea9b3dda8f03d4efa",
+    "INTERESTS-choose.txt": "1651f30343e86e463826d36cf30458efd494b88321a8e6d770f8c90075a5e8fa",
+    "INTERESTS-clear.txt": "bc4b92ead9ed13b62852e246e6b95570ad0f08c8ab03506cf9763c14cb474f77",
+    "INTERESTS-empty.txt": "652b14c351b0ab59d7376f083f1fc7e6d2291a3f32720bac198d73d4ea95e90b",
+    "PROFILE_RETRY-failed_read.txt": "180b6db0634c0c39ac0e12f32b3d54b8dd5cbc2d5d4de9c2f8e2cd7d39f6638b",
+    "PROFILE_RETRY-retry.txt": "0f5a0aca277c50c058b9a609db85bb03cd6d3a4aae8c5164aea25a44c9e2b8ba",
+    "RESEND_ACK-confirmed.txt": "342581a3b61143090acd95243fdb0260694ad3f08dadab85d3aa42e755cc57f1",
+    "RESEND_ACK-ready.txt": "8d24cd248ab12ece79616fb78482768a45dd1c4003bd61ce842a3fa564817f87",
+    "RESEND_OFFLINE-retry_available.txt": "298e5771f9c43be4eb6b2e132212c176a2a30c04f3df1fffa284c2a32f7e2310",
+    "WELCOME-explore.txt": "593530dd1dedc242f8b3bf7b86cff9dbd01377effea6fe1151773780efeec2a1",
+    "WELCOME-new_item.txt": "73d3b561e62b68e01386f880a54dbeb4bf22537a9163f0f8f598e14c0f1063ec",
+    "junit.log": "b014734cf0e34d98579b4130ee618ba97704902fed0b6b698394c66ef7cf38d9"
+  }
+}
