@@ -108,6 +108,12 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         if(current.account.userId==expectedUserId) current.access else null
     }
     override suspend fun accessToken(): String? = mutex.withLock { if (saved() == null) null else active().access }
+    // Device settings never authorize a remote operation or return a token.
+    internal suspend fun <T> localSetting(expected:String, work:()->T):T = mutex.withLock {
+        val session=saved() ?: fail(AccountIssue.UNAUTHORIZED)
+        if(session.account.userId!=expected || session.expires<=life.nowEpochSeconds())fail(AccountIssue.UNAUTHORIZED)
+        work()
+    }
     internal suspend fun <T> scoped(expected:String,work:suspend (String)->T):T = mutex.withLock {
         if(saved()?.account?.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
         val s=active();if(s.account.userId!=expected)fail(AccountIssue.UNAUTHORIZED)

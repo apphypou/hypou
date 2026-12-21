@@ -450,6 +450,8 @@ private struct NativeAccountSettingsPanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var data:SettingsResult?
     @State private var selected=Set<String>()
+    @State private var reminder:Bool?
+    @State private var reminderBusy=false
     @State private var unblockID:String?
     @State private var busy=false
     @State private var picker=false
@@ -457,15 +459,18 @@ private struct NativeAccountSettingsPanel: View {
     var body: some View {
         NavigationView {
             Form {
+                Section("Lembrete de proposta") {
+                    if let reminder {
+                        AccountReminderRow(enabled:Binding(get:{reminder},set:{v in Task{await updateReminder(v)}}))
+                    } else if reminderBusy { ProgressView("Carregando lembrete") }
+                    else {Button("Tentar carregar o lembrete novamente"){Task{await updateReminder(nil)}}}
+                }.disabled(reminderBusy)
                 if busy { ProgressView("Aguarde") }
                 if !message.isEmpty {Text(message)}
                 if let r=data, r.ready {
                     Section("Interesses") { ForEach(bridge.choices(),id:\.self){item in
                         Toggle(item,isOn:Binding(get:{selected.contains(item)},set:{if $0{selected.insert(item)}else{selected.remove(item)}}))
                     };Button("Salvar interesses"){Task{await apply{try await bridge.interests(owner:owner,selected:Array(selected))}}} }
-                    Section("Lembrete de proposta") {
-                        AccountReminderRow(enabled:Binding(get:{r.reminderEnabled},set:{v in Task {await apply {try await bridge.reminder(owner:owner,enabled:v)}}}))
-                    }
                     Section("Foto de perfil") {Button("Selecionar nova foto"){picker=true}}
                     Section("Pessoas bloqueadas") {
                         if r.blocked.isEmpty {Text("Nenhuma pessoa bloqueada.")}
@@ -474,7 +479,7 @@ private struct NativeAccountSettingsPanel: View {
                 } else if !busy {Button("Atualizar"){Task{await refresh()}}}
             }
             .disabled(busy).navigationTitle("Configurações").toolbar {ToolbarItem(placement:.confirmationAction){Button("Fechar"){dismiss()}}}
-            .task(id:owner){await refresh()}
+            .task(id:owner){reminder=nil; await updateReminder(nil); await refresh()}
             .alert("Desbloquear esta pessoa?",isPresented:Binding(get:{unblockID != nil},set:{if !$0{unblockID=nil}}),presenting:unblockID){id in
                 Button("Desbloquear"){Task{await apply {try await bridge.unblock(owner:owner,userId:id)}}};Button("Cancelar",role:.cancel){}
             }
@@ -485,6 +490,15 @@ private struct NativeAccountSettingsPanel: View {
                 Task {await apply {try await bridge.avatar(owner:owner,objectId:UUID().uuidString.lowercased(),jpeg:k)}}
             } }
         }.navigationViewStyle(.stack)
+    }
+    @MainActor private func updateReminder(_ value:Bool?) async {
+        guard !reminderBusy else{return};reminderBusy=true;defer{reminderBusy=false}
+        do {
+            let result:DeviceReminderResult
+            if let value { result=try await bridge.updateDeviceReminder(owner:owner,enabled:value) }
+            else { result=try await bridge.deviceReminder(owner:owner) }
+            if !Task.isCancelled {reminder=result.ready ? result.enabled : nil}
+        } catch {if !Task.isCancelled {reminder=nil}}
     }
     @MainActor private func refresh() async {await apply {try await bridge.load(owner:owner)}}
     @MainActor private func apply(_ block:() async throws->SettingsResult) async {

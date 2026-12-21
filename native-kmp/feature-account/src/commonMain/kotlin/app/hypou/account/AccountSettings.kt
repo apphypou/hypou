@@ -33,7 +33,8 @@ class AccountSettings(private val account:AccountService, private val wire:Accou
         catch(e:Exception){ if(e is AccountProblem && e.issue!=AccountIssue.UNAVAILABLE)throw e;if(interests(owner,token).toSet()!=categories.toSet())throw e }
         Unit
     }
-    suspend fun setReminder(owner:String,enabled:Boolean)=account.scoped(owner){
+    suspend fun readReminder(owner:String)=account.localSetting(owner){!preferences.reminderDisabled()}
+    suspend fun setReminder(owner:String,enabled:Boolean)=account.localSetting(owner){
         preferences.setReminderDisabled(!enabled);if(!enabled)preferences.clearPendingProposal()
         if(preferences.reminderDisabled()==enabled)fail(AccountIssue.UNCONFIRMED_WRITE)
     }

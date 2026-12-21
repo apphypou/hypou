@@ -28,6 +28,20 @@ class SettingsLinksTest {
         assertEquals("eq."+a,f.requests.first().query["user_id"]);assertEquals("rest/v1/rpc/get_my_blocked_users",f.requests[1].path)
         f.settings.setReminder(a,false);assertTrue(f.disabled);assertFalse(f.pendingProposal)
     }
+    @Test fun localReminderSurvivesRemoteFailureAndSavesWithoutTransport()=runTest{
+        val f=Fixture();f.stored.value=session();val bridge=SettingsBridge(f.settings)
+        f.reply(status=503);assertFalse(bridge.load(a).ready);val count=f.requests.size
+        val loaded=bridge.deviceReminder(a);assertTrue(loaded.ready && loaded.enabled)
+        val off=bridge.updateDeviceReminder(a,false);assertTrue(off.ready);assertFalse(off.enabled)
+        assertFalse(f.pendingProposal);assertFalse(bridge.deviceReminder(a).enabled)
+        assertEquals(count,f.requests.size)
+    }
+    @Test fun staleAndForeignSessionsCannotTouchReminderOrRenewToken()=runTest{
+        val f=Fixture();f.stored.value=session();val bridge=SettingsBridge(f.settings)
+        assertFalse(bridge.updateDeviceReminder(b,false).ready)
+        f.now=300000L;assertFalse(bridge.deviceReminder(a).ready);assertFalse(bridge.updateDeviceReminder(a,false).ready)
+        assertFalse(f.disabled);assertTrue(f.pendingProposal);assertTrue(f.requests.isEmpty())
+    }
     @Test fun allowsClearingSettingsInterestsButNotOnboarding()=runTest{
         val f=Fixture();f.stored.value=session();f.reply();f.settings.saveInterests(a,emptyList());assertTrue(Json.parseToJsonElement(f.requests.single().payload!!).jsonObject.getValue("p_categories").jsonArray.isEmpty())
         assertFailsWith<AccountProblem>{f.svc.onboard(emptyList())};assertEquals(1,f.requests.size)
