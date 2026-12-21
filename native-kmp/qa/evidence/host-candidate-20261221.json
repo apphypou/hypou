@@ -1,0 +1,280 @@
+{
+  "time": "2026-12-21T00:57:55.239846+00:00",
+  "sha": null,
+  "dirty": true,
+  "gate": "KMP JVM common tests + routes",
+  "routeErrors": [],
+  "platformsNotTested": [
+    "Android UI/SDK",
+    "Apple framework/SwiftUI",
+    "devices",
+    "backend"
+  ],
+  "gradleExit": 0,
+  "modules": {
+    "shared": {
+      "status": "PASSED",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "feature-account": {
+      "status": "PASSED",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "feature-explore": {
+      "status": "PASSED",
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "feature-market": {
+      "status": "PASSED",
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    "feature-comms": {
+      "status": "PASSED",
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    }
+  },
+  "logSHA256": "d40f1f58bda51c744e4c6b5382e0076208ee2262febe20f769c49d7e49668d95",
+  "status": "PASSED",
+  "candidate": "fd417fc7513931854202462c03573610e7c8b24e",
+  "inputProvenance": "Assembled workspace without Git HEAD. All JVM inputs matched GitHub blob SHA at candidate; two mobile-only build scripts not loaded in -PjvmOnly=true differed/were absent. This is source-equivalent JVM evidence, not proof of a checkout/build of all platforms.",
+  "compiler": {
+    "gradle": "8.11.1",
+    "kotlin": "2.2.20",
+    "jvm": "Temurin 21.0.13.1+2 target 17",
+    "linux": "Debian 13 x86_64"
+  },
+  "gradleCommand": "gradle --no-daemon --no-build-cache --max-workers=2 --rerun-tasks --console=plain -PjvmOnly=true :shared:jvmTest :feature-account:jvmTest :feature-explore:jvmTest :feature-market:jvmTest :feature-comms:jvmTest",
+  "gates": {
+    "executedTasks": 25,
+    "durationSeconds": 87,
+    "junitPassed": 63,
+    "skipped": 0,
+    "failures": 0,
+    "androidUi": "NOT RUN",
+    "iosUi": "NOT RUN",
+    "liveBackend": "NOT RUN"
+  },
+  "xml": {
+    "TEST-app.hypou.account.AccountTest.xml": {
+      "caseCount": 16,
+      "sha256": "15661a447663e034a56706532d11aa4872aaad4c690cf1906c5d6a91be26393b"
+    },
+    "TEST-app.hypou.comms.CommsTest.xml": {
+      "caseCount": 11,
+      "sha256": "46d846c18c39cd3520a6df5f09766bac517660958f1a4efc593456dd2a2845d1"
+    },
+    "TEST-app.hypou.explore.ExploreReadTest.xml": {
+      "caseCount": 4,
+      "sha256": "ca1003dd823c2967b8394a3b02f51a5f798e7316792ac3e205c6f18dc41c4b95"
+    },
+    "TEST-app.hypou.explore.ExploreTest.xml": {
+      "caseCount": 8,
+      "sha256": "3d629df0d5da64f9f61c8b269779494aba78ec47695556a04a13c150c92445b6"
+    },
+    "TEST-app.hypou.market.MarketRestartTest.xml": {
+      "caseCount": 9,
+      "sha256": "acf51da327f40a12b054f4ce004a65159da8b84b9bd4c5dd53fc36dbf27993c3"
+    },
+    "TEST-app.hypou.market.MarketTest.xml": {
+      "caseCount": 10,
+      "sha256": "fadedcd397e0731e15ff8abfbc308908680049657327c14ba390ab4e7854feb4"
+    },
+    "TEST-app.hypou.shared.FoundationTest.xml": {
+      "caseCount": 5,
+      "sha256": "44b79c310376fae22e245fcd1a07362e43e0dd1639249178903b72c15920df7c"
+    }
+  },
+  "inputs": {
+    "trackedCompared": 44,
+    "jvmGraphMatches": 42,
+    "unusedNonJvmFilesNotMatching": [
+      "native-kmp/androidApp/build.gradle.kts",
+      "native-kmp/feature-comms/build.gradle.kts"
+    ],
+    "blobs": [
+      {
+        "path": "native-kmp/bridge/build.gradle.kts",
+        "sha": "c4888116c2126313c0cc05ce9c5878712c118997"
+      },
+      {
+        "path": "native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/Bridge.kt",
+        "sha": "2f59beaefb589c89d91f5980f9e7bdc3196c7034"
+      },
+      {
+        "path": "native-kmp/build.gradle.kts",
+        "sha": "d554a10de3f9780c6e3828fcad5a7c6036cfe362"
+      },
+      {
+        "path": "native-kmp/build.jvm.gradle.kts",
+        "sha": "b9994f6caafb3aec0bb38a06d7e861df9dfba790"
+      },
+      {
+        "path": "native-kmp/feature-account/build.gradle.kts",
+        "sha": "622d04769c13be04bff6d15fab184fcc15b87b7c"
+      },
+      {
+        "path": "native-kmp/feature-account/build.jvm.gradle.kts",
+        "sha": "6d31fa1ed82b242d7e95b41ba979092ca6c8f2ec"
+      },
+      {
+        "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/Account.kt",
+        "sha": "f68941ce76dfe74dce896355dfc9e41c99143d09"
+      },
+      {
+        "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountBridge.kt",
+        "sha": "a86debc4b8b1e689df53eff4ced77dbcbc19837e"
+      },
+      {
+        "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt",
+        "sha": "2208ef2bf820859df006483f7893415e7bd1227e"
+      },
+      {
+        "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt",
+        "sha": "d196e7186b1e2be8b6bd6161e1ff66947035694a"
+      },
+      {
+        "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountTest.kt",
+        "sha": "3b4ccefec51ae446bc06d5835a73126968b2476f"
+      },
+      {
+        "path": "native-kmp/feature-comms/build.jvm.gradle.kts",
+        "sha": "2d536f9db0324e0189ceb4db69861022060539fa"
+      },
+      {
+        "path": "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/ChatTermsCopy.kt",
+        "sha": "b6db0622e647a9298aa1bfbfe08c571e5cc06f9c"
+      },
+      {
+        "path": "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/CommsGateway.kt",
+        "sha": "cf6ec17cb53d995585a3852641b1ba2f12e4d698"
+      },
+      {
+        "path": "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/CommsSession.kt",
+        "sha": "382a093db6f5094b061ed10228b6140e2f4f7ac9"
+      },
+      {
+        "path": "native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/CommsTest.kt",
+        "sha": "9ee7acfaa2b13361806ae4559d853195319ee1bc"
+      },
+      {
+        "path": "native-kmp/feature-explore/build.gradle.kts",
+        "sha": "da2d733bdbb7d7546f222470b35b769c6f7eda54"
+      },
+      {
+        "path": "native-kmp/feature-explore/build.jvm.gradle.kts",
+        "sha": "2d536f9db0324e0189ceb4db69861022060539fa"
+      },
+      {
+        "path": "native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/Explore.kt",
+        "sha": "6a3f262a7a6056f1914aa61a1017a19eafd3949d"
+      },
+      {
+        "path": "native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/ExploreReadPort.kt",
+        "sha": "08f913d8aff02463955d34ffba5e6a8102f9c0c9"
+      },
+      {
+        "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExploreReadTest.kt",
+        "sha": "767eca512b27df6724fdc61b063d3236fb11830c"
+      },
+      {
+        "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExploreTest.kt",
+        "sha": "04c58eff345e12f89169fff50dd21cd266d9f1dd"
+      },
+      {
+        "path": "native-kmp/feature-market/build.gradle.kts",
+        "sha": "3a18e0b4d037c4051cbcb05167e10b91bda53868"
+      },
+      {
+        "path": "native-kmp/feature-market/build.jvm.gradle.kts",
+        "sha": "2d536f9db0324e0189ceb4db69861022060539fa"
+      },
+      {
+        "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/Market.kt",
+        "sha": "7c2e1768ce8949287d4dc45ee94d6588b82cae12"
+      },
+      {
+        "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketFixture.kt",
+        "sha": "292c583427d75b2dd0e5cbe3dde6530c22514591"
+      },
+      {
+        "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketOutbox.kt",
+        "sha": "89e15da07a61f64df8f7d63c9f6818732c5eca47"
+      },
+      {
+        "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketPages.kt",
+        "sha": "a17504e5a7f21110a6fd42510ea104e7b0a14784"
+      },
+      {
+        "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/Marketplace.kt",
+        "sha": "1bd5161d898c422ee99bf7ac440c31e8e2a1278e"
+      },
+      {
+        "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketRestartTest.kt",
+        "sha": "9447b40e6854ef439f25dc0ab831064e256faf9b"
+      },
+      {
+        "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketTest.kt",
+        "sha": "aaac3aaa233993ae017e10dde69f53ba2af88850"
+      },
+      {
+        "path": "native-kmp/gradle.properties",
+        "sha": "aa7c1683921b2419ad7b9c0268bf8d671b4f0012"
+      },
+      {
+        "path": "native-kmp/gradle/libs.versions.toml",
+        "sha": "90a1ffa359c233add2fd42ea15e40653135dfcbd"
+      },
+      {
+        "path": "native-kmp/gradle/wrapper/gradle-wrapper.properties",
+        "sha": "acda6e862226df21808a1929744985cb25f06e3a"
+      },
+      {
+        "path": "native-kmp/settings.gradle.kts",
+        "sha": "2242949f7b8741957de124984e61a81077b74416"
+      },
+      {
+        "path": "native-kmp/shared/build.gradle.kts",
+        "sha": "9fea9fa9515a5878f165186106d14456582795f8"
+      },
+      {
+        "path": "native-kmp/shared/build.jvm.gradle.kts",
+        "sha": "de22556010995b777466c43203d4ac07b309b99f"
+      },
+      {
+        "path": "native-kmp/shared/src/commonMain/kotlin/app/hypou/shared/Api.kt",
+        "sha": "df5e14992f28573c154959a4ae7da7ba6b1cc199"
+      },
+      {
+        "path": "native-kmp/shared/src/commonMain/kotlin/app/hypou/shared/KtorApiTransport.kt",
+        "sha": "2241206130a426b24eaa7323be1cd36d2eb1c958"
+      },
+      {
+        "path": "native-kmp/shared/src/commonMain/kotlin/app/hypou/shared/Navigation.kt",
+        "sha": "3576fecf839c821f68c0a1a229d37390570fdf62"
+      },
+      {
+        "path": "native-kmp/shared/src/commonMain/kotlin/app/hypou/shared/PrivateCache.kt",
+        "sha": "cb43c0c7db447778a6fa78a75d7ba0a17af9b30e"
+      },
+      {
+        "path": "native-kmp/shared/src/commonTest/kotlin/app/hypou/shared/FoundationTest.kt",
+        "sha": "af703d9cb874549a44e62095de64ce1c0dc31ac8"
+      }
+    ]
+  },
+  "platformLimitations": [
+    "No Android SDK or emulator or /dev/kvm on cloud; Android debug/Compose screens not built or run.",
+    "No Apple SDK on Linux; actual Kotlin/Native Apple framework + SwiftUI/Xcode compilation, simulator and physical-device tests await Apple hardware.",
+    "No live project, third-party credentials, paid runners, store or production deployments."
+  ]
+}
