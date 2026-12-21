@@ -139,7 +139,9 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     /** nil = user still must verify signup code, not authenticated. */
     suspend fun signup(email:String,password:String,terms:Boolean): PublicAccount? = mutex.withLock {
         if (!terms) fail(AccountIssue.TERMS); AccountRules.password(password)
-        val j = buildJsonObject { put("email",AccountRules.email(email));put("password",password);put("data",buildJsonObject { put("display_name",""); put("terms_accepted",true) }) }
+        val registrationEmail=AccountRules.email(email)
+        if(registrationEmail.substringAfterLast('.').lowercase() in setOf("test","example","invalid","localhost")) fail(AccountIssue.INVALID_EMAIL)
+        val j = buildJsonObject { put("email",registrationEmail);put("password",password);put("data",buildJsonObject { put("display_name",""); put("terms_accepted",true) }) }
         val pkce=links?.start(CodePurpose.SIGNUP,saved()?.account?.userId,life.nowEpochSeconds())
         val payload=if(pkce==null)j else JsonObject(j+mapOf("code_challenge" to JsonPrimitive(pkce),"code_challenge_method" to JsonPrimitive("s256")))
         val raw = call("POST","auth/v1/signup",payload,query=if(pkce!=null) mapOf("redirect_to" to NativePreviewRedirect.url("onboarding")) else emptyMap())

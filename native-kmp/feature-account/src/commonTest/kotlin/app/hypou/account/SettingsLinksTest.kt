@@ -52,6 +52,27 @@ class SettingsLinksTest {
         f.reply(status=503);f.reply("""[{"user_id":"$a","avatar_url":"$url"}]""");assertEquals(url,f.settings.saveAvatar(a,b,byteArrayOf(-1,-40,-1,-39)))
         assertEquals("eq."+a,f.requests[0].query["user_id"])
     }
+    @Test fun recreatedNativeBridgeConsumesPersistedRecoveryOnlyOnceWithoutOpeningSession()=runTest {
+        val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY)
+        val reopened=AccountService(f,f.stored,f)
+        reopened.configureEmailLinks(AccountEmailLinks(f.pending,AccountPKCEFactory{error("must reuse pending verifier")}))
+        val bridge=AccountBridge(AccountController(reopened))
+        val link="app.hypou.nativepreview://auth-callback/reset-password?code=fixture-cold"
+        assertTrue(bridge.acceptsCallback(link));f.reply(session())
+        val first=bridge.callback(link);assertEquals("RESET_PASSWORD",first.page);assertNull(first.userId)
+        assertNull(reopened.accessToken());assertNull(f.pending.value)
+        val count=f.requests.size;assertTrue(bridge.callback(link).status.isNotBlank());assertEquals(count,f.requests.size)
+    }
+    @Test fun offlineProfileReadCanRetryWithoutMisrepresentingOnboardingOrSigningOut()=runTest {
+        val f=Fixture();f.stored.value=session(a);f.reply("{}",503)
+        val controller=AccountController(f.svc)
+        val failed=controller.perform(AccountAction.RESTORE,AccountFields())
+        assertEquals(AccountPage.LOAD_PROFILE,failed.page);assertNull(failed.profile);assertEquals(a,failed.userId)
+        f.reply("""[{"user_id":"$a","display_name":"Fixture","location":"","bio":"","onboarding_completed":true}]""")
+        val retried=controller.perform(AccountAction.SUBMIT,AccountFields())
+        assertEquals(AccountPage.HOME,retried.page);assertEquals("Fixture",retried.profile?.name);assertEquals(a,retried.userId)
+        assertTrue(f.requests.all{it.method=="GET" && it.query["user_id"]=="eq."+a})
+    }
     @Test fun recoveryLinkConsumesVerifierOnceAndKeepsRecoveryIsolated()=runTest{
         val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY)
         val body=Json.parseToJsonElement(f.requests.single().payload!!).jsonObject

@@ -4,6 +4,8 @@ import Foundation
 import HypouShared
 #endif
 
+public enum AccountNextDestination { case explore, createItem }
+
 /// Native, accessible SwiftUI forms. No WebView and no credentials, fake success or network calls in the smoke constructor.
 public struct AccountScreen: View {
     #if canImport(HypouShared)
@@ -11,19 +13,23 @@ public struct AccountScreen: View {
     private let social: NativeAccountSocial?
     private let settings: SettingsBridge?
     private let incomingURL: Binding<URL?>?
-    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, incomingURL: Binding<URL?>? = nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
-        self.bridge = bridge; self.social = social; self.settings = settings; self.incomingURL = incomingURL; self.onIdentityChanged = onIdentityChanged
+    private let onOnboardingDestination: ((AccountNextDestination)->Void)?
+    private let onOpenWishes: (() -> Void)?
+    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, incomingURL: Binding<URL?>? = nil, onOnboardingDestination: ((AccountNextDestination)->Void)? = nil, onOpenWishes: (() -> Void)? = nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
+        self.bridge = bridge; self.social = social; self.settings = settings; self.incomingURL = incomingURL; self.onOnboardingDestination=onOnboardingDestination; self.onOpenWishes=onOpenWishes; self.onIdentityChanged = onIdentityChanged
     }
     #endif
     private let onIdentityChanged: (String?) -> Void
     public init() {
         #if canImport(HypouShared)
-        bridge = nil; social = nil; settings = nil; incomingURL = nil
+        bridge = nil; social = nil; settings = nil; incomingURL = nil; onOnboardingDestination=nil; onOpenWishes=nil
         #endif
         onIdentityChanged = { _ in }
     }
     @State private var standaloneURL: URL?
     @State private var restored = false
+    @State private var onboardingFinished=false
+    @State private var resendUntil:Date?
     @State private var busy = false
     @State private var page = "LOGIN"
     @State private var status = ""
@@ -46,24 +52,24 @@ public struct AccountScreen: View {
                 Section {
                     AccountEntryFields(page:page,email:$email,password:$password,confirmation:$confirmation,code:$code,accepted:$accepted)
                     if page == "EDIT_PROFILE" { AccountProfileFields(name:$name,location:$location,bio:$bio) }
-                    if page == "INTERESTS" { ForEach(bridge.categories(),id:\.self) { item in
-                        Toggle(item,isOn:Binding(get:{interests.contains(item)},set:{if $0 {interests.insert(item)} else {interests.remove(item)}}))
-                    } }
+                    if page == "INTERESTS" { AccountInterestsFields(choices:bridge.categories(),selection:$interests) }
                     if page == "DELETE_CONFIRM" { AccountRemovalFields(accepted:$accepted,needsApple:needsApple,appleAvailable:social?.providers.contains("apple")==true) }
                     if page == "HOME" {
+                        if onboardingFinished { AccountOnboardingFinish(destination:{ choice in onboardingFinished=false; onOnboardingDestination?(choice) },hasDestinations:onOnboardingDestination != nil) }
                         AccountProfileSummary(name:name,email:email,location:location,bio:bio)
+                        if owner != nil,let onOpenWishes { Button("Meus desejos",action:onOpenWishes).accessibilityIdentifier("account.wishes") }
                         if settings != nil {Button("Preferências e bloqueios"){settingsOpen=true}.accessibilityIdentifier("account.settings")}
                     }
-                    if !status.isEmpty { Label(status, systemImage:"info.circle").accessibilityIdentifier("account.status") }
+                    if !status.isEmpty { AccountStatusBanner(text:status) }
                     if busy { ProgressView("Aguarde") }
                 } header: { Text(title).font(.headline) }
-                if page != "HOME" { AccountSubmitButton(page:page) { Task { await run("SUBMIT",bridge) } }.disabled(!AccountEntryCopy.entryReady(page,email:email,password:password,confirmation:confirmation,code:code,accepted:accepted) || (page=="EDIT_PROFILE" && !AccountEntryCopy.profileReady(name,bio)) || (page == "DELETE_CONFIRM" && (!accepted || (needsApple && social?.providers.contains("apple") != true)))) }
+                if page != "HOME" { AccountSubmitButton(page:page) { Task { await run("SUBMIT",bridge) } }.disabled(!AccountEntryCopy.entryReady(page,email:email,password:password,confirmation:confirmation,code:code,accepted:accepted) || (page=="INTERESTS" && interests.isEmpty) || (page=="EDIT_PROFILE" && !AccountEntryCopy.profileReady(name,bio)) || (page == "DELETE_CONFIRM" && (!accepted || (needsApple && social?.providers.contains("apple") != true)))) }
                 if page == "LOGIN" { if let social { ForEach(social.providers,id:\.self) { provider in Button("Continuar com "+provider.capitalized) { Task { await runSocial(provider,social,bridge) } } } }; command("Criar conta","REGISTER",bridge);command("Esqueci a senha","RECOVER",bridge) }
                 else if page == "HOME" {
                     command("Editar perfil","EDIT",bridge);command("Alterar senha","CHANGE_PASSWORD",bridge)
                     AccountSessionControls(logout:{Task {await run("LOGOUT",bridge)}},requestDeletion:{Task {await run("REQUEST_DELETE",bridge)}})
                 } else {
-                    if page.hasSuffix("_CODE") { command("Reenviar código","RESEND",bridge) }
+                    if page.hasSuffix("_CODE") { AccountResendButton(until:resendUntil) { Task { await run("RESEND",bridge) } } }
                     if page == "LOAD_PROFILE" { command("Sair","LOGOUT",bridge) } else { command("Voltar","BACK",bridge) }
                 }
             }.disabled(busy || !restored)
@@ -116,6 +122,8 @@ public struct AccountScreen: View {
         catch { if !Task.isCancelled {status="Autorização indisponível."} }
     }
     @MainActor private func apply(_ result:NativeAccountState) {
+            if result.page != page || result.userId != owner { resendUntil=nil; onboardingFinished=(page=="INTERESTS" && result.page=="HOME" && owner != nil && owner==result.userId && result.status.isEmpty) }
+            if result.resendConfirmed { resendUntil=Date().addingTimeInterval(60) }
             needsApple=result.needsApple
             if result.page != page || result.userId != owner { password = "";confirmation = "";code = "";accepted = false;interests.removeAll();name = result.name;bio = result.bio;location = result.location;email = result.email }
             // Refresh confirmed profile values even when HOME reloads in place; never erase an active draft on failure.
@@ -199,6 +207,59 @@ private struct AccountEntryFields: View {
                     .keyboardType(.numberPad).textContentType(.oneTimeCode).accessibilityIdentifier("account.code")
                 if !code.isEmpty && !AccountEntryCopy.completeCode(code) {Text("Digite os seis números do código.").font(.footnote).foregroundStyle(.secondary)}
             }
+        }
+    }
+}
+
+private struct AccountStatusBanner: View {
+    let text:String
+    var body: some View { Label(text,systemImage:"info.circle").accessibilityIdentifier("account.status") }
+}
+
+private struct AccountResendButton: View {
+    let until:Date?
+    let perform:()->Void
+    @State private var now=Date()
+    var body: some View {
+        let remaining=until.map { max(0,Int(ceil($0.timeIntervalSince(now)))) } ?? 0
+        Button(remaining>0 ? "Reenviar em \(remaining)s" : "Reenviar código",action:perform)
+            .disabled(remaining>0).accessibilityIdentifier("account.resend")
+            .task(id:until) {
+                now=Date()
+                guard let until else {return}
+                while !Task.isCancelled && Date()<until {
+                    do {try await Task.sleep(nanoseconds:1_000_000_000)} catch{return}
+                    now=Date()
+                }
+            }
+    }
+}
+
+private struct AccountInterestsFields: View {
+    let choices:[String]
+    @Binding var selection:Set<String>
+    var body: some View {
+        let known=selection.intersection(choices)
+        Text("Escolha pelo menos uma categoria para personalizar o Explorar.").font(.footnote)
+        Button(known.count==choices.count ? "Limpar todas" : "Selecionar todas"){
+            selection=known.count==choices.count ? [] : Set(choices)
+        }.accessibilityIdentifier("account.interests.all")
+        Text(known.count==1 ? "1 categoria selecionada" : "\(known.count) categorias selecionadas")
+            .accessibilityIdentifier("account.interests.count")
+        ForEach(choices,id:\.self) { item in
+            Toggle(item,isOn:Binding(get:{selection.contains(item)},set:{v in if v{selection.insert(item)}else{selection.remove(item)}}))
+        }
+    }
+}
+
+private struct AccountOnboardingFinish: View {
+    let destination:(AccountNextDestination)->Void
+    let hasDestinations:Bool
+    var body: some View {
+        Label("Tudo pronto! Seu perfil foi configurado.",systemImage:"checkmark.circle")
+        if hasDestinations {
+            Button("Explorar trocas"){destination(.explore)}.accessibilityIdentifier("account.finish.explore")
+            Button("Cadastrar meu primeiro item"){destination(.createItem)}.accessibilityIdentifier("account.finish.create")
         }
     }
 }
@@ -301,8 +362,10 @@ public struct AccountEntryPreview: View {
     @State private var sampleLocation="Cidade de teste"
     @State private var sampleBio="Bio de demonstração"
     @State private var demoReminder=false
+    @State private var demoInterests=Set<String>()
+    @State private var demoResend:Date?
     public init(initialStage:String="LOGIN") {
-        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD","PROFILE","EDIT_PROFILE","SETTINGS","DELETE_CONFIRM","DELETE_APPLE"].contains(initialStage) ? initialStage:"LOGIN")
+        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD","PROFILE","EDIT_PROFILE","SETTINGS","DELETE_CONFIRM","DELETE_APPLE","INTERESTS","WELCOME","RESEND_ACK","RESEND_OFFLINE","PROFILE_RETRY"].contains(initialStage) ? initialStage:"LOGIN")
     }
     public var body: some View {
         Form {
@@ -312,8 +375,25 @@ public struct AccountEntryPreview: View {
                     Text("Entrar").tag("LOGIN"); Text("Cadastro").tag("REGISTER"); Text("Recuperar acesso").tag("RECOVER")
                     Text("Confirmar cadastro").tag("SIGNUP_CODE"); Text("Código de recuperação").tag("RECOVERY_CODE"); Text("Nova senha").tag("RESET_PASSWORD")
                 } }
-                if stage=="PROFILE" {
+                if stage=="INTERESTS" {
+                    AccountInterestsFields(choices:["Celulares","Moda","Esportes"],selection:$demoInterests)
+                    AccountSubmitButton(page:"INTERESTS"){notice="Prévia: nenhuma preferência foi salva."}.disabled(demoInterests.isEmpty)
+                } else if stage=="WELCOME" {
+                    AccountOnboardingFinish(destination:{v in
+                        switch v {case .explore:notice="Destino de teste: Explorar.";case .createItem:notice="Destino de teste: novo item."}
+                    },hasDestinations:true)
+                } else if stage=="RESEND_ACK" || stage=="RESEND_OFFLINE" {
+                    Text("Simulação do resultado de reenvio. Nenhum e-mail é enviado.")
+                    AccountResendButton(until:demoResend) {
+                        if stage=="RESEND_ACK" {demoResend=Date().addingTimeInterval(60);notice="Reenvio simulado: confirmação recebida."}
+                        else {notice="Serviço indisponível. Tente novamente."}
+                    }
+                } else if stage=="PROFILE_RETRY" {
+                    AccountStatusBanner(text:"Não foi possível carregar o perfil.")
+                    AccountSubmitButton(page:"LOAD_PROFILE"){notice="Tentativa de teste: nenhuma conta foi aberta."}
+                } else if stage=="PROFILE" {
                     AccountProfileSummary(name:sampleName,email:"fixture@example.invalid",location:sampleLocation,bio:sampleBio)
+                    Button("Meus desejos"){notice="Destino de teste: Meus desejos."}.accessibilityIdentifier("account.wishes")
                     Button("Editar perfil"){stage="EDIT_PROFILE"}.accessibilityIdentifier("account.profile.edit")
                     Button("Preferências e bloqueios"){stage="SETTINGS"}.accessibilityIdentifier("account.settings")
                     AccountSessionControls(logout:{notice="Prévia local: saída não executada."},requestDeletion:{stage="DELETE_CONFIRM"})
@@ -331,7 +411,7 @@ public struct AccountEntryPreview: View {
                     AccountSubmitButton(page:stage){ notice="Prévia local: nenhum dado foi enviado." }
                         .disabled(!AccountEntryCopy.entryReady(stage,email:email,password:password,confirmation:confirmation,code:code,accepted:accepted))
                 }
-                if !notice.isEmpty {Text(notice)}
+                if !notice.isEmpty {AccountStatusBanner(text:notice)}
             } header: { Text("Conta Hypou") }
         }.onChange(of:stage) { _ in password="";confirmation="";code="";accepted=false;notice="" }
     }

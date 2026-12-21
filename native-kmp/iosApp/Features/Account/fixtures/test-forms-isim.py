@@ -63,6 +63,29 @@ cases.update({
         ("reminder_tap","tapid account.settings.reminder",False,["id=account.settings.reminder text=on","Sem leitura de preferências reais."]),
     ],
 })
+cases.update({
+    "INTERESTS":[
+        ("empty","tapid account.submit",False,["0 categorias selecionadas","!nenhuma preferência foi salva."]),
+        ("choose","tapid account.interests.all; tapid account.submit",False,["3 categorias selecionadas","nenhuma preferência foi salva."]),
+        ("clear","tapid account.interests.all",False,["0 categorias selecionadas","Selecionar todas"]),
+    ],
+    "WELCOME":[
+        ("explore","tapid account.finish.explore",False,["Tudo pronto!","Destino de teste: Explorar."]),
+        ("new_item","tapid account.finish.create",False,["Destino de teste: novo item."]),
+    ],
+    "RESEND_ACK":[
+        ("ready","wait 0.15",False,["Reenviar código","!confirmação recebida"]),
+        ("confirmed","tapid account.resend",False,["Reenviar em","confirmação recebida."]),
+    ],
+    "RESEND_OFFLINE":[
+        ("retry_available","tapid account.resend",False,["Reenviar código","Serviço indisponível.","!Reenviar em"]),
+    ],
+    "PROFILE_RETRY":[
+        ("failed_read","wait 0.1",False,["Não foi possível carregar o perfil.","Tentar novamente","!Pessoa de teste"]),
+        ("retry","tapid account.submit",False,["nenhuma conta foi aberta.","!Pessoa de teste"]),
+    ],
+})
+cases["PROFILE"].insert(1,("wishes","tapid account.wishes",False,["Destino de teste: Meus desejos."]))
 stages=os.environ.get("HYPOU_IOS_STAGES","").split(",") if os.environ.get("HYPOU_IOS_STAGES") else list(cases)
 if any(stage not in cases for stage in stages): raise ValueError("Unknown requested stage")
 print("Fixture evidence:",out,flush=True)
