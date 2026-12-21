@@ -9,10 +9,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import androidx.compose.ui.platform.LocalUriHandler
 
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
 @Composable fun AccountScreen() { Text("Conta Hypou • prévia sem conexão",modifier=Modifier.padding(24.dp)) }
-@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={}) {
+class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
+interface AndroidSocialFlow {
+    fun supports(provider:SocialProvider):Boolean
+    suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt
+}
+@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null) {
+    val uri=LocalUriHandler.current
     var state by remember(controller){mutableStateOf(AccountSnapshot(AccountPage.LOGIN,"",null,"",null))}
     var busy by remember(controller){mutableStateOf(false)}
     val page=state.page
@@ -24,9 +32,10 @@ import kotlinx.coroutines.launch
     val scope=rememberCoroutineScope()
     val run:(AccountAction)->Unit={ action ->
         if(!busy){busy=true;scope.launch { try {
-            val result=controller.perform(action,AccountFields(email,pw,confirm,code,accepted,name,location,bio,interests))
+            val appleCode=if(action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM && accepted && state.needsApple && social?.supports(SocialProvider.APPLE)==true) social.authorize(SocialProvider.APPLE).authorizationCode else null
+            val result=controller.perform(action,AccountFields(email,pw,confirm,code,accepted,name,location,bio,interests,appleCode))
             if(result.userId!=state.userId)onIdentityChanged(result.userId);state=result
-        } finally {busy=false} }}
+        } catch(e:CancellationException){throw e} catch(e:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)} finally {busy=false} }}
     }
     LaunchedEffect(controller){busy=true;try{state=controller.perform(AccountAction.RESTORE,AccountFields());onIdentityChanged(state.userId)}finally{busy=false}}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -38,6 +47,13 @@ import kotlinx.coroutines.launch
         if(page in listOf(AccountPage.REGISTER,AccountPage.DELETE_CONFIRM)){Row { Checkbox(accepted,{accepted=it}); Text(if(page==AccountPage.REGISTER)"Aceito os Termos de Uso" else "Confirmo a exclusão permanente") }}
         if(page==AccountPage.EDIT_PROFILE){
             OutlinedTextField(name,{name=it},label={Text("Nome")});OutlinedTextField(location,{location=it},label={Text("Localização")});OutlinedTextField(bio,{bio=it},label={Text("Bio")})
+        }
+        if(page==AccountPage.REGISTER)TextButton({uri.openUri("https://app.hypou.app/termos")}){Text("Ler Termos de Uso")}
+        if(page==AccountPage.LOGIN && social!=null) SocialProvider.entries.filter { social.supports(it) }.forEach { provider ->
+            OutlinedButton(onClick={if(!busy){busy=true;scope.launch { try {
+                val c=social.authorize(provider);val r=controller.signInSocial(provider,c.idToken,c.nonce,c.accessToken)
+                if(r.userId!=state.userId)onIdentityChanged(r.userId);state=r
+            }catch(e:CancellationException){throw e}catch(e:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)}finally{busy=false} } }},enabled=!busy){Text("Continuar com "+provider.wire.replaceFirstChar { it.uppercase() })}
         }
         if(page==AccountPage.INTERESTS) AccountRules.interests.forEach { label -> Row { Checkbox(label in interests,{yes->interests=if(yes)interests+label else interests-label});Text(label) } }
         if(page==AccountPage.HOME){Text(state.profile?.name.orEmpty());Text(state.email)}

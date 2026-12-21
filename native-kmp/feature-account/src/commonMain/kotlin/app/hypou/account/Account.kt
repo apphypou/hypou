@@ -13,7 +13,10 @@ class AccountRequest(val method: String, val path: String, val query: Map<String
 class AccountReply(val status: Int, val json: String)
 interface AccountWire { suspend fun send(request: AccountRequest): AccountReply }
 /** Keychain / Keystore protected storage, partitioned by project/environment, never preferences in clear text. */
-interface AccountVault { fun load(): String?; fun store(session: String? ) }
+interface AccountVault {
+    @Throws(Exception::class) fun load(): String?
+    @Throws(Exception::class) fun store(session: String?)
+}
 interface AccountLifecycle {
     fun nowEpochSeconds(): Long
     suspend fun clearPrivateData(previousUserId: String?)
@@ -83,6 +86,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         } catch (p: AccountProblem) { if (p.issue == AccountIssue.UNAUTHORIZED) install(old.account.userId,null); throw p }
     }
     override suspend fun accessToken(): String? = mutex.withLock { if (saved() == null) null else active().access }
+    internal suspend fun currentOwner(): String? = mutex.withLock { saved()?.account?.userId }
     suspend fun restore(): PublicAccount? = mutex.withLock { if (saved() == null) null else active().account }
     suspend fun login(email:String,password:String): PublicAccount = mutex.withLock {
         val s = fresh(call("POST","auth/v1/token",obj("email" to AccountRules.email(email),"password" to password),query=mapOf("grant_type" to "password")))
@@ -136,7 +140,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         if(!s.knownIdentities) fail(AccountIssue.UNCONFIRMED_WRITE)
         if(s.account.appleLinked && appleCode.isNullOrBlank()) fail(AccountIssue.NEED_APPLE)
         val b=if(s.account.appleLinked) obj("apple_authorization_code" to appleCode.orEmpty()) else obj()
-        if ((parsed(call("POST","functions/v1/delete-account",b,s.access))["success"] as? JsonPrimitive)?.booleanOrNull != true) fail(AccountIssue.UNCONFIRMED_WRITE)
+        if (parsed(call("POST","functions/v1/delete-account",b,s.access))["success"] != JsonPrimitive(true)) fail(AccountIssue.UNCONFIRMED_WRITE)
         life.forgetDevicePushToken(); install(s.account.userId,null)
     }
     private fun profiles(raw:String,id:String):List<AccountProfile> {
