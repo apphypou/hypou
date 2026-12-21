@@ -58,13 +58,16 @@ private fun offerKey(o:MarketOffer)="o-"+MarketRules.uuid(o.target)+"-"+o.cash+o
 
 /** Only save/submit/resume send requests. Constructing this object, listing attempts, stage or acknowledge never does. */
 class DurableMarketplace(owner:String,private val api:MarketRepository,private val replay:MarketReplay,
-    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement {
+    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions {
     /** No fallback to challenge data when a host did not supply an authenticated account. */
     private val lifetime=kotlinx.coroutines.flow.MutableStateFlow(true)
     private fun checkLease(){check(lifetime.value){"Sua sessão mudou. Reabra o Mercado."}}
     /** Also prevents an app-supplied staging closure from being bound to another owner's folder. */
     @Throws(Exception::class) fun requireActiveOwner(expectedOwner:String){checkLease();check(owner==MarketRules.uuid(expectedOwner)){"A conta selecionada mudou."}}
     private suspend fun <T> whileOpen(action:suspend ()->T):T {checkLease();val value=action();checkLease();return value}
+    private fun listingActions()=api as? MarketOwnedListingActions ?:error("Remoção de anúncio indisponível.")
+    override suspend fun isOwnedListingRemoved(id:String)=whileOpen{listingActions().isOwnedListingRemoved(id)}
+    override suspend fun removeOwnedListing(id:String,userConfirmed:Boolean)=writes.withLock{whileOpen{listingActions().removeOwnedListing(id,userConfirmed)}}
     private fun managed()=api as? MarketWishManagement ?:error("Gestão de desejos indisponível.")
     override suspend fun wishPage(before:MarketCursor?)=whileOpen{managed().wishPage(before)}
     override suspend fun setWishActive(id:String,version:String,active:Boolean)=writes.withLock{whileOpen{managed().setWishActive(id,version,active)}}
