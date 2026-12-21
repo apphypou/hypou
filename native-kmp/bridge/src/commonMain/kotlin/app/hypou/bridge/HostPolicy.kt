@@ -1,0 +1,65 @@
+package app.hypou.bridge
+
+import app.hypou.shared.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Host configuration is developer-provisioned, never accepted from a deep link.
+ * No default endpoint or embedded key; legacy/secret keys explicitly unsupported.
+ * This is local configuration validation, not server authorization (RLS remains authoritative).
+ */
+class StagingConfig(origin: String, val publishableKey: String) {
+    val origin = origin.removeSuffix("/").lowercase()
+    init {
+        require(this.origin.matches(Regex("""https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?""")) &&
+            this.origin.substringAfter("://").split(".").all { it.isNotEmpty() && it.length<=63 && !it.startsWith("-") && !it.endsWith("-") })
+        require(publishableKey.matches(Regex("sb_publishable_[A-Za-z0-9_-]{8,256}")))
+    }
+}
+
+internal fun validOwner(value: String) = Regex("[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}").matches(value)
+class InactiveSession : Exception("A sessão mudou. Entre novamente.")
+/** Implement using one identity-checked read of the account session; never UI-supplied tokens. */
+fun interface CredentialSource { suspend fun tokenFor(owner: String): String? }
+
+class MemberLease internal constructor(val owner: String) // equality is by object identity, never merely owner ID
+class SessionGate {
+    private val lock = Mutex()
+    private var active: MemberLease? = null
+    private val invalidations=MutableStateFlow(0L)
+    internal val changes=invalidations.asStateFlow()
+    private var revision=Any()
+    class Check internal constructor(internal val revision:Any)
+    suspend fun beginCheck()=lock.withLock { Check(revision) }
+    suspend fun bindIfCurrent(check:Check, owner:String):MemberLease?=lock.withLock {
+        require(validOwner(owner))
+        if (check.revision !== revision) return@withLock null
+        val canonical=owner.lowercase()
+        if (active?.owner != canonical) { revision=Any(); active=MemberLease(canonical) }
+        active
+    }
+    suspend fun bindVerified(owner: String?): MemberLease? = lock.withLock {
+        require(owner == null || validOwner(owner))
+        val canonical=owner?.lowercase()
+        if (active?.owner != canonical) { revision=Any(); active=canonical?.let(::MemberLease) }
+        active
+    }
+    suspend fun invalidate() = lock.withLock { revision=Any();active=null; invalidations.value+=1; Unit }
+    suspend fun isCurrent(lease:MemberLease) = lock.withLock { active===lease }
+    suspend fun requireCurrent(lease:MemberLease) { if (!isCurrent(lease)) throw InactiveSession() }
+    fun tokenSource(lease:MemberLease, source:CredentialSource) = AccessTokenProvider {
+        requireCurrent(lease)
+        val value=source.tokenFor(lease.owner)
+        requireCurrent(lease)
+        if (value.isNullOrBlank()) throw InactiveSession()
+        value
+    }
+    fun guardTransport(lease:MemberLease, delegate:ApiTransport) = ApiTransport { request ->
+        requireCurrent(lease)
+        val response=delegate.execute(request)
+        requireCurrent(lease)
+        response
+    }
+}
