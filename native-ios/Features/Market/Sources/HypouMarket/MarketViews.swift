@@ -8,8 +8,14 @@ public struct MarketRootView: View {
     let service: any MarketplaceService
     let demo: Bool
     let showTradeDetail: ((UUID)->Void)?
-    @State private var listings: [ListingDraft] = [], trades: [Trade] = [], wishes: [TradeWish] = []
-    @State private var edit: ListingDraft?, wish: TradeWish?, alert: String?, pending: TradeIntent?, loading = false
+    @State private var listings: [ListingDraft] = []
+    @State private var trades: [Trade] = []
+    @State private var wishes: [TradeWish] = []
+    @State private var edit: ListingDraft?
+    @State private var wish: TradeWish?
+    @State private var alert: String?
+    @State private var pending: TradeIntent?
+    @State private var loading = false
     public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil }
     public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil) { self.service=service; demo=false;self.showTradeDetail=showTradeDetail }
     public var body: some View {
@@ -79,9 +85,18 @@ public struct MarketNewListingView: View {
 }
 private struct ListingEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var importID:UUID?
+    @State private var abortImport:(()->Void)?
     @State private var photoURLs:[UUID:URL]=[:]
     @State private var d: ListingDraft
-    @State private var price: String, message: String?, warning: String?, busy=false, picker=false, reading=false, completed=false, locked=false
+    @State private var price: String
+    @State private var message: String?
+    @State private var warning: String?
+    @State private var busy=false
+    @State private var picker=false
+    @State private var reading=false
+    @State private var completed=false
+    @State private var locked=false
     let service: any MarketplaceService
     init(initial: ListingDraft, service: any MarketplaceService) {
         self.service=service; _d=State(initialValue:initial)
@@ -117,11 +132,13 @@ private struct ListingEditor: View {
                                 }
                             }
                         }
-                        Button("Escolher foto") { picker=true }.accessibilityIdentifier("market.listing.photo.pick").disabled(d.photos.count>=10 || reading)
-                        if reading { ProgressView("Preparando foto") }
+                        Button("Escolher fotos") { picker=true }.accessibilityIdentifier("market.listing.photo.pick").disabled(d.photos.count>=10 || reading)
+                        if reading { ProgressView("Preparando fotos") }
+                        Text("Até 10 fotos. A primeira é a capa.").font(.caption)
                     }
                     Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent).accessibilityIdentifier("market.listing.consent")
                 }.disabled(busy || locked || completed)
+                if reading {Button("Cancelar preparação de fotos"){cancelImport()}.accessibilityIdentifier("market.listing.photo.cancel")} 
                 if let message { Text(message).accessibilityLabel(message) }
                 if let warning, !locked {
                     Text(warning)
@@ -135,10 +152,22 @@ private struct ListingEditor: View {
             }.navigationTitle(d.isEdit ? "Editar anúncio":"Criar anúncio")
             .toolbar { Button(completed ? "Concluir":"Fechar") { dismiss() }.disabled(busy || reading) }
             .interactiveDismissDisabled(busy || reading)
-            .sheet(isPresented:$picker) { MarketPhotoPicker(start:{ reading=true }, finish:{ result in
-                reading=false; switch result { case .success(let bytes): if d.photos.count<10 { d.photos.append(.init(jpeg:bytes)); warning=nil }
-                case .failure(let err): message=err.localizedDescription }
-            }) }
+            .sheet(isPresented:$picker) {
+                MarketPhotoPicker(slots:MarketPhotoBatch.remaining(existing:d.photos.count),start:{ id,stop in
+                    abortImport?();importID=id;abortImport=stop;reading=true;message=nil
+                },finish:{id,result in
+                    guard importID==id else{return}
+                    importID=nil;abortImport=nil;reading=false
+                    switch result{
+                    case .success(let batch):
+                        let accepted=batch.images.prefix(MarketPhotoBatch.remaining(existing:d.photos.count))
+                        d.photos.append(contentsOf:accepted.map{ListingPhoto(jpeg:$0)});if !accepted.isEmpty{warning=nil}
+                        if batch.failures>0{message=String(accepted.count)+" adicionada(s); "+String(batch.failures)+" não preparada(s)."}
+                    case .failure(let error):if !(error is CancellationError){message=error.localizedDescription}
+                    }
+                })
+            }
+            .onDisappear{cancelImport()}
             .task {
                 guard d.isEdit,let provider=service as? any MarketPhotoPreviewProviding else {return}
                 do { photoURLs=try await provider.previews(for:d.id) } catch { if !Task.isCancelled { message="Não foi possível carregar as prévias das fotos." } }
@@ -147,6 +176,7 @@ private struct ListingEditor: View {
             .onChange(of:price) { _ in warning=nil }
         }.navigationViewStyle(.stack)
     }
+    private func cancelImport(){let stop=abortImport;importID=nil;abortImport=nil;reading=false;stop?()}
     @MainActor private func submit(check: Bool) async {
         guard !busy, !completed else { return }; busy=true; defer { busy=false }
         do {
@@ -165,7 +195,9 @@ private struct ListingEditor: View {
 }
 private struct WishEditor: View {
     @Environment(\.dismiss) var dismiss
-    @State var w: TradeWish; @State private var busy=false, error:String?
+    @State var w: TradeWish
+    @State private var busy=false
+    @State private var error:String?
     let service: any MarketplaceService
     init(initial:TradeWish, service:any MarketplaceService) { _w=State(initialValue:initial); self.service=service }
     var body: some View {
@@ -181,7 +213,13 @@ private struct WishEditor: View {
 }
 public struct MarketOfferView: View {
     public let target: UUID; let service: any MarketplaceService
-    @State private var inventory:[ListingDraft]=[], quantities:[UUID:Int]=[:], cash="", message:String?, request=UUID(), busy=false, sent=false
+    @State private var inventory:[ListingDraft]=[]
+    @State private var quantities:[UUID:Int]=[:]
+    @State private var cash=""
+    @State private var message:String?
+    @State private var request=UUID()
+    @State private var busy=false
+    @State private var sent=false
     public init(target:UUID, service:any MarketplaceService) { self.target=target; self.service=service }
     public var body: some View {
         Form {
