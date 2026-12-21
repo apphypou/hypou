@@ -31,6 +31,15 @@ class AccountHttpTest {
         try { val r=http.send(AccountRequest("POST","auth/v1/token",mapOf("grant_type" to "password"),"{}",null));assertEquals(400,r.status);assertTrue(r.json.contains("email_not_confirmed")) }
         finally {http.close();engine.close()}
     }
+    @Test fun avatarAmbiguousUploadChecksSameObjectBeforeReturningPublicUrl()=runTest {
+        val a="00000000-0000-4000-8000-000000000001";val b="00000000-0000-4000-8000-000000000002"
+        val methods=mutableListOf<String>();val engine=MockEngine {req->methods+=req.method.value
+            assertEquals("/storage/v1/object/avatars/"+a+"/avatar-"+b+".jpg",req.url.encodedPath);assertEquals("Bearer fixture-session",req.headers["Authorization"])
+            if(req.method==HttpMethod.Post) {assertEquals("false",req.headers["x-upsert"]);respond("",HttpStatusCode.ServiceUnavailable)} else respond("",HttpStatusCode.OK) }
+        val http=AccountHttp(engine,"https://sandbox.example.invalid","public-fixture")
+        try{assertEquals("https://sandbox.example.invalid/storage/v1/object/public/avatars/"+a+"/avatar-"+b+".jpg",http.upload(a,b,byteArrayOf(-1,-40,-1,-39),"fixture-session"));assertEquals(listOf("POST","HEAD"),methods)}
+        finally{http.close();engine.close()}
+    }
     @Test fun rejectsInvalidOriginsAndRelativeTraversal()=runTest {
         val engine=MockEngine { error("No request expected") }
         try {

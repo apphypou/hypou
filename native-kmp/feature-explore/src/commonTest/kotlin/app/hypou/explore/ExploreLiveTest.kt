@@ -82,9 +82,9 @@ class ExploreLiveTest {
         p.reputation(id,{summary=it},{fail()})
         assertEquals(3,calls.size);assertEquals(SellerReputation(1001,45,3),summary)
     }
-    @Test fun guestEmptyRatingsDoNotInventZeroAverageOrFetchPrivateTrades() {
+    @Test fun anonymousRatingsRequireLoginBeforeAnyHttp() {
         var calls=0;val p=ExploreReadPort(ApiTransport { q ->calls++;assertFalse(q.authenticated);ApiResponse(200,"[]")},null,CoroutineScope(Dispatchers.Unconfined))
-        var r:SellerReputation?=null;p.reputation(id,{r=it},{fail()});assertEquals(1,calls);assertEquals(SellerReputation(0,null,null),r)
+        var failed=false;p.reputation(id,{fail()},{failed=true});assertEquals(0,calls);assertTrue(failed)
     }
     @Test fun stockQueryUsesAuthenticatedVisibilityAndOfferExcludesSelfAndDeleted() {
         val calls=mutableListOf<ApiRequest>()

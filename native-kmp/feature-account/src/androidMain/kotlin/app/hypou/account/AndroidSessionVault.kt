@@ -46,3 +46,19 @@ class AndroidSessionVault(context:Context, namespace:String):AccountVault {
         try { output.write(data);file.finishWrite(output) } catch(e:Exception){file.failWrite(output);throw e}
     }
 }
+
+/** Place callback verifiers in a distinct AndroidSessionVault scoped "<project>-pkce". */
+class AndroidAccountPKCE:AccountPKCEFactory {
+    override fun make():AccountPKCE {
+        val raw=ByteArray(32).also{java.security.SecureRandom().nextBytes(it)}
+        fun encoded(bytes:ByteArray)=android.util.Base64.encodeToString(bytes,android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        val verifier=encoded(raw)
+        return AccountPKCE(verifier,encoded(java.security.MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))))
+    }
+}
+class AndroidAccountPreferences(context:Context):AccountPreferences {
+    private val prefs=context.getSharedPreferences("hypou-native-settings",Context.MODE_PRIVATE)
+    override fun reminderDisabled()=prefs.getBoolean("hypou:disable-pending-resume",false)
+    override fun setReminderDisabled(disabled:Boolean){check(prefs.edit().putBoolean("hypou:disable-pending-resume",disabled).commit())}
+    override fun clearPendingProposal(){check(prefs.edit().remove("hypou:pending-like-item").commit())}
+}

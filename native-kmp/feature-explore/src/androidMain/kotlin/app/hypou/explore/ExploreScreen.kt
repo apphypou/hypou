@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 }
 
 @Composable fun ExploreScreen(controller:ExploreController, demo:Boolean=false,
-    photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onGuestOffer:((ExploreAd)->Unit)?=null, onOffer:((ExploreAd)->Unit)?=null) {
+    photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onGuestSeller:((ExploreAd)->Unit)?=null, onGuestOffer:((ExploreAd)->Unit)?=null, onOffer:((ExploreAd)->Unit)?=null) {
     var state by remember(controller){mutableStateOf(controller.state)}
     val context=LocalContext.current
     val prefs=remember(context) { context.getSharedPreferences("hypou.explore.categories-price.v1",0) }
@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.dp
     }
     var input by remember(controller){mutableStateOf(state.criteria.term)}
     var showFilters by remember { mutableStateOf(false) }
-    var loginPrompt by remember(controller) { mutableStateOf(false) }
+    var loginPrompt by remember(controller) { mutableStateOf<String?>(null) }
     val view=LocalView.current
     var focused by remember(view){mutableStateOf(view.hasWindowFocus())}
     DisposableEffect(view) {
@@ -75,14 +75,14 @@ import androidx.compose.ui.unit.dp
                     TextButton(onClick={controller.refresh()}){Text("Atualizar")} }
                 if(state.feedPhase==ExplorePhase.LOADING) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(state.feedPhase==ExplorePhase.FAILED) {
-                    Text(if(state.rows.isEmpty()) "Não foi possível carregar os anúncios." else "Sem atualização. Mostrando os anúncios já carregados.")
+                    Text(if(state.accessDenied) "Acesso não confirmado. Entre novamente ou tente atualizar." else if(state.rows.isEmpty()) "Não foi possível carregar os anúncios." else "Sem atualização. Mostrando os anúncios já carregados.")
                     TextButton(onClick={controller.retry()}){Text("Tentar novamente")}
                 }
                 if(state.rows.isEmpty() && state.feedPhase==ExplorePhase.READY) Text("Nenhum anúncio por aqui.")
-                LazyColumn(state=feed,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                LazyColumn(modifier=Modifier.testTag("explore.feed"),state=feed,verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     items(state.rows,key={it.id}) { item ->
                         ElevatedCard(Modifier.fillMaxWidth().testTag("explore.item."+item.id)) {
-                            Column(Modifier.fillMaxWidth().clickable {
+                            Column(Modifier.fillMaxWidth().testTag("explore.open."+item.id).clickable {
                                 state.rows.getOrNull(feed.firstVisibleItemIndex)?.let { controller.anchor(it.id,feed.firstVisibleItemScrollOffset) }
                                 controller.openListing(item.id)
                             }.padding(12.dp)) {
@@ -98,7 +98,7 @@ import androidx.compose.ui.unit.dp
                 }
             }
             ExploreSurface.DETAIL, ExploreSurface.SELLER -> {
-                TextButton(onClick={controller.back()}){Text("Voltar")}
+                TextButton(modifier=Modifier.testTag("explore.back"),onClick={controller.back()}){Text("Voltar")}
                 when(state.surfacePhase) {
                     ExplorePhase.LOADING, ExplorePhase.IDLE -> CircularProgressIndicator()
                     ExplorePhase.MISSING -> Text(if(state.surface==ExploreSurface.DETAIL) "Anúncio indisponível." else "Perfil indisponível.")
@@ -106,18 +106,19 @@ import androidx.compose.ui.unit.dp
                     ExplorePhase.READY -> if(state.surface==ExploreSurface.DETAIL) {
                         state.active?.let { item ->
                             LaunchedEffect(item.id,state.surface){ detail.scrollTo(state.detailScrollOffset) }
-                            Column(Modifier.verticalScroll(detail),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.testTag("explore.detail."+item.id).verticalScroll(detail),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 Text(item.name,style=MaterialTheme.typography.headlineLarge); item.imageUrls.forEach { photo(it) }
+                                item.video?.let { ExploreVideoPreview(it,photo) }
                                 Text(ExploreRules.formatCents(item.cents)); Text(item.category); Text(item.location); Text(item.description)
-                                Button(onClick={controller.showSeller(detail.value)}){Text("Ver perfil do anunciante")}
-                                if(onOffer!=null || onGuestOffer!=null) Button(enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
-                                    controller.requestOffer({onOffer?.invoke(it)},{if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt=true})
+                                Button(modifier=Modifier.testTag("explore.seller.open"),onClick={controller.requestSeller(detail.value){ if(onGuestSeller!=null) onGuestSeller(it) else loginPrompt="Entre na sua conta para ver o perfil do anunciante." }}){Text("Ver perfil do anunciante")}
+                                if(onOffer!=null || onGuestOffer!=null) Button(modifier=Modifier.testTag("explore.offer"),enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
+                                    controller.requestOffer({onOffer?.invoke(it)},{if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."})
                                 }) { Text(if(state.offerPhase==ExplorePhase.LOADING) "Verificando anúncio…" else "Fazer proposta") }
                                 if(state.offerPhase==ExplorePhase.FAILED) Text("Não foi possível verificar o anúncio. Tente fazer a proposta novamente.")
                             }
                         }
                     } else state.seller?.let { seller ->
-                        Text(seller.name,style=MaterialTheme.typography.headlineLarge); Text(seller.location); Text(seller.bio)
+                        Text(seller.name,modifier=Modifier.testTag("explore.seller."+seller.id),style=MaterialTheme.typography.headlineLarge); Text(seller.location); Text(seller.bio)
                         state.reputation?.let { r -> Text(r.label()); r.completed?.let { Text(if(it==1) "1 troca" else "$it trocas") } }
                         if(state.reputationPhase==ExplorePhase.FAILED) TextButton(onClick={controller.retryReputation()}) {Text("Tentar carregar resumo das avaliações")}
                         if(state.reputationPhase==ExplorePhase.LOADING) Text("Carregando resumo…")
@@ -126,8 +127,8 @@ import androidx.compose.ui.unit.dp
             }
         }
     }
-    if(loginPrompt) AlertDialog(onDismissRequest={loginPrompt=false},text={Text("Entre na sua conta para fazer uma proposta.")},
-        confirmButton={TextButton(onClick={loginPrompt=false}){Text("Entendi")}})
+    if(loginPrompt!=null) AlertDialog(onDismissRequest={loginPrompt=null},text={Text(loginPrompt.orEmpty())},
+        confirmButton={TextButton(onClick={loginPrompt=null}){Text("Entendi")}})
     if(showFilters) ExploreFilters(controller,state.criteria) {showFilters=false}
 }
 

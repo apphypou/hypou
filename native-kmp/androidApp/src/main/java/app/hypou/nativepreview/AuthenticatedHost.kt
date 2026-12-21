@@ -21,7 +21,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
     var generation by remember(graph) { mutableStateOf(0L) }
     var tab by remember(graph) { mutableStateOf(Tab.PROFILE) }
     var browseGuest by remember(graph) { mutableStateOf(false) }
-    var offer by remember(graph) { mutableStateOf<String?>(null) }
+    var offer by remember(graph) { mutableStateOf<ProposalTarget?>(null) }
     var error by remember(graph) { mutableStateOf<String?>(null) }
     fun clear() { generation++; member?.close();member=null;offer=null;browseGuest=false;tab=Tab.PROFILE }
     fun sync(hint:String?) {
@@ -43,7 +43,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
         DisposableEffect(guest){onDispose{guest.close()}}
         Column {
             TextButton(onClick={browseGuest=false}) { Text("Voltar para entrar") }
-            ExploreScreen(controller=guest.controller,onGuestOffer={browseGuest=false})
+            ExploreScreen(controller=guest.controller,onGuestOffer={browseGuest=false},onGuestSeller={browseGuest=false})
         }
     } else if(current==null) {
         Column { error?.let { Text(it,modifier=Modifier.padding(12.dp)) }
@@ -67,9 +67,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 label={Text(dest.label)})
         } } }) { padding -> Box(Modifier.fillMaxSize().padding(padding)) {
             when(tab){
-                Tab.EXPLORE -> ExploreScreen(controller=current.explore,onOffer={ad->offer=ad.id;tab=Tab.TRADES})
-                Tab.TRADES -> MarketScreen(session=market,target=offer)
-                Tab.CHAT -> CommsScreen(service=chat,fixture=false)
+                Tab.EXPLORE -> ExploreScreen(controller=current.explore,onOffer={ad->current.proposalFor(ad)?.let{offer=it;tab=Tab.TRADES}})
+                Tab.TRADES -> MarketScreen(session=market,target=offer?.listingID,expectedSeller=offer?.sellerID)
+                Tab.CHAT -> CommsScreen(service=chat,fixture=false,onPeerBlocked={ peer ->
+                    if(member===current) jobs.launch {
+                        if(graph.retireAfterConfirmedBlock(current,peer) && member===current) { clear();sync(current.userID) }
+                    }
+                })
                 Tab.PROFILE -> AccountScreen(controller=graph.accountController,onIdentityChanged={sync(it)})
             }
         } }

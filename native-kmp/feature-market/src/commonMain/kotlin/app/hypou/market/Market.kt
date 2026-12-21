@@ -46,7 +46,7 @@ data class MarketWish(val id:String,val name:String,val details:String="",val ve
     }
 }
 data class MarketOfferLine(val id:String,val quantity:Int=1)
-data class MarketOffer(val requestId:String,val target:String,val lines:List<MarketOfferLine>,val cash:Int) {
+data class MarketOffer(val requestId:String,val target:String,val lines:List<MarketOfferLine>,val cash:Int,val reviewedTerms:String?=null) {
     fun validate() {
         MarketRules.uuid(requestId); val canonicalTarget=MarketRules.uuid(target)
         val ids=lines.map { MarketRules.uuid(it.id) }

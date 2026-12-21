@@ -56,11 +56,56 @@ private struct PendingMarketList: View {
     }
 }
 public struct MarketProposalScreen: View {
-    let target:UUID, adapter:KmpMarketAdapter
-    public init(target:UUID, repository:any MarketRepository, stagePhoto:@escaping (String,Data)throws->Void) {
-        self.target=target; self.adapter=KmpMarketAdapter(repository:repository,stage:stagePhoto)
+    let target:UUID, source:(any MarketProposals)?, adapter:KmpMarketAdapter, expectedSeller:UUID?
+    @Environment(\.dismiss) private var dismiss
+    @State private var review:MarketProposalContext?, quantities:[String:Int]=[:], cash="", attempt=UUID(), busy=false, sent=false, message:String?
+    @State private var creating=false, checkedSeller:String?
+    public init(target:UUID, expectedSeller:UUID?=nil, repository:any MarketRepository, stagePhoto:@escaping (String,Data)throws->Void) {
+        self.target=target;self.expectedSeller=expectedSeller;self.source=repository as? any MarketProposals;self.adapter=KmpMarketAdapter(repository:repository,stage:stagePhoto)
     }
-    public var body: some View { MarketOfferView(target:target,service:adapter) }
+    private func money(_ cents:Int64)->String { String(format:"R$ %lld,%02lld",cents/100,cents%100) }
+    private var lines:[HypouShared.MarketOfferLine] {quantities.sorted{$0.key<$1.key}.map{HypouShared.MarketOfferLine(id:$0.key,quantity:Int32($0.value))}}
+    private var cents:Int32 {if cash.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return 0};return MarketRules.shared.cents(text:cash)?.int32Value ?? -1}
+    public var body: some View {Form {
+        if let review {
+            Section("Anúncio selecionado") { Text(review.target.name).bold();Text(money(Int64(review.target.priceCents)))
+                Text("Faixa: "+money(review.target.minCents)+" a "+money(review.target.maxCents)) }
+            Section("Seus itens disponíveis") {
+                if !review.inventoryAvailable {Text("Estoque indisponível; você ainda pode oferecer só dinheiro.")}
+                ForEach(review.inventory,id:\.id){ item in
+                    Stepper(item.name+" · "+money(Int64(item.unitCents))+" × "+String(quantities[item.id] ?? 0),
+                        value:Binding(get:{quantities[item.id] ?? 0},set:{value in
+                            if value==0 {quantities.removeValue(forKey:item.id)}else{quantities[item.id]=value};attempt=UUID()
+                        }),in:0...max(0,Int(item.available)))
+                        .disabled(quantities[item.id]==nil && quantities.count>=3)
+                }
+                Button("Cadastrar um item para oferecer"){creating=true}
+                if !quantities.isEmpty {Button("Limpar seleção"){quantities.removeAll();attempt=UUID()}}
+            }.disabled(busy || sent)
+            Section("Oferta") { TextField("Dinheiro em reais",text:$cash).keyboardType(.decimalPad)
+                .onChange(of:cash){_ in attempt=UUID()}.disabled(busy || sent)
+                Text("O Hypou não processa pagamentos. Este valor registra o combinado.").font(.caption)
+                let value=review.assess(lines:lines,cashCents:cents)
+                Text("Total: "+money(value.totalCents)+" · "+value.notice)
+                Button("Enviar proposta"){Task{await confirm(review)}}.disabled(busy || sent || !value.enabled)
+            }
+        }
+        if busy {ProgressView("Conferindo proposta")};if let message{Text(message)}
+        if !sent {Button("Recarregar anúncio"){Task{await load()}}.disabled(busy)}
+        Button(sent ? "Concluir":"Voltar"){dismiss()}.disabled(busy)
+    }.navigationTitle("Fazer proposta").task(id:target){await load()}
+      .sheet(isPresented:$creating,onDismiss:{Task{await load()}}){MarketNewListingView(service:adapter)} }
+    @MainActor private func load()async {guard !busy else{return};busy=true;review=nil;defer{busy=false}
+        guard let source else{message="Entre na sua conta para fazer uma proposta.";return}
+        do{let context=try await source.reviewedTarget(target:target.uuidString.lowercased(),expectedSeller:expectedSeller?.uuidString.lowercased() ?? checkedSeller);try Task.checkCancellation();checkedSeller=context.target.seller;review=context;message=nil}
+        catch{if !Task.isCancelled{message=error.localizedDescription}}
+    }
+    @MainActor private func confirm(_ review:MarketProposalContext) async {
+        guard !busy,!sent,let source else{return};busy=true;defer{busy=false}
+        do{let value=HypouShared.MarketOffer(requestId:attempt.uuidString.lowercased(),target:target.uuidString.lowercased(),lines:lines,cash:cents,reviewedTerms:nil)
+            _=try await source.confirmProposal(context:review,offer:value);try Task.checkCancellation();sent=true;message="Proposta enviada."
+        }catch{if !Task.isCancelled{message=error.localizedDescription}}
+    }
 }
 private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarket.MarketPhotoPreviewProviding {
     func previews(for item:UUID) async throws -> [UUID:URL] {
@@ -118,7 +163,7 @@ private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarke
     }
     func offer(_ o:HypouMarket.MarketOffer) async throws -> UUID {
         let items=o.lines.map { HypouShared.MarketOfferLine(id:$0.id.uuidString.lowercased(),quantity:Int32($0.quantity)) }
-        let value=try await repository.submit(offer:HypouShared.MarketOffer(requestId:o.requestID.uuidString.lowercased(),target:o.target.uuidString.lowercased(),lines:items,cash:Int32(o.cash)))
+        let value=try await repository.submit(offer:HypouShared.MarketOffer(requestId:o.requestID.uuidString.lowercased(),target:o.target.uuidString.lowercased(),lines:items,cash:Int32(o.cash),reviewedTerms:nil))
         guard let id=UUID(uuidString:value) else {throw HypouMarket.MarketError("Comprovante inválido.")};return id
     }
     func act(_ action:HypouMarket.TradeAction,on t:HypouMarket.Trade) async throws {

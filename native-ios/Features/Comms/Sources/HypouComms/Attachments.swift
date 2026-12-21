@@ -47,6 +47,7 @@ extension SupabaseChatService:ChatAttachmentTransport {
             let (_,r)=try await session.data(for:probe)
             guard let h=r as? HTTPURLResponse,h.statusCode==200,h.mimeType==file.mime,h.expectedContentLength==Int64(bytes.count) else{throw CommsError.unavailable}
         }
+        _ = try await token() // No receipt for a completed upload after logout.
     }
     public func sendUploaded(_ f:NativeChatFile) async throws -> ChatMessage {
         let ref="chat-media-private:"+f.path(userID)

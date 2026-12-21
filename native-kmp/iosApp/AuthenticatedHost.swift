@@ -64,6 +64,13 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
     }
     func stop(){observation?.cancel();observation=nil;clear()}
     func clear(){generation += 1;current?.close();current=nil}
+    func blocked(_ peer:UUID, by prior:MemberViews) {
+        guard current === prior else{return}
+        Task { @MainActor in
+            if (try? await installation.graph.retireAfterConfirmedBlock(member:prior.member,peerID:peer.uuidString.lowercased()))==true,
+               current === prior { clear();refresh(prior.member.userID) }
+        }
+    }
     func refresh(_ hint:String?){
         generation += 1;let stamp=generation
         Task { @MainActor in
@@ -80,7 +87,7 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
         }
     }
 }
-private struct OfferTarget:Identifiable { let id:UUID }
+private struct OfferTarget:Identifiable { let id:UUID;let seller:UUID }
 
 @MainActor struct AuthenticatedHostView:View {
     let installation:InstalledHost
@@ -97,19 +104,19 @@ private struct OfferTarget:Identifiable { let id:UUID }
             if let current=state.current {
                 TabView(selection:$selected) {
                     ExploreScreen(controller:current.member.explore, onOffer: { ad in
-                        if let id=UUID(uuidString:ad.id) {offer=OfferTarget(id:id)}
+                        if let t=current.member.proposalFor(ad:ad),let id=UUID(uuidString:t.listingID),let seller=UUID(uuidString:t.sellerID){offer=OfferTarget(id:id,seller:seller)}
                     }).tabItem{Label("Explorar",systemImage:"safari")}.tag(0)
                     MarketScreen(session:current.market).tabItem{Label("Trocas",systemImage:"arrow.left.arrow.right")}.tag(1)
-                    CommsScreen(service:current.chat).tabItem{Label("Chat",systemImage:"bubble.left.and.bubble.right")}.tag(2)
+                    CommsScreen(service:current.chat,onPeerBlocked:{peer in state.blocked(peer,by:current)}).tabItem{Label("Chat",systemImage:"bubble.left.and.bubble.right")}.tag(2)
                     AccountScreen(bridge:installation.graph.accountBridge,onIdentityChanged:state.refresh)
                         .tabItem{Label("Perfil",systemImage:"person.crop.circle")}.tag(3)
                 }.id(current.id).sheet(item:$offer) { target in
-                    MarketProposalScreen(target:target.id,session:current.market)
+                    MarketProposalScreen(target:target.id,expectedSeller:target.seller,session:current.market)
                 }
             } else if let visitor=guest {
                 VStack {
                     Button("Voltar para entrar"){visitor.close();guest=nil}.padding()
-                    ExploreScreen(controller:visitor.controller,onGuestOffer:{ _ in visitor.close();guest=nil })
+                    ExploreScreen(controller:visitor.controller,onGuestSeller:{ _ in visitor.close();guest=nil },onGuestOffer:{ _ in visitor.close();guest=nil })
                 }
             } else {
                 VStack {

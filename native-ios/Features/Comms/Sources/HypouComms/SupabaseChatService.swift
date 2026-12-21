@@ -21,11 +21,12 @@ public struct SupabaseChatService: ChatService {
         self.session = session; self.credentials = credentials
     }
     func token() async throws -> String {
+        try Task.checkCancellation()
         let current = try await credentials()
         guard userID == current.userID, !current.accessToken.isEmpty else { throw CommsError.unauthenticated }
         return current.accessToken
     }
-    func data(_ path: String, _ method: String = "GET", _ query: [URLQueryItem] = [], body: [String: Any]? = nil) async throws -> Data {
+    func data(_ path: String, _ method: String = "GET", _ query: [URLQueryItem] = [], body: [String: Any]? = nil, prefer:String? = nil) async throws -> Data {
         var c = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         c.queryItems = query.isEmpty ? nil : query
         guard let url = c.url else { throw CommsError.invalidConfiguration }
@@ -33,18 +34,26 @@ public struct SupabaseChatService: ChatService {
         request.httpMethod = method
         request.setValue("Bearer " + (try await token()), forHTTPHeaderField: "Authorization")
         request.setValue(key, forHTTPHeaderField: "apikey")
+        if let prefer {request.setValue(prefer,forHTTPHeaderField:"Prefer")}
         if let body { request.setValue("application/json", forHTTPHeaderField: "Content-Type"); request.httpBody = try JSONSerialization.data(withJSONObject: body) }
         let (bytes, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw CommsError.unavailable }
         switch http.statusCode {
-        case 200..<300: return bytes
+        case 200..<300:
+            // A member lease can expire while URLSession is delivering its response. Never
+            // expose an old inbox, media URL, or call ticket even if this HTTP request succeeded.
+            _ = try await token()
+            return bytes
         case 401: throw CommsError.unauthenticated
         case 403: throw CommsError.forbidden
         default: throw CommsError.unavailable
         }
     }
     public func conversations(before: ChatCursor?) async throws -> [ChatSummary] {
-        var body: [String: Any] = ["p_limit": 30, "p_mode": "main"]
+        try await conversations(before:before, archived:false)
+    }
+    public func conversations(before:ChatCursor?,archived:Bool) async throws -> [ChatSummary] {
+        var body: [String: Any] = ["p_limit": 30, "p_mode": archived ? "archived" : "main"]
         if let before { body["p_before"] = before.timestamp; body["p_before_id"] = before.id.uuidString }
         return try JSONDecoder().decode([ChatSummary].self, from: await data("rest/v1/rpc/conversation_page", "POST", body: body))
     }

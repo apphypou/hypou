@@ -22,9 +22,7 @@ class HostGraph private constructor(
     fun guest():GuestExplore {
         val slot=reader(null)
         val api=ApiTransport { request ->
-            val publicGet = request.method=="GET" && request.path.size==3 &&
-                request.path.take(2)==listOf("rest","v1") && request.path.last() in setOf("items","public_profiles","ratings")
-            require(!request.authenticated && request.headers.isEmpty() && publicGet)
+            require(PublicExplorePolicy.permits(request))
             slot.api.execute(request)
         }
         return GuestExplore(api,config.origin,slot.close)
@@ -47,6 +45,9 @@ class HostGraph private constructor(
         val slot=reader(provider)
         return HostMember(lease, provider, gate.guardTransport(lease,slot.api),slot.close,config)
     }
+    @Throws(Exception::class)
+    suspend fun retireAfterConfirmedBlock(member:HostMember,peerID:String):Boolean =
+        validOwner(peerID) && !member.userID.equals(peerID,true) && gate.retire(member.lease)
     suspend fun invalidate() { gate.invalidate() }
     suspend fun close() { gate.invalidate(); closeGraph() }
     companion object {
@@ -81,7 +82,7 @@ class GuestExplore internal constructor(api:ApiTransport,origin:String,private v
 }
 class HostObservation internal constructor(private val stop:() -> Unit) { fun cancel()=stop() }
 class ClientSlot(val api:ApiTransport,val close:()->Unit)
-class HostMember internal constructor(private val lease:MemberLease, private val credentials:AccessTokenProvider,
+class HostMember internal constructor(internal val lease:MemberLease, private val credentials:AccessTokenProvider,
     transport:ApiTransport, private val release:()->Unit, val config:StagingConfig) {
     val userID=lease.owner
     /** Private scope for the feed, killed on identity change or disappearing signed-in host. */
@@ -102,6 +103,7 @@ class HostMember internal constructor(private val lease:MemberLease, private val
         return t
     }
     /** Access only through verified services. Login screen never handles tokens. */
+    fun proposalFor(ad:ExploreAd):ProposalTarget? = if(closed.value) null else ProposalTarget.checked(ad.id,ad.sellerId,userID)
     fun scopedTokens():AccessTokenProvider = AccessTokenProvider { accessToken() }
     fun close() {
         if (closed.compareAndSet(false,true)) { explore.disposeSession(); scope.cancel(); release() }

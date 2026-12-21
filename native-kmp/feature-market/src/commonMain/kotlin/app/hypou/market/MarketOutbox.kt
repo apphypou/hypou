@@ -52,28 +52,51 @@ private fun decodeListing(body:String):MarketListing {val all=unpacked(body);val
     return MarketListing(f[0],f[1],f[2],f[3],f[4],f[5],f[6].toInt(),f[7].toInt(),f.drop(11).chunked(3).map{MarketPhoto(it[0],it[1].toBooleanStrict(),it[2].toInt())},
         true,f[8].toInt(),f[9].toInt(),f[10].toBooleanStrict(),context)
 }
-private fun encode(o:MarketOffer)=packed(listOf(o.requestId,o.target,o.cash.toString())+o.lines.flatMap{listOf(it.id,it.quantity.toString())})
-private fun decodeOffer(body:String):MarketOffer {val f=unpacked(body);require(f.size>=3 && (f.size-3)%2==0);return MarketOffer(f[0],f[1],f.drop(3).chunked(2).map{MarketOfferLine(it[0],it[1].toInt())},f[2].toInt())}
+private fun encode(o:MarketOffer)=packed((o.reviewedTerms?.let{listOf("offer2",it)}?:emptyList())+listOf(o.requestId,o.target,o.cash.toString())+o.lines.flatMap{listOf(it.id,it.quantity.toString())})
+private fun decodeOffer(body:String):MarketOffer {val all=unpacked(body);val terms=if(all.firstOrNull()=="offer2")all[1] else null;val f=if(terms!=null)all.drop(2) else all;require(f.size>=3 && (f.size-3)%2==0);return MarketOffer(f[0],f[1],f.drop(3).chunked(2).map{MarketOfferLine(it[0],it[1].toInt())},f[2].toInt(),terms)}
 private fun offerKey(o:MarketOffer)="o-"+MarketRules.uuid(o.target)+"-"+o.cash+o.lines.sortedBy{MarketRules.uuid(it.id)}.joinToString(""){"-"+MarketRules.uuid(it.id)+"-"+it.quantity}
 
 /** Only save/submit/resume send requests. Constructing this object, listing attempts, stage or acknowledge never does. */
 class DurableMarketplace(owner:String,private val api:MarketRepository,private val replay:MarketReplay,
-    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource {
-    override suspend fun previews(itemId:String):Map<String,String> = (api as? MarketPreviewSource)?.previews(itemId) ?: emptyMap()
+    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals {
+    /** No fallback to challenge data when a host did not supply an authenticated account. */
+    private val lifetime=kotlinx.coroutines.flow.MutableStateFlow(true)
+    private fun checkLease(){check(lifetime.value){"Sua sessão mudou. Reabra o Mercado."}}
+    /** Also prevents an app-supplied staging closure from being bound to another owner's folder. */
+    @Throws(Exception::class) fun requireActiveOwner(expectedOwner:String){checkLease();check(owner==MarketRules.uuid(expectedOwner)){"A conta selecionada mudou."}}
+    private suspend fun <T> whileOpen(action:suspend ()->T):T {checkLease();val value=action();checkLease();return value}
+    override suspend fun listings()=whileOpen{api.listings()}
+    override suspend fun wishes()=whileOpen{api.wishes()}
+    override suspend fun trades()=whileOpen{api.trades()}
+    override suspend fun price(listing:MarketListing)=whileOpen{api.price(listing)}
+    override suspend fun saveWish(wish:MarketWish)=whileOpen{api.saveWish(wish)}
+    override suspend fun act(action:MarketAction,trade:MarketTrade)=whileOpen{api.act(action,trade)}
+    private fun scoped()=api as? ScopedProposalMarket ?: error("É necessário entrar na sua conta para fazer uma proposta.")
+    override suspend fun proposalContext(target:String):MarketProposalContext=scoped().open(target)
+    override suspend fun confirmProposal(context:MarketProposalContext,offer:MarketOffer):String {
+        scoped().checkMember()
+        val clean=offer.copy(requestId=MarketRules.uuid(offer.requestId),target=MarketRules.uuid(offer.target),lines=offer.lines.map{it.copy(id=MarketRules.uuid(it.id))})
+        check(context.buyer==owner && context.target.id==clean.target){"O anúncio ou a conta mudou."}
+        val result=submit(clean.copy(reviewedTerms=context.terms(clean)));scoped().checkMember();return result
+    }
+    /** Closing only invalidates this account's view. Does not delete its journal or transfer it to another owner. */
+    fun closeProposalSession(){lifetime.value=false;(api as? ScopedProposalMarket)?.invalidate()}
+    override suspend fun previews(itemId:String):Map<String,String> = whileOpen{(api as? MarketPreviewSource)?.previews(itemId) ?: emptyMap()}
     private val owner=MarketRules.uuid(owner);private val writes=Mutex()
     private fun record(key:String)=store.read(owner,key)?.let(Record::decode)
     private fun update(key:String,previous:Record?,next:Record?) {
         check(store.replace(owner,key,previous?.encode(),next?.encode())) { "A tentativa mudou. Atualize antes de continuar." }
     }
-    @Throws(Exception::class) fun pending():List<MarketPendingAttempt> = store.keys(owner).mapNotNull { key ->
+    @Throws(Exception::class) fun pending():List<MarketPendingAttempt> = run { checkLease();store.keys(owner).mapNotNull { key ->
         record(key)?.let{r-> if(r.kind=="listing") {val d=decodeListing(r.body);MarketPendingAttempt(key,r.kind,d.name,r.phase=="done",d.photos.any{!it.existing})}
             else MarketPendingAttempt(key,r.kind,"Proposta de troca",r.phase=="done",false)}
-    }
+    }}
     @Throws(Exception::class) fun stagePhoto(id:String,jpeg:ByteArray) {
-        require(jpeg.size in 1..(10*1024*1024));media.stage(owner,MarketRules.uuid(id),jpeg)
+        checkLease();require(jpeg.size in 1..(10*1024*1024));media.stage(owner,MarketRules.uuid(id),jpeg)
     }
-    @Throws(Exception::class) fun photoForUpload(id:String):ByteArray = media.load(owner,MarketRules.uuid(id)) ?: error("Foto local indisponível. Nenhum envio foi iniciado.")
+    @Throws(Exception::class) fun photoForUpload(id:String):ByteArray {checkLease();return media.load(owner,MarketRules.uuid(id)) ?: error("Foto local indisponível. Nenhum envio foi iniciado.")}
     override suspend fun save(listing:MarketListing):MarketModeration = writes.withLock {
+        checkLease()
         listing.validate()
         val key="l-"+MarketRules.uuid(listing.id);val prior=record(key);val body=encode(listing)
         // Saving a new independently loaded revision after a terminal receipt is not an uncertain replay.
@@ -110,7 +133,16 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
         return result
     }
     override suspend fun submit(offer:MarketOffer):String = writes.withLock {
+        checkLease()
         offer.validate();val key=offerKey(offer);val prior=record(key)
+        if(api is ScopedProposalMarket){api.checkMember();check(offer.reviewedTerms!=null){"Confira o anúncio antes de enviar."}}
+        if(prior!=null && prior.phase!="done" && offer.reviewedTerms!=null && decodeOffer(prior.body).reviewedTerms!=offer.reviewedTerms) {
+            // A fresh explicit review may update the quote, but never the idempotency key. Read before resubmitting.
+            val old=decodeOffer(prior.body)
+            val confirmed=replay.priorOffer(old.requestId)
+            if(confirmed!=null){val receipt=MarketRules.uuid(confirmed);update(key,prior,prior.copy(phase="done",result=receipt));return@withLock receipt}
+            val next=prior.copy(body=encode(offer.copy(requestId=old.requestId)));update(key,prior,next);return@withLock runOffer(key,next,false)
+        }
         val row=prior ?: Record("offer",encode(offer)).also{update(key,null,it)}
         runOffer(key,row,prior!=null)
     }
@@ -127,13 +159,16 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
         update(key,row,row.copy(phase="done",result=receipt));return receipt
     }
     @Throws(Exception::class) suspend fun resume(key:String,userConfirmed:Boolean):MarketRetryOutcome=writes.withLock {
+        checkLease()
         require(userConfirmed) { "Confirme a retomada para enviar os dados." }
         val row=record(key) ?: error("Tentativa não encontrada.")
+        if(row.kind=="offer")(api as? ScopedProposalMarket)?.checkMember()
         if(row.kind=="offer") MarketRetryOutcome("sent","Proposta enviada.",runOffer(key,row,true))
         else {val outcome=runListing(key,row,true);MarketRetryOutcome(outcome.state,outcome.reason)}
     }
     /** Only terminal records may be acknowledged. An interrupted negotiation is never silently discarded. */
     @Throws(Exception::class) suspend fun acknowledge(key:String)=writes.withLock {
+        checkLease()
         val row=record(key) ?: return@withLock
         require(row.phase=="done"){"Esta tentativa ainda não foi confirmada."}
         if(row.kind=="listing") {

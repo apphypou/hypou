@@ -21,6 +21,13 @@ private final class ChatMockProtocol: URLProtocol, @unchecked Sendable {
     }
     override func stopLoading(){}
 }
+private final class TestChatLease: @unchecked Sendable {
+    private let lock=NSLock()
+    private var value:ChatCredentials
+    init(_ value: ChatCredentials){self.value=value}
+    func read()->ChatCredentials { lock.lock();defer{lock.unlock()};return value }
+    func change(_ value: ChatCredentials){lock.lock();defer{lock.unlock()};self.value=value}
+}
 final class TransportTests:XCTestCase {
     let user=UUID(), other=UUID(), thread=UUID()
     func make(_ auth:UUID,handler:@escaping (URLRequest)throws->(Int,Data)) throws -> SupabaseChatService {
@@ -31,6 +38,22 @@ final class TransportTests:XCTestCase {
     func testAnotherAccountNeverTouchesTransport() async throws {
         let svc=try make(other){_ in XCTFail("must not contact backend");return (200,Data())}
         do {_=try await svc.conversations(before:nil);XCTFail("scope")}catch{XCTAssertEqual(error as? CommsError,.unauthenticated)}
+    }
+    func testPlaybackOnlyReturnsToTheStillActiveAccountEvenIfTokenRotates() async throws {
+        let p="\(thread.uuidString)/\(user.uuidString)/\(UUID().uuidString).jpg"
+        var m=ChatMessage(id:UUID(),conversation_id:thread,sender_id:user,content:"Foto",message_type:"image",created_at:"now",deleted_at:nil,request_id:nil)
+        m.media_url="chat-media-private:"+p
+        for next in [other,user] {
+            let lease=TestChatLease(.init(userID:user,accessToken:"fixture-one"))
+            let stub=try make(user){r in
+                XCTAssertEqual(r.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-one")
+                lease.change(.init(userID:next,accessToken:"fixture-two"))
+                return(200,try JSONSerialization.data(withJSONObject:["signedURL":"/object/sign/chat-media-private/"+p+"?token=fixture"]))
+            }
+            let service=try SupabaseChatService(baseURL:stub.base,publishableKey:stub.key,userID:user,session:stub.session){lease.read()}
+            if next==user {let url=try await service.playbackURL(m);XCTAssertEqual(url.host,"chat.example.invalid")}
+            else {do{_=try await service.playbackURL(m);XCTFail("Private playback completed after the account switched")}catch{XCTAssertEqual(error as? CommsError,.unauthenticated)}}
+        }
     }
     func testPageHasCompositeCursorAndAuthenticatedRequest() async throws {
         let id=UUID(),tm="2026-04-02T11:13:00.000111+00:00"
@@ -101,6 +124,37 @@ final class TransportTests:XCTestCase {
         for (sender,kind) in [(other,"text"),(user,"system")]{
             let m=ChatMessage(id:UUID(),conversation_id:thread,sender_id:sender,content:"m",message_type:kind,created_at:"now",deleted_at:nil,request_id:nil)
             do {try await svc.deleteMine(m);XCTFail("forbidden")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+        }
+    }
+    func testArchivedInboxUsesDistinctRPCMode() async throws {
+        let svc=try make(user){r in
+            XCTAssertEqual(r.url?.path,"/rest/v1/rpc/conversation_page");let body=try XCTUnwrap(r.httpBody)
+            let json=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:Any]);XCTAssertEqual(json["p_mode"] as? String,"archived");return(200,Data("[]".utf8))
+        };_=try await svc.conversations(before:nil,archived:true)
+    }
+    func testBlockResolvesPeerAndUsesScopedConflictKeys() async throws {
+        let svc=try make(user){[user,other,thread] r in
+            if r.url?.path=="/rest/v1/conversations"{return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":other.uuidString,"user_b_id":user.uuidString]]]))}
+            XCTAssertEqual(r.url?.path,"/rest/v1/blocked_users");XCTAssertEqual(r.value(forHTTPHeaderField:"Prefer"),"resolution=ignore-duplicates")
+            let b=try XCTUnwrap(r.httpBody);let j=try XCTUnwrap(JSONSerialization.jsonObject(with:b) as? [String:String]);XCTAssertEqual(j["blocker_id"],user.uuidString);XCTAssertEqual(j["blocked_id"],other.uuidString);return(204,Data())
+        };try await svc.block(thread)
+    }
+    func testForeignConversationNeverEmitsReport() async throws {
+        let svc=try make(user){[thread,other] r in
+            XCTAssertEqual(r.url?.path,"/rest/v1/conversations")
+            return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":other.uuidString,"user_b_id":UUID().uuidString]]]))
+        };do{try await svc.report(thread,reason:"Golpe",description:"x");XCTFail("foreign")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+    }
+    func testLostReportAckMustMatchExactReport() async throws {
+        for found in ["my details","other details"]{
+            let svc=try make(user){[thread,user,other] r in
+                if r.url?.path=="/rest/v1/conversations"{return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))}
+                if r.httpMethod=="POST"{return(503,Data())}
+                XCTAssertEqual(r.url?.path,"/rest/v1/reports");return(200,try JSONSerialization.data(withJSONObject:[["reason":"Golpe","description":found]]))
+            }
+            if found=="my details"{try await svc.report(thread,reason:"Golpe",description:"my details")}else{
+                do{try await svc.report(thread,reason:"Golpe",description:"my details");XCTFail("wrong receipt")}catch{XCTAssertEqual(error as? CommsError,.invalidReceipt)}
+            }
         }
     }
 }

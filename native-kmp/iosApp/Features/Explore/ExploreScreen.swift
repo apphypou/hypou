@@ -1,4 +1,6 @@
 import SwiftUI
+import AVKit
+import Combine
 import HypouShared
 
 /// Platform view only. The shared controller owns filtering, navigation, paging, identity and retry decisions.
@@ -7,6 +9,8 @@ public struct ExploreScreen: View {
     private let demo: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var loginPrompt=false
+    @State private var loginMessage=""
+    private let onGuestSeller:((ExploreAd)->Void)?
     private let onGuestOffer: ((ExploreAd)->Void)?
     private let onOffer: ((ExploreAd) -> Void)?
     @State private var state: ExploreState
@@ -19,13 +23,20 @@ public struct ExploreScreen: View {
     /// Smoke-only entry point. A live host uses init(controller:onOffer:) scoped to its signed-in identity.
     public init() {
         let c = ExploreController(port: ExploreFixturePort(pageSize: 2))
-        self.init(controller: c, demo: true, onGuestOffer:nil, onOffer: nil)
+        self.init(controller: c, demo: true, onGuestSeller:nil,onGuestOffer:nil, onOffer: nil)
     }
-    public init(controller: ExploreController, onGuestOffer: ((ExploreAd)->Void)? = nil, onOffer: ((ExploreAd) -> Void)? = nil) {
-        self.init(controller: controller, demo: false, onGuestOffer:onGuestOffer, onOffer: onOffer)
+    #if DEBUG
+    /// Dedicated UI tests only. Readable demo data, no persisted filters, token, socket or network adapter.
+    public init(fixturePageSize: Int32) {
+        self.init(controller: ExploreController(port: ExploreFixturePort(pageSize: fixturePageSize)),
+                  demo: true, onGuestSeller:nil,onGuestOffer:nil, onOffer:nil)
     }
-    private init(controller: ExploreController, demo: Bool, onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
-        self.controller = controller; self.demo = demo; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer
+    #endif
+    public init(controller: ExploreController, onGuestSeller:((ExploreAd)->Void)? = nil,onGuestOffer: ((ExploreAd)->Void)? = nil, onOffer: ((ExploreAd) -> Void)? = nil) {
+        self.init(controller: controller, demo: false, onGuestSeller:onGuestSeller,onGuestOffer:onGuestOffer, onOffer: onOffer)
+    }
+    private init(controller: ExploreController, demo: Bool, onGuestSeller:((ExploreAd)->Void)?,onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
+        self.controller = controller; self.demo = demo; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer;self.onGuestSeller=onGuestSeller
         _state = State(initialValue: controller.state)
     }
 
@@ -63,7 +74,7 @@ public struct ExploreScreen: View {
                 do {try await Task.sleep(nanoseconds:30_000_000_000)} catch { return }
             }
         }
-        .alert("Entre na sua conta para fazer uma proposta.",isPresented:$loginPrompt){ Button("Entendi"){} }
+        .alert(loginMessage,isPresented:$loginPrompt){ Button("Entendi"){} }
         .sheet(isPresented: $filters) { KMPExploreFilters(controller: controller, criteria: state.criteria) }
     }
     private var watchedItem:String? {
@@ -86,7 +97,7 @@ public struct ExploreScreen: View {
                 LazyVStack(alignment:.leading,spacing:14) {
                     if state.feedPhase == .loading { ProgressView("Carregando…") }
                     if state.feedPhase == .failed {
-                        Text(state.rows.isEmpty ? "Não foi possível carregar os anúncios." : "Sem atualização. Mostrando os anúncios já carregados.")
+                        Text(state.accessDenied ? "Acesso não confirmado. Entre novamente ou tente atualizar." : state.rows.isEmpty ? "Não foi possível carregar os anúncios." : "Sem atualização. Mostrando os anúncios já carregados.")
                         Button("Tentar novamente") { controller.retry() }
                     }
                     if state.feedPhase == .ready && state.rows.isEmpty { Text("Nenhum anúncio por aqui.") }
@@ -116,9 +127,9 @@ public struct ExploreScreen: View {
                              Color.clear.preference(key: FeedPositions.self, value: [item.id: proxy.frame(in: .named("exploreFeed"))])
                          })
                     }
-                    if state.cursor != nil && state.feedPhase == .ready { Button("Ver mais anúncios") { controller.more() } }
+                    if state.cursor != nil && state.feedPhase == .ready { Button("Ver mais anúncios") { controller.more() }.accessibilityIdentifier("explore.next-page") }
                 }
-            }.coordinateSpace(name: "exploreFeed")
+            }.accessibilityIdentifier("explore.feed").coordinateSpace(name: "exploreFeed")
              .onPreferenceChange(FeedPositions.self) { frames in
                  guard state.surface == .feed,
                        let first = frames.filter({ $0.value.maxY > 0 }).min(by: { $0.value.minY < $1.value.minY }) else { return }
@@ -144,22 +155,25 @@ public struct ExploreScreen: View {
     }
     private var detail: some View {
         VStack(alignment:.leading,spacing:12) {
-            Button("Voltar") { controller.back() }
+            Button("Voltar") { controller.back() }.accessibilityIdentifier("explore.back.detail")
             if state.surface == .seller || state.surfacePhase == .ready {
                 if let item=state.active {
                     ScrollView {
                         VStack(alignment:.leading, spacing:12) {
-                            Text(item.name).font(.largeTitle.bold())
+                            Text(item.name).font(.largeTitle.bold()).accessibilityIdentifier("explore.detail." + item.id)
                             ForEach(Array(item.imageUrls.enumerated()),id: \.offset) { _, url in image(url) }
+                            if let clip=item.video { NativeExploreVideo(clip:clip,visible:state.surface == .detail && scenePhase == .active) }
                             Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
                             Text(item.bodyText)
-                            Button("Ver perfil do anunciante") { controller.showSeller(detailOffset:detailY) }
+                            Button("Ver perfil do anunciante") { controller.requestSeller(detailOffset:detailY) { ad in
+                                if let onGuestSeller {onGuestSeller(ad)} else {loginMessage="Entre na sua conta para ver o perfil do anunciante.";loginPrompt=true}
+                            } }.accessibilityIdentifier("explore.seller.open")
                             if onOffer != nil || onGuestOffer != nil {
                                 Button(state.offerPhase == .loading ? "Verificando anúncio…" : "Fazer proposta") {
                                     controller.requestOffer(ready:{ onOffer?($0) },guest:{ ad in
-                                        if let onGuestOffer { onGuestOffer(ad) } else { loginPrompt=true }
+                                        if let onGuestOffer { onGuestOffer(ad) } else { loginMessage="Entre na sua conta para fazer uma proposta.";loginPrompt=true }
                                     })
-                                }.disabled(state.offerPhase == .loading)
+                                }.disabled(state.offerPhase == .loading).accessibilityIdentifier("explore.offer")
                             }
                             if state.offerPhase == .failed { Text("Não foi possível verificar o anúncio. Tente fazer a proposta novamente.") }
                         }.frame(maxWidth:.infinity,alignment:.leading)
@@ -176,9 +190,9 @@ public struct ExploreScreen: View {
     }
     private var seller: some View {
         VStack(alignment:.leading, spacing:12) {
-            Button("Voltar") { controller.back() }
+            Button("Voltar") { controller.back() }.accessibilityIdentifier("explore.back.seller")
             if let seller = state.seller, state.surfacePhase == .ready {
-                Text(seller.name).font(.largeTitle.bold()); Text(seller.location); Text(seller.bio)
+                Text(seller.name).font(.largeTitle.bold()).accessibilityIdentifier("explore.seller." + seller.id); Text(seller.location); Text(seller.bio)
                 if let summary=state.reputation {
                     Text(summary.label())
                     if let n=summary.completed?.intValue { Text(n==1 ? "1 troca" : "\(n) trocas") }
@@ -258,3 +272,35 @@ private struct DetailY: PreferenceKey {
 }
 
 private struct ExploreSettings:Codable,Equatable {let categories:[String];let minimum:String;let maximum:String}
+
+private struct NativeExploreVideo: View {
+    let clip:ExploreVideo
+    let visible:Bool
+    @State private var player:AVPlayer?
+    @State private var failed=false
+    var body:some View {
+        VStack {
+            if let player {
+                VideoPlayer(player:player).frame(height:190)
+                    .onReceive(NotificationCenter.default.publisher(for:.AVPlayerItemDidPlayToEndTime,object:player.currentItem)) { _ in
+                        if visible { player.seek(to:.zero); player.play() }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for:.AVPlayerItemFailedToPlayToEndTime,object:player.currentItem)) { _ in
+                        stop(); failed=true
+                    }
+                Button("Fechar vídeo"){ stop() }
+            } else {
+                if let poster=clip.poster,let url=URL(string:poster),url.scheme=="https" {
+                    AsyncImage(url:url) { img in img.resizable().scaledToFit() } placeholder:{ Color.clear }
+                        .frame(maxHeight:130).accessibilityHidden(true)
+                }
+                Button(failed ? "Tentar reproduzir o vídeo" : "Reproduzir vídeo") {
+                    guard visible,let url=URL(string:clip.source),url.scheme=="https",url.user==nil else {return}
+                    failed=false
+                    let p=AVPlayer(url:url); p.isMuted=true; player=p; p.play()
+                }.accessibilityIdentifier("explore.video.play")
+            }
+        }.onChange(of:visible) { if !$0 {stop()} }.onDisappear{ stop() }
+    }
+    private func stop(){ player?.pause();player?.replaceCurrentItem(with:nil);player=nil }
+}

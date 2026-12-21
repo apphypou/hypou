@@ -50,6 +50,10 @@ class SessionGate {
         if (check.revision===revision) { revision=Any();active=null;invalidations.value+=1 }
     }
     suspend fun invalidate() = lock.withLock { revision=Any();active=null; invalidations.value+=1; Unit }
+    internal suspend fun retire(lease:MemberLease):Boolean=lock.withLock {
+        if(active!==lease) return@withLock false
+        revision=Any();active=null;true
+    }
     suspend fun isCurrent(lease:MemberLease) = lock.withLock { active===lease }
     suspend fun requireCurrent(lease:MemberLease) { if (!isCurrent(lease)) throw InactiveSession() }
     fun tokenSource(lease:MemberLease, source:CredentialSource) = AccessTokenProvider {
@@ -64,5 +68,30 @@ class SessionGate {
         val response=delegate.execute(request)
         requireCurrent(lease)
         response
+    }
+}
+
+internal object PublicExplorePolicy {
+    private const val card="id,user_id,name,description,category,condition,location,market_value,item_images!inner(position,image_url),item_videos(video_url,thumbnail_url)"
+    private val itemKeys=setOf("select","status","available_quantity","id","user_id","category","condition","and","or","order","limit","offset")
+    fun permits(r:ApiRequest):Boolean {
+        if(r.authenticated || r.method!="GET" || r.body!=null || r.headers.isNotEmpty() || r.path.size!=3 ||
+           r.path.take(2)!=listOf("rest","v1")) return false
+        val q=r.query
+        return when(r.path.last()) {
+          "public_profiles" -> q.keys==setOf("select","user_id","limit") && q["select"]=="user_id" && q["limit"]=="1" &&
+            q["user_id"]?.let { it.startsWith("eq.") && validOwner(it.removePrefix("eq.")) }==true
+          "items" -> q["status"]=="eq.active" && q["available_quantity"]=="gt.0" && q.keys.all{it in itemKeys} &&
+            q["select"] in setOf(card,"id,item_images!inner(id)")
+          else -> false
+        }
+    }
+}
+class ProposalTarget private constructor(val listingID:String,val sellerID:String) {
+    companion object {
+        fun checked(listing:String,seller:String,viewer:String):ProposalTarget? {
+            if(!validOwner(listing)||!validOwner(seller)||!validOwner(viewer)||seller.equals(viewer,true))return null
+            return ProposalTarget(listing.lowercase(),seller.lowercase())
+        }
     }
 }

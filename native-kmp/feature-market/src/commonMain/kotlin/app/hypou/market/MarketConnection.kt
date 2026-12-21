@@ -38,8 +38,9 @@ class MarketConnection(owner:String,origin:String,publicKey:String?,tokens:Acces
           catch(e:Exception){0}
     })
     private val remote=RemoteMarketplace(user,base,json)
-    val repository=DurableMarketplace(user,remote,remote,journal,vault)
-    fun close(){client.close();api.close()}
+    private val guarded=ScopedProposalMarket(user,remote,json)
+    val repository=DurableMarketplace(user,guarded,guarded,journal,vault)
+    fun close(){repository.closeProposalSession();client.close();api.close()}
 }
 
 /** Root composes this with its authenticated Ktor engine, and passes only this typed factory to the SwiftUI presenter. */

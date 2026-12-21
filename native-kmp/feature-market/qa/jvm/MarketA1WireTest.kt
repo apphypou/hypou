@@ -9,6 +9,30 @@ import kotlin.test.*
 /** Real A1 Ktor + A4 Ktor clients run against one in-process engine. No DNS or production traffic. */
 class MarketA1WireTest {
     private val owner="11111111-1111-4111-8111-111111111111";private val item="22222222-2222-4222-8222-222222222222";private val photo="33333333-3333-4333-8333-333333333333"
+    @Test fun stalePickerDoesNotWriteAfterMemberClosed() {
+        val vault=MemoryOnlyVault();val engine=MockEngine{error("no HTTP allowed")}
+        val c=MarketConnection(owner,"https://member.invalid",null,AccessTokenProvider{null},engine,vault,vault)
+        val repository=c.repository;val callback:(ByteArray)->Unit={repository.stagePhoto(photo,it)}
+        try { c.close();assertFails{callback(byteArrayOf(1,2,3))};assertTrue(vault.bytes.isEmpty()) } finally {engine.close()}
+    }
+    @Test fun staleSheetCannotReadPrivateMediaOrInspectAndAcknowledgePriorOwnerJournal()=runBlocking {
+        val vault=MemoryOnlyVault();val engine=MockEngine{error("no HTTP allowed")}
+        val c=MarketConnection(owner,"https://member.invalid",null,AccessTokenProvider{null},engine,vault,vault)
+        val r=c.repository
+        try { r.stagePhoto(photo,byteArrayOf(1,2,3));c.close()
+            assertFails{r.photoForUpload(photo)};assertFails{r.pending()};assertFails{r.acknowledge("l-"+item)}
+            assertContentEquals(byteArrayOf(1,2,3),vault.bytes[owner to photo])
+        } finally {engine.close()}; Unit
+    }
+    @Test fun stagedMediaRequiresTheMatchingLiveAccountAndRetainedViewsCannotReachNetwork()=runBlocking {
+        val media=MemoryOnlyVault();var calls=0;val engine=MockEngine{calls++;error("no HTTP allowed")}
+        val c=MarketConnection(owner,"https://member.invalid",null,AccessTokenProvider{"not-used"},engine,media,media)
+        val r=c.repository
+        try {r.requireActiveOwner(owner);assertFails{r.requireActiveOwner(item)}
+            c.close();assertFails{r.requireActiveOwner(owner)};assertFails{r.listings()};assertFails{r.previews(item)}
+            assertEquals(0,calls)
+        } finally{engine.close()}; Unit
+    }
     @Test fun actualA1AndMediaClientSendAuthenticatedScopedRequestsWithoutLoggingOrRedirects()=runBlocking {
         val captured=mutableListOf<String>();var photoWrites=0;var received:ByteArray?=null
         val media=MemoryOnlyVault()
