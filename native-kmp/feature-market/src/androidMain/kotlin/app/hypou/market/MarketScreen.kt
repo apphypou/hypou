@@ -31,17 +31,24 @@ private fun uniqueID()=UUID.randomUUID().toString()
     var listings by remember(service) { mutableStateOf(emptyList<MarketListing>()) }
     var wishes by remember(service) { mutableStateOf(emptyList<MarketWish>()) }
     var trades by remember(service) { mutableStateOf(emptyList<MarketTrade>()) }
+    val outbox=service as? DurableMarketplace;var attempts by remember(service){mutableStateOf(emptyList<MarketPendingAttempt>())};var chosen by remember{mutableStateOf<MarketPendingAttempt?>(null)}
     var busy by remember { mutableStateOf(false) }; var message by remember { mutableStateOf("") }
     var edit by remember { mutableStateOf<MarketListing?>(null) }; var creating by remember { mutableStateOf(false) }
     var wish by remember { mutableStateOf<MarketWish?>(null) }; var action by remember { mutableStateOf<Pair<MarketTrade,MarketAction>?>(null) }
     var offer by remember(offerTarget) { mutableStateOf(offerTarget!=null) }
-    suspend fun refresh() { listings=service.listings(); wishes=service.wishes(); trades=service.trades() }
+    suspend fun refresh() { attempts=outbox?.pending().orEmpty();listings=service.listings(); wishes=service.wishes(); trades=service.trades() }
     fun run(job:suspend ()->Unit) {
         if(busy) return; busy=true; scope.launch { try { job() } catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Não foi possível atualizar."} finally{busy=false} }
     }
     LaunchedEffect(service) { try { refresh() } catch(e:CancellationException){throw e} catch(e:Exception){message="Falha ao atualizar."} }
     if(creating || edit!=null) { ListingForm(service,edit,stagePhoto,onClose={editing -> creating=false; edit=null; if(editing) run {refresh()} });return }
     if(offer && offerTarget!=null) { OfferForm(service,offerTarget,listings){offer=false;run {refresh()}};return }
+    chosen?.let { attempt-> AlertDialog(onDismissRequest={chosen=null},title={Text(if(attempt.completed)"Limpar comprovante?" else "Retomar envio?")},
+        text={Text(if(attempt.completed)"Isso libera os arquivos locais. Não altera o anúncio ou a proposta." else "Você autoriza o reenvio deste pedido e, para anúncios, o uso das fotos e dados salvos na análise por IA.")},
+        confirmButton={TextButton(enabled=!busy,onClick={chosen=null;run { if(outbox!=null) {
+            if(attempt.completed) outbox.acknowledge(attempt.key) else {val outcome=outbox.resume(attempt.key,true);message=outcome.detail.ifBlank{outcome.state}}
+            refresh()
+        } }}){Text(if(attempt.completed)"Limpar" else "Confirmar envio")}},dismissButton={TextButton(onClick={chosen=null}){Text("Voltar")}}) }
     val currentWish=wish
     if(currentWish!=null) {
         var name by remember(currentWish.id) { mutableStateOf(currentWish.name) }; var details by remember(currentWish.id) { mutableStateOf(currentWish.details) }
@@ -55,6 +62,8 @@ private fun uniqueID()=UUID.randomUUID().toString()
         dismissButton={TextButton(onClick={action=null}){Text("Voltar")}}) }
     LazyColumn(modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item { Text("Mercado",style=MaterialTheme.typography.headlineMedium); if(fixture) Text("Demonstração local · sem conexão com sua conta") }
+        if(attempts.isNotEmpty())item{Text("Envios neste aparelho",style=MaterialTheme.typography.titleMedium)}
+        attempts.forEach{a->item(key="local-"+a.key){TextButton(enabled=!busy,onClick={chosen=a}){Text(a.label+" · "+if(a.completed)"Concluído · limpar" else "Retomar")}}}
         item { Button(onClick={creating=true}) {Text("Criar anúncio")} }
         listings.forEach { l->item(key="listing-"+l.id) { OutlinedButton(onClick={edit=l}){Text(l.name+" · Editar")} } }
         item { Text("Quero na troca",style=MaterialTheme.typography.titleMedium);TextButton(onClick={message="";wish=MarketWish(uniqueID(),"")}){Text("Adicionar desejo")} }
