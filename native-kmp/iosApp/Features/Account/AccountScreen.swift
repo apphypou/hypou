@@ -4,7 +4,25 @@ import Foundation
 import HypouShared
 #endif
 
-public enum AccountNextDestination { case explore, createItem }
+public enum AccountNextDestination: Equatable { case explore, createItem }
+
+// Pure handoff policy; the host rechecks this owner against its current authenticated member.
+struct AccountOnboardingHandoff {
+    private(set) var pendingOwner: String?
+    mutating func receive(previousPage:String, previousOwner:String?, page:String, owner:String?, status:String, hasDestinations:Bool) -> Bool {
+        if previousOwner != owner { pendingOwner=nil;return true }
+        guard page=="HOME", let owner, !owner.isEmpty, status.isEmpty else { pendingOwner=nil;return false }
+        guard previousPage=="INTERESTS" else { return false }
+        pendingOwner=hasDestinations ? owner : nil
+        return !hasDestinations
+    }
+    mutating func take(choice:AccountNextDestination, owner:String?) -> (String, AccountNextDestination)? {
+        let pending=pendingOwner;pendingOwner=nil
+        guard let pending, pending==owner else{return nil}
+        return (pending,choice)
+    }
+}
+// End of pure handoff policy.
 
 /// Native, accessible SwiftUI forms. No WebView and no credentials, fake success or network calls in the smoke constructor.
 public struct AccountScreen: View {
@@ -13,9 +31,9 @@ public struct AccountScreen: View {
     private let social: NativeAccountSocial?
     private let settings: SettingsBridge?
     private let incomingURL: Binding<URL?>?
-    private let onOnboardingDestination: ((AccountNextDestination)->Void)?
+    private let onOnboardingDestination: ((String, AccountNextDestination)->Void)?
     private let onOpenWishes: (() -> Void)?
-    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, incomingURL: Binding<URL?>? = nil, onOnboardingDestination: ((AccountNextDestination)->Void)? = nil, onOpenWishes: (() -> Void)? = nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
+    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, incomingURL: Binding<URL?>? = nil, onOnboardingDestination: ((String, AccountNextDestination)->Void)? = nil, onOpenWishes: (() -> Void)? = nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
         self.bridge = bridge; self.social = social; self.settings = settings; self.incomingURL = incomingURL; self.onOnboardingDestination=onOnboardingDestination; self.onOpenWishes=onOpenWishes; self.onIdentityChanged = onIdentityChanged
     }
     #endif
@@ -28,7 +46,7 @@ public struct AccountScreen: View {
     }
     @State private var standaloneURL: URL?
     @State private var restored = false
-    @State private var onboardingFinished=false
+    @State private var handoff=AccountOnboardingHandoff()
     @State private var resendUntil:Date?
     @State private var busy = false
     @State private var page = "LOGIN"
@@ -55,7 +73,10 @@ public struct AccountScreen: View {
                     if page == "INTERESTS" { AccountInterestsFields(choices:bridge.categories(),selection:$interests) }
                     if page == "DELETE_CONFIRM" { AccountRemovalFields(accepted:$accepted,needsApple:needsApple,appleAvailable:social?.providers.contains("apple")==true) }
                     if page == "HOME" {
-                        if onboardingFinished { AccountOnboardingFinish(destination:{ choice in onboardingFinished=false; onOnboardingDestination?(choice) },hasDestinations:onOnboardingDestination != nil) }
+                        if handoff.pendingOwner != nil { AccountOnboardingFinish(destination:{ choice in
+                            guard let callback=onOnboardingDestination, let (completedOwner,destination)=handoff.take(choice:choice,owner:owner) else{return}
+                            callback(completedOwner,destination)
+                        },hasDestinations:true) }
                         AccountProfileSummary(name:name,email:email,location:location,bio:bio)
                         if owner != nil,let onOpenWishes { Button("Meus desejos",action:onOpenWishes).accessibilityIdentifier("account.wishes") }
                         if settings != nil {Button("Preferências e bloqueios"){settingsOpen=true}.accessibilityIdentifier("account.settings")}
@@ -122,14 +143,16 @@ public struct AccountScreen: View {
         catch { if !Task.isCancelled {status="Autorização indisponível."} }
     }
     @MainActor private func apply(_ result:NativeAccountState) {
-            if result.page != page || result.userId != owner { resendUntil=nil; onboardingFinished=(page=="INTERESTS" && result.page=="HOME" && owner != nil && owner==result.userId && result.status.isEmpty) }
+            let notifyHost=handoff.receive(previousPage:page,previousOwner:owner,page:result.page,owner:result.userId,status:result.status,hasDestinations:onOnboardingDestination != nil)
+            if result.page != page || result.userId != owner { resendUntil=nil }
             if result.resendConfirmed { resendUntil=Date().addingTimeInterval(60) }
             needsApple=result.needsApple
             if result.page != page || result.userId != owner { password = "";confirmation = "";code = "";accepted = false;interests.removeAll();name = result.name;bio = result.bio;location = result.location;email = result.email }
             // Refresh confirmed profile values even when HOME reloads in place; never erase an active draft on failure.
             if result.page == "HOME" { name=result.name; location=result.location; bio=result.bio; email=result.email }
-            if owner != result.userId { settingsOpen=false; onIdentityChanged(result.userId) }
+            if owner != result.userId { settingsOpen=false }
             owner = result.userId;page = result.page;status = result.status
+            if notifyHost {onIdentityChanged(result.userId)}
     }
     #endif
 }
