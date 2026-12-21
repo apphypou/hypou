@@ -15,11 +15,6 @@ import androidx.compose.ui.platform.testTag
 
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
 @Composable fun AccountScreen() { Text("Conta Hypou • prévia sem conexão",modifier=Modifier.padding(24.dp)) }
-class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
-interface AndroidSocialFlow {
-    fun supports(provider:SocialProvider):Boolean
-    suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt
-}
 @Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={}) {
     val uri=LocalUriHandler.current
     var state by remember(controller){mutableStateOf(AccountSnapshot(AccountPage.LOGIN,"",null,"",null))}
