@@ -33,11 +33,7 @@ private struct HypouDemoHost: View {
                 AccountScreen().tabItem { label(3) }.tag(3)
             }
         } else {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Hypou • prévia nativa").font(.largeTitle.bold())
-                Text("Dados de exemplo. Nada é enviado à sua conta.")
-                Button("Abrir demonstração") { enabled = true }.buttonStyle(.borderedProminent)
-            }.padding(24)
+            HypouPreviewWelcome { enabled = true }
         }
     }
     private func label(_ index: Int) -> some View {
