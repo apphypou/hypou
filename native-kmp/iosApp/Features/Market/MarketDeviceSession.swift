@@ -9,8 +9,11 @@ public final class MarketDeviceSession {
     private var connection:MarketConnection?
     public init(owner:UUID,factory:any MarketConnectionFactory) throws {
         let disk=MarketDeviceStore(),id=owner.uuidString.lowercased()
-        let active=try factory.build(journal:disk,vault:disk); connection=active;service=active.repository
-        stage={ photo,bytes in try disk.stageData(owner:id,id:photo,bytes:bytes) }
+        let active=try factory.build(journal:disk,vault:disk)
+        let service=active.repository
+        do {try service.requireActiveOwner(expectedOwner:id)} catch {active.close();throw error}
+        connection=active;self.service=service
+        stage={ photo,bytes in try disk.stageData(owner:id,id:photo,bytes:bytes,checkLease:{try service.requireActiveOwner(expectedOwner:id)}) }
     }
     public func close(){service.closeProposalSession();connection?.close();connection=nil}
     fileprivate let stage:(String,Data)throws->Void
@@ -25,8 +28,8 @@ public final class MarketDeviceSession {
         }
         let api=RemoteMarketplace(owner:id,origin:origin.absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/")),transport:wire)
         let guarded=ScopedProposalMarket(owner:id,remote:api,wire:wire)
-        service=DurableMarketplace(owner:id,api:guarded,replay:guarded,store:disk,media:disk)
-        stage={ photo,bytes in try disk.stageData(owner:id,id:photo,bytes:bytes) }
+        let service=DurableMarketplace(owner:id,api:guarded,replay:guarded,store:disk,media:disk);self.service=service
+        stage={ photo,bytes in try disk.stageData(owner:id,id:photo,bytes:bytes,checkLease:{try service.requireActiveOwner(expectedOwner:id)}) }
     }
 }
 public extension MarketScreen {
