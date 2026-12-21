@@ -19,6 +19,11 @@ public struct ListingDraft: Identifiable, Equatable {
     public var id = UUID(), name = "", description = "", category = "", condition = ListingCondition.used
     public var priceCents = 0, stock = 1, location = "", marginUp = 15, marginDown = 10
     public var photos: [ListingPhoto] = [], consent = false, isEdit = false
+    public var displayedOwnerStatus:String?, displayedAvailable:Int?, displayedReserved:Int?
+    public var minimumEditableStock:Int {min(9999,max(1,displayedReserved ?? 0))}
+    public var isRestockingEmptyListing:Bool {isEdit && displayedOwnerStatus=="inactive" && displayedAvailable==0 && displayedReserved==0}
+    /// Matches EditarItem.tsx:146; a suggested restock is a draft only, never a remote mutation.
+    public func preparedForEditor()->ListingDraft{var copy=self;if copy.isEdit && copy.stock==0{copy.stock=1};return copy}
     public var editContext: String?
     public init() {}
     public func validate(requireConsent: Bool = true) throws {
@@ -28,7 +33,7 @@ public struct ListingDraft: Identifiable, Equatable {
         guard !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               description.utf16.count <= 5000 else { throw MarketError("Informe a localização e uma descrição de até 5000 caracteres.") }
-        guard (100...2_147_483_647).contains(priceCents), (1...9999).contains(stock) else { throw MarketError("Valor ou quantidade fora dos limites.") }
+        guard (100...2_147_483_647).contains(priceCents), (minimumEditableStock...9999).contains(stock) else { throw MarketError("Valor ou quantidade fora dos limites.") }
         guard (0...50).contains(marginUp), (0...50).contains(marginDown) else { throw MarketError("Margem inválida.") }
         guard (1...10).contains(photos.count), Set(photos.map(\.id)).count == photos.count else { throw MarketError("Adicione de 1 a 10 fotos distintas.") }
         guard photos.allSatisfy({ p in p.jpeg.map { !$0.isEmpty && $0.count <= 10*1024*1024 } ?? (p.remoteURL?.isEmpty == false) }) else { throw MarketError("Foto inválida ou maior que 10 MB.") }
@@ -70,6 +75,11 @@ public struct Trade: Identifiable, Equatable {
 }
 public struct PriceReview: Equatable { public let warning: String?; public init(warning: String? = nil) { self.warning = warning } }
 public enum ListingResult: Equatable { case approved, queued, saved, rejected(String) }
+public protocol MarketOwnedListingService {
+    var supportsOwnedListingRemoval:Bool {get}
+    func removeOwnedListing(_ id:UUID,userConfirmed:Bool) async throws
+    func isOwnedListingRemoved(_ id:UUID) async throws->Bool
+}
 public protocol MarketPhotoPreviewProviding {
     func previews(for item:UUID) async throws -> [UUID:URL]
 }
@@ -92,7 +102,11 @@ public protocol MarketplaceService {
     func act(_ action: TradeAction, on trade: Trade) async throws
 }
 /// In-memory smoke environment. Never sends data over the network.
-public actor FixtureMarket: MarketplaceService {
+public actor FixtureMarket: MarketplaceService,MarketOwnedListingService {
+    public nonisolated var supportsOwnedListingRemoval:Bool{true}
+    private var removed=Set<UUID>()
+    public func removeOwnedListing(_ id:UUID,userConfirmed:Bool) throws {guard userConfirmed else{throw MarketError("Confirme a remoção.")};if removed.contains(id){return};guard inventory.contains(where:{$0.id==id})else{throw MarketError("Anúncio não encontrado.")};inventory.removeAll{$0.id==id};removed.insert(id)}
+    public func isOwnedListingRemoved(_ id:UUID)throws->Bool{if removed.contains(id){return true};guard inventory.contains(where:{$0.id==id})else{throw MarketError("Anúncio não encontrado.")};return false}
     private var inventory: [ListingDraft] = []
     private var matches = [Trade(title: "Bicicleta urbana", status: "proposal", sideA: false)]
     private var desires: [TradeWish] = []
@@ -109,7 +123,7 @@ public actor FixtureMarket: MarketplaceService {
     public func trades() -> [Trade] { matches }
     public func review(_ draft: ListingDraft) throws -> PriceReview { try draft.validate(); return .init() }
     public func save(_ draft: ListingDraft) throws -> ListingResult {
-        try draft.validate(); var saved = draft; saved.isEdit = true; saved.consent = false
+        try draft.validate(); var saved = draft; saved.isEdit = true; saved.consent = false; saved.displayedOwnerStatus="pending_moderation";saved.displayedAvailable=draft.stock;saved.displayedReserved=0
         inventory.removeAll { $0.id == saved.id }; inventory.append(saved); return .queued
     }
     public func offer(_ offer: MarketOffer) -> UUID {
