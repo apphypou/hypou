@@ -26,7 +26,7 @@ interface MarketRepository {
 }
 
 /** Readback uses both stable IDs and owner filters. Session/RLS remains authoritative. */
-class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource {
+class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource, MarketRatingSource {
     private val owner=MarketRules.uuid(owner)
     init { require(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(origin)) }
     private val repr=mapOf("Prefer" to "return=representation")
@@ -39,6 +39,9 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     private fun Map<String,Any?>.text(key:String)=this[key] as? String ?: error("Campo ausente: "+key)
     private fun Map<String,Any?>.int(key:String,default:Int?=null)=(this[key] as? Number)?.toInt() ?: default ?: error("Campo ausente: "+key)
     private fun uncertain(status:Int) = status==0 || status>=500
+    private val rating=MarketRatings(owner,transport)
+    override suspend fun ratingContext(id:String)=rating.context(id)
+    override suspend fun sendRating(review:MarketRatingContext,score:Int,comment:String)=rating.send(review,score,comment)
     override suspend fun tradeDetail(id:String)=fetchTradeDetail(owner,id,transport)
     override suspend fun listings():List<MarketListing> {
         val r=send("GET",items,mapOf("select" to "id,status,name,description,location,category,condition,stock_quantity,reserved_quantity,market_value,margin_up,margin_down,item_images(id,position)",
