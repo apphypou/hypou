@@ -1,0 +1,192 @@
+#if os(iOS)
+import SwiftUI
+import PhotosUI
+import ImageIO
+import UIKit
+
+public struct MarketRootView: View {
+    let service: any MarketplaceService
+    let demo: Bool
+    @State private var listings: [ListingDraft] = [], trades: [Trade] = [], wishes: [TradeWish] = []
+    @State private var edit: ListingDraft?, wish: TradeWish?, alert: String?, pending: TradeIntent?, loading = false
+    public init() { service = FixtureMarket(); demo = true }
+    public init(service: any MarketplaceService) { self.service=service; demo=false }
+    public var body: some View {
+        List {
+            if demo { Text("Demonstração local · sem conexão com sua conta").font(.footnote).foregroundColor(.secondary) }
+            if loading { ProgressView("Atualizando mercado") }
+            Section("Meus anúncios") {
+                Button { edit=ListingDraft() } label: { Label("Criar anúncio",systemImage:"plus.circle") }
+                ForEach(listings) { d in Button { edit=d } label: { VStack(alignment:.leading) { Text(d.name); Text(currency(d.priceCents)+" por unidade").font(.caption) } } }
+            }
+            Section("Quero na troca") {
+                Button { wish=TradeWish() } label: { Label("Adicionar desejo",systemImage:"heart") }
+                ForEach(wishes) { w in Button(w.name) { wish=w } }
+            }
+            Section("Propostas e trocas") {
+                if trades.isEmpty && !loading { Text("Nenhuma negociação").foregroundColor(.secondary) }
+                ForEach(trades) { trade in
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(trade.title).bold(); Text(trade.statusLabel).font(.subheadline)
+                        ForEach(trade.actions) { a in Button(a.label) { pending=TradeIntent(trade:trade,action:a) }.buttonStyle(.borderless) }
+                    }.padding(.vertical,4)
+                }
+            }
+            if let alert { Text(alert).foregroundColor(.secondary) }
+            Button("Atualizar") { Task { await reload() } }.disabled(loading)
+        }
+        .navigationTitle("Mercado")
+        .task { await reload() }
+        .refreshable { await reload() }
+        .sheet(item:$edit,onDismiss:{ Task { await reload() } }) { ListingEditor(initial:$0, service:service) }
+        .sheet(item:$wish,onDismiss:{ Task { await reload() } }) { WishEditor(initial:$0,service:service) }
+        .alert(item:$pending) { intent in
+            Alert(title:Text(intent.action.label+"?"),message:Text(intent.trade.title),
+                  primaryButton:.default(Text("Confirmar")) { Task { await perform(intent) } }, secondaryButton:.cancel(Text("Voltar")))
+        }
+    }
+    @MainActor private func reload() async {
+        guard !loading else { return }; loading=true; defer { loading=false }
+        do { let l=try await service.listings(); let t=try await service.trades(); let w=try await service.wishes()
+            listings=l; trades=t; wishes=w; alert=nil
+        } catch { alert="Não foi possível atualizar. "+error.localizedDescription }
+    }
+    @MainActor private func perform(_ intent: TradeIntent) async {
+        guard !loading else { return }; loading=true
+        do { try await service.act(intent.action,on:intent.trade); loading=false; await reload() }
+        catch { loading=false; await reload(); alert="Confira o estado da negociação antes de repetir. "+error.localizedDescription }
+    }
+}
+private struct TradeIntent: Identifiable { let id=UUID(); let trade:Trade; let action:TradeAction }
+private func currency(_ cents: Int) -> String { (Double(cents)/100).formatted(.currency(code:"BRL").locale(Locale(identifier:"pt_BR"))) }
+private func parseCents(_ input: String) -> Int? {
+    let s=input.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:",",with:".")
+    let parts=s.split(separator:".",omittingEmptySubsequences:false)
+    guard parts.count == 1 || parts.count == 2, !parts[0].isEmpty, parts.allSatisfy({ p in p.allSatisfy({ $0.isASCII && $0.isNumber }) }),
+          parts.count==1 || (1...2).contains(parts[1].count), let whole=Int(parts[0]), whole<=21474836 else { return nil }
+    var cents=0
+    if parts.count==2, let fractional=Int(parts[1]) { cents=fractional*(parts[1].count==1 ? 10:1) }
+    let value=whole*100+cents
+    return value<=2147483647 ? value:nil
+}
+private struct ListingEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var d: ListingDraft
+    @State private var price: String, message: String?, warning: String?, busy=false, picker=false, reading=false, completed=false, locked=false
+    let service: any MarketplaceService
+    init(initial: ListingDraft, service: any MarketplaceService) {
+        self.service=service; _d=State(initialValue:initial)
+        _price=State(initialValue:initial.priceCents>0 ? String(format:"%d,%02d", initial.priceCents/100,initial.priceCents%100):"")
+    }
+    var body: some View {
+        NavigationView {
+            Form {
+                Group {
+                    Section("Anúncio") {
+                        TextField("Nome",text:$d.name); TextField("Descrição",text:$d.description)
+                        Picker("Categoria",selection:$d.category) { Text("Selecione").tag(""); ForEach(ListingDraft.categories,id:\.self) { Text($0).tag($0) } }
+                        Picker("Condição",selection:$d.condition) { ForEach(ListingCondition.allCases,id:\.self) { Text($0.label).tag($0) } }
+                        TextField("Localização",text:$d.location)
+                        TextField("Valor por unidade em reais",text:$price).keyboardType(.decimalPad)
+                        Stepper("Estoque: "+String(d.stock), value:$d.stock,in:1...9999)
+                    }
+                    Section("Faixa de troca") {
+                        Stepper("Abaixo: "+String(d.marginDown)+"%", value:$d.marginDown,in:0...50)
+                        Stepper("Acima: "+String(d.marginUp)+"%", value:$d.marginUp,in:0...50)
+                    }
+                    Section("Fotos · "+String(d.photos.count)+"/10") {
+                        ForEach(d.photos) { p in
+                            HStack {
+                                if let bytes=p.jpeg, let img=UIImage(data:bytes) { Image(uiImage:img).resizable().scaledToFit().frame(width:54,height:54).accessibilityLabel("Foto selecionada") }
+                                else { Label("Foto já publicada",systemImage:"photo") }
+                                Spacer()
+                                if p.jpeg != nil { Button("Remover") { d.photos.removeAll { $0.id==p.id } }.buttonStyle(.borderless) }
+                            }
+                        }
+                        Button("Escolher foto") { picker=true }.disabled(d.photos.count>=10 || reading)
+                        if reading { ProgressView("Preparando foto") }
+                    }
+                    Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent)
+                }.disabled(busy || locked || completed)
+                if let message { Text(message).accessibilityLabel(message) }
+                if let warning, !locked {
+                    Text(warning)
+                    Button("Confirmo o preço informado") { Task { await submit(check:false) } }
+                    Button("Revisar preço") { self.warning=nil }
+                } else if !completed {
+                    Button(locked ? "Tentar novamente" : "Enviar para análise") { Task { await submit(check:!locked) } }
+                        .disabled(busy || reading)
+                }
+                if busy { ProgressView("Enviando") }
+            }.navigationTitle(d.isEdit ? "Editar anúncio":"Criar anúncio")
+            .toolbar { Button(completed ? "Concluir":"Fechar") { dismiss() }.disabled(busy || reading) }
+            .interactiveDismissDisabled(busy || reading)
+            .sheet(isPresented:$picker) { MarketPhotoPicker(start:{ reading=true }, finish:{ result in
+                reading=false; switch result { case .success(let bytes): if d.photos.count<10 { d.photos.append(.init(jpeg:bytes)); warning=nil }
+                case .failure(let err): message=err.localizedDescription }
+            }) }
+            .onChange(of:d) { _ in warning=nil }
+            .onChange(of:price) { _ in warning=nil }
+        }.navigationViewStyle(.stack)
+    }
+    @MainActor private func submit(check: Bool) async {
+        guard !busy, !completed else { return }; busy=true; defer { busy=false }
+        do {
+            guard let cents=parseCents(price) else { throw MarketError("Informe um valor válido, por exemplo 125,90.") }
+            d.priceCents=cents; try d.validate()
+            if check {
+                let r: PriceReview
+                do { r=try await service.review(d) } catch { r = .init(warning:"Preço não verificado. Confirma que ele reflete o mercado?") }
+                if let text=r.warning { warning=text; return }
+            }
+            locked=true; warning=nil
+            switch try await service.save(d) { case .approved: message="Anúncio aprovado."; case .queued: message="Anúncio enviado para análise."; case .rejected(let reason): message="Anúncio não aprovado: "+reason }
+            completed=true
+        } catch { message=error.localizedDescription }
+    }
+}
+private struct WishEditor: View {
+    @Environment(\.dismiss) var dismiss
+    @State var w: TradeWish; @State private var busy=false, error:String?
+    let service: any MarketplaceService
+    init(initial:TradeWish, service:any MarketplaceService) { _w=State(initialValue:initial); self.service=service }
+    var body: some View {
+        NavigationView { Form {
+            TextField("Produto desejado",text:$w.name); TextField("Detalhes opcionais",text:$w.details)
+            if let error { Text(error) }
+            Button("Salvar desejo") { Task { @MainActor in
+                guard !busy else { return }; busy=true; defer { busy=false }
+                do { try await service.saveWish(w); dismiss() } catch { self.error=error.localizedDescription }
+            } }
+        }.disabled(busy).navigationTitle("Desejo de troca").toolbar { Button("Fechar") { dismiss() } } }.navigationViewStyle(.stack)
+    }
+}
+public struct MarketOfferView: View {
+    public let target: UUID; let service: any MarketplaceService
+    @State private var inventory:[ListingDraft]=[], quantities:[UUID:Int]=[:], cash="", message:String?, request=UUID(), busy=false, sent=false
+    public init(target:UUID, service:any MarketplaceService) { self.target=target; self.service=service }
+    public var body: some View {
+        Form {
+            Section("Oferecer até três itens") {
+                ForEach(inventory.filter { $0.id != target }) { item in
+                    Stepper(item.name+" × "+String(quantities[item.id] ?? 0),value:Binding(get:{quantities[item.id] ?? 0},set:{ q in
+                        if q==0 { quantities.removeValue(forKey:item.id) } else { quantities[item.id]=q }; request=UUID()
+                    }),in:0...max(0,min(item.stock,9999)))
+                }
+                TextField("Dinheiro adicional (R$)",text:$cash).keyboardType(.decimalPad).onChange(of:cash) { _ in request=UUID() }
+            }.disabled(busy || sent)
+            if let message { Text(message) }
+            Button(sent ? "Proposta enviada":"Enviar proposta") { Task { await submit() } }.disabled(busy || sent)
+        }.navigationTitle("Fazer proposta").task { do { inventory=try await service.listings() } catch { message=error.localizedDescription } }
+    }
+    @MainActor private func submit() async {
+        guard !busy, !sent else { return }; busy=true; defer { busy=false }
+        do {
+            guard let cents=(cash.isEmpty ? 0:parseCents(cash)) else { throw MarketError("Dinheiro inválido.") }
+            let lines=quantities.sorted { $0.key.uuidString < $1.key.uuidString }.map { OfferLine($0.key,$0.value) }
+            let offer=try MarketOffer(requestID:request,target:target,lines:lines,cash:cents)
+            _=try await service.offer(offer); sent=true; message="Acompanhe em Propostas e trocas."
+        } catch { message=error.localizedDescription }
+    }
+}
+#endif
