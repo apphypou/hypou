@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -20,7 +22,7 @@ import androidx.compose.ui.unit.dp
 }
 
 @Composable fun ExploreScreen(controller:ExploreController, demo:Boolean=false,
-    photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onOffer:((ExploreAd)->Unit)?=null) {
+    photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onGuestOffer:((ExploreAd)->Unit)?=null, onOffer:((ExploreAd)->Unit)?=null) {
     var state by remember(controller){mutableStateOf(controller.state)}
     val context=LocalContext.current
     val prefs=remember(context) { context.getSharedPreferences("hypou.explore.categories-price.v1",0) }
@@ -49,6 +51,18 @@ import androidx.compose.ui.unit.dp
     }
     var input by remember(controller){mutableStateOf(state.criteria.term)}
     var showFilters by remember { mutableStateOf(false) }
+    var loginPrompt by remember(controller) { mutableStateOf(false) }
+    val view=LocalView.current
+    var focused by remember(view){mutableStateOf(view.hasWindowFocus())}
+    DisposableEffect(view) {
+        val listener=android.view.ViewTreeObserver.OnWindowFocusChangeListener{focused=it}
+        view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+        onDispose {if(view.viewTreeObserver.isAlive)view.viewTreeObserver.removeOnWindowFocusChangeListener(listener)}
+    }
+    val visibleId=if(state.surface==ExploreSurface.FEED) state.rows.getOrNull(feed.firstVisibleItemIndex)?.id else state.active?.id
+    LaunchedEffect(controller,visibleId,focused){
+        if(focused && visibleId!=null) while(true){if(view.isShown)controller.revalidateVisible(visibleId);delay(30_000L)}
+    }
     BackHandler(enabled=state.surface != ExploreSurface.FEED) { controller.back() }
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         when(state.surface) {
@@ -96,16 +110,24 @@ import androidx.compose.ui.unit.dp
                                 Text(item.name,style=MaterialTheme.typography.headlineLarge); item.imageUrls.forEach { photo(it) }
                                 Text(ExploreRules.formatCents(item.cents)); Text(item.category); Text(item.location); Text(item.description)
                                 Button(onClick={controller.showSeller(detail.value)}){Text("Ver perfil do anunciante")}
-                                if (onOffer != null) Button(onClick={onOffer(item)}) {Text("Fazer proposta")}
+                                if(onOffer!=null || onGuestOffer!=null) Button(enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
+                                    controller.requestOffer({onOffer?.invoke(it)},{if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt=true})
+                                }) { Text(if(state.offerPhase==ExplorePhase.LOADING) "Verificando anúncio…" else "Fazer proposta") }
+                                if(state.offerPhase==ExplorePhase.FAILED) Text("Não foi possível verificar o anúncio. Tente fazer a proposta novamente.")
                             }
                         }
                     } else state.seller?.let { seller ->
                         Text(seller.name,style=MaterialTheme.typography.headlineLarge); Text(seller.location); Text(seller.bio)
+                        state.reputation?.let { r -> Text(r.label()); r.completed?.let { Text(if(it==1) "1 troca" else "$it trocas") } }
+                        if(state.reputationPhase==ExplorePhase.FAILED) TextButton(onClick={controller.retryReputation()}) {Text("Tentar carregar resumo das avaliações")}
+                        if(state.reputationPhase==ExplorePhase.LOADING) Text("Carregando resumo…")
                     }
                 }
             }
         }
     }
+    if(loginPrompt) AlertDialog(onDismissRequest={loginPrompt=false},text={Text("Entre na sua conta para fazer uma proposta.")},
+        confirmButton={TextButton(onClick={loginPrompt=false}){Text("Entendi")}})
     if(showFilters) ExploreFilters(controller,state.criteria) {showFilters=false}
 }
 

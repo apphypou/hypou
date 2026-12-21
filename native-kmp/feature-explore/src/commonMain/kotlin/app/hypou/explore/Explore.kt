@@ -7,6 +7,20 @@ data class ExploreAd(val id: String, val sellerId: String, val name: String, val
 data class Advertiser(val id: String, val name: String, val location: String = "", val bio: String = "")
 data class ExploreCriteria(val term: String = "", val categories: Set<String> = emptySet(),
                            val min: Long = 0, val max: Long = -1, val condition: String = "", val order: String = "recent")
+data class SellerReputation(val count:Int,val averageTenths:Int?,val completed:Int?) {
+    fun label():String = if(count==0) "Sem avaliações" else "${averageTenths!!/10},${averageTenths%10} · $count " + if(count==1) "avaliação" else "avaliações"
+}
+/** Read-only extensions implemented by the bound transport. Realtime notifications are hints, never data. */
+fun interface ExploreEventSubscription { fun close() }
+/** Subscribe only to item UPDATE/DELETE within the current account's read-policy context.
+ * Only item IDs are accepted. Never trust raw event contents for ownership/availability. */
+fun interface ExploreEventSource { fun subscribe(onChanged:(String)->Unit):ExploreEventSubscription }
+interface ExploreLivePort {
+    val signedIn:Boolean
+    fun offerCandidate(id:String,success:(ExploreAd?)->Unit,failure:()->Unit)
+    fun availability(id:String,success:(Boolean)->Unit,failure:()->Unit)
+    fun reputation(sellerId:String,success:(SellerReputation)->Unit,failure:()->Unit)
+}
 data class ExplorePageKey(val offset: Int = 0, val seen: List<String> = emptyList(), val revisit: Boolean = false,
                           val verifyVisible: List<String> = emptyList())
 data class ExploreBatch(val items: List<ExploreAd>, val next: ExplorePageKey?,
@@ -19,7 +33,9 @@ data class ExploreState(val criteria: ExploreCriteria = ExploreCriteria(), val r
                         val surface: ExploreSurface = ExploreSurface.FEED, val active: ExploreAd? = null,
                         val seller: Advertiser? = null, val surfacePhase: ExplorePhase = ExplorePhase.IDLE,
                         val feedAnchorId: String? = null, val feedAnchorOffset: Int = 0,
-                        val detailScrollOffset: Int = 0, val dismissed: Set<String> = emptySet())
+                        val detailScrollOffset: Int = 0, val dismissed: Set<String> = emptySet(),
+                        val offerPhase:ExplorePhase=ExplorePhase.IDLE, val stockCheckFailed:Boolean=false,
+                        val reputation:SellerReputation?=null,val reputationPhase:ExplorePhase=ExplorePhase.IDLE)
 
 /** Complete on the UI actor/main thread. Success(null) means confirmed absent, failure means not verified.
  * User identity changes must replace the controller and transport. No auth secrets/production data persisted.
@@ -62,6 +78,70 @@ class ExploreController(private val port: ExplorePort) {
     private var observe: ((ExploreState) -> Unit)? = null
     private var feedEpoch = 0L
     private var surfaceEpoch = 0L
+    private var availabilityEpoch=0L; private var offerEpoch=0L; private var reputationEpoch=0L
+    private var checkingId:String?=null
+    private var ended=false
+    private var subscription:ExploreEventSubscription?=null;private var eventEpoch=0L
+    fun bindEvents(source:ExploreEventSource?) {
+        val generation=++eventEpoch
+        subscription?.close();subscription=null
+        if(ended || source==null)return
+        subscription=source.subscribe { id -> if(!ended && eventEpoch==generation)revalidateVisible(id) }
+    }
+    fun disposeSession() {
+        ended=true; ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
+        checkingId=null; anchorOrder=emptyList();++eventEpoch;subscription?.close();subscription=null
+        val previous=observe;observe=null;state=ExploreState();previous?.invoke(state)
+    }
+    private fun resetSurfaceRequests() { ++offerEpoch;++reputationEpoch;++availabilityEpoch;checkingId=null }
+    /** Host may call on a verified session's item UPDATE/DELETE signal, foreground, or a foreground tick.
+     * The authoritative read checks visibility; the event payload itself cannot remove or disclose a listing.
+     */
+    fun revalidateVisible(id:String) {
+        val live=port as? ExploreLivePort ?: return
+        if(ended || (state.rows.none{it.id==id} && state.active?.id!=id) || checkingId==id) return
+        val token=++availabilityEpoch; checkingId=id
+        live.availability(id,{ available ->
+            if(!ended && token==availabilityEpoch) {
+                ++availabilityEpoch;checkingId=null
+                if(!available) invalidateItem(id) else if(state.stockCheckFailed) apply(state.copy(stockCheckFailed=false))
+            }
+        },{ if(!ended && token==availabilityEpoch){++availabilityEpoch;checkingId=null;apply(state.copy(stockCheckFailed=true))} })
+    }
+    private fun invalidateItem(id:String) {
+        ++feedEpoch
+        val missing=state.active?.id==id
+        if(missing){++surfaceEpoch;resetSurfaceRequests()}
+        apply(state.copy(rows=state.rows.filterNot{it.id==id},feedPhase=if(state.feedPhase==ExplorePhase.LOADING) ExplorePhase.READY else state.feedPhase,
+            stockCheckFailed=false,surface=if(missing) ExploreSurface.DETAIL else state.surface,
+            surfacePhase=if(missing) ExplorePhase.MISSING else state.surfacePhase,seller=if(missing)null else state.seller,
+            reputation=if(missing)null else state.reputation,reputationPhase=if(missing) ExplorePhase.IDLE else state.reputationPhase,
+            offerPhase=if(missing) ExplorePhase.IDLE else state.offerPhase))
+    }
+    /** Navigates to a draft for this exact item, never creates/sends a proposal. */
+    fun requestOffer(ready:(ExploreAd)->Unit,guest:(ExploreAd)->Unit) {
+        val item=state.active ?: return
+        if(ended || state.surface!=ExploreSurface.DETAIL || state.surfacePhase!=ExplorePhase.READY || state.offerPhase==ExplorePhase.LOADING) return
+        val live=port as? ExploreLivePort
+        if (live?.signedIn!=true) { guest(item);return }
+        val token=++offerEpoch
+        apply(state.copy(offerPhase=ExplorePhase.LOADING))
+        live.offerCandidate(item.id,{ fresh->
+            if(!ended && token==offerEpoch){
+                ++offerEpoch
+                if(fresh==null || fresh.id!=item.id || fresh.sellerId!=item.sellerId) invalidateItem(item.id)
+                else {apply(state.copy(active=fresh,offerPhase=ExplorePhase.READY));if(!ended && token+1==offerEpoch) ready(fresh)}
+            }
+        },{if(!ended && token==offerEpoch){++offerEpoch;apply(state.copy(offerPhase=ExplorePhase.FAILED))}})
+    }
+    fun retryReputation() {
+        val live=port as? ExploreLivePort ?: return
+        val id=state.seller?.id ?: return
+        if(ended || state.surface!=ExploreSurface.SELLER || state.reputationPhase==ExplorePhase.LOADING) return
+        val token=++reputationEpoch;apply(state.copy(reputation=null,reputationPhase=ExplorePhase.LOADING))
+        live.reputation(id,{ r -> if(!ended && token==reputationEpoch){++reputationEpoch;apply(state.copy(reputation=r,reputationPhase=ExplorePhase.READY))}},
+            {if(!ended && token==reputationEpoch){++reputationEpoch;apply(state.copy(reputation=null,reputationPhase=ExplorePhase.FAILED))}})
+    }
     private var retryReplace = true
     private var revisitPass = false
     private var hasAdaptiveFeed = false
@@ -84,7 +164,7 @@ class ExploreController(private val port: ExplorePort) {
         if(state.feedPhase==ExplorePhase.IDLE) filters("",categories.filter { it in ExploreRules.categories },
             minimum,maximum,condition,order)
     }
-    fun attach(observer: (ExploreState) -> Unit) { observe = observer; observer(state) }
+    fun attach(observer: (ExploreState) -> Unit) { if(!ended) observe = observer; observer(state) }
     fun detach() { observe = null }
     private fun apply(s: ExploreState) { state = s; observe?.invoke(s) }
     fun start() { if (state.feedPhase == ExplorePhase.IDLE) refresh() }
@@ -95,7 +175,7 @@ class ExploreController(private val port: ExplorePort) {
             order !in listOf("recent","price_asc","price_desc") || !ExploreRules.categories.containsAll(categories)) return false
         val next = ExploreCriteria(term.trim(), categories.toSet(),lo,hi,condition,order)
         if (state.criteria != next) {
-            ++feedEpoch; ++surfaceEpoch
+            ++feedEpoch; ++surfaceEpoch;resetSurfaceRequests()
             anchorOrder=emptyList(); revisitPass=false; hasAdaptiveFeed=false
             apply(ExploreState(criteria=next)); refresh()
         }
@@ -116,6 +196,7 @@ class ExploreController(private val port: ExplorePort) {
         }
     }
     private fun fetch(replace: Boolean) {
+        if(ended) return
         val token = ++feedEpoch; retryReplace=replace
         val cursor = if(replace) (if(revisitPass) ExplorePageKey(revisit=true) else null) else state.cursor
         val requestCursor = if(!replace) cursor?.copy(verifyVisible=state.rows.map { it.id }) else cursor
@@ -146,8 +227,8 @@ class ExploreController(private val port: ExplorePort) {
     }
     fun openListing(id: String) { state.rows.firstOrNull { it.id == id }?.let { showDetail(it) } }
     private fun showDetail(item: ExploreAd) {
-        val token=++surfaceEpoch
-        apply(state.copy(surface=ExploreSurface.DETAIL,active=item,seller=null,surfacePhase=ExplorePhase.LOADING,detailScrollOffset=0))
+        val token=++surfaceEpoch;resetSurfaceRequests()
+        apply(state.copy(surface=ExploreSurface.DETAIL,active=item,seller=null,surfacePhase=ExplorePhase.LOADING,offerPhase=ExplorePhase.IDLE,reputation=null,reputationPhase=ExplorePhase.IDLE,detailScrollOffset=0))
         port.listing(item.id,{ row ->
             if (token==surfaceEpoch) {
                 ++surfaceEpoch
@@ -158,24 +239,25 @@ class ExploreController(private val port: ExplorePort) {
     fun showSeller(detailOffset:Int) {
         val item=state.active ?: return
         if (state.surface == ExploreSurface.DETAIL && state.surfacePhase != ExplorePhase.READY) return
-        val token=++surfaceEpoch
-        apply(state.copy(surface=ExploreSurface.SELLER,seller=null,surfacePhase=ExplorePhase.LOADING,detailScrollOffset=detailOffset.coerceAtLeast(0)))
+        val token=++surfaceEpoch;resetSurfaceRequests()
+        apply(state.copy(surface=ExploreSurface.SELLER,seller=null,reputation=null,reputationPhase=ExplorePhase.IDLE,offerPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.LOADING,detailScrollOffset=detailOffset.coerceAtLeast(0)))
         port.advertiser(item.sellerId,{ seller ->
             if (token==surfaceEpoch) {
                 ++surfaceEpoch
                 apply(state.copy(seller=seller,surfacePhase=if(seller==null) ExplorePhase.MISSING else ExplorePhase.READY))
+                if(seller!=null) retryReputation()
             }
         }, { if(token==surfaceEpoch) { ++surfaceEpoch; apply(state.copy(surfacePhase=ExplorePhase.FAILED)) } })
     }
     fun back() {
-        ++surfaceEpoch
+        ++surfaceEpoch;resetSurfaceRequests()
         when(state.surface) {
             ExploreSurface.FEED -> Unit
-            ExploreSurface.SELLER -> apply(state.copy(surface=ExploreSurface.DETAIL,seller=null,surfacePhase=ExplorePhase.READY))
+            ExploreSurface.SELLER -> apply(state.copy(surface=ExploreSurface.DETAIL,seller=null,reputation=null,reputationPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.READY))
             ExploreSurface.DETAIL -> {
                 val absent = if (state.surfacePhase == ExplorePhase.MISSING) state.active?.id else null
                 if(absent!=null) apply(state.copy(rows=state.rows.filterNot { it.id==absent }))
-                apply(state.copy(surface=ExploreSurface.FEED,active=null,seller=null,surfacePhase=ExplorePhase.IDLE))
+                apply(state.copy(surface=ExploreSurface.FEED,active=null,seller=null,reputation=null,reputationPhase=ExplorePhase.IDLE,offerPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.IDLE))
             }
         }
     }
