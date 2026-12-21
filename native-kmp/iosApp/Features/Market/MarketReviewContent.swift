@@ -14,8 +14,8 @@ struct MarketReviewContent:View {
         if !content.notices.isEmpty {rows("Andamento",content.notices)}
     }
     @ViewBuilder private func rows(_ title:String,_ values:[String])->some View {
-        Section(header:Text(title)) {
+        Section {
             ForEach(Array(values.enumerated()),id:\.offset){ row in Text(row.element).fixedSize(horizontal:false,vertical:true) }
-        }
+        } header: {Text(title)}
     }
 }
