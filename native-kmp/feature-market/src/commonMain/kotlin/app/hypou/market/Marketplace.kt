@@ -1,0 +1,148 @@
+package app.hypou.market
+
+data class MarketRequest(val method:String,val path:String,val query:Map<String,String> = emptyMap(),
+    val body:Map<String,Any?> = emptyMap(), val headers:Map<String,String> = emptyMap(), val uploadPhotoID:String?=null)
+data class MarketReply(val status:Int,val rows:List<Map<String,Any?>> = emptyList(),val value:Any?=null) {
+    fun ok() = status in 200..299
+    fun requireSuccess() { check(ok()) { "O serviço não confirmou a operação (HTTP $status)." } }
+}
+fun interface MarketTransport {
+    /** Must attach current session to configured origin only. Return HTTP errors as MarketReply.
+     * For transport loss (except cancellation) return status=0; supply JPEG bytes by uploadPhotoID. */
+    suspend fun send(request:MarketRequest):MarketReply
+}
+data class MarketPriceReview(val warning:String?=null)
+data class MarketModeration(val state:String,val reason:String)
+interface MarketRepository {
+    @Throws(Exception::class) suspend fun listings():List<MarketListing>
+    @Throws(Exception::class) suspend fun wishes():List<MarketWish>
+    @Throws(Exception::class) suspend fun trades():List<MarketTrade>
+    @Throws(Exception::class) suspend fun price(listing:MarketListing):MarketPriceReview
+    @Throws(Exception::class) suspend fun save(listing:MarketListing):MarketModeration
+    @Throws(Exception::class) suspend fun saveWish(wish:MarketWish)
+    @Throws(Exception::class) suspend fun submit(offer:MarketOffer):String
+    @Throws(Exception::class) suspend fun act(action:MarketAction,trade:MarketTrade)
+}
+
+/** Readback uses both stable IDs and owner filters. Session/RLS remains authoritative. */
+class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository {
+    private val owner=MarketRules.uuid(owner)
+    init { require(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(origin)) }
+    private val repr=mapOf("Prefer" to "return=representation")
+    private val items="rest/v1/items"; private val images="rest/v1/item_images"; private val matches="rest/v1/matches"
+    private val wants="rest/v1/wishlist_items"
+    private fun ownerFilter(id:String)=mapOf("id" to "eq."+MarketRules.uuid(id),"user_id" to "eq."+owner)
+    private suspend fun send(method:String,path:String,q:Map<String,String> = emptyMap(),body:Map<String,Any?> = emptyMap(),h:Map<String,String> = emptyMap()) =
+        transport.send(MarketRequest(method,path,q,body,h))
+    private fun eqUUID(raw:Any?,id:String)=raw is String && raw.equals(id,ignoreCase=true)
+    private fun Map<String,Any?>.text(key:String)=this[key] as? String ?: error("Campo ausente: "+key)
+    private fun Map<String,Any?>.int(key:String,default:Int?=null)=(this[key] as? Number)?.toInt() ?: default ?: error("Campo ausente: "+key)
+    private fun uncertain(status:Int) = status==0 || status>=500
+    override suspend fun listings():List<MarketListing> {
+        val r=send("GET",items,mapOf("select" to "id,name,description,location,category,condition,stock_quantity,market_value,margin_up,margin_down,item_images(id,position)",
+            "user_id" to "eq."+owner,"deleted_at" to "is.null","status" to "neq.deleted","order" to "created_at.desc"))
+        r.requireSuccess()
+        return r.rows.map { row ->
+            val photos=(row["item_images"] as? List<*>)?.map { it as? Map<*,*> ?: error("Foto inválida.") }
+                ?.sortedBy { (it["position"] as? Number)?.toInt() ?: 0 }?.map { MarketPhoto(it["id"] as String,true) } ?: emptyList()
+            MarketListing(row.text("id"),row.text("name"),row["description"] as? String ?: "",row.text("category"),row["condition"] as? String ?: "used",row["location"] as? String ?: "",
+                row.int("market_value"),row.int("stock_quantity",1),photos,false,row.int("margin_down",10),row.int("margin_up",15),true)
+        }
+    }
+    override suspend fun wishes():List<MarketWish> {
+        val r=send("GET",wants,mapOf("select" to "id,name,details,updated_at","user_id" to "eq."+owner,"order" to "created_at.desc,id.desc")); r.requireSuccess()
+        return r.rows.map { MarketWish(it.text("id"),it.text("name"),it["details"] as? String ?: "",it.text("updated_at")) }
+    }
+    private fun trade(row:Map<String,Any?>):MarketTrade {
+        val sideA=eqUUID(row["user_a_id"],owner); check(sideA || eqUUID(row["user_b_id"],owner))
+        fun title(key:String)=(row[key] as? Map<*,*>)?.get("name") as? String ?: "Dinheiro"
+        return MarketTrade(row.text("id"),title("item_a")+" ↔ "+title("item_b"),row.text("status"),sideA,row["confirmed_by_a"]==true,row["confirmed_by_b"]==true)
+    }
+    private val tradeSelect="id,status,user_a_id,user_b_id,confirmed_by_a,confirmed_by_b,item_a:items!matches_item_a_id_fkey(name),item_b:items!matches_item_b_id_fkey(name)"
+    override suspend fun trades():List<MarketTrade> {
+        val r=send("GET",matches,mapOf("select" to tradeSelect,"or" to "(user_a_id.eq."+owner+",user_b_id.eq."+owner+")","order" to "created_at.desc,id.desc","limit" to "30")); r.requireSuccess(); return r.rows.map(::trade)
+    }
+    override suspend fun price(listing:MarketListing):MarketPriceReview {
+        listing.validate()
+        val r=send("POST","functions/v1/validate-item-price",body=mapOf("name" to listing.name.trim(),"category" to listing.category,"condition" to listing.condition,
+            "value_cents" to listing.priceCents,"ai_consent_version" to "2026-09-27"))
+        val obj=r.value as? Map<*,*>
+        return when {
+            !r.ok() || obj?.get("unavailable")==true || obj?.get("valid") !is Boolean -> MarketPriceReview("Não conseguimos validar o preço. Confirme o valor antes de continuar.")
+            obj["valid"]==false -> MarketPriceReview(obj["reason"] as? String ?: "Confirme o preço antes de continuar.")
+            else -> MarketPriceReview()
+        }
+    }
+    override suspend fun save(listing:MarketListing):MarketModeration {
+        listing.validate(); val id=MarketRules.uuid(listing.id)
+        val q=ownerFilter(id)+mapOf("deleted_at" to "is.null","status" to "neq.deleted")
+        val record=mapOf("name" to listing.name.trim(),"description" to listing.detailsText.trim(),"location" to listing.location.trim(),"category" to listing.category,
+            "condition" to listing.condition,"stock_quantity" to listing.stock,"market_value" to listing.priceCents,"margin_up" to listing.marginUp,"margin_down" to listing.marginDown,"status" to "pending_moderation")
+        if (listing.editing) {
+            val r=send("PATCH",items,q,record,repr); r.requireSuccess(); check(r.rows.size==1) { "Anúncio indisponível." }
+        } else {
+            val r=send("POST",items,body=record+mapOf("id" to id,"user_id" to owner),h=repr)
+            if(!r.ok()) {
+                if(!uncertain(r.status) && r.status!=409) r.requireSuccess()
+                val read=send("GET",items,q+("select" to "id,name,description,location,category,condition,stock_quantity,market_value,margin_up,margin_down"))
+                read.requireSuccess(); val row=read.rows.singleOrNull()
+                check(row!=null && eqUUID(row["id"],id) && record.filterKeys { it!="status" }.all { (k,v)->row[k]==v || row[k] is Number && v is Number && (row[k] as Number).toLong()==v.toLong() }) { "Não foi possível confirmar este anúncio; não o reenviamos." }
+            }
+        }
+        listing.photos.forEachIndexed { pos, photo -> if (!photo.existing) upload(id,photo,pos,listing.editing) }
+        val r=send("POST","functions/v1/moderate-item",body=mapOf("item_id" to id,"ai_consent_version" to "2026-09-27"))
+        if(!r.ok() && (uncertain(r.status) || r.status==409)) {
+            val check=send("POST","rest/v1/rpc/my_item_moderation_receipt",body=mapOf("p_item_id" to id))
+            if(check.ok()) {
+                val row=(check.value as? Map<*,*>) ?: check.rows.singleOrNull()
+                if(row?.get("status") in listOf("active","rejected")) return MarketModeration(if(row?.get("status")=="active") "approved" else "rejected",row?.get("moderation_reason") as? String ?: "")
+            }
+        }
+        r.requireSuccess(); val value=r.value as? Map<*,*> ?: error("Retorno de moderação inválido.")
+        val approved=value["approved"] as? Boolean ?: error("Retorno de moderação inválido.")
+        return MarketModeration(if(value["queued"]==true) "queued" else if(approved) "approved" else "rejected",value["reason"] as? String ?: error("Motivo ausente."))
+    }
+    private suspend fun upload(id:String,photo:MarketPhoto,pos:Int,editing:Boolean) {
+        val key="item-images/"+owner+"/"+id+"/"+MarketRules.uuid(photo.id)+".jpg"
+        val url=origin+"/functions/v1/item-media/"+key
+        suspend fun registered():Boolean { val r=send("GET",images,mapOf("item_id" to "eq."+id,"image_url" to "eq."+url,"select" to "id"));r.requireSuccess();return r.rows.isNotEmpty() }
+        if(registered()) return
+        val write=transport.send(MarketRequest("POST","storage/v1/object/"+key,headers=mapOf("x-upsert" to "false","Content-Type" to "image/jpeg"),uploadPhotoID=photo.id))
+        if(!write.ok()) {
+            if(!uncertain(write.status) && write.status!=409 && write.status!=400) write.requireSuccess()
+            send("HEAD","storage/v1/object/"+key).requireSuccess()
+        }
+        val registration=if(editing) send("POST","rest/v1/rpc/append_item_image",body=mapOf("p_item_id" to id,"p_image_url" to url,"p_focal_x" to 50,"p_focal_y" to 50,"p_focal_scale" to 1))
+            else send("POST",images,body=mapOf("item_id" to id,"position" to pos,"image_url" to url,"focal_x" to 50,"focal_y" to 50,"focal_scale" to 1))
+        if(!registration.ok() && !(uncertain(registration.status) && registered())) registration.requireSuccess()
+    }
+    override suspend fun saveWish(wish:MarketWish) {
+        wish.validate(); val payload=mapOf("name" to wish.name.trim(),"details" to wish.details.trim().ifEmpty { null })
+        val r=if(wish.version==null) send("POST",wants,body=payload+mapOf("id" to MarketRules.uuid(wish.id),"user_id" to owner),h=repr)
+            else send("PATCH",wants,ownerFilter(wish.id)+("updated_at" to "eq."+wish.version),payload,repr)
+        if((!r.ok() && (uncertain(r.status) || r.status==409)) || (r.ok() && r.rows.isEmpty())) {
+            val latest=send("GET",wants,ownerFilter(wish.id)+("select" to "name,details")); latest.requireSuccess()
+            check(latest.rows.singleOrNull()?.let { row -> payload.all { (k,v)->row[k]==v } }==true) { "Este desejo mudou. Recarregue antes de editar." }
+        } else r.requireSuccess()
+    }
+    override suspend fun submit(offer:MarketOffer):String {
+        offer.validate(); val req=MarketRules.uuid(offer.requestId)
+        var r=send("POST","rest/v1/rpc/create_proposal_with_receipt",body=mapOf("p_request_id" to req,"p_my_item_ids" to offer.lines.map { MarketRules.uuid(it.id) },
+            "p_their_item_id" to MarketRules.uuid(offer.target),"p_cash_amount_cents" to offer.cash,"p_quantities" to offer.lines.map { it.quantity }))
+        if(uncertain(r.status)) r=send("POST","rest/v1/rpc/get_proposal_submission_receipt",body=mapOf("p_request_id" to req))
+        r.requireSuccess(); return MarketRules.uuid(r.value as? String ?: error("Sem comprovante da proposta."))
+    }
+    override suspend fun act(action:MarketAction,trade:MarketTrade) {
+        require(action in trade.actions()); val id=MarketRules.uuid(trade.id)
+        val r=send("POST","rest/v1/rpc/"+action.rpc,body=mapOf("p_match_id" to id))
+        if(uncertain(r.status)) {
+            val read=send("GET",matches,mapOf("select" to tradeSelect,"id" to "eq."+id)); read.requireSuccess()
+            val current=read.rows.singleOrNull()?.let(::trade)
+            if(current!=null && when(action) {
+                    MarketAction.ACCEPT -> current.status in listOf("accepted","completed"); MarketAction.REJECT -> current.status=="rejected"
+                    MarketAction.CANCEL -> current.status=="cancelled"; MarketAction.CONFIRM -> current.status in listOf("accepted","completed") && current.mineConfirmed
+                }) return
+        }
+        r.requireSuccess(); check(r.value!=false && r.value!=null) { "Alteração não confirmada." }
+    }
+}
