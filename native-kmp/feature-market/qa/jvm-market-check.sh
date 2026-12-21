@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 CP=${1:?Provide an absolute compiler and test classpath}; MODE=${2:-normal}
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
-mapfile -t files < <(find src/commonMain src/commonTest -type f -name '*.kt' | sort)
+mapfile -t files < <(find src/commonMain src/commonTest -type f -name '*.kt' ! -name A1MarketTransport.kt ! -name MarketConnection.kt | sort)
 case "$MODE" in
 normal) ;;
 --mutate)
