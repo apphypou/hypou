@@ -1,0 +1,36 @@
+plugins {
+    alias(libs.plugins.kmp)
+    alias(libs.plugins.serialization)
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.compose.compiler)
+}
+kotlin {
+    jvm { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+    androidTarget { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+    iosArm64(); iosSimulatorArm64(); iosX64()
+    sourceSets {
+        commonMain.dependencies {
+            implementation(project(":shared"))
+            implementation(libs.coroutines)
+            implementation(libs.json)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.coroutines.test)
+            
+        }
+        androidMain.dependencies {
+            implementation(project.dependencies.platform(libs.compose.bom))
+            implementation(libs.compose.material)
+            implementation(libs.compose.foundation)
+            implementation(libs.activity.compose)
+        }
+    }
+}
+android {
+    namespace = "app.hypou.market.kmp"
+    compileSdk = 35
+    defaultConfig { minSdk = 24 }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    buildFeatures { compose = true }
+}
