@@ -9,7 +9,10 @@ final class AccountFixtureUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Minha conta"].exists)
         let submit=app.buttons["account.submit"]
         XCTAssertTrue(submit.exists); XCTAssertEqual(submit.label,"Entrar")
-        submit.tap()
+        XCTAssertFalse(submit.isEnabled)
+        app.textFields["account.email"].tap();app.textFields["account.email"].typeText("fixture@example.invalid")
+        app.secureTextFields["account.password"].tap();app.secureTextFields["account.password"].typeText("fixtureOnly123")
+        XCTAssertTrue(submit.isEnabled);submit.tap()
         XCTAssertTrue(app.staticTexts["Prévia local: nenhum dado foi enviado."].waitForExistence(timeout:3))
         XCTAssertFalse(app.staticTexts["Minha conta"].exists)
     }
