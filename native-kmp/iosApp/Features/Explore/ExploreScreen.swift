@@ -9,6 +9,8 @@ public struct ExploreScreen: View {
     @State private var state: ExploreState
     @State private var term = ""
     @State private var filters = false
+    @State private var visibleAnchor: (String, Int32)?
+    @State private var detailY: Int32 = 0
 
     /// Smoke-only entry point. A live host uses init(controller:onOffer:) scoped to its signed-in identity.
     public init() {
@@ -59,7 +61,7 @@ public struct ExploreScreen: View {
                     ForEach(state.rows, id: \.id) { item in
                         VStack(alignment:.leading) {
                             Button {
-                                controller.anchor(id: item.id,offset: 0)
+                                controller.anchor(id: visibleAnchor?.0 ?? item.id,offset: visibleAnchor?.1 ?? 0)
                                 controller.openListing(id:item.id)
                             } label: {
                                 VStack(alignment:.leading) {
@@ -70,10 +72,19 @@ public struct ExploreScreen: View {
                             }.buttonStyle(.plain).accessibilityIdentifier("explore.item." + item.id)
                             Button("Não tenho interesse") { controller.dismiss(id:item.id) }.padding(.vertical,4)
                         }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))
+                         .background(GeometryReader { proxy in
+                             Color.clear.preference(key: FeedPositions.self, value: [item.id: proxy.frame(in: .named("exploreFeed"))])
+                         })
                     }
                     if state.cursor != nil && state.feedPhase == .ready { Button("Ver mais anúncios") { controller.more() } }
                 }
-            }.refreshable { controller.refresh() }
+            }.coordinateSpace(name: "exploreFeed")
+             .onPreferenceChange(FeedPositions.self) { frames in
+                 guard state.surface == .feed,
+                       let first = frames.filter({ $0.value.maxY > 0 }).min(by: { $0.value.minY < $1.value.minY }) else { return }
+                 visibleAnchor = (first.key, Int32(clamping: Int(max(0,-first.value.minY))))
+             }
+             .refreshable { controller.refresh() }
         }.padding()
     }
     private var detail: some View {
@@ -87,9 +98,14 @@ public struct ExploreScreen: View {
                             ForEach(Array(item.imageUrls.enumerated()),id: \.offset) { _, url in image(url) }
                             Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
                             Text(item.bodyText)
-                            Button("Ver perfil do anunciante") { controller.showSeller(detailOffset:0) }
+                            Button("Ver perfil do anunciante") { controller.showSeller(detailOffset:detailY) }
                             if let onOffer { Button("Fazer proposta") { onOffer(item) } }
                         }.frame(maxWidth:.infinity,alignment:.leading)
+                         .background(GeometryReader { proxy in
+                             Color.clear.preference(key: DetailY.self, value: proxy.frame(in:.named("exploreDetail")).minY)
+                         })
+                    }.coordinateSpace(name:"exploreDetail").onPreferenceChange(DetailY.self) { y in
+                        if state.surface == .detail { detailY = Int32(clamping:Int(max(0,-y))) }
                     }
                 }
             } else { loadStatus("Anúncio indisponível.") }
@@ -160,4 +176,15 @@ private struct KMPExploreFilters: View {
             }
         }.navigationViewStyle(.stack)
     }
+}
+
+private struct FeedPositions: PreferenceKey {
+    static let defaultValue: [String:CGRect] = [:]
+    static func reduce(value: inout [String:CGRect],nextValue:()->[String:CGRect]) {
+        value.merge(nextValue(),uniquingKeysWith:{ _,new in new })
+    }
+}
+private struct DetailY: PreferenceKey {
+    static let defaultValue = CGFloat.zero
+    static func reduce(value: inout CGFloat,nextValue:()->CGFloat) { value = nextValue() }
 }

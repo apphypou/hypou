@@ -34,6 +34,13 @@ class ExploreTest {
         override fun listing(id:String, success:(ExploreAd?)->Unit,failure:()->Unit){detail=success}
         override fun advertiser(id:String,success:(Advertiser?)->Unit,failure:()->Unit){seller=success}
     }
+    @Test fun deepPageReturnKeepsOffscreenAnchorAndPosition() {
+        val c=ExploreController(ExploreFixturePort()); c.start()
+        while(c.state.cursor!=null) c.more()
+        assertEquals(15,c.state.rows.size)
+        val id=c.state.rows[12].id; c.anchor(id,123); c.openListing(id); c.showSeller(241); c.back(); c.back()
+        assertEquals(id,c.state.rows[12].id); assertEquals(id,c.state.feedAnchorId); assertEquals(123,c.state.feedAnchorOffset)
+    }
     private val row=ExploreAd("a","s","Item","Livros",3000)
     @Test fun oldSearchCannotOverwriteNewSearchEvenOnNestedCallbacks() {
         val p=Deferred(); val c=ExploreController(p); c.start(); c.search("novo")

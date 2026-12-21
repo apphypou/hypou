@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 }
 
 @Composable fun ExploreScreen(controller:ExploreController, demo:Boolean=false,
-    photo:@Composable (String)->Unit = {}, onOffer:((ExploreAd)->Unit)?=null) {
+    photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onOffer:((ExploreAd)->Unit)?=null) {
     var state by remember(controller){mutableStateOf(controller.state)}
     DisposableEffect(controller) { controller.attach { state=it }; controller.start(); onDispose { controller.detach() } }
     val feed = rememberLazyListState()
