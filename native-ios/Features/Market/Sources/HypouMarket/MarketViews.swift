@@ -8,6 +8,7 @@ public struct MarketRootView: View {
     let service: any MarketplaceService
     let demo: Bool
     let showTradeDetail: ((UUID)->Void)?
+    let showWishes:(()->Void)?
     @State private var listings: [ListingDraft] = []
     @State private var trades: [Trade] = []
     @State private var wishes: [TradeWish] = []
@@ -16,8 +17,8 @@ public struct MarketRootView: View {
     @State private var alert: String?
     @State private var pending: TradeIntent?
     @State private var loading = false
-    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil }
-    public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil) { self.service=service; demo=false;self.showTradeDetail=showTradeDetail }
+    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil;showWishes=nil }
+    public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil,showWishes:(()->Void)?=nil) { self.service=service; demo=false;self.showTradeDetail=showTradeDetail;self.showWishes=showWishes }
     public var body: some View {
         List {
             if demo { Text("Demonstração local · sem conexão com sua conta").font(.footnote).foregroundColor(.secondary) }
@@ -27,8 +28,10 @@ public struct MarketRootView: View {
                 ForEach(listings) { d in Button { edit=d } label: { VStack(alignment:.leading) { Text(d.name); Text(currency(d.priceCents)+" por unidade").font(.caption) } }.accessibilityIdentifier("market.listing.edit."+d.id.uuidString.lowercased()) }
             }
             Section("Quero na troca") {
+                if let showWishes {Button("Meus desejos",action:showWishes).accessibilityIdentifier("market.wishes.open")} else {
                 Button { wish=TradeWish() } label: { Label("Adicionar desejo",systemImage:"heart") }
                 ForEach(wishes) { w in Button(w.name) { wish=w } }
+                }
             }
             Section("Propostas e trocas") {
                 if trades.isEmpty && !loading { Text("Nenhuma negociação").foregroundColor(.secondary) }
@@ -55,7 +58,7 @@ public struct MarketRootView: View {
     }
     @MainActor private func reload() async {
         guard !loading else { return }; loading=true; defer { loading=false }
-        do { let l=try await service.listings(); let t=try await service.trades(); let w=try await service.wishes()
+        do { let l=try await service.listings(); let t=try await service.trades(); let w:[TradeWish];if showWishes==nil{w=try await service.wishes()}else{w=[]}
             listings=l; trades=t; wishes=w; alert=nil
         } catch { alert="Não foi possível atualizar. "+error.localizedDescription }
     }
