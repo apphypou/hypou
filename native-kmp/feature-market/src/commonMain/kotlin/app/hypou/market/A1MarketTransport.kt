@@ -18,9 +18,13 @@ class A1MarketTransport(owner:String,private val api:ApiTransport,private val me
     private val user=MarketRules.uuid(owner)
     private val tables=mapOf("items" to setOf("GET","POST","PATCH"),"item_images" to setOf("GET","POST","DELETE"),
         "wishlist_items" to setOf("GET","POST","PATCH","DELETE"),"ratings" to setOf("GET","POST"),"matches" to setOf("GET"),"match_items" to setOf("GET"))
-    private val rpc=setOf("confirm_trade_delivery","cancel_match","accept_match","reject_match","append_item_image","get_proposal_submission_receipt","create_proposal_with_receipt","my_item_moderation_receipt")
+    private val rpc=setOf("soft_delete_item","confirm_trade_delivery","cancel_match","accept_match","reject_match","append_item_image","get_proposal_submission_receipt","create_proposal_with_receipt","my_item_moderation_receipt")
     override suspend fun send(request:MarketRequest):MarketReply {
         val p=request.path.split('/');val m=request.method
+        if(p==listOf("rest","v1","rpc","soft_delete_item")){
+            require(m=="POST" && request.query.isEmpty() && request.body.keys==setOf("p_item_id") && request.headers.isEmpty())
+            MarketRules.uuid(request.body.getValue("p_item_id") as String)
+        }
         if(p==listOf("rest","v1","ratings")){
             if(m=="GET"){require(request.query.keys==setOf("select","match_id","rater_id") && request.query["select"]=="match_id,rater_id,rated_id,score,comment" && request.query["rater_id"]=="eq."+user && request.body.isEmpty())
                 MarketRules.uuid(request.query.getValue("match_id").also{require(it.startsWith("eq."))}.drop(3))}
