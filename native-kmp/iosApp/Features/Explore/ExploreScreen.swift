@@ -1,4 +1,6 @@
 import SwiftUI
+import AVKit
+import Combine
 import HypouShared
 
 /// Platform view only. The shared controller owns filtering, navigation, paging, identity and retry decisions.
@@ -21,6 +23,13 @@ public struct ExploreScreen: View {
         let c = ExploreController(port: ExploreFixturePort(pageSize: 2))
         self.init(controller: c, demo: true, onGuestOffer:nil, onOffer: nil)
     }
+    #if DEBUG
+    /// Dedicated UI tests only. Readable demo data, no persisted filters, token, socket or network adapter.
+    public init(fixturePageSize: Int32) {
+        self.init(controller: ExploreController(port: ExploreFixturePort(pageSize: fixturePageSize)),
+                  demo: true, onGuestOffer:nil, onOffer:nil)
+    }
+    #endif
     public init(controller: ExploreController, onGuestOffer: ((ExploreAd)->Void)? = nil, onOffer: ((ExploreAd) -> Void)? = nil) {
         self.init(controller: controller, demo: false, onGuestOffer:onGuestOffer, onOffer: onOffer)
     }
@@ -116,9 +125,9 @@ public struct ExploreScreen: View {
                              Color.clear.preference(key: FeedPositions.self, value: [item.id: proxy.frame(in: .named("exploreFeed"))])
                          })
                     }
-                    if state.cursor != nil && state.feedPhase == .ready { Button("Ver mais anúncios") { controller.more() } }
+                    if state.cursor != nil && state.feedPhase == .ready { Button("Ver mais anúncios") { controller.more() }.accessibilityIdentifier("explore.next-page") }
                 }
-            }.coordinateSpace(name: "exploreFeed")
+            }.accessibilityIdentifier("explore.feed").coordinateSpace(name: "exploreFeed")
              .onPreferenceChange(FeedPositions.self) { frames in
                  guard state.surface == .feed,
                        let first = frames.filter({ $0.value.maxY > 0 }).min(by: { $0.value.minY < $1.value.minY }) else { return }
@@ -144,22 +153,23 @@ public struct ExploreScreen: View {
     }
     private var detail: some View {
         VStack(alignment:.leading,spacing:12) {
-            Button("Voltar") { controller.back() }
+            Button("Voltar") { controller.back() }.accessibilityIdentifier("explore.back.detail")
             if state.surface == .seller || state.surfacePhase == .ready {
                 if let item=state.active {
                     ScrollView {
                         VStack(alignment:.leading, spacing:12) {
-                            Text(item.name).font(.largeTitle.bold())
+                            Text(item.name).font(.largeTitle.bold()).accessibilityIdentifier("explore.detail." + item.id)
                             ForEach(Array(item.imageUrls.enumerated()),id: \.offset) { _, url in image(url) }
+                            if let clip=item.video { NativeExploreVideo(clip:clip,visible:state.surface == .detail && scenePhase == .active) }
                             Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
                             Text(item.bodyText)
-                            Button("Ver perfil do anunciante") { controller.showSeller(detailOffset:detailY) }
+                            Button("Ver perfil do anunciante") { controller.showSeller(detailOffset:detailY) }.accessibilityIdentifier("explore.seller.open")
                             if onOffer != nil || onGuestOffer != nil {
                                 Button(state.offerPhase == .loading ? "Verificando anúncio…" : "Fazer proposta") {
                                     controller.requestOffer(ready:{ onOffer?($0) },guest:{ ad in
                                         if let onGuestOffer { onGuestOffer(ad) } else { loginPrompt=true }
                                     })
-                                }.disabled(state.offerPhase == .loading)
+                                }.disabled(state.offerPhase == .loading).accessibilityIdentifier("explore.offer")
                             }
                             if state.offerPhase == .failed { Text("Não foi possível verificar o anúncio. Tente fazer a proposta novamente.") }
                         }.frame(maxWidth:.infinity,alignment:.leading)
@@ -176,9 +186,9 @@ public struct ExploreScreen: View {
     }
     private var seller: some View {
         VStack(alignment:.leading, spacing:12) {
-            Button("Voltar") { controller.back() }
+            Button("Voltar") { controller.back() }.accessibilityIdentifier("explore.back.seller")
             if let seller = state.seller, state.surfacePhase == .ready {
-                Text(seller.name).font(.largeTitle.bold()); Text(seller.location); Text(seller.bio)
+                Text(seller.name).font(.largeTitle.bold()).accessibilityIdentifier("explore.seller." + seller.id); Text(seller.location); Text(seller.bio)
                 if let summary=state.reputation {
                     Text(summary.label())
                     if let n=summary.completed?.intValue { Text(n==1 ? "1 troca" : "\(n) trocas") }
@@ -258,3 +268,35 @@ private struct DetailY: PreferenceKey {
 }
 
 private struct ExploreSettings:Codable,Equatable {let categories:[String];let minimum:String;let maximum:String}
+
+private struct NativeExploreVideo: View {
+    let clip:ExploreVideo
+    let visible:Bool
+    @State private var player:AVPlayer?
+    @State private var failed=false
+    var body:some View {
+        VStack {
+            if let player {
+                VideoPlayer(player:player).frame(height:190)
+                    .onReceive(NotificationCenter.default.publisher(for:.AVPlayerItemDidPlayToEndTime,object:player.currentItem)) { _ in
+                        if visible { player.seek(to:.zero); player.play() }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for:.AVPlayerItemFailedToPlayToEndTime,object:player.currentItem)) { _ in
+                        stop(); failed=true
+                    }
+                Button("Fechar vídeo"){ stop() }
+            } else {
+                if let poster=clip.poster,let url=URL(string:poster),url.scheme=="https" {
+                    AsyncImage(url:url) { img in img.resizable().scaledToFit() } placeholder:{ Color.clear }
+                        .frame(maxHeight:130).accessibilityHidden(true)
+                }
+                Button(failed ? "Tentar reproduzir o vídeo" : "Reproduzir vídeo") {
+                    guard visible,let url=URL(string:clip.source),url.scheme=="https",url.user==nil else {return}
+                    failed=false
+                    let p=AVPlayer(url:url); p.isMuted=true; player=p; p.play()
+                }.accessibilityIdentifier("explore.video.play")
+            }
+        }.onChange(of:visible) { if !$0 {stop()} }.onDisappear{ stop() }
+    }
+    private func stop(){ player?.pause();player?.replaceCurrentItem(with:nil);player=nil }
+}

@@ -1,9 +1,10 @@
 package app.hypou.explore
 
 /** All values are integer centavos, including filter boundaries. IDs are opaque backend identities. */
+data class ExploreVideo(val source:String,val poster:String?)
 data class ExploreAd(val id: String, val sellerId: String, val name: String, val category: String,
                      val cents: Long, val description: String = "", val location: String = "",
-                     val condition: String = "", val imageUrls: List<String> = emptyList()) { val bodyText: String get() = description }
+                     val condition: String = "", val imageUrls: List<String> = emptyList(), val video:ExploreVideo?=null) { val bodyText: String get() = description }
 data class Advertiser(val id: String, val name: String, val location: String = "", val bio: String = "")
 data class ExploreCriteria(val term: String = "", val categories: Set<String> = emptySet(),
                            val min: Long = 0, val max: Long = -1, val condition: String = "", val order: String = "recent")

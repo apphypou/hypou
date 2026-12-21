@@ -79,10 +79,10 @@ import androidx.compose.ui.unit.dp
                     TextButton(onClick={controller.retry()}){Text("Tentar novamente")}
                 }
                 if(state.rows.isEmpty() && state.feedPhase==ExplorePhase.READY) Text("Nenhum anúncio por aqui.")
-                LazyColumn(state=feed,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                LazyColumn(modifier=Modifier.testTag("explore.feed"),state=feed,verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     items(state.rows,key={it.id}) { item ->
                         ElevatedCard(Modifier.fillMaxWidth().testTag("explore.item."+item.id)) {
-                            Column(Modifier.fillMaxWidth().clickable {
+                            Column(Modifier.fillMaxWidth().testTag("explore.open."+item.id).clickable {
                                 state.rows.getOrNull(feed.firstVisibleItemIndex)?.let { controller.anchor(it.id,feed.firstVisibleItemScrollOffset) }
                                 controller.openListing(item.id)
                             }.padding(12.dp)) {
@@ -98,7 +98,7 @@ import androidx.compose.ui.unit.dp
                 }
             }
             ExploreSurface.DETAIL, ExploreSurface.SELLER -> {
-                TextButton(onClick={controller.back()}){Text("Voltar")}
+                TextButton(modifier=Modifier.testTag("explore.back"),onClick={controller.back()}){Text("Voltar")}
                 when(state.surfacePhase) {
                     ExplorePhase.LOADING, ExplorePhase.IDLE -> CircularProgressIndicator()
                     ExplorePhase.MISSING -> Text(if(state.surface==ExploreSurface.DETAIL) "Anúncio indisponível." else "Perfil indisponível.")
@@ -106,18 +106,19 @@ import androidx.compose.ui.unit.dp
                     ExplorePhase.READY -> if(state.surface==ExploreSurface.DETAIL) {
                         state.active?.let { item ->
                             LaunchedEffect(item.id,state.surface){ detail.scrollTo(state.detailScrollOffset) }
-                            Column(Modifier.verticalScroll(detail),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.testTag("explore.detail."+item.id).verticalScroll(detail),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 Text(item.name,style=MaterialTheme.typography.headlineLarge); item.imageUrls.forEach { photo(it) }
+                                item.video?.let { ExploreVideoPreview(it,photo) }
                                 Text(ExploreRules.formatCents(item.cents)); Text(item.category); Text(item.location); Text(item.description)
-                                Button(onClick={controller.showSeller(detail.value)}){Text("Ver perfil do anunciante")}
-                                if(onOffer!=null || onGuestOffer!=null) Button(enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
+                                Button(modifier=Modifier.testTag("explore.seller.open"),onClick={controller.showSeller(detail.value)}){Text("Ver perfil do anunciante")}
+                                if(onOffer!=null || onGuestOffer!=null) Button(modifier=Modifier.testTag("explore.offer"),enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
                                     controller.requestOffer({onOffer?.invoke(it)},{if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt=true})
                                 }) { Text(if(state.offerPhase==ExplorePhase.LOADING) "Verificando anúncio…" else "Fazer proposta") }
                                 if(state.offerPhase==ExplorePhase.FAILED) Text("Não foi possível verificar o anúncio. Tente fazer a proposta novamente.")
                             }
                         }
                     } else state.seller?.let { seller ->
-                        Text(seller.name,style=MaterialTheme.typography.headlineLarge); Text(seller.location); Text(seller.bio)
+                        Text(seller.name,modifier=Modifier.testTag("explore.seller."+seller.id),style=MaterialTheme.typography.headlineLarge); Text(seller.location); Text(seller.bio)
                         state.reputation?.let { r -> Text(r.label()); r.completed?.let { Text(if(it==1) "1 troca" else "$it trocas") } }
                         if(state.reputationPhase==ExplorePhase.FAILED) TextButton(onClick={controller.retryReputation()}) {Text("Tentar carregar resumo das avaliações")}
                         if(state.reputationPhase==ExplorePhase.LOADING) Text("Carregando resumo…")
