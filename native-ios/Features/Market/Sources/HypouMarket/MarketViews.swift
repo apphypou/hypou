@@ -17,7 +17,7 @@ public struct MarketRootView: View {
             if demo { Text("Demonstração local · sem conexão com sua conta").font(.footnote).foregroundColor(.secondary) }
             if loading { ProgressView("Atualizando mercado") }
             Section("Meus anúncios") {
-                Button { edit=ListingDraft() } label: { Label("Criar anúncio",systemImage:"plus.circle") }
+                Button { edit=ListingDraft() } label: { Label("Criar anúncio",systemImage:"plus.circle") }.accessibilityIdentifier("market.listing.create")
                 ForEach(listings) { d in Button { edit=d } label: { VStack(alignment:.leading) { Text(d.name); Text(currency(d.priceCents)+" por unidade").font(.caption) } } }
             }
             Section("Quero na troca") {
@@ -29,7 +29,7 @@ public struct MarketRootView: View {
                 ForEach(trades) { trade in
                     VStack(alignment:.leading,spacing:8) {
                         Text(trade.title).bold(); Text(trade.statusLabel).font(.subheadline)
-                        if let showTradeDetail { Button("Ver detalhes da negociação"){showTradeDetail(trade.id)}.buttonStyle(.borderless) }
+                        if let showTradeDetail { Button("Ver detalhes da negociação"){showTradeDetail(trade.id)}.accessibilityIdentifier("market.trade.detail."+trade.id.uuidString.lowercased()).buttonStyle(.borderless) }
                         ForEach(trade.actions) { a in Button(a.label) { pending=TradeIntent(trade:trade,action:a) }.buttonStyle(.borderless) }
                     }.padding(.vertical,4)
                 }
@@ -92,7 +92,7 @@ private struct ListingEditor: View {
             Form {
                 Group {
                     Section("Anúncio") {
-                        TextField("Nome",text:$d.name); TextField("Descrição",text:$d.description)
+                        TextField("Nome",text:$d.name).accessibilityIdentifier("market.listing.name"); TextField("Descrição",text:$d.description)
                         Picker("Categoria",selection:$d.category) { Text("Selecione").tag(""); ForEach(ListingDraft.categories,id:\.self) { Text($0).tag($0) } }
                         Picker("Condição",selection:$d.condition) { ForEach(ListingCondition.allCases,id:\.self) { Text($0.label).tag($0) } }
                         TextField("Localização",text:$d.location)
@@ -117,10 +117,10 @@ private struct ListingEditor: View {
                                 }
                             }
                         }
-                        Button("Escolher foto") { picker=true }.disabled(d.photos.count>=10 || reading)
+                        Button("Escolher foto") { picker=true }.accessibilityIdentifier("market.listing.photo.pick").disabled(d.photos.count>=10 || reading)
                         if reading { ProgressView("Preparando foto") }
                     }
-                    Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent)
+                    Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent).accessibilityIdentifier("market.listing.consent")
                 }.disabled(busy || locked || completed)
                 if let message { Text(message).accessibilityLabel(message) }
                 if let warning, !locked {
@@ -129,7 +129,7 @@ private struct ListingEditor: View {
                     Button("Revisar preço") { self.warning=nil }
                 } else if !completed {
                     Button(locked ? "Tentar novamente" : "Enviar para análise") { Task { await submit(check:!locked) } }
-                        .disabled(busy || reading)
+                        .accessibilityIdentifier("market.listing.submit").disabled(busy || reading)
                 }
                 if busy { ProgressView("Enviando") }
             }.navigationTitle(d.isEdit ? "Editar anúncio":"Criar anúncio")
