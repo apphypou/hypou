@@ -18,26 +18,34 @@ public final class NativeAccountSocial: NSObject, ASAuthorizationControllerPrese
     private let window:UIWindow
     private let presenter:UIViewController
     private let googleEnabled:Bool
+    private let appleEnabled:Bool
+    private var authorizing=false
     private var apple:ASAuthorizationController?
     private var continuation:CheckedContinuation<AccountSocialReceipt,Error>?
     private var nonce:String?
     /// Enable Google only when the product links GoogleSignIn-iOS and has configured its public client IDs and URL scheme.
-    public init(window:UIWindow,presenter:UIViewController,googleEnabled:Bool=false){self.window=window;self.presenter=presenter;self.googleEnabled=googleEnabled}
+    public init(window:UIWindow,presenter:UIViewController,googleEnabled:Bool=false,appleEnabled:Bool=false){self.window=window;self.presenter=presenter;self.googleEnabled=googleEnabled;self.appleEnabled=appleEnabled}
     public var providers:[String] {
         #if canImport(GoogleSignIn)
-        return googleEnabled ? ["apple","google"] : ["apple"]
+        return (appleEnabled ? ["apple"] : []) + (googleEnabled ? ["google"] : [])
         #else
-        return ["apple"]
+        return appleEnabled ? ["apple"] : []
         #endif
     }
     public func presentationAnchor(for controller:ASAuthorizationController)->ASPresentationAnchor {window}
     public func authorize(_ provider:String) async throws -> AccountSocialReceipt {
+        guard !authorizing else { throw AccountFailure.busy }
+        guard providers.contains(provider) else { throw AccountFailure.unavailable }
+        authorizing=true
+        defer { authorizing=false }
         if provider=="apple" {return try await appleCredential()}
         #if canImport(GoogleSignIn)
         if provider=="google" && googleEnabled {
-            let result=try await GIDSignIn.sharedInstance.signIn(withPresenting:presenter)
+            let raw=try random()
+            let digest=SHA256.hash(data:Data(raw.utf8)).map { String(format:"%02x",$0) }.joined()
+            let result=try await GIDSignIn.sharedInstance.signIn(withPresenting:presenter,hint:nil,additionalScopes:nil,nonce:digest)
             guard let token=result.user.idToken?.tokenString else {throw AccountFailure.invalidCredentials}
-            return AccountSocialReceipt(idToken:token,accessToken:result.user.accessToken.tokenString)
+            return AccountSocialReceipt(idToken:token,nonce:raw,accessToken:result.user.accessToken.tokenString)
         }
         #endif
         throw AccountFailure.unavailable
@@ -48,7 +56,7 @@ public final class NativeAccountSocial: NSObject, ASAuthorizationControllerPrese
         guard status == errSecSuccess else { throw AccountFailure.unavailable }
         return Data(bytes).base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")
     }
-    public func appleCredential() async throws -> AccountSocialReceipt {
+    private func appleCredential() async throws -> AccountSocialReceipt {
         guard apple == nil else { throw AccountFailure.busy }
         let raw = try random()
         let request = ASAuthorizationAppleIDProvider().createRequest()

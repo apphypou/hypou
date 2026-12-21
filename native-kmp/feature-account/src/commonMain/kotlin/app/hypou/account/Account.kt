@@ -45,7 +45,18 @@ private fun decode(raw: String): Session {
     val j = parsed(raw); val u = j["user"] as? JsonObject ?: fail(AccountIssue.UNCONFIRMED_WRITE)
     val id = u.str("id")?.takeIf { userID.matches(it) } ?: fail(AccountIssue.UNCONFIRMED_WRITE)
     val ids = u["identities"] as? JsonArray
-    return Session(raw,PublicAccount(id,u.str("email"),ids?.any { (it as? JsonObject)?.str("provider") == "apple" } == true),
+    // Persist only the Supabase session and the identity fields this module consumes.
+    // Never retain a provider_token/provider_refresh_token (including in future response additions).
+    val minimal=buildJsonObject {
+        for(k in listOf("access_token","refresh_token","expires_at")) j[k]?.let { put(k,it) }
+        put("user",buildJsonObject {
+            put("id",id);u.str("email")?.let { put("email",it) }
+            ids?.let { items -> put("identities",buildJsonArray {
+                items.forEach { entry -> (entry as? JsonObject)?.str("provider")?.let { add(buildJsonObject { put("provider",it) }) } }
+            }) }
+        })
+    }
+    return Session(minimal.toString(),PublicAccount(id,u.str("email"),ids?.any { (it as? JsonObject)?.str("provider") == "apple" } == true),
         j.str("access_token")?.takeIf(String::isNotEmpty) ?: fail(AccountIssue.UNCONFIRMED_WRITE),
         j.str("refresh_token")?.takeIf(String::isNotEmpty) ?: fail(AccountIssue.UNCONFIRMED_WRITE),
         j.str("expires_at")?.toLongOrNull() ?: fail(AccountIssue.UNCONFIRMED_WRITE), ids != null)
@@ -166,10 +177,12 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         s.account
     }
     suspend fun social(provider:SocialProvider,idToken:String,nonce:String?,providerAccess:String?): PublicAccount = mutex.withLock {
-        if(idToken.isBlank() || (provider==SocialProvider.APPLE && nonce.isNullOrBlank())) fail(AccountIssue.INVALID_CREDENTIALS)
-        val b=buildJsonObject { put("provider",provider.wire);put("id_token",idToken);nonce?.let { put("nonce",it) }; providerAccess?.let { put("access_token",it) } }
+        val originalOwner=saved()?.account?.userId
+        if(idToken.isBlank() || nonce.isNullOrBlank()) fail(AccountIssue.INVALID_CREDENTIALS)
+        val b=buildJsonObject { put("provider",provider.wire);put("id_token",idToken);put("nonce",nonce); if(provider==SocialProvider.GOOGLE && !providerAccess.isNullOrBlank()) put("access_token",providerAccess) }
         val s=fresh(call("POST","auth/v1/token",b,query=mapOf("grant_type" to "id_token")))
-        install(saved()?.account?.userId,s);s.account
+        if(saved()?.account?.userId!=originalOwner || (originalOwner!=null && s.account.userId!=originalOwner)) fail(AccountIssue.UNAUTHORIZED)
+        install(originalOwner,s);s.account
     }
     suspend fun logout() = logoutFor(null)
     internal suspend fun logoutFor(expected:String?) = mutex.withLock {

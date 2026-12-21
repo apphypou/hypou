@@ -59,7 +59,7 @@ public struct AccountScreen: View {
                     if !status.isEmpty { Label(status, systemImage:"info.circle").accessibilityIdentifier("account.status") }
                     if busy { ProgressView("Aguarde") }
                 } header: { Text(title).font(.headline) }
-                if page != "HOME" { AccountSubmitButton(page:page) { Task { await run("SUBMIT",bridge) } }.disabled(page.hasSuffix("_CODE") && !AccountEntryCopy.completeCode(code) || page == "DELETE_CONFIRM" && (!accepted || (needsApple && social?.providers.contains("apple") != true))) }
+                if page != "HOME" { AccountSubmitButton(page:page) { Task { await run("SUBMIT",bridge) } }.disabled(!AccountEntryCopy.entryReady(page,email:email,password:password,confirmation:confirmation,code:code,accepted:accepted) || (page == "DELETE_CONFIRM" && (!accepted || (needsApple && social?.providers.contains("apple") != true)))) }
                 if page == "LOGIN" { if let social { ForEach(social.providers,id:\.self) { provider in Button("Continuar com "+provider.capitalized) { Task { await runSocial(provider,social,bridge) } } } }; command("Criar conta","REGISTER",bridge);command("Esqueci a senha","RECOVER",bridge) }
                 else if page == "HOME" {
                     command("Editar perfil","EDIT",bridge);command("Alterar senha","CHANGE_PASSWORD",bridge);command("Sair","LOGOUT",bridge);command("Excluir conta","REQUEST_DELETE",bridge)
@@ -135,6 +135,17 @@ enum AccountEntryCopy {
     static func completeCode(_ value:String) -> Bool {
         value.utf8.count == 6 && value.utf8.allSatisfy { 48...57 ~= $0 }
     }
+    // This is UI completeness only. Email/password policy and every remote write stay in KMP.
+    static func entryReady(_ page:String, email:String, password:String, confirmation:String, code:String, accepted:Bool) -> Bool {
+        switch page {
+        case "LOGIN": return !email.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !password.isEmpty
+        case "RECOVER": return !email.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        case "REGISTER": return !email.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !password.isEmpty && password == confirmation && accepted
+        case "CHANGE_PASSWORD","RESET_PASSWORD": return !password.isEmpty && password == confirmation
+        case "SIGNUP_CODE","RECOVERY_CODE": return completeCode(code)
+        default: return true
+        }
+    }
     static func action(_ page:String) -> String {
         switch page {
         case "LOGIN": return "Entrar"
@@ -170,6 +181,7 @@ private struct AccountEntryFields: View {
             }
             if ["REGISTER","CHANGE_PASSWORD","RESET_PASSWORD"].contains(page) {
                 SecureField("Confirme a senha",text:$confirmation).textContentType(.newPassword).accessibilityIdentifier("account.confirm")
+                if !confirmation.isEmpty && confirmation != password { Text("As senhas não coincidem.").font(.footnote).foregroundStyle(.secondary) }
                 Text("Use pelo menos 12 caracteres, com letras e números.").font(.footnote).foregroundStyle(.secondary)
             }
             if page == "REGISTER" {
@@ -219,7 +231,7 @@ public struct AccountEntryPreview: View {
     @State private var notice=""
     @State private var accepted=false
     public init(initialStage:String="LOGIN") {
-        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","RECOVERY_CODE","RESET_PASSWORD"].contains(initialStage) ? initialStage:"LOGIN")
+        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD"].contains(initialStage) ? initialStage:"LOGIN")
     }
     public var body: some View {
         Form {
@@ -227,11 +239,11 @@ public struct AccountEntryPreview: View {
                 Text("Prévia local • sem conexão").font(.footnote).foregroundStyle(.secondary)
                 Picker("Tela",selection:$stage) {
                     Text("Entrar").tag("LOGIN"); Text("Cadastro").tag("REGISTER"); Text("Recuperar acesso").tag("RECOVER")
-                    Text("Código").tag("RECOVERY_CODE"); Text("Nova senha").tag("RESET_PASSWORD")
+                    Text("Confirmar cadastro").tag("SIGNUP_CODE"); Text("Código de recuperação").tag("RECOVERY_CODE"); Text("Nova senha").tag("RESET_PASSWORD")
                 }
                 AccountEntryFields(page:stage,email:$email,password:$password,confirmation:$confirmation,code:$code,accepted:$accepted)
                 AccountSubmitButton(page:stage){ notice="Prévia local: nenhum dado foi enviado." }
-                    .disabled(stage.hasSuffix("_CODE") && !AccountEntryCopy.completeCode(code))
+                    .disabled(!AccountEntryCopy.entryReady(stage,email:email,password:password,confirmation:confirmation,code:code,accepted:accepted))
                 if !notice.isEmpty {Text(notice)}
             } header: { Text("Conta Hypou") }
         }.onChange(of:stage) { _ in password="";confirmation="";code="";accepted=false;notice="" }

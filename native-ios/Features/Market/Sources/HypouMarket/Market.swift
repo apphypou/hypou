@@ -19,8 +19,9 @@ public struct ListingDraft: Identifiable, Equatable {
     public var id = UUID(), name = "", description = "", category = "", condition = ListingCondition.used
     public var priceCents = 0, stock = 1, location = "", marginUp = 15, marginDown = 10
     public var photos: [ListingPhoto] = [], consent = false, isEdit = false
+    public var editContext: String?
     public init() {}
-    public func validate() throws {
+    public func validate(requireConsent: Bool = true) throws {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title.utf16.count <= 120 else { throw MarketError("Informe um nome de até 120 caracteres.") }
         guard Self.categories.contains(category) else { throw MarketError("Selecione uma categoria.") }
@@ -31,7 +32,7 @@ public struct ListingDraft: Identifiable, Equatable {
         guard (0...50).contains(marginUp), (0...50).contains(marginDown) else { throw MarketError("Margem inválida.") }
         guard (1...10).contains(photos.count), Set(photos.map(\.id)).count == photos.count else { throw MarketError("Adicione de 1 a 10 fotos distintas.") }
         guard photos.allSatisfy({ p in p.jpeg.map { !$0.isEmpty && $0.count <= 10*1024*1024 } ?? (p.remoteURL?.isEmpty == false) }) else { throw MarketError("Foto inválida ou maior que 10 MB.") }
-        guard consent else { throw MarketError("Autorize o envio dos dados do anúncio para análise por IA.") }
+        guard !requireConsent || consent else { throw MarketError("Autorize o envio dos dados do anúncio para análise por IA.") }
     }
 }
 public struct OfferLine: Equatable, Hashable { public let id: UUID; public let quantity: Int
@@ -68,7 +69,10 @@ public struct Trade: Identifiable, Equatable {
     }
 }
 public struct PriceReview: Equatable { public let warning: String?; public init(warning: String? = nil) { self.warning = warning } }
-public enum ListingResult: Equatable { case approved, queued, rejected(String) }
+public enum ListingResult: Equatable { case approved, queued, saved, rejected(String) }
+public protocol MarketPhotoPreviewProviding {
+    func previews(for item:UUID) async throws -> [UUID:URL]
+}
 public struct TradeWish: Identifiable, Equatable {
     public var id = UUID(), name = "", details = ""
     public var version: String?

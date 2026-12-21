@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import UIKit
 import Combine
 import HypouShared
 
@@ -8,6 +9,11 @@ public struct ExploreScreen: View {
     private let controller: ExploreController
     private let demo: Bool
     @Environment(\.scenePhase) private var scenePhase
+    @State private var shareSheet: ExploreSystemShare?
+    @State private var bookmarks: ExploreSavedState
+    @State private var showingSaved=false
+    @State private var returnToSaved=false
+    @State private var savedAnchor:String?
     @State private var loginPrompt=false
     @State private var loginMessage=""
     private let onGuestSeller:((ExploreAd)->Void)?
@@ -38,6 +44,7 @@ public struct ExploreScreen: View {
     private init(controller: ExploreController, demo: Bool, onGuestSeller:((ExploreAd)->Void)?,onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
         self.controller = controller; self.demo = demo; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer;self.onGuestSeller=onGuestSeller
         _state = State(initialValue: controller.state)
+        _bookmarks=State(initialValue:controller.savedItems.state)
     }
 
     public var body: some View {
@@ -58,15 +65,23 @@ public struct ExploreScreen: View {
             }
             controller.attach { next in
                 state=next
+                if let open=shareSheet, ExploreItemSharing.shared.current(controller:controller,id:open.id)?.text != open.text {
+                    shareSheet=nil
+                }
                 guard !demo, next.feedPhase != .idle else { return }
                 let q=next.criteria
                 let p=ExploreSettings(categories:q.categories.sorted(),minimum:ExploreRules.shared.formatCents(cents:q.min),
                                      maximum:q.max < 0 ? "" : ExploreRules.shared.formatCents(cents:q.max))
                 if (try? JSONDecoder().decode(ExploreSettings.self,from:saved)) != p, let value=try? JSONEncoder().encode(p) { saved=value }
             }
+            controller.savedItems.attach { next in
+                bookmarks=next
+                if !next.enabled { showingSaved=false;returnToSaved=false;savedAnchor=nil }
+            }
             controller.start()
+            controller.savedItems.refresh()
         }
-        .onDisappear { controller.detach() }
+        .onDisappear { shareSheet=nil; controller.savedItems.detach(); controller.detach() }
         .task(id: watchKey) {
             guard scenePhase == .active, let id=watchedItem else {return}
             while !Task.isCancelled {
@@ -74,7 +89,16 @@ public struct ExploreScreen: View {
                 do {try await Task.sleep(nanoseconds:30_000_000_000)} catch { return }
             }
         }
+        .onChange(of:scenePhase){ phase in if phase == .active {controller.savedItems.refresh()} }
+        .onChange(of:state.surface){ surface in
+            if surface == .feed && returnToSaved {
+                returnToSaved=false
+                if bookmarks.enabled && !state.accessDenied {controller.savedItems.openCatalog();showingSaved=true}
+            }
+        }
+        .sheet(isPresented:$showingSaved,onDismiss:{controller.savedItems.closeCatalog()}) { savedList }
         .alert(loginMessage,isPresented:$loginPrompt){ Button("Entendi"){} }
+        .sheet(item:$shareSheet) { share in NativeExploreShareSheet(share:share) }
         .sheet(isPresented: $filters) { KMPExploreFilters(controller: controller, criteria: state.criteria) }
     }
     private var watchedItem:String? {
@@ -85,8 +109,14 @@ public struct ExploreScreen: View {
         let anchorTarget=controller.restoreViewport()
         return VStack(alignment: .leading,spacing: 8) {
             HStack { Text("Explorar").font(.largeTitle.bold()); Spacer()
-                Button { filters = true } label: { Image(systemName:"slider.horizontal.3").padding(10) }.accessibilityLabel("Filtros")
+                if !demo && bookmarks.enabled {
+                    Button { savedAnchor=nil;controller.savedItems.openCatalog();showingSaved=true } label: {
+                        Image(systemName:"bookmark").frame(minWidth:44,minHeight:44)
+                    }.accessibilityLabel("Itens salvos").accessibilityIdentifier("explore.saved")
+                }
+                ExploreFilterButton { filters = true }
             }
+            if !bookmarks.message.isEmpty { Text(bookmarks.message).font(.caption).accessibilityIdentifier("explore.bookmark.error") }
             if demo { Text("Dados de demonstração").font(.caption) }
             HStack {
                 TextField("Buscar anúncios",text:$term).textFieldStyle(.roundedBorder).submitLabel(.search).onSubmit { controller.search(value: term) }
@@ -107,14 +137,25 @@ public struct ExploreScreen: View {
                                 controller.anchor(id: visibleAnchor?.0 ?? item.id,offset: visibleAnchor?.1 ?? 0)
                                 controller.openListing(id:item.id)
                             } label: {
-                                VStack(alignment:.leading) {
-                                    if let url = item.imageUrls.first { image(url) }
-                                    Text(item.name).font(.title3.bold()); Text(ExploreRules.shared.formatCents(cents:item.cents))
-                                    Text(item.category + " · " + item.location).font(.subheadline)
-                                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                                ExploreListingLabel(name:item.name,price:ExploreRules.shared.formatCents(cents:item.cents),
+                                    category:item.category,location:item.location) {
+                                    if let raw=item.imageUrls.first, let url=URL(string:raw),url.scheme=="https",url.host != nil {
+                                        AsyncImage(url:url) { phase in
+                                            if let img=phase.image { img.resizable().scaledToFill() }
+                                            else if phase.error != nil { Label("Foto indisponível",systemImage:"photo") }
+                                            else { ProgressView() }
+                                        }
+                                    } else { ExploreNoPhoto() }
+                                }
                             }.buttonStyle(.plain).accessibilityIdentifier("explore.item." + item.id)
-                            Button("Não tenho interesse") { controller.dismiss(id:item.id) }.padding(.vertical,4)
-                        }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))
+                            HStack {
+                                Button("Não tenho interesse") { controller.dismiss(id:item.id) }.frame(minHeight:44)
+                                Spacer()
+                                bookmarkButton(item.id)
+                                shareButton(item.id)
+                            }.padding(.horizontal,14)
+                        }.background(Color(uiColor:.secondarySystemBackground))
+                         .clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
                          .id(item.id)
                          .overlay(alignment:.topLeading) {
                              if let target=anchorTarget, target.id==item.id {
@@ -153,6 +194,62 @@ public struct ExploreScreen: View {
             proxy.scrollTo("explore.anchor." + target.id,anchor:.top)
         }
     }
+    @ViewBuilder private func bookmarkButton(_ id:String) -> some View {
+        if !demo && !state.accessDenied {
+            Button {
+                if bookmarks.enabled {controller.toggleSaved(id:id)}
+                else {loginMessage="Entre na sua conta para salvar anúncios.";loginPrompt=true}
+            } label: {
+                Image(systemName:bookmarks.phase == .failed ? "arrow.clockwise" : bookmarks.ids.contains(id) ? "bookmark.fill" : "bookmark")
+                    .frame(minWidth:44,minHeight:44)
+            }
+            .disabled(bookmarks.busyId != nil || bookmarks.phase == .loading)
+            .accessibilityLabel(bookmarks.phase == .failed ? "Atualizar itens salvos" : bookmarks.ids.contains(id) ? "Remover dos itens salvos" : "Salvar item")
+            .accessibilityIdentifier("explore.bookmark." + id)
+        }
+    }
+    private var savedList: some View {
+        NavigationView {
+            ScrollViewReader { reader in
+                List {
+                    if !bookmarks.message.isEmpty { Text(bookmarks.message) }
+                    if bookmarks.phase == .failed || bookmarks.catalogPhase == .failed {
+                        Button("Atualizar itens salvos") {controller.savedItems.refresh()}
+                    } else if bookmarks.catalogPhase == .ready && bookmarks.catalog.isEmpty {
+                        Text("Nenhum anúncio ativo nos seus salvos.")
+                    } else if bookmarks.catalogPhase == .loading || bookmarks.catalogPhase == .idle {ProgressView("Carregando salvos…")}
+                    ForEach(bookmarks.catalog,id:\.id){ ad in
+                        HStack {
+                            Button {
+                                savedAnchor=ad.id
+                                controller.openSavedListing(id:ad.id)
+                                if controller.state.surface == .detail {returnToSaved=true;showingSaved=false}
+                            } label: {
+                                VStack(alignment:.leading) {Text(ad.name).font(.headline);Text(ExploreRules.shared.formatCents(cents:ad.cents))}
+                            }.buttonStyle(.borderless)
+                             .accessibilityIdentifier("explore.saved.item." + ad.id)
+                            Spacer()
+                            bookmarkButton(ad.id).buttonStyle(.borderless)
+                        }.id(ad.id)
+                    }
+                }.onChange(of:bookmarks.catalogPhase){ phase in if phase == .ready,let id=savedAnchor {reader.scrollTo(id,anchor:.center)} }
+            }.navigationTitle("Itens salvos").toolbar {
+                ToolbarItem(placement:.cancellationAction){Button("Fechar"){showingSaved=false}}
+            }
+        }.navigationViewStyle(.stack)
+    }
+    @ViewBuilder private func shareButton(_ id:String) -> some View {
+        if !demo, ExploreItemSharing.shared.current(controller:controller,id:id) != nil {
+            Button {
+                // Re-read at tap time: do not keep an activity payload from an earlier account or listing.
+                guard let item=ExploreItemSharing.shared.current(controller:controller,id:id),
+                      let url=URL(string:item.url) else {return}
+                shareSheet=ExploreSystemShare(id:item.itemId,title:item.title,text:item.text,url:url)
+            } label: {
+                Image(systemName:"square.and.arrow.up").frame(minWidth:44,minHeight:44)
+            }.accessibilityLabel("Compartilhar item").accessibilityIdentifier("explore.share." + id)
+        }
+    }
     private var detail: some View {
         VStack(alignment:.leading,spacing:12) {
             Button("Voltar") { controller.back() }.accessibilityIdentifier("explore.back.detail")
@@ -164,7 +261,8 @@ public struct ExploreScreen: View {
                             ForEach(Array(item.imageUrls.enumerated()),id: \.offset) { _, url in image(url) }
                             if let clip=item.video { NativeExploreVideo(clip:clip,visible:state.surface == .detail && scenePhase == .active) }
                             Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
-                            Text(item.bodyText)
+                            Text(item.bodyText).textSelection(.enabled)
+                            HStack { bookmarkButton(item.id);shareButton(item.id) }
                             Button("Ver perfil do anunciante") { controller.requestSeller(detailOffset:detailY) { ad in
                                 if let onGuestSeller {onGuestSeller(ad)} else {loginMessage="Entre na sua conta para ver o perfil do anunciante.";loginPrompt=true}
                             } }.accessibilityIdentifier("explore.seller.open")
@@ -191,6 +289,7 @@ public struct ExploreScreen: View {
     private var seller: some View {
         VStack(alignment:.leading, spacing:12) {
             Button("Voltar") { controller.back() }.accessibilityIdentifier("explore.back.seller")
+            ScrollView { VStack(alignment:.leading,spacing:12) {
             if let seller = state.seller, state.surfacePhase == .ready {
                 Text(seller.name).font(.largeTitle.bold()).accessibilityIdentifier("explore.seller." + seller.id); Text(seller.location); Text(seller.bio)
                 if let summary=state.reputation {
@@ -200,7 +299,8 @@ public struct ExploreScreen: View {
                 if state.reputationPhase == .failed { Button("Tentar carregar resumo das avaliações"){controller.retryReputation()} }
                 if state.reputationPhase == .loading { Text("Carregando resumo…") }
             } else { loadStatus("Perfil indisponível.") }
-            Spacer()
+            }.frame(maxWidth:.infinity,alignment:.leading) }
+            Spacer(minLength:0)
         }.padding().frame(maxWidth:.infinity,alignment:.leading).background(Color(uiColor:.systemBackground))
     }
     @ViewBuilder private func loadStatus(_ missing:String) -> some View {
@@ -303,4 +403,27 @@ private struct NativeExploreVideo: View {
         }.onChange(of:visible) { if !$0 {stop()} }.onDisappear{ stop() }
     }
     private func stop(){ player?.pause();player?.replaceCurrentItem(with:nil);player=nil }
+}
+
+private struct ExploreSystemShare: Identifiable {
+    let id:String
+    let title:String
+    let text:String
+    let url:URL
+}
+/// Only when tapped, never chooses a recipient or sends automatically; cancel dismisses normally.
+private struct NativeExploreShareSheet: UIViewControllerRepresentable {
+    let share:ExploreSystemShare
+    func makeUIViewController(context:Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems:[ExploreShareMessage(share.title,share.text),share.url],applicationActivities:nil)
+    }
+    func updateUIViewController(_ uiViewController:UIActivityViewController,context:Context) {}
+}
+private final class ExploreShareMessage:NSObject,UIActivityItemSource {
+    let subject:String
+    let message:String
+    init(_ subject:String,_ message:String){self.subject=subject;self.message=message}
+    func activityViewControllerPlaceholderItem(_ activityViewController:UIActivityViewController)->Any {message}
+    func activityViewController(_ activityViewController:UIActivityViewController,itemForActivityType activityType:UIActivity.ActivityType?)->Any? {message}
+    func activityViewController(_ activityViewController:UIActivityViewController,subjectForActivityType activityType:UIActivity.ActivityType?)->String {subject}
 }

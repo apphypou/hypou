@@ -1,0 +1,26 @@
+import XCTest
+final class FourTabsUITests: XCTestCase {
+    @MainActor func testExploreTradeChatAccountAndReturn() {
+        continueAfterFailure=false
+        let app=XCUIApplication(); app.launch()
+        let open=app.buttons["Abrir demonstração"]
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        let tabs=app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout:5))
+        let bike=app.buttons["explore.item.bike"];XCTAssertTrue(bike.waitForExistence(timeout:3));bike.tap()
+        XCTAssertTrue(app.staticTexts["explore.detail.bike"].waitForExistence(timeout:3))
+        tabs.buttons["Trocas"].tap()
+        let advance=app.buttons["Próximo estado de teste"];XCTAssertTrue(advance.waitForExistence(timeout:3));advance.tap()
+        XCTAssertTrue(app.staticTexts["Negociação aceita"].waitForExistence(timeout:3))
+        tabs.buttons["Chat"].tap()
+        let call=app.buttons["Simular chamada recebida"];XCTAssertTrue(call.waitForExistence(timeout:3));call.tap()
+        XCTAssertTrue(app.buttons["Atender"].waitForExistence(timeout:3))
+        tabs.buttons["Perfil"].tap()
+        XCTAssertTrue(app.textFields["account.email"].waitForExistence(timeout:3))
+        XCTAssertFalse(app.buttons["account.submit"].isEnabled)
+        tabs.buttons["Explorar"].tap()
+        XCTAssertTrue(app.staticTexts["explore.detail.bike"].waitForExistence(timeout:3),"Trocar de aba não deve perder o detalhe aberto.")
+        app.buttons["explore.back.detail"].tap()
+        XCTAssertTrue(bike.waitForExistence(timeout:3))
+    }
+}

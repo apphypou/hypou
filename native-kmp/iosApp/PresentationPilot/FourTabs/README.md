@@ -1,0 +1,5 @@
+# Piloto integrado, sem conexão
+
+Execute `bash run.sh` com Swift 6.2.4 e isim configurados. O piloto começa na entrada real da demonstração e usa o **mesmo HypouTabShell** do host. A tela real de Conta sem KMP e os componentes reais de anúncio, revisão da proposta e composição de chat recebem fixtures em memória. O teste toca um anúncio, muda o estado de negociação simulado, abre a apresentação de chamada simulada, verifica o acesso à conta, volta ao mesmo anúncio e fecha o detalhe. Nenhum código de chamada, network, OAuth ou WebView é acionado. O alvo de teste não é incluído no app.
+
+O teste não utiliza HypouShared fictício. Ele verifica a navegação e as interfaces, não verifica rede, direitos de acesso a dados, SDKs de login, KMP Apple, permissões ou funcionamento do app completo. O link e a execução suportados em iPhone continuam pendentes do Mac.

@@ -7,16 +7,23 @@ import UIKit
 public struct MarketRootView: View {
     let service: any MarketplaceService
     let demo: Bool
-    @State private var listings: [ListingDraft] = [], trades: [Trade] = [], wishes: [TradeWish] = []
-    @State private var edit: ListingDraft?, wish: TradeWish?, alert: String?, pending: TradeIntent?, loading = false
-    public init() { service = FixtureMarket(); demo = true }
-    public init(service: any MarketplaceService) { self.service=service; demo=false }
+    let showTradeDetail: ((UUID)->Void)?
+    @State private var listings: [ListingDraft] = []
+    @State private var trades: [Trade] = []
+    @State private var wishes: [TradeWish] = []
+    @State private var edit: ListingDraft?
+    @State private var wish: TradeWish?
+    @State private var alert: String?
+    @State private var pending: TradeIntent?
+    @State private var loading = false
+    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil }
+    public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil) { self.service=service; demo=false;self.showTradeDetail=showTradeDetail }
     public var body: some View {
         List {
             if demo { Text("Demonstração local · sem conexão com sua conta").font(.footnote).foregroundColor(.secondary) }
             if loading { ProgressView("Atualizando mercado") }
             Section("Meus anúncios") {
-                Button { edit=ListingDraft() } label: { Label("Criar anúncio",systemImage:"plus.circle") }
+                Button { edit=ListingDraft() } label: { Label("Criar anúncio",systemImage:"plus.circle") }.accessibilityIdentifier("market.listing.create")
                 ForEach(listings) { d in Button { edit=d } label: { VStack(alignment:.leading) { Text(d.name); Text(currency(d.priceCents)+" por unidade").font(.caption) } } }
             }
             Section("Quero na troca") {
@@ -28,6 +35,7 @@ public struct MarketRootView: View {
                 ForEach(trades) { trade in
                     VStack(alignment:.leading,spacing:8) {
                         Text(trade.title).bold(); Text(trade.statusLabel).font(.subheadline)
+                        if let showTradeDetail { Button("Ver detalhes da negociação"){showTradeDetail(trade.id)}.accessibilityIdentifier("market.trade.detail."+trade.id.uuidString.lowercased()).buttonStyle(.borderless) }
                         ForEach(trade.actions) { a in Button(a.label) { pending=TradeIntent(trade:trade,action:a) }.buttonStyle(.borderless) }
                     }.padding(.vertical,4)
                 }
@@ -69,10 +77,26 @@ private func parseCents(_ input: String) -> Int? {
     let value=whole*100+cents
     return value<=2147483647 ? value:nil
 }
+/// Native entry used by proposal → create listing → return-to-same-target navigation.
+public struct MarketNewListingView: View {
+    let service:any MarketplaceService
+    public init(service:any MarketplaceService){self.service=service}
+    public var body:some View {ListingEditor(initial:ListingDraft(),service:service)}
+}
 private struct ListingEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var importID:UUID?
+    @State private var abortImport:(()->Void)?
+    @State private var photoURLs:[UUID:URL]=[:]
     @State private var d: ListingDraft
-    @State private var price: String, message: String?, warning: String?, busy=false, picker=false, reading=false, completed=false, locked=false
+    @State private var price: String
+    @State private var message: String?
+    @State private var warning: String?
+    @State private var busy=false
+    @State private var picker=false
+    @State private var reading=false
+    @State private var completed=false
+    @State private var locked=false
     let service: any MarketplaceService
     init(initial: ListingDraft, service: any MarketplaceService) {
         self.service=service; _d=State(initialValue:initial)
@@ -83,7 +107,7 @@ private struct ListingEditor: View {
             Form {
                 Group {
                     Section("Anúncio") {
-                        TextField("Nome",text:$d.name); TextField("Descrição",text:$d.description)
+                        TextField("Nome",text:$d.name).accessibilityIdentifier("market.listing.name"); TextField("Descrição",text:$d.description)
                         Picker("Categoria",selection:$d.category) { Text("Selecione").tag(""); ForEach(ListingDraft.categories,id:\.self) { Text($0).tag($0) } }
                         Picker("Condição",selection:$d.condition) { ForEach(ListingCondition.allCases,id:\.self) { Text($0.label).tag($0) } }
                         TextField("Localização",text:$d.location)
@@ -98,16 +122,23 @@ private struct ListingEditor: View {
                         ForEach(d.photos) { p in
                             HStack {
                                 if let bytes=p.jpeg, let img=UIImage(data:bytes) { Image(uiImage:img).resizable().scaledToFit().frame(width:54,height:54).accessibilityLabel("Foto selecionada") }
-                                else { Label("Foto já publicada",systemImage:"photo") }
+                                else if let url=photoURLs[p.id] {
+                                    AsyncImage(url:url) { image in image.resizable().scaledToFit() } placeholder: {Image(systemName:"photo")}
+                                       .frame(width:54,height:54).accessibilityLabel("Foto publicada")
+                                } else { Label("Foto já publicada",systemImage:"photo") }
                                 Spacer()
-                                if p.jpeg != nil { Button("Remover") { d.photos.removeAll { $0.id==p.id } }.buttonStyle(.borderless) }
+                                if p.jpeg != nil || d.editContext != nil {
+                                    Button("Remover") { d.photos.removeAll { $0.id==p.id } }.buttonStyle(.borderless)
+                                }
                             }
                         }
-                        Button("Escolher foto") { picker=true }.disabled(d.photos.count>=10 || reading)
-                        if reading { ProgressView("Preparando foto") }
+                        Button("Escolher fotos") { picker=true }.accessibilityIdentifier("market.listing.photo.pick").disabled(d.photos.count>=10 || reading)
+                        if reading { ProgressView("Preparando fotos") }
+                        Text("Até 10 fotos. A primeira é a capa.").font(.caption)
                     }
-                    Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent)
+                    Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent).accessibilityIdentifier("market.listing.consent")
                 }.disabled(busy || locked || completed)
+                if reading {Button("Cancelar preparação de fotos"){cancelImport()}.accessibilityIdentifier("market.listing.photo.cancel")} 
                 if let message { Text(message).accessibilityLabel(message) }
                 if let warning, !locked {
                     Text(warning)
@@ -115,39 +146,58 @@ private struct ListingEditor: View {
                     Button("Revisar preço") { self.warning=nil }
                 } else if !completed {
                     Button(locked ? "Tentar novamente" : "Enviar para análise") { Task { await submit(check:!locked) } }
-                        .disabled(busy || reading)
+                        .accessibilityIdentifier("market.listing.submit").disabled(busy || reading)
                 }
                 if busy { ProgressView("Enviando") }
             }.navigationTitle(d.isEdit ? "Editar anúncio":"Criar anúncio")
             .toolbar { Button(completed ? "Concluir":"Fechar") { dismiss() }.disabled(busy || reading) }
             .interactiveDismissDisabled(busy || reading)
-            .sheet(isPresented:$picker) { MarketPhotoPicker(start:{ reading=true }, finish:{ result in
-                reading=false; switch result { case .success(let bytes): if d.photos.count<10 { d.photos.append(.init(jpeg:bytes)); warning=nil }
-                case .failure(let err): message=err.localizedDescription }
-            }) }
+            .sheet(isPresented:$picker) {
+                MarketPhotoPicker(slots:MarketPhotoBatch.remaining(existing:d.photos.count),start:{ id,stop in
+                    abortImport?();importID=id;abortImport=stop;reading=true;message=nil
+                },finish:{id,result in
+                    guard importID==id else{return}
+                    importID=nil;abortImport=nil;reading=false
+                    switch result{
+                    case .success(let batch):
+                        let accepted=batch.images.prefix(MarketPhotoBatch.remaining(existing:d.photos.count))
+                        d.photos.append(contentsOf:accepted.map{ListingPhoto(jpeg:$0)});if !accepted.isEmpty{warning=nil}
+                        if batch.failures>0{message=String(accepted.count)+" adicionada(s); "+String(batch.failures)+" não preparada(s)."}
+                    case .failure(let error):if !(error is CancellationError){message=error.localizedDescription}
+                    }
+                })
+            }
+            .onDisappear{cancelImport()}
+            .task {
+                guard d.isEdit,let provider=service as? any MarketPhotoPreviewProviding else {return}
+                do { photoURLs=try await provider.previews(for:d.id) } catch { if !Task.isCancelled { message="Não foi possível carregar as prévias das fotos." } }
+            }
             .onChange(of:d) { _ in warning=nil }
             .onChange(of:price) { _ in warning=nil }
         }.navigationViewStyle(.stack)
     }
+    private func cancelImport(){let stop=abortImport;importID=nil;abortImport=nil;reading=false;stop?()}
     @MainActor private func submit(check: Bool) async {
         guard !busy, !completed else { return }; busy=true; defer { busy=false }
         do {
             guard let cents=parseCents(price) else { throw MarketError("Informe um valor válido, por exemplo 125,90.") }
-            d.priceCents=cents; try d.validate()
+            d.priceCents=cents; try d.validate(requireConsent: !(d.isEdit && d.editContext != nil))
             if check {
                 let r: PriceReview
                 do { r=try await service.review(d) } catch { r = .init(warning:"Preço não verificado. Confirma que ele reflete o mercado?") }
                 if let text=r.warning { warning=text; return }
             }
             locked=true; warning=nil
-            switch try await service.save(d) { case .approved: message="Anúncio aprovado."; case .queued: message="Anúncio enviado para análise."; case .rejected(let reason): message="Anúncio não aprovado: "+reason }
+            switch try await service.save(d) { case .approved: message="Anúncio aprovado."; case .saved: message="Alterações salvas."; case .queued: message="Anúncio enviado para análise."; case .rejected(let reason): message="Anúncio não aprovado: "+reason }
             completed=true
         } catch { message=error.localizedDescription }
     }
 }
 private struct WishEditor: View {
     @Environment(\.dismiss) var dismiss
-    @State var w: TradeWish; @State private var busy=false, error:String?
+    @State var w: TradeWish
+    @State private var busy=false
+    @State private var error:String?
     let service: any MarketplaceService
     init(initial:TradeWish, service:any MarketplaceService) { _w=State(initialValue:initial); self.service=service }
     var body: some View {
@@ -163,7 +213,13 @@ private struct WishEditor: View {
 }
 public struct MarketOfferView: View {
     public let target: UUID; let service: any MarketplaceService
-    @State private var inventory:[ListingDraft]=[], quantities:[UUID:Int]=[:], cash="", message:String?, request=UUID(), busy=false, sent=false
+    @State private var inventory:[ListingDraft]=[]
+    @State private var quantities:[UUID:Int]=[:]
+    @State private var cash=""
+    @State private var message:String?
+    @State private var request=UUID()
+    @State private var busy=false
+    @State private var sent=false
     public init(target:UUID, service:any MarketplaceService) { self.target=target; self.service=service }
     public var body: some View {
         Form {

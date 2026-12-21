@@ -130,14 +130,16 @@ private struct OfferTarget:Identifiable { let id:UUID;let seller:UUID }
     var body:some View {
         Group {
             if let current=state.current {
-                TabView(selection:$selected) {
+                HypouTabShell(selection:$selected) {
                     ExploreScreen(controller:current.member.explore, onOffer: { ad in
                         if let t=current.member.proposalFor(ad:ad),let id=UUID(uuidString:t.listingID),let seller=UUID(uuidString:t.sellerID){offer=OfferTarget(id:id,seller:seller)}
-                    }).tabItem{Label("Explorar",systemImage:"safari")}.tag(0)
-                    MarketScreen(session:current.market).tabItem{Label("Trocas",systemImage:"arrow.left.arrow.right")}.tag(1)
-                    CommsScreen(service:current.chat,onPeerBlocked:{peer in state.blocked(peer,by:current)}).tabItem{Label("Chat",systemImage:"bubble.left.and.bubble.right")}.tag(2)
+                    })
+                } market: {
+                    MarketScreen(session:current.market)
+                } chat: {
+                    CommsScreen(service:current.chat,onPeerBlocked:{peer in state.blocked(peer,by:current)})
+                } account: {
                     AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $pendingURL : .constant(nil),onIdentityChanged:state.refresh)
-                        .tabItem{Label("Perfil",systemImage:"person.crop.circle")}.tag(3)
                 }.id(current.id).sheet(item:$offer) { target in
                     MarketProposalScreen(target:target.id,expectedSeller:target.seller,session:current.market)
                 }

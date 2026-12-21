@@ -79,8 +79,13 @@ import SwiftUI
     @Environment(\.scenePhase) var phase
     @State var timeline = MessageTimeline()
     @State var cursor: ChatCursor?
-    @State var more = false, paging = false, didLoad = false, failed = false
-    @State var agreed: Bool?, checked = false, savingTerms = false
+    @State var more = false
+    @State var paging = false
+    @State var didLoad = false
+    @State var failed = false
+    @State var agreed: Bool?
+    @State var checked = false
+    @State var savingTerms = false
     @State var status: String?
     private var text: Binding<String> { Binding(get: { state.drafts[id] ?? "" }, set: { state.drafts[id] = $0 }) }
     var body: some View {
