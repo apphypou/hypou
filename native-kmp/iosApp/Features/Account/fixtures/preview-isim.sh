@@ -5,7 +5,7 @@ FIXTURES="$(cd "$(dirname "$0")" && pwd)"
 SOURCE="$(dirname "$FIXTURES")/AccountScreen.swift"
 ISIM="${ISIM:-isim}"
 STAGE="${1:-LOGIN}"
-case "$STAGE" in LOGIN|REGISTER|RECOVER|SIGNUP_CODE|RECOVERY_CODE|RESET_PASSWORD) ;; *) echo "Unknown preview stage" >&2; exit 2;; esac
+case "$STAGE" in LOGIN|REGISTER|RECOVER|SIGNUP_CODE|RECOVERY_CODE|RESET_PASSWORD|PROFILE|EDIT_PROFILE|SETTINGS|DELETE_CONFIRM|DELETE_APPLE) ;; *) echo "Unknown preview stage" >&2; exit 2;; esac
 TMP="$(mktemp -d)"
 cd "$TMP"
 if [[ "${RUN_TESTS:-0}" == "1" ]]; then

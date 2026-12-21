@@ -45,24 +45,23 @@ public struct AccountScreen: View {
             Form {
                 Section {
                     AccountEntryFields(page:page,email:$email,password:$password,confirmation:$confirmation,code:$code,accepted:$accepted)
-                    if page == "EDIT_PROFILE" { TextField("Nome",text:$name); TextField("Localização",text:$location); TextField("Bio",text:$bio) }
+                    if page == "EDIT_PROFILE" { AccountProfileFields(name:$name,location:$location,bio:$bio) }
                     if page == "INTERESTS" { ForEach(bridge.categories(),id:\.self) { item in
                         Toggle(item,isOn:Binding(get:{interests.contains(item)},set:{if $0 {interests.insert(item)} else {interests.remove(item)}}))
                     } }
-                    if page == "DELETE_CONFIRM" {
-                        Toggle("Confirmo a exclusão permanente",isOn:$accepted)
-                        if needsApple && social?.providers.contains("apple") != true {
-                            Label("Esta conta precisa de uma nova confirmação da Apple para ser excluída. O login Apple não está habilitado nesta versão.",systemImage:"info.circle").font(.footnote)
-                        }
+                    if page == "DELETE_CONFIRM" { AccountRemovalFields(accepted:$accepted,needsApple:needsApple,appleAvailable:social?.providers.contains("apple")==true) }
+                    if page == "HOME" {
+                        AccountProfileSummary(name:name,email:email,location:location,bio:bio)
+                        if settings != nil {Button("Preferências e bloqueios"){settingsOpen=true}.accessibilityIdentifier("account.settings")}
                     }
-                    if page == "HOME" { Text(name);Text(email).foregroundStyle(.secondary); if settings != nil {Button("Preferências e bloqueios"){settingsOpen=true}} }
                     if !status.isEmpty { Label(status, systemImage:"info.circle").accessibilityIdentifier("account.status") }
                     if busy { ProgressView("Aguarde") }
                 } header: { Text(title).font(.headline) }
-                if page != "HOME" { AccountSubmitButton(page:page) { Task { await run("SUBMIT",bridge) } }.disabled(!AccountEntryCopy.entryReady(page,email:email,password:password,confirmation:confirmation,code:code,accepted:accepted) || (page == "DELETE_CONFIRM" && (!accepted || (needsApple && social?.providers.contains("apple") != true)))) }
+                if page != "HOME" { AccountSubmitButton(page:page) { Task { await run("SUBMIT",bridge) } }.disabled(!AccountEntryCopy.entryReady(page,email:email,password:password,confirmation:confirmation,code:code,accepted:accepted) || (page=="EDIT_PROFILE" && !AccountEntryCopy.profileReady(name,bio)) || (page == "DELETE_CONFIRM" && (!accepted || (needsApple && social?.providers.contains("apple") != true)))) }
                 if page == "LOGIN" { if let social { ForEach(social.providers,id:\.self) { provider in Button("Continuar com "+provider.capitalized) { Task { await runSocial(provider,social,bridge) } } } }; command("Criar conta","REGISTER",bridge);command("Esqueci a senha","RECOVER",bridge) }
                 else if page == "HOME" {
-                    command("Editar perfil","EDIT",bridge);command("Alterar senha","CHANGE_PASSWORD",bridge);command("Sair","LOGOUT",bridge);command("Excluir conta","REQUEST_DELETE",bridge)
+                    command("Editar perfil","EDIT",bridge);command("Alterar senha","CHANGE_PASSWORD",bridge)
+                    AccountSessionControls(logout:{Task {await run("LOGOUT",bridge)}},requestDeletion:{Task {await run("REQUEST_DELETE",bridge)}})
                 } else {
                     if page.hasSuffix("_CODE") { command("Reenviar código","RESEND",bridge) }
                     if page == "LOAD_PROFILE" { command("Sair","LOGOUT",bridge) } else { command("Voltar","BACK",bridge) }
@@ -77,7 +76,7 @@ public struct AccountScreen: View {
             }
             .onChange(of: incomingURL?.wrappedValue) { _ in Task { await drainCallback(bridge) } }
             .onChange(of: busy) { isBusy in if !isBusy { Task { await drainCallback(bridge) } } }
-            .sheet(isPresented:$settingsOpen) { if let owner, let settings { NativeAccountSettingsPanel(bridge:settings,owner:owner) } }
+            .sheet(isPresented:$settingsOpen) { if let owner, let settings { NativeAccountSettingsPanel(bridge:settings,owner:owner).id(owner) } }
             .onOpenURL { url in
                 guard incomingURL == nil, bridge.acceptsCallback(url:url.absoluteString) else { return }
                 standaloneURL=url
@@ -119,6 +118,8 @@ public struct AccountScreen: View {
     @MainActor private func apply(_ result:NativeAccountState) {
             needsApple=result.needsApple
             if result.page != page || result.userId != owner { password = "";confirmation = "";code = "";accepted = false;interests.removeAll();name = result.name;bio = result.bio;location = result.location;email = result.email }
+            // Refresh confirmed profile values even when HOME reloads in place; never erase an active draft on failure.
+            if result.page == "HOME" { name=result.name; location=result.location; bio=result.bio; email=result.email }
             if owner != result.userId { settingsOpen=false; onIdentityChanged(result.userId) }
             owner = result.userId;page = result.page;status = result.status
     }
@@ -145,6 +146,10 @@ enum AccountEntryCopy {
         case "SIGNUP_CODE","RECOVERY_CODE": return completeCode(code)
         default: return true
         }
+    }
+    static func profileReady(_ name:String,_ bio:String) -> Bool {
+        let size=name.trimmingCharacters(in:.whitespacesAndNewlines).utf16.count
+        return (1...80).contains(size) && bio.utf16.count <= 500
     }
     static func action(_ page:String) -> String {
         switch page {
@@ -198,6 +203,68 @@ private struct AccountEntryFields: View {
     }
 }
 
+private struct AccountProfileSummary: View {
+    let name:String, email:String, location:String, bio:String
+    var body: some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(name.isEmpty ? "Meu perfil" : name).font(.headline).accessibilityIdentifier("account.profile.name")
+            if !email.isEmpty { Text(email).foregroundStyle(.secondary) }
+            if !location.isEmpty { Label(location,systemImage:"mappin.and.ellipse") }
+            if !bio.isEmpty { Text(bio).accessibilityLabel("Bio: "+bio) }
+        }
+    }
+}
+
+private struct AccountProfileFields: View {
+    @Binding var name:String
+    @Binding var location:String
+    @Binding var bio:String
+    var body: some View {
+        Group {
+            TextField("Nome",text:$name).textContentType(.name).accessibilityIdentifier("account.profile.editName")
+            TextField("Localização",text:$location).accessibilityIdentifier("account.profile.location")
+            Text("Bio").font(.subheadline)
+            TextEditor(text:$bio).frame(minHeight:84).accessibilityLabel("Bio").accessibilityIdentifier("account.profile.bio")
+            Text("\(bio.utf16.count)/500").font(.caption).foregroundStyle(.secondary)
+            if name.trimmingCharacters(in:.whitespacesAndNewlines).utf16.count > 80 { Text("Use até 80 caracteres no nome.").font(.footnote) }
+        }
+    }
+}
+
+private struct AccountReminderRow: View {
+    @Binding var enabled:Bool
+    var body: some View {
+        Toggle("Lembrar ao voltar ao Explorar",isOn:$enabled).accessibilityIdentifier("account.settings.reminder")
+        Text("Preferência deste aparelho. Não ativa notificações do sistema.").font(.footnote).foregroundStyle(.secondary)
+    }
+}
+private struct AccountSessionControls: View {
+    let logout:()->Void, requestDeletion:()->Void
+    @State private var confirmingLogout=false
+    var body: some View {
+        Button("Sair da conta") {confirmingLogout=true}.accessibilityIdentifier("account.logout")
+            .alert("Sair da conta?",isPresented:$confirmingLogout) {
+                Button("Continuar na conta",role:.cancel) {}
+                Button("Sair",role:.destructive,action:logout)
+            } message:{Text("Para usar a conta novamente, será preciso entrar de novo.")}
+        Button("Solicitar exclusão da conta",role:.destructive,action:requestDeletion).accessibilityIdentifier("account.delete.request")
+    }
+}
+
+private struct AccountRemovalFields: View {
+    @Binding var accepted:Bool
+    let needsApple:Bool, appleAvailable:Bool
+    var body: some View {
+        Group {
+            Text("A exclusão da conta é permanente. Seus itens, trocas e dados serão apagados. Esta ação não pode ser desfeita.").font(.body)
+            Toggle("Confirmo a exclusão permanente",isOn:$accepted).accessibilityIdentifier("account.delete.consent")
+            if needsApple && !appleAvailable {
+                Label("Esta conta precisa de uma nova confirmação da Apple para ser excluída. O login Apple não está habilitado nesta versão.",systemImage:"info.circle").font(.footnote)
+            }
+        }
+    }
+}
+
 private struct AccountSubmitButton: View {
     let page: String
     let perform: () -> Void
@@ -230,20 +297,40 @@ public struct AccountEntryPreview: View {
     @State private var code=""
     @State private var notice=""
     @State private var accepted=false
+    @State private var sampleName="Pessoa de teste"
+    @State private var sampleLocation="Cidade de teste"
+    @State private var sampleBio="Bio de demonstração"
+    @State private var demoReminder=false
     public init(initialStage:String="LOGIN") {
-        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD"].contains(initialStage) ? initialStage:"LOGIN")
+        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD","PROFILE","EDIT_PROFILE","SETTINGS","DELETE_CONFIRM","DELETE_APPLE"].contains(initialStage) ? initialStage:"LOGIN")
     }
     public var body: some View {
         Form {
             Section {
                 Text("Prévia local • sem conexão").font(.footnote).foregroundStyle(.secondary)
-                Picker("Tela",selection:$stage) {
+                if ["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD"].contains(stage) { Picker("Tela",selection:$stage) {
                     Text("Entrar").tag("LOGIN"); Text("Cadastro").tag("REGISTER"); Text("Recuperar acesso").tag("RECOVER")
                     Text("Confirmar cadastro").tag("SIGNUP_CODE"); Text("Código de recuperação").tag("RECOVERY_CODE"); Text("Nova senha").tag("RESET_PASSWORD")
+                } }
+                if stage=="PROFILE" {
+                    AccountProfileSummary(name:sampleName,email:"fixture@example.invalid",location:sampleLocation,bio:sampleBio)
+                    Button("Editar perfil"){stage="EDIT_PROFILE"}.accessibilityIdentifier("account.profile.edit")
+                    Button("Preferências e bloqueios"){stage="SETTINGS"}.accessibilityIdentifier("account.settings")
+                    AccountSessionControls(logout:{notice="Prévia local: saída não executada."},requestDeletion:{stage="DELETE_CONFIRM"})
+                } else if stage=="EDIT_PROFILE" {
+                    AccountProfileFields(name:$sampleName,location:$sampleLocation,bio:$sampleBio)
+                    AccountSubmitButton(page:stage){notice="Prévia local: o perfil não foi salvo."}.disabled(!AccountEntryCopy.profileReady(sampleName,sampleBio))
+                } else if stage=="SETTINGS" {
+                    AccountReminderRow(enabled:$demoReminder)
+                    Text("Sem leitura de preferências reais.")
+                } else if stage=="DELETE_CONFIRM" || stage=="DELETE_APPLE" {
+                    AccountRemovalFields(accepted:$accepted,needsApple:stage=="DELETE_APPLE",appleAvailable:false)
+                    AccountSubmitButton(page:"DELETE_CONFIRM"){notice="Prévia local: exclusão não solicitada."}.disabled(!accepted || stage=="DELETE_APPLE")
+                } else {
+                    AccountEntryFields(page:stage,email:$email,password:$password,confirmation:$confirmation,code:$code,accepted:$accepted)
+                    AccountSubmitButton(page:stage){ notice="Prévia local: nenhum dado foi enviado." }
+                        .disabled(!AccountEntryCopy.entryReady(stage,email:email,password:password,confirmation:confirmation,code:code,accepted:accepted))
                 }
-                AccountEntryFields(page:stage,email:$email,password:$password,confirmation:$confirmation,code:$code,accepted:$accepted)
-                AccountSubmitButton(page:stage){ notice="Prévia local: nenhum dado foi enviado." }
-                    .disabled(!AccountEntryCopy.entryReady(stage,email:email,password:password,confirmation:confirmation,code:code,accepted:accepted))
                 if !notice.isEmpty {Text(notice)}
             } header: { Text("Conta Hypou") }
         }.onChange(of:stage) { _ in password="";confirmation="";code="";accepted=false;notice="" }
@@ -274,7 +361,7 @@ private struct NativeAccountSettingsPanel: View {
                         Toggle(item,isOn:Binding(get:{selected.contains(item)},set:{if $0{selected.insert(item)}else{selected.remove(item)}}))
                     };Button("Salvar interesses"){Task{await apply{try await bridge.interests(owner:owner,selected:Array(selected))}}} }
                     Section("Lembrete de proposta") {
-                        Toggle("Lembrar ao voltar ao Explorar",isOn:Binding(get:{r.reminderEnabled},set:{v in Task {await apply {try await bridge.reminder(owner:owner,enabled:v)}}}))
+                        AccountReminderRow(enabled:Binding(get:{r.reminderEnabled},set:{v in Task {await apply {try await bridge.reminder(owner:owner,enabled:v)}}}))
                     }
                     Section("Foto de perfil") {Button("Selecionar nova foto"){picker=true}}
                     Section("Pessoas bloqueadas") {

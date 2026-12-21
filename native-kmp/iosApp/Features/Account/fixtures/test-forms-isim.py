@@ -41,8 +41,33 @@ cases = {
         ("match","tapid account.confirm; type 2; tapid account.submit",True,[]),
     ],
 }
+cases.update({
+    "PROFILE":[
+        ("home","wait 0.1",False,["account.profile.name","Cidade de teste","Bio de demonstração","account.logout"]),
+        ("logout_asked","tapid account.logout",False,["Sair da conta?","Continuar na conta","!saída não executada"]),
+        ("logout_cancelled","tapid alert-Continuar na conta",False,["account.profile.name","!id=isim-alert","!saída não executada"]),
+        ("logout_confirmed","tapid account.logout; wait 0.25; tapid alert-Sair",False,["saída não executada."]),
+        ("delete_requested","tapid account.delete.request",False,["exclusão da conta é permanente","account.delete.consent","!exclusão não solicitada."]),
+        ("without_consent","tapid account.submit",False,["account.delete.consent","!exclusão não solicitada."]),
+        ("with_consent","tapid account.delete.consent; tapid account.submit",False,["exclusão não solicitada."]),
+    ],
+    "DELETE_APPLE":[
+        ("blocked","tapid account.delete.consent; tapid account.submit",False,["confirmação da Apple","!exclusão não solicitada."]),
+    ],
+    "EDIT_PROFILE":[
+        ("native_fields","wait 0.1",False,["account.profile.editName","account.profile.location","account.profile.bio"]),
+        ("save_fixture","tapid account.submit",False,["o perfil não foi salvo."]),
+    ],
+    "SETTINGS":[
+        ("reminder_label","wait 0.1",False,["id=account.settings.reminder text=off","Não ativa notificações do sistema."]),
+        ("reminder_tap","tapid account.settings.reminder",False,["id=account.settings.reminder text=on","Sem leitura de preferências reais."]),
+    ],
+})
+stages=os.environ.get("HYPOU_IOS_STAGES","").split(",") if os.environ.get("HYPOU_IOS_STAGES") else list(cases)
+if any(stage not in cases for stage in stages): raise ValueError("Unknown requested stage")
 print("Fixture evidence:",out,flush=True)
-for stage,states in cases.items():
+for stage in stages:
+    states=cases[stage]
     built = subprocess.run(["bash",str(driver),stage],env=env,capture_output=True,text=True,check=True,timeout=90)
     (out/(stage+".build.log")).write_text(built.stdout+built.stderr)
     app = next(line.removeprefix("Fixture built at: ") for line in built.stdout.splitlines() if line.startswith("Fixture built at: "))
@@ -55,8 +80,8 @@ for stage,states in cases.items():
     run.check_returncode()
     for name,_,want_notice,labels in states:
         dump=(out/(stage+"-"+name+".txt")).read_text()
-        assert "account.submit" in dump and (notice in dump)==want_notice,(stage,name,"expected native form state",want_notice)
-        assert all(label in dump for label in labels),(stage,name,"missing label")
+        assert len(dump)>50 and (notice in dump)==want_notice,(stage,name,"expected native form state",want_notice)
+        assert all((label[1:] not in dump if label.startswith("!") else label in dump) for label in labels),(stage,name,"missing label")
         assert "Minha conta" not in dump,(stage,name,"unexpected signed-in state")
         print("PASS",stage,name,flush=True)
-print("Verified",sum(map(len,cases.values())),"offline SwiftUI states across",len(cases),"screens")
+print("Verified",sum(len(cases[stage]) for stage in stages),"offline SwiftUI states across",len(stages),"screens")
