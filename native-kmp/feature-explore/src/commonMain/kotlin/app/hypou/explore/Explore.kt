@@ -7,8 +7,11 @@ data class ExploreAd(val id: String, val sellerId: String, val name: String, val
 data class Advertiser(val id: String, val name: String, val location: String = "", val bio: String = "")
 data class ExploreCriteria(val term: String = "", val categories: Set<String> = emptySet(),
                            val min: Long = 0, val max: Long = -1, val condition: String = "", val order: String = "recent")
-data class ExplorePageKey(val offset: Int = 0, val seen: List<String> = emptyList())
-data class ExploreBatch(val items: List<ExploreAd>, val next: ExplorePageKey?)
+data class ExplorePageKey(val offset: Int = 0, val seen: List<String> = emptyList(), val revisit: Boolean = false,
+                          val verifyVisible: List<String> = emptyList())
+data class ExploreBatch(val items: List<ExploreAd>, val next: ExplorePageKey?,
+                        val unavailable: Set<String> = emptySet(), val adaptive: Boolean = false)
+data class ExploreViewport(val id:String,val index:Int,val offset:Int)
 enum class ExploreSurface { FEED, DETAIL, SELLER }
 enum class ExplorePhase { IDLE, LOADING, READY, MISSING, FAILED }
 data class ExploreState(val criteria: ExploreCriteria = ExploreCriteria(), val rows: List<ExploreAd> = emptyList(),
@@ -60,6 +63,27 @@ class ExploreController(private val port: ExplorePort) {
     private var feedEpoch = 0L
     private var surfaceEpoch = 0L
     private var retryReplace = true
+    private var revisitPass = false
+    private var hasAdaptiveFeed = false
+    private var anchorOrder = emptyList<String>()
+    /** Resolve by identity; if it vanished, choose nearest old neighbour, not whoever inherited its index. */
+    fun restoreViewport():ExploreViewport? {
+        val id=state.feedAnchorId ?: return null
+        val current=state.rows.mapIndexed { index,item -> item.id to index }.toMap()
+        current[id]?.let { return ExploreViewport(id,it,state.feedAnchorOffset) }
+        val start=anchorOrder.indexOf(id)
+        if(start<0) return null
+        for(distance in 1..anchorOrder.size) for(i in listOf(start+distance,start-distance)) {
+            val neighbour=anchorOrder.getOrNull(i) ?: continue
+            current[neighbour]?.let { return ExploreViewport(neighbour,it,0) }
+        }
+        return null
+    }
+    /** Used by the platform storage before the first page only. Search text is never restored. */
+    fun restorePreferences(categories:List<String>,minimum:String,maximum:String,condition:String,order:String) {
+        if(state.feedPhase==ExplorePhase.IDLE) filters("",categories.filter { it in ExploreRules.categories },
+            minimum,maximum,condition,order)
+    }
     fun attach(observer: (ExploreState) -> Unit) { observe = observer; observer(state) }
     fun detach() { observe = null }
     private fun apply(s: ExploreState) { state = s; observe?.invoke(s) }
@@ -72,7 +96,8 @@ class ExploreController(private val port: ExplorePort) {
         val next = ExploreCriteria(term.trim(), categories.toSet(),lo,hi,condition,order)
         if (state.criteria != next) {
             ++feedEpoch; ++surfaceEpoch
-            apply(ExploreState(criteria=next,dismissed=state.dismissed)); refresh()
+            anchorOrder=emptyList(); revisitPass=false; hasAdaptiveFeed=false
+            apply(ExploreState(criteria=next)); refresh()
         }
         return true
     }
@@ -92,18 +117,33 @@ class ExploreController(private val port: ExplorePort) {
     }
     private fun fetch(replace: Boolean) {
         val token = ++feedEpoch; retryReplace=replace
-        val cursor = if(replace) null else state.cursor
+        val cursor = if(replace) (if(revisitPass) ExplorePageKey(revisit=true) else null) else state.cursor
+        val requestCursor = if(!replace) cursor?.copy(verifyVisible=state.rows.map { it.id }) else cursor
         apply(state.copy(feedPhase=ExplorePhase.LOADING))
-        port.page(state.criteria,cursor,{ page ->
+        port.page(state.criteria,requestCursor,{ page ->
             if (token == feedEpoch) {
                 ++feedEpoch
-                val rows = ((if(replace) emptyList() else state.rows) + page.items)
-                    .filterNot { it.id in state.dismissed }.distinctBy { it.id }
+                hasAdaptiveFeed=page.adaptive
+                // New hydration replaces outdated metadata at the original stable position.
+                val merged=linkedMapOf<String,ExploreAd>()
+                if(!replace) state.rows.filterNot { it.id in page.unavailable }.forEach { merged[it.id]=it }
+                page.items.forEach { merged[it.id]=it }
+                val rows=merged.values.filterNot { it.id in state.dismissed }
                 apply(state.copy(rows=rows, cursor=page.next?.takeIf { it != cursor },feedPhase=ExplorePhase.READY))
+                if(token+1==feedEpoch && rows.isEmpty() && state.cursor==null && !revisitPass && page.adaptive) restartPass()
             }
         }, { if (token == feedEpoch) { ++feedEpoch; apply(state.copy(feedPhase=ExplorePhase.FAILED)) } })
     }
-    fun anchor(id:String, offset:Int) { state = state.copy(feedAnchorId=id,feedAnchorOffset=offset.coerceAtLeast(0)) }
+    fun anchor(id:String, offset:Int) {
+        if(state.rows.none{it.id==id}) return
+        anchorOrder=state.rows.map { it.id }
+        state = state.copy(feedAnchorId=id,feedAnchorOffset=offset.coerceAtLeast(0))
+    }
+    private fun restartPass() {
+        revisitPass=hasAdaptiveFeed
+        apply(state.copy(dismissed=emptySet(),cursor=null))
+        fetch(true)
+    }
     fun openListing(id: String) { state.rows.firstOrNull { it.id == id }?.let { showDetail(it) } }
     private fun showDetail(item: ExploreAd) {
         val token=++surfaceEpoch
@@ -134,13 +174,17 @@ class ExploreController(private val port: ExplorePort) {
             ExploreSurface.SELLER -> apply(state.copy(surface=ExploreSurface.DETAIL,seller=null,surfacePhase=ExplorePhase.READY))
             ExploreSurface.DETAIL -> {
                 val absent = if (state.surfacePhase == ExplorePhase.MISSING) state.active?.id else null
-                if(absent!=null) dismiss(absent)
+                if(absent!=null) apply(state.copy(rows=state.rows.filterNot { it.id==absent }))
                 apply(state.copy(surface=ExploreSurface.FEED,active=null,seller=null,surfacePhase=ExplorePhase.IDLE))
             }
         }
     }
     fun dismiss(id:String) {
+        if (state.rows.none{it.id==id}) return
         apply(state.copy(dismissed=state.dismissed + id,rows=state.rows.filterNot { it.id==id }))
+        if(state.feedPhase==ExplorePhase.READY && state.rows.isEmpty()) {
+            if(state.cursor!=null) more() else restartPass()
+        }
     }
 }
 

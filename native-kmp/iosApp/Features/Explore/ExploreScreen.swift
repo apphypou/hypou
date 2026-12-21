@@ -11,6 +11,7 @@ public struct ExploreScreen: View {
     @State private var filters = false
     @State private var visibleAnchor: (String, Int32)?
     @State private var detailY: Int32 = 0
+    @AppStorage("hypou.ios.explore.categories-price.v1") private var saved = Data()
 
     /// Smoke-only entry point. A live host uses init(controller:onOffer:) scoped to its signed-in identity.
     public init() {
@@ -36,12 +37,27 @@ public struct ExploreScreen: View {
             if state.surface == .seller { seller }
         }
         .background(Color(uiColor: .systemBackground))
-        .onAppear { controller.attach { state = $0 }; controller.start() }
+        .onAppear {
+            if !demo, controller.state.feedPhase == .idle,
+               let prefs=try? JSONDecoder().decode(ExploreSettings.self,from:saved) {
+                controller.restorePreferences(categories:prefs.categories,minimum:prefs.minimum,maximum:prefs.maximum,condition:"",order:"recent")
+            }
+            controller.attach { next in
+                state=next
+                guard !demo, next.feedPhase != .idle else { return }
+                let q=next.criteria
+                let p=ExploreSettings(categories:q.categories.sorted(),minimum:ExploreRules.shared.formatCents(cents:q.min),
+                                     maximum:q.max < 0 ? "" : ExploreRules.shared.formatCents(cents:q.max))
+                if (try? JSONDecoder().decode(ExploreSettings.self,from:saved)) != p, let value=try? JSONEncoder().encode(p) { saved=value }
+            }
+            controller.start()
+        }
         .onDisappear { controller.detach() }
         .sheet(isPresented: $filters) { KMPExploreFilters(controller: controller, criteria: state.criteria) }
     }
     private var feed: some View {
-        VStack(alignment: .leading,spacing: 8) {
+        let anchorTarget=controller.restoreViewport()
+        return VStack(alignment: .leading,spacing: 8) {
             HStack { Text("Explorar").font(.largeTitle.bold()); Spacer()
                 Button { filters = true } label: { Image(systemName:"slider.horizontal.3").padding(10) }.accessibilityLabel("Filtros")
             }
@@ -50,6 +66,7 @@ public struct ExploreScreen: View {
                 TextField("Buscar anúncios",text:$term).textFieldStyle(.roundedBorder).submitLabel(.search).onSubmit { controller.search(value: term) }
                 Button("Buscar") { controller.search(value: term) }
             }
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:14) {
                     if state.feedPhase == .loading { ProgressView("Carregando…") }
@@ -72,6 +89,14 @@ public struct ExploreScreen: View {
                             }.buttonStyle(.plain).accessibilityIdentifier("explore.item." + item.id)
                             Button("Não tenho interesse") { controller.dismiss(id:item.id) }.padding(.vertical,4)
                         }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))
+                         .id(item.id)
+                         .overlay(alignment:.topLeading) {
+                             if let target=anchorTarget, target.id==item.id {
+                                 Color.clear.frame(width:1,height:1)
+                                    .id("explore.anchor." + item.id)
+                                    .padding(.top,CGFloat(target.offset)).allowsHitTesting(false).accessibilityHidden(true)
+                             }
+                         }
                          .background(GeometryReader { proxy in
                              Color.clear.preference(key: FeedPositions.self, value: [item.id: proxy.frame(in: .named("exploreFeed"))])
                          })
@@ -85,7 +110,22 @@ public struct ExploreScreen: View {
                  visibleAnchor = (first.key, Int32(clamping: Int(max(0,-first.value.minY))))
              }
              .refreshable { controller.refresh() }
+             .onChange(of:state.surface) { value in
+                 if value == .feed { restore(proxy) }
+             }
+             .onAppear { restore(proxy) }
+            }
         }.padding()
+    }
+    private func restore(_ proxy:ScrollViewProxy) {
+        guard let target=controller.restoreViewport() else {return}
+        // When the original view stayed mounted, do not perturb a correct fractional offset.
+        if let current=visibleAnchor,current.0==target.id,abs(current.1-target.offset)<=1 {return}
+        proxy.scrollTo(target.id,anchor:.top)
+        DispatchQueue.main.async {
+            guard controller.state.surface == .feed, controller.restoreViewport()?.id == target.id else {return}
+            proxy.scrollTo("explore.anchor." + target.id,anchor:.top)
+        }
     }
     private var detail: some View {
         VStack(alignment:.leading,spacing:12) {
@@ -188,3 +228,5 @@ private struct DetailY: PreferenceKey {
     static let defaultValue = CGFloat.zero
     static func reduce(value: inout CGFloat,nextValue:()->CGFloat) { value = nextValue() }
 }
+
+private struct ExploreSettings:Codable,Equatable {let categories:[String];let minimum:String;let maximum:String}

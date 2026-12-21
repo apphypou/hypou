@@ -53,22 +53,31 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
     override fun page(criteria:ExploreCriteria,after:ExplorePageKey?,success:(ExploreBatch)->Unit,failure:()->Unit) =
         dispatch(success,failure) {
             val c=criteria
+            val visible=after?.verifyVisible.orEmpty().distinct()
+            val stillVisible = mutableSetOf<String>()
+            // Active/stock/image + both directions of blocks are enforced by the canonical RLS. Batch URLs.
+            for(chunk in visible.chunked(40)) {
+                val fields=available().apply {put("select","id,item_images!inner(id)");put("id","in."+inIds(chunk))}
+                read(listOf("items"),fields).jsonArray.forEach { stillVisible+=it.jsonObject.getValue("id").jsonPrimitive.content }
+            }
+            val absent=visible.toSet()-stillVisible
             if(viewerId!=null && c.term.isBlank() && c.order=="recent" && c.condition.isEmpty()) {
                 val previous = after?.seen.orEmpty(); val old=previous.toSet()
                 val body=buildJsonObject {
                     put("p_user_id",viewerId); put("p_limit",pageSize); put("p_excluded",JsonArray(previous.map(::JsonPrimitive)))
                     put("p_filters",buildJsonObject {
                         put("categories",JsonArray(c.categories.sorted().map(::JsonPrimitive))); put("min",c.min)
-                        put("max",if(c.max<0) JsonNull else JsonPrimitive(c.max)); put("revisit",false)
+                        put("max",if(c.max<0) JsonNull else JsonPrimitive(c.max)); put("revisit",after?.revisit==true)
                     })
                 }
                 val feed=read(listOf("rpc","adaptive_feed"),emptyMap(),body).jsonObject
                 val fresh=feed.getValue("items").jsonArray.map{it.jsonObject.getValue("id").jsonPrimitive.content}.distinct().filterNot{it in old}
                 val more=feed.getValue("has_more").jsonPrimitive.boolean
-                if(fresh.isEmpty()) ExploreBatch(emptyList(),null) else {
+                if(fresh.isEmpty()) ExploreBatch(emptyList(),null,absent,true) else {
                     val params=available().apply { put("id","in."+inIds(fresh)) }
                     val byId=read(listOf("items"),params).jsonArray.map { decode(it.jsonObject) }.associateBy{it.id}
-                    ExploreBatch(fresh.mapNotNull(byId::get),if(more) ExplorePageKey(seen=previous+fresh) else null)
+                    val seen=previous+fresh
+                    ExploreBatch(fresh.mapNotNull(byId::get),if(more && seen.size<2000) ExplorePageKey(seen=seen,revisit=after?.revisit==true) else null,absent,true)
                 }
             } else {
                 val params=available()
@@ -86,7 +95,7 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
                 val offset=after?.offset?:0; require(offset>=0 && offset<=Int.MAX_VALUE-pageSize)
                 params["order"]="$order,id.desc";params["limit"]=pageSize.toString();params["offset"]=offset.toString()
                 val rows=read(listOf("items"),params).jsonArray.map{decode(it.jsonObject)}
-                ExploreBatch(rows,if(rows.size==pageSize) ExplorePageKey(offset+rows.size) else null)
+                ExploreBatch(rows,if(rows.size==pageSize && offset+rows.size<2000) ExplorePageKey(offset+rows.size) else null,absent)
             }
         }
     private suspend fun profile(id:String):Advertiser? {
