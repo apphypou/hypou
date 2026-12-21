@@ -143,8 +143,14 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     }
     suspend fun verify(email:String,code:String,purpose:CodePurpose): PublicAccount? = mutex.withLock {
         AccountRules.code(code)
+        val originalOwner=saved()?.account?.userId
         val s=fresh(call("POST","auth/v1/verify",obj("email" to AccountRules.email(email),"token" to code,"type" to purpose.wire)))
-        if (purpose == CodePurpose.RECOVERY) { recovery=s; recoveryOwner=saved()?.account?.userId;links?.forget(); null } else { install(saved()?.account?.userId,s); s.account }
+        // A valid OTP is not permission to substitute an unrelated already-signed-in identity.
+        // A user who intends to switch accounts must explicitly sign out / sign in instead.
+        if(saved()?.account?.userId!=originalOwner || (originalOwner!=null && s.account.userId!=originalOwner)){
+            recovery=null;recoveryOwner=null;links?.forget();fail(AccountIssue.UNAUTHORIZED)
+        }
+        if (purpose == CodePurpose.RECOVERY) { recovery=s;recoveryOwner=originalOwner;links?.forget();null } else { install(originalOwner,s);s.account }
     }
     suspend fun discardRecovery() = mutex.withLock { recovery=null;recoveryOwner=null;links?.forget();Unit }
     suspend fun updatePassword(password:String,fromRecovery:Boolean): PublicAccount = updatePasswordFor(password,fromRecovery,null)
