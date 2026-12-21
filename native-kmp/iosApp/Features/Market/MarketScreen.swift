@@ -8,6 +8,8 @@ import HypouMarket
 public struct MarketScreen: View {
     private let adapter: KmpMarketAdapter
     @State private var selectedTrade: SelectedContract?
+    @State private var managingWishes=false
+    private var wishesRoute:(()->Void)?{adapter.repository is any MarketWishManagement ? {managingWishes=true}:nil}
     private let fixture: Bool
     private let outbox: DurableMarketplace?
     public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil }
@@ -19,10 +21,10 @@ public struct MarketScreen: View {
             if fixture { Text("Demonstração local · dados de exemplo").font(.caption).foregroundColor(.secondary) }
             if let outbox { PendingMarketAttempts(outbox:outbox) }
             if let source=adapter.repository as? any MarketTradeDetailsSource {
-                MarketRootView(service:adapter,showTradeDetail:{selectedTrade=SelectedContract(id:$0)})
+                MarketRootView(service:adapter,showTradeDetail:{selectedTrade=SelectedContract(id:$0)},showWishes:wishesRoute)
                   .sheet(item:$selectedTrade){ pick in MarketContractSheet(id:pick.id,source:source) }
-            } else { MarketRootView(service:adapter) }
-        }
+            } else { MarketRootView(service:adapter,showWishes:wishesRoute) }
+        }.sheet(isPresented:$managingWishes){NavigationView{MarketWishesScreen(repository:adapter.repository).toolbar{Button("Fechar"){managingWishes=false}}}.navigationViewStyle(.stack)}
     }
 }
 private struct SelectedContract: Identifiable {let id:UUID}
