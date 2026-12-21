@@ -8,15 +8,51 @@ import HypouMarket
 public struct MarketScreen: View {
     private let adapter: KmpMarketAdapter
     private let fixture: Bool
-    public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true }
+    private let outbox: DurableMarketplace?
+    public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil }
     public init(repository: any MarketRepository, stagePhoto: @escaping (String, Data) throws -> Void) {
-        self.adapter = KmpMarketAdapter(repository: repository, stage: stagePhoto); fixture=false
+        self.adapter = KmpMarketAdapter(repository: repository, stage: stagePhoto); fixture=false; outbox=repository as? DurableMarketplace
     }
     public var body: some View {
         VStack(spacing:0) {
             if fixture { Text("Demonstração local · dados de exemplo").font(.caption).foregroundColor(.secondary) }
+            if let outbox { PendingMarketAttempts(outbox:outbox) }
             MarketRootView(service: adapter)
         }
+    }
+}
+private struct PendingMarketAttempts: View {
+    let outbox: DurableMarketplace
+    @State private var open=false
+    var body: some View {
+        Button("Envios neste aparelho") { open=true }.sheet(isPresented:$open) { PendingMarketList(outbox:outbox) }
+    }
+}
+private struct PendingMarketList: View {
+    let outbox:DurableMarketplace
+    @Environment(\.dismiss) var dismiss
+    @State private var rows:[MarketPendingAttempt]=[], selected:MarketPendingAttempt?, confirmation=false, busy=false, errorText:String?
+    var body: some View {
+        NavigationView { List {
+            if rows.isEmpty {Text("Nenhum envio salvo neste aparelho.")}
+            ForEach(rows,id:\.key) { row in Button {selected=row;confirmation=true} label:{VStack(alignment:.leading){
+                Text(row.label);Text(row.completed ? "Concluído · limpar comprovante":"Retomar envio").font(.caption)
+            }}.disabled(busy) }
+            if let errorText {Text(errorText)}
+        }.navigationTitle("Envios neste aparelho").toolbar{Button("Fechar"){dismiss()}.disabled(busy)}
+        .onAppear {reload()}
+        .alert(selected?.completed==true ? "Limpar este comprovante?":"Retomar este envio?", isPresented:$confirmation) {
+            Button("Voltar",role:.cancel) {}
+            Button("Confirmar"){Task {await perform()}}
+        } message:{ Text(selected?.completed==true ? "Isso libera os arquivos locais sem alterar o anúncio ou proposta." : "Você autoriza o envio dos dados salvos e, para anúncios, das fotos para análise por IA.") }
+        }.navigationViewStyle(.stack)
+    }
+    private func reload(){do{rows=try outbox.pending()}catch{errorText=error.localizedDescription}}
+    @MainActor private func perform() async {
+        guard !busy,let selected else{return};busy=true;defer{busy=false;reload()}
+        do { if selected.completed { _=try await outbox.acknowledge(key:selected.key) }
+            else { let result=try await outbox.resume(key:selected.key,userConfirmed:true);errorText=result.detail.isEmpty ? result.state:result.detail }
+        } catch {errorText=error.localizedDescription}
     }
 }
 public struct MarketProposalScreen: View {
