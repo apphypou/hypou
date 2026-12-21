@@ -24,7 +24,7 @@ public struct MarketRootView: View {
             if loading { ProgressView("Atualizando mercado") }
             Section("Meus anúncios") {
                 Button { edit=ListingDraft() } label: { Label("Criar anúncio",systemImage:"plus.circle") }.accessibilityIdentifier("market.listing.create")
-                ForEach(listings) { d in Button { edit=d } label: { VStack(alignment:.leading) { Text(d.name); Text(currency(d.priceCents)+" por unidade").font(.caption) } } }
+                ForEach(listings) { d in Button { edit=d } label: { VStack(alignment:.leading) { Text(d.name); Text(currency(d.priceCents)+" por unidade").font(.caption) } }.accessibilityIdentifier("market.listing.edit."+d.id.uuidString.lowercased()) }
             }
             Section("Quero na troca") {
                 Button { wish=TradeWish() } label: { Label("Adicionar desejo",systemImage:"heart") }
@@ -63,6 +63,15 @@ public struct MarketRootView: View {
         guard !loading else { return }; loading=true
         do { try await service.act(intent.action,on:intent.trade); loading=false; await reload() }
         catch { loading=false; await reload(); alert="Confira o estado da negociação antes de repetir. "+error.localizedDescription }
+    }
+}
+private extension View {
+    @ViewBuilder func marketStackNavigation()->some View {
+        #if HYPOU_ISIM
+        self // isim has one presentation column and no navigationViewStyle API.
+        #else
+        self.navigationViewStyle(.stack)
+        #endif
     }
 }
 private struct TradeIntent: Identifiable { let id=UUID(); let trade:Trade; let action:TradeAction }
@@ -105,90 +114,101 @@ private struct ListingEditor: View {
     var body: some View {
         NavigationView {
             Form {
-                Group {
-                    Section("Anúncio") {
-                        TextField("Nome",text:$d.name).accessibilityIdentifier("market.listing.name"); TextField("Descrição",text:$d.description)
-                        Picker("Categoria",selection:$d.category) { Text("Selecione").tag(""); ForEach(ListingDraft.categories,id:\.self) { Text($0).tag($0) } }
-                        Picker("Condição",selection:$d.condition) { ForEach(ListingCondition.allCases,id:\.self) { Text($0.label).tag($0) } }
-                        TextField("Localização",text:$d.location)
-                        TextField("Valor por unidade em reais",text:$price).keyboardType(.decimalPad)
-                        Stepper("Estoque: "+String(d.stock), value:$d.stock,in:1...9999)
-                    }
-                    Section("Faixa de troca") {
-                        Stepper("Abaixo: "+String(d.marginDown)+"%", value:$d.marginDown,in:0...50)
-                        Stepper("Acima: "+String(d.marginUp)+"%", value:$d.marginUp,in:0...50)
-                    }
-                    Section("Fotos · "+String(d.photos.count)+"/10") {
-                        ForEach(d.photos) { p in
-                            HStack {
-                                if let bytes=p.jpeg, let img=UIImage(data:bytes) { Image(uiImage:img).resizable().scaledToFit().frame(width:54,height:54).accessibilityLabel("Foto selecionada") }
-                                else if let url=photoURLs[p.id] {
-                                    AsyncImage(url:url) { image in image.resizable().scaledToFit() } placeholder: {Image(systemName:"photo")}
-                                       .frame(width:54,height:54).accessibilityLabel("Foto publicada")
-                                } else { Label("Foto já publicada",systemImage:"photo") }
-                                Spacer()
-                                if p.jpeg != nil || d.editContext != nil {
-                                    Button("Remover") { d.photos.removeAll { $0.id==p.id } }.buttonStyle(.borderless)
-                                }
-                            }
-                        }
-                        Button("Escolher fotos") { picker=true }.accessibilityIdentifier("market.listing.photo.pick").disabled(d.photos.count>=10 || reading)
-                        if reading { ProgressView("Preparando fotos") }
-                        Text("Até 10 fotos. A primeira é a capa.").font(.caption)
-                    }
+                Group { listingFields; marginFields; photoFields
                     Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent).accessibilityIdentifier("market.listing.consent")
                 }.disabled(busy || locked || completed)
+                actions
+            }.navigationTitle(d.isEdit ? "Editar anúncio":"Criar anúncio")
+            .toolbar { Button(completed ? "Concluir":"Fechar") { dismiss() }.accessibilityIdentifier("market.listing.close").disabled(busy || reading) }
+            .interactiveDismissDisabled(busy || reading)
+            .sheet(isPresented:$picker) { pickerSheet }
+            .onDisappear{cancelImport()}
+            .task {await loadPreviews()}
+            .onChange(of:d) { _ in warning=nil }
+            .onChange(of:price) { _ in warning=nil }
+        }.marketStackNavigation()
+    }
+    private var listingFields:some View {
+        Section("Anúncio") {
+            TextField("Nome",text:$d.name).accessibilityIdentifier("market.listing.name"); TextField("Descrição",text:$d.description)
+            Picker("Categoria",selection:$d.category) { Text("Selecione").tag(""); ForEach(ListingDraft.categories,id:\.self) { Text($0).tag($0) } }
+            Picker("Condição",selection:$d.condition) { ForEach(ListingCondition.allCases,id:\.self) { Text($0.label).tag($0) } }
+            TextField("Localização",text:$d.location)
+            TextField("Valor por unidade em reais",text:$price).accessibilityIdentifier("market.listing.price").keyboardType(.decimalPad)
+            Stepper("Estoque: "+String(d.stock), value:$d.stock,in:1...9999)
+        }
+    }
+    private var marginFields:some View {
+        Section("Faixa de troca") {
+            Stepper("Abaixo: "+String(d.marginDown)+"%", value:$d.marginDown,in:0...50)
+            Stepper("Acima: "+String(d.marginUp)+"%", value:$d.marginUp,in:0...50)
+        }
+    }
+    private var photoFields:some View {
+        Section("Fotos · "+String(d.photos.count)+"/10") {
+            ForEach(d.photos) { p in
+                HStack {
+                    if let bytes=p.jpeg, let img=UIImage(data:bytes) { Image(uiImage:img).resizable().scaledToFit().frame(width:54,height:54).accessibilityLabel("Foto selecionada") }
+                    else if let url=photoURLs[p.id] {
+                        AsyncImage(url:url) { image in image.resizable().scaledToFit() } placeholder: {Image(systemName:"photo")}
+                           .frame(width:54,height:54).accessibilityLabel("Foto publicada")
+                    } else { Label("Foto já publicada",systemImage:"photo") }
+                    Spacer()
+                    if p.jpeg != nil || d.editContext != nil {
+                        Button("Remover") { d.photos.removeAll { $0.id==p.id } }.buttonStyle(.borderless)
+                    }
+                }
+            }
+            Button("Escolher fotos") { picker=true }.accessibilityIdentifier("market.listing.photo.pick").disabled(d.photos.count>=10 || reading)
+            if reading { ProgressView("Preparando fotos") }
+            Text("Até 10 fotos. A primeira é a capa.").font(.caption)
+        }
+    }
+    @ViewBuilder private var actions:some View {
                 if reading {Button("Cancelar preparação de fotos"){cancelImport()}.accessibilityIdentifier("market.listing.photo.cancel")} 
                 if let message { Text(message).accessibilityLabel(message) }
                 if let warning, !locked {
-                    Text(warning)
-                    Button("Confirmo o preço informado") { Task { await submit(check:false) } }
-                    Button("Revisar preço") { self.warning=nil }
+        Text(warning)
+        Button("Confirmo o preço informado") { Task { await submit(check:false) } }
+        Button("Revisar preço") { self.warning=nil }
                 } else if !completed {
-                    Button(locked ? "Tentar novamente" : "Enviar para análise") { Task { await submit(check:!locked) } }
-                        .accessibilityIdentifier("market.listing.submit").disabled(busy || reading)
+        Button(locked ? "Tentar novamente" : "Enviar para análise") { Task { await submit(check:!locked) } }
+            .accessibilityIdentifier("market.listing.submit").disabled(busy || reading)
                 }
                 if busy { ProgressView("Enviando") }
-            }.navigationTitle(d.isEdit ? "Editar anúncio":"Criar anúncio")
-            .toolbar { Button(completed ? "Concluir":"Fechar") { dismiss() }.disabled(busy || reading) }
-            .interactiveDismissDisabled(busy || reading)
-            .sheet(isPresented:$picker) {
+    }
+    private var pickerSheet:some View {
                 MarketPhotoPicker(slots:MarketPhotoBatch.remaining(existing:d.photos.count),start:{ id,stop in
-                    abortImport?();importID=id;abortImport=stop;reading=true;message=nil
+        abortImport?();importID=id;abortImport=stop;reading=true;message=nil
                 },finish:{id,result in
-                    guard importID==id else{return}
-                    importID=nil;abortImport=nil;reading=false
-                    switch result{
-                    case .success(let batch):
-                        let accepted=batch.images.prefix(MarketPhotoBatch.remaining(existing:d.photos.count))
-                        d.photos.append(contentsOf:accepted.map{ListingPhoto(jpeg:$0)});if !accepted.isEmpty{warning=nil}
-                        if batch.failures>0{message=String(accepted.count)+" adicionada(s); "+String(batch.failures)+" não preparada(s)."}
-                    case .failure(let error):if !(error is CancellationError){message=error.localizedDescription}
-                    }
+        guard importID==id else{return}
+        importID=nil;abortImport=nil;reading=false
+        switch result{
+        case .success(let batch):
+            let accepted=batch.images.prefix(MarketPhotoBatch.remaining(existing:d.photos.count))
+            d.photos.append(contentsOf:accepted.map{ListingPhoto(jpeg:$0)});if !accepted.isEmpty{warning=nil}
+            if batch.failures>0{message=String(accepted.count)+" adicionada(s); "+String(batch.failures)+" não preparada(s)."}
+        case .failure(let error):if !(error is CancellationError){message=error.localizedDescription}
+        }
                 })
-            }
-            .onDisappear{cancelImport()}
-            .task {
+    }
+    @MainActor private func loadPreviews() async {
                 guard d.isEdit,let provider=service as? any MarketPhotoPreviewProviding else {return}
                 do { photoURLs=try await provider.previews(for:d.id) } catch { if !Task.isCancelled { message="Não foi possível carregar as prévias das fotos." } }
-            }
-            .onChange(of:d) { _ in warning=nil }
-            .onChange(of:price) { _ in warning=nil }
-        }.navigationViewStyle(.stack)
     }
     private func cancelImport(){let stop=abortImport;importID=nil;abortImport=nil;reading=false;stop?()}
     @MainActor private func submit(check: Bool) async {
         guard !busy, !completed else { return }; busy=true; defer { busy=false }
         do {
             guard let cents=parseCents(price) else { throw MarketError("Informe um valor válido, por exemplo 125,90.") }
-            d.priceCents=cents; try d.validate(requireConsent: !(d.isEdit && d.editContext != nil))
+            var candidate=d;candidate.priceCents=cents;try candidate.validate(requireConsent: !(candidate.isEdit && candidate.editContext != nil))
             if check {
                 let r: PriceReview
-                do { r=try await service.review(d) } catch { r = .init(warning:"Preço não verificado. Confirma que ele reflete o mercado?") }
+                do { r=try await service.review(candidate) } catch { r = .init(warning:"Preço não verificado. Confirma que ele reflete o mercado?") }
                 if let text=r.warning { warning=text; return }
             }
             locked=true; warning=nil
-            switch try await service.save(d) { case .approved: message="Anúncio aprovado."; case .saved: message="Alterações salvas."; case .queued: message="Anúncio enviado para análise."; case .rejected(let reason): message="Anúncio não aprovado: "+reason }
+            switch try await service.save(candidate) { case .approved: message="Anúncio aprovado."; case .saved: message="Alterações salvas."; case .queued: message="Anúncio enviado para análise."; case .rejected(let reason): message="Anúncio não aprovado: "+reason }
             completed=true
         } catch { message=error.localizedDescription }
     }
@@ -208,7 +228,7 @@ private struct WishEditor: View {
                 guard !busy else { return }; busy=true; defer { busy=false }
                 do { try await service.saveWish(w); dismiss() } catch { self.error=error.localizedDescription }
             } }
-        }.disabled(busy).navigationTitle("Desejo de troca").toolbar { Button("Fechar") { dismiss() } } }.navigationViewStyle(.stack)
+        }.disabled(busy).navigationTitle("Desejo de troca").toolbar { Button("Fechar") { dismiss() } } }.marketStackNavigation()
     }
 }
 public struct MarketOfferView: View {
