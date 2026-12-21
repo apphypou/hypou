@@ -1,0 +1,30 @@
+#if os(iOS)
+import Foundation
+import SwiftUI
+import HypouShared
+
+/// The signed-in composition owns the transport and its token. The feature only supplies local JPEG data for explicit upload requests.
+public final class MarketDeviceSession {
+    public let service:DurableMarketplace
+    fileprivate let stage:(String,Data)throws->Void
+    public init(owner:UUID, origin:URL, makeTransport: (@escaping (String)throws->Data)->any MarketTransport) throws {
+        guard origin.scheme=="https",origin.host != nil,origin.user==nil,origin.password==nil,origin.query==nil,origin.fragment==nil,["","/"].contains(origin.path) else {
+            throw NSError(domain:"Hypou.Market",code:1,userInfo:[NSLocalizedDescriptionKey:"Origem inválida."])
+        }
+        let disk=MarketDeviceStore(), id=owner.uuidString.lowercased()
+        let wire=makeTransport { photo in
+            guard let bytes=try disk.uploadBytes(owner:id,id:photo) else {throw NSError(domain:"Hypou.Market",code:2,userInfo:[NSLocalizedDescriptionKey:"Foto local indisponível."])}
+            return bytes
+        }
+        let api=RemoteMarketplace(owner:id,origin:origin.absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/")),transport:wire)
+        service=DurableMarketplace(owner:id,api:api,replay:api,store:disk,media:disk)
+        stage={ photo,bytes in try disk.stageData(owner:id,id:photo,bytes:bytes) }
+    }
+}
+public extension MarketScreen {
+    init(session:MarketDeviceSession) { self.init(repository:session.service,stagePhoto:session.stage) }
+}
+public extension MarketProposalScreen {
+    init(target:UUID,session:MarketDeviceSession) { self.init(target:target,repository:session.service,stagePhoto:session.stage) }
+}
+#endif
