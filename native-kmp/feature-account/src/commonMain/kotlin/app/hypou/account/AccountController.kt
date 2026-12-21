@@ -40,6 +40,17 @@ class AccountController(private val service:AccountService) {
         AccountIssue.UNCONFIRMED_WRITE -> "Não foi possível confirmar a alteração."
         AccountIssue.UNAVAILABLE -> "Serviço indisponível. Tente novamente."
     }
+    suspend fun callback(url:String):AccountSnapshot {
+        guard.lock() // launch URLs can arrive while restore() is still hydrating; never drop a callback.
+        try {
+            when(service.consumeAuthCallback(url)) {
+                CodePurpose.RECOVERY -> page=AccountPage.RESET_PASSWORD
+                CodePurpose.SIGNUP -> service.restore()?.let { entered(it) }
+            }
+            return snapshot()
+        }catch(e:CancellationException){throw e}catch(e:Exception){return snapshot("Não foi possível confirmar o link. Solicite outro e-mail ou use o código.")}
+        finally{guard.unlock()}
+    }
     suspend fun signInSocial(provider:SocialProvider,idToken:String,nonce:String?,providerAccess:String?):AccountSnapshot {
         if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
         try {
@@ -54,7 +65,7 @@ class AccountController(private val service:AccountService) {
         if(!guard.tryLock()) return snapshot("Aguarde a operação em andamento.")
         try {
             when(action) {
-                AccountAction.RESTORE -> { val u=service.restore();if(u!=null) entered(u) else cleared() }
+                AccountAction.RESTORE -> { if(page==AccountPage.RESET_PASSWORD)return snapshot();val u=service.restore();if(u!=null) entered(u) else cleared() }
                 AccountAction.BACK -> {
                     service.discardRecovery()
                     if(owner==null) { page=AccountPage.LOGIN;email="" }

@@ -25,7 +25,7 @@ interface AccountLifecycle {
 }
 enum class AccountIssue { INVALID_EMAIL, INVALID_CODE, INVALID_PASSWORD, TERMS, INVALID_NAME, INVALID_INTERESTS, UNAUTHORIZED, CONFIRM_EMAIL, DUPLICATE, INVALID_CREDENTIALS, SAME_PASSWORD, RATE_LIMIT, UNAVAILABLE, UNCONFIRMED_WRITE, NEED_APPLE }
 class AccountProblem(val issue: AccountIssue) : Exception(issue.name)
-private fun fail(issue: AccountIssue): Nothing = throw AccountProblem(issue)
+internal fun fail(issue: AccountIssue): Nothing = throw AccountProblem(issue)
 class PublicAccount(val userId: String, val email: String?, val appleLinked: Boolean)
 class AccountProfile(val userId: String, val name: String, val location: String, val bio: String, val onboarded: Boolean)
 enum class CodePurpose(val wire: String) { SIGNUP("signup"), RECOVERY("recovery") }
@@ -39,7 +39,7 @@ object AccountRules {
 private fun obj(vararg fields: Pair<String,String>) = buildJsonObject { fields.forEach { put(it.first,it.second) } }
 private fun JsonObject.str(k:String) = (get(k) as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content
 private fun parsed(s: String): JsonObject = runCatching { Json.parseToJsonElement(s).jsonObject }.getOrElse { fail(AccountIssue.UNCONFIRMED_WRITE) }
-private val userID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+internal val userID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 private class Session(val wire: String, val account: PublicAccount, val access: String, val refresh: String, val expires: Long, val knownIdentities: Boolean)
 private fun decode(raw: String): Session {
     val j = parsed(raw); val u = j["user"] as? JsonObject ?: fail(AccountIssue.UNCONFIRMED_WRITE)
@@ -56,6 +56,7 @@ private fun decode(raw: String): Session {
 class AccountService(private val wire: AccountWire, private val vault: AccountVault, private val life: AccountLifecycle) : AccessTokenProvider {
     private val mutex = Mutex()
     private var recovery: Session? = null
+    private var links: AccountEmailLinks? = null
     private suspend fun call(method: String, path: String, body: JsonObject? = null, token: String? = null, query: Map<String,String> = emptyMap(), prefer: String? = null): String {
         val r = wire.send(AccountRequest(method,path,query,body?.toString(),token,prefer))
         if (r.status in 200..299) return r.json
@@ -72,7 +73,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     private suspend fun install(old: String?, next: Session?) {
         // Fail closed: never expose next credentials before clearing the prior identity's state.
         if (next == null || old != next.account.userId) { vault.store(null); life.clearPrivateData(old) }
-        vault.store(next?.wire); recovery = null
+        vault.store(next?.wire); recovery = null;links?.forget()
     }
     private fun saved() = vault.load()?.let(::decode)
     private fun fresh(raw:String): Session = decode(raw).also { if (it.expires <= life.nowEpochSeconds()) fail(AccountIssue.UNCONFIRMED_WRITE) }
@@ -93,6 +94,24 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         if(current.account.userId==expectedUserId) current.access else null
     }
     override suspend fun accessToken(): String? = mutex.withLock { if (saved() == null) null else active().access }
+    internal suspend fun <T> scoped(expected:String,work:suspend (String)->T):T = mutex.withLock {
+        if(saved()?.account?.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
+        val s=active();if(s.account.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
+        work(s.access)
+    }
+    suspend fun configureEmailLinks(links:AccountEmailLinks) = mutex.withLock { this.links=links }
+    /** Host opens this URL in its system authentication session, not in a WebView. */
+    suspend fun beginOAuth(provider:SocialProvider):String=mutex.withLock {
+        val host=wire as? AccountAuthorizationURL ?: fail(AccountIssue.UNAVAILABLE)
+        val pkce=links?.start(CodePurpose.SIGNUP,saved()?.account?.userId,life.nowEpochSeconds(),"explorar") ?: fail(AccountIssue.UNAVAILABLE)
+        host.authorizationURL(provider,pkce)
+    }
+    suspend fun consumeAuthCallback(url:String):CodePurpose = mutex.withLock {
+        val callback=links?.consume(url,saved()?.account?.userId,life.nowEpochSeconds()) ?: fail(AccountIssue.UNAUTHORIZED)
+        val s=fresh(call("POST","auth/v1/token",obj("auth_code" to callback.code,"code_verifier" to callback.verifier),query=mapOf("grant_type" to "pkce")))
+        if(callback.purpose==CodePurpose.RECOVERY){recovery=s}else{install(saved()?.account?.userId,s)}
+        callback.purpose
+    }
     internal suspend fun currentOwner(): String? = mutex.withLock { saved()?.account?.userId }
     suspend fun restore(): PublicAccount? = mutex.withLock { if (saved() == null) null else active().account }
     suspend fun login(email:String,password:String): PublicAccount = mutex.withLock {
@@ -103,7 +122,9 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     suspend fun signup(email:String,password:String,terms:Boolean): PublicAccount? = mutex.withLock {
         if (!terms) fail(AccountIssue.TERMS); AccountRules.password(password)
         val j = buildJsonObject { put("email",AccountRules.email(email));put("password",password);put("data",buildJsonObject { put("display_name",""); put("terms_accepted",true) }) }
-        val raw = call("POST","auth/v1/signup",j,query=mapOf("redirect_to" to "hypou://auth-callback/onboarding"))
+        val pkce=links?.start(CodePurpose.SIGNUP,saved()?.account?.userId,life.nowEpochSeconds())
+        val payload=if(pkce==null)j else JsonObject(j+mapOf("code_challenge" to JsonPrimitive(pkce),"code_challenge_method" to JsonPrimitive("s256")))
+        val raw = call("POST","auth/v1/signup",payload,query=mapOf("redirect_to" to "hypou://auth-callback/onboarding"))
         val r = parsed(raw)
         if (r.containsKey("access_token")) { val s = fresh(raw); install(saved()?.account?.userId,s); s.account }
         else { if (r.str("id")?.matches(userID) != true) fail(AccountIssue.UNCONFIRMED_WRITE); if ((r["identities"] as? JsonArray)?.isEmpty() == true) fail(AccountIssue.DUPLICATE); null }
@@ -111,14 +132,14 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     suspend fun sendCode(email:String,purpose:CodePurpose) = mutex.withLock {
         val e=AccountRules.email(email)
         when(purpose) { CodePurpose.SIGNUP -> call("POST","auth/v1/resend",obj("email" to e,"type" to "signup"))
-            CodePurpose.RECOVERY -> { recovery=null; call("POST","auth/v1/recover",obj("email" to e),query=mapOf("redirect_to" to "hypou://auth-callback/reset-password")) } }; Unit
+            CodePurpose.RECOVERY -> { recovery=null; val pkce=links?.start(CodePurpose.RECOVERY,saved()?.account?.userId,life.nowEpochSeconds());val body=buildJsonObject{put("email",e);pkce?.let{put("code_challenge",it);put("code_challenge_method","s256")}};call("POST","auth/v1/recover",body,query=mapOf("redirect_to" to "hypou://auth-callback/reset-password")) } }; Unit
     }
     suspend fun verify(email:String,code:String,purpose:CodePurpose): PublicAccount? = mutex.withLock {
         AccountRules.code(code)
         val s=fresh(call("POST","auth/v1/verify",obj("email" to AccountRules.email(email),"token" to code,"type" to purpose.wire)))
-        if (purpose == CodePurpose.RECOVERY) { recovery=s; null } else { install(saved()?.account?.userId,s); s.account }
+        if (purpose == CodePurpose.RECOVERY) { recovery=s; links?.forget(); null } else { install(saved()?.account?.userId,s); s.account }
     }
-    suspend fun discardRecovery() = mutex.withLock { recovery=null }
+    suspend fun discardRecovery() = mutex.withLock { recovery=null;links?.forget();Unit }
     suspend fun updatePassword(password:String,fromRecovery:Boolean): PublicAccount = mutex.withLock {
         AccountRules.password(password)
         val s=if (fromRecovery) recovery?.takeIf { it.expires > life.nowEpochSeconds() } ?: fail(AccountIssue.UNAUTHORIZED) else active()

@@ -19,10 +19,12 @@ interface AndroidSocialFlow {
     fun supports(provider:SocialProvider):Boolean
     suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt
 }
-@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null) {
+@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={}) {
     val uri=LocalUriHandler.current
     var state by remember(controller){mutableStateOf(AccountSnapshot(AccountPage.LOGIN,"",null,"",null))}
     var busy by remember(controller){mutableStateOf(false)}
+    var settingsOpen by remember(controller,state.userId){mutableStateOf(false)}
+    if(settingsOpen && settings!=null && state.userId!=null){AccountSettingsPanel(settings,state.userId!!){settingsOpen=false};return}
     val page=state.page
     var email by remember(page,controller){mutableStateOf(state.email)}
     var pw by remember(page,controller){mutableStateOf("")};var confirm by remember(page,controller){mutableStateOf("")}
@@ -37,7 +39,7 @@ interface AndroidSocialFlow {
             if(result.userId!=state.userId)onIdentityChanged(result.userId);state=result
         } catch(e:CancellationException){throw e} catch(e:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)} finally {busy=false} }}
     }
-    LaunchedEffect(controller){busy=true;try{state=controller.perform(AccountAction.RESTORE,AccountFields());onIdentityChanged(state.userId)}finally{busy=false}}
+    LaunchedEffect(controller,callbackUrl){busy=true;try{if(callbackUrl!=null){state=controller.callback(callbackUrl);onCallbackConsumed()}else{state=controller.perform(AccountAction.RESTORE,AccountFields())};onIdentityChanged(state.userId)}finally{busy=false}}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Text(page.title(),style=MaterialTheme.typography.headlineMedium)
         if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RECOVER)) OutlinedTextField(email,{email=it},label={Text("E-mail")},singleLine=true)
@@ -56,7 +58,7 @@ interface AndroidSocialFlow {
             }catch(e:CancellationException){throw e}catch(e:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)}finally{busy=false} } }},enabled=!busy){Text("Continuar com "+provider.wire.replaceFirstChar { it.uppercase() })}
         }
         if(page==AccountPage.INTERESTS) AccountRules.interests.forEach { label -> Row { Checkbox(label in interests,{yes->interests=if(yes)interests+label else interests-label});Text(label) } }
-        if(page==AccountPage.HOME){Text(state.profile?.name.orEmpty());Text(state.email)}
+        if(page==AccountPage.HOME){Text(state.profile?.name.orEmpty());Text(state.email);if(settings!=null)TextButton({settingsOpen=true}){Text("Preferências e bloqueios")}}
         if(state.status.isNotEmpty())Text(state.status)
         if(busy)CircularProgressIndicator()
         if(page!=AccountPage.HOME)Button({run(AccountAction.SUBMIT)},enabled=!busy){Text(if(page==AccountPage.DELETE_CONFIRM)"Excluir minha conta" else if(page==AccountPage.LOAD_PROFILE)"Tentar novamente" else "Continuar")}

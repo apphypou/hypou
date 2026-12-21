@@ -8,14 +8,15 @@ public struct AccountScreen: View {
     #if canImport(HypouShared)
     private let bridge: AccountBridge?
     private let social: NativeAccountSocial?
-    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
-        self.bridge = bridge; self.social = social; self.onIdentityChanged = onIdentityChanged
+    private let settings: SettingsBridge?
+    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
+        self.bridge = bridge; self.social = social; self.settings = settings; self.onIdentityChanged = onIdentityChanged
     }
     #endif
     private let onIdentityChanged: (String?) -> Void
     public init() {
         #if canImport(HypouShared)
-        bridge = nil; social = nil
+        bridge = nil; social = nil; settings = nil
         #endif
         onIdentityChanged = { _ in }
     }
@@ -26,6 +27,7 @@ public struct AccountScreen: View {
     @State private var interests = Set<String>()
     @State private var owner: String?
     @State private var needsApple = false
+    @State private var settingsOpen = false
     public var body: some View {
         #if canImport(HypouShared)
         if let bridge = bridge {
@@ -47,7 +49,7 @@ public struct AccountScreen: View {
                         Toggle(item,isOn:Binding(get:{interests.contains(item)},set:{if $0 {interests.insert(item)} else {interests.remove(item)}}))
                     } }
                     if page == "DELETE_CONFIRM" { Toggle("Confirmo a exclusão permanente",isOn:$accepted) }
-                    if page == "HOME" { Text(name);Text(email).foregroundStyle(.secondary) }
+                    if page == "HOME" { Text(name);Text(email).foregroundStyle(.secondary); if settings != nil {Button("Preferências e bloqueios"){settingsOpen=true}} }
                     if !status.isEmpty { Text(status).accessibilityIdentifier("account.status") }
                     if busy { ProgressView("Aguarde") }
                 }
@@ -60,6 +62,8 @@ public struct AccountScreen: View {
                     if page == "LOAD_PROFILE" { command("Sair","LOGOUT",bridge) } else { command("Voltar","BACK",bridge) }
                 }
             }.disabled(busy).task { await run("RESTORE",bridge) }
+            .sheet(isPresented:$settingsOpen) { if let owner, let settings { NativeAccountSettingsPanel(bridge:settings,owner:owner) } }
+            .onOpenURL { url in guard url.scheme == "hypou", url.host == "auth-callback" else{return}; Task { do { let result=try await bridge.callback(url:url.absoluteString);apply(result) } catch {status="Não foi possível confirmar o link."} } }
         } else { preview }
         #else
         preview
@@ -91,3 +95,87 @@ public struct AccountScreen: View {
     }
     #endif
 }
+
+#if canImport(HypouShared)
+import PhotosUI
+import ImageIO
+import UniformTypeIdentifiers
+private struct NativeAccountSettingsPanel: View {
+    let bridge:SettingsBridge
+    let owner:String
+    @Environment(\.dismiss) private var dismiss
+    @State private var data:SettingsResult?
+    @State private var selected=Set<String>()
+    @State private var unblockID:String?
+    @State private var busy=false, picker=false
+    @State private var message=""
+    var body: some View {
+        NavigationView {
+            Form {
+                if busy { ProgressView("Aguarde") }
+                if !message.isEmpty {Text(message)}
+                if let r=data, r.ready {
+                    Section("Interesses") { ForEach(bridge.choices(),id:\.self){item in
+                        Toggle(item,isOn:Binding(get:{selected.contains(item)},set:{if $0{selected.insert(item)}else{selected.remove(item)}}))
+                    };Button("Salvar interesses"){Task{await apply{try await bridge.interests(owner:owner,selected:Array(selected))}}} }
+                    Section("Lembrete de proposta") {
+                        Toggle("Lembrar ao voltar ao Explorar",isOn:Binding(get:{r.reminderEnabled},set:{v in Task {await apply {try await bridge.reminder(owner:owner,enabled:v)}}}))
+                    }
+                    Section("Foto de perfil") {Button("Selecionar nova foto"){picker=true}}
+                    Section("Pessoas bloqueadas") {
+                        if r.blocked.isEmpty {Text("Nenhuma pessoa bloqueada.")}
+                        ForEach(r.blocked,id:\.id){user in Button("Desbloquear "+user.name){unblockID=user.id}}
+                    }
+                } else if !busy {Button("Atualizar"){Task{await refresh()}}}
+            }
+            .disabled(busy).navigationTitle("Configurações").toolbar {ToolbarItem(placement:.confirmationAction){Button("Fechar"){dismiss()}}}
+            .task(id:owner){await refresh()}
+            .alert("Desbloquear esta pessoa?",isPresented:Binding(get:{unblockID != nil},set:{if !$0{unblockID=nil}}),presenting:unblockID){id in
+                Button("Desbloquear"){Task{await apply {try await bridge.unblock(owner:owner,userId:id)}}};Button("Cancelar",role:.cancel){}
+            }
+            .sheet(isPresented:$picker){ AccountAvatarPicker { bytes in
+                picker=false
+                guard let bytes else {message="Nenhuma foto válida selecionada.";return}
+                let k=KotlinByteArray(size:Int32(bytes.count));for(i,b) in bytes.enumerated(){k.set(index:Int32(i),value:Int8(bitPattern:b))}
+                Task {await apply {try await bridge.avatar(owner:owner,objectId:UUID().uuidString.lowercased(),jpeg:k)}}
+            } }
+        }.navigationViewStyle(.stack)
+    }
+    @MainActor private func refresh() async {await apply {try await bridge.load(owner:owner)}}
+    @MainActor private func apply(_ block:() async throws->SettingsResult) async {
+        guard !busy else{return};busy=true;defer{busy=false}
+        do {let r=try await block();data=r;selected=Set(r.interests);message=r.status}
+        catch{data=nil;selected=[];message="Não foi possível confirmar as configurações."}
+    }
+}
+private struct AccountAvatarPicker:UIViewControllerRepresentable {
+    let completion:(Data?)->Void
+    func makeCoordinator()->Coordinator{Coordinator(completion)}
+    func makeUIViewController(context:Context)->PHPickerViewController{
+        var config=PHPickerConfiguration();config.filter = .images;config.selectionLimit=1
+        let picker=PHPickerViewController(configuration:config);picker.delegate=context.coordinator;return picker
+    }
+    func updateUIViewController(_ uiViewController:PHPickerViewController,context:Context){}
+    final class Coordinator:NSObject,PHPickerViewControllerDelegate {
+        let done:(Data?)->Void
+        init(_ done:@escaping(Data?)->Void){self.done=done}
+        func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]){
+            guard let provider=results.first?.itemProvider,let type=provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.image)==true}) else{done(nil);return}
+            provider.loadFileRepresentation(forTypeIdentifier:type) { url,_ in
+                var bytes:Data?
+                if let url,let size=try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<=15*1024*1024,
+                   let src=CGImageSourceCreateWithURL(url as CFURL,nil),let uti=CGImageSourceGetType(src),
+                   let contentType=UTType(uti as String), [UTType.jpeg,.png,.webP,.heic,.heif].contains(contentType),
+                   size <= ([UTType.heic,.heif].contains(contentType) ? 15:10)*1024*1024 {
+                    let opts:[CFString:Any]=[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1280]
+                    if let image=CGImageSourceCreateThumbnailAtIndex(src,0,opts as CFDictionary){
+                        // Render a fresh thumbnail; do not retain EXIF, original filename or location.
+                        bytes=UIImage(cgImage:image).jpegData(compressionQuality:0.82)
+                    }
+                }
+                DispatchQueue.main.async {self.done(bytes)}
+            }
+        }
+    }
+}
+#endif

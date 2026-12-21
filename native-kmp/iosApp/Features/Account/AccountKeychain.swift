@@ -32,3 +32,25 @@ public final class NativeAccountVault: NSObject, AccountVault {
     }
 }
 #endif
+
+#if canImport(HypouShared) && canImport(Security)
+import CryptoKit
+/// For AccountEmailLinks use a dedicated NativeAccountVault(namespace: "<project>-pkce").
+public final class NativeAccountPKCE: NSObject, AccountPKCEFactory {
+    public func make() throws -> AccountPKCE {
+        var bytes=[UInt8](repeating:0,count:32)
+        let result=bytes.withUnsafeMutableBytes{ SecRandomCopyBytes(kSecRandomDefault,$0.count,$0.baseAddress!) }
+        guard result==errSecSuccess else { throw NSError(domain:"HypouAccount",code:1) }
+        func urlSafe(_ data:Data)->String {data.base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")}
+        let verifier=urlSafe(Data(bytes));let challenge=urlSafe(Data(SHA256.hash(data:Data(verifier.utf8))))
+        return AccountPKCE(verifier:verifier,challenge:challenge)
+    }
+}
+public final class NativeAccountPreferences:NSObject,AccountPreferences {
+    private let defaults:UserDefaults
+    public init(defaults:UserDefaults){self.defaults=defaults}
+    public func reminderDisabled()throws->Bool{defaults.bool(forKey:"hypou:disable-pending-resume")}
+    public func setReminderDisabled(disabled:Bool)throws {defaults.set(disabled,forKey:"hypou:disable-pending-resume")}
+    public func clearPendingProposal()throws {defaults.removeObject(forKey:"hypou:pending-like-item")}
+}
+#endif

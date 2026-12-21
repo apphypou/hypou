@@ -1,0 +1,93 @@
+package app.hypou.account
+
+import kotlin.test.*
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.*
+
+class SettingsLinksTest {
+    private val a="10000000-0000-4000-8000-000000000001";private val b="10000000-0000-4000-8000-000000000002"
+    private val email="qa@example.invalid"
+    private fun session(id:String=a)="""{"access_token":"fixture-a","refresh_token":"fixture-r","expires_at":300000,"user":{"id":"$id","email":"$email","identities":[]}}"""
+    private class Vault(var value:String?=null):AccountVault {override fun load()=value;override fun store(session:String?){value=session}}
+    private class Fixture:AccountWire,AccountLifecycle,AccountPreferences,AvatarPort,AccountAuthorizationURL {
+        val stored=Vault();val pending=Vault();val svc=AccountService(this,stored,this);val settings=AccountSettings(svc,this,this,this)
+        var now=1000L;var disabled=false;var pendingProposal=true;var uploadCount=0
+        val q=ArrayDeque<AccountReply>();val requests=mutableListOf<AccountRequest>()
+        override suspend fun send(request:AccountRequest):AccountReply{requests+=request;return q.removeFirst()}
+        fun reply(raw:String="{}",status:Int=200){q+=AccountReply(status,raw)}
+        override fun nowEpochSeconds()=now;override suspend fun clearPrivateData(previousUserId:String?){};override suspend fun devicePushToken():String?=null;override suspend fun forgetDevicePushToken(){}
+        override fun reminderDisabled()=disabled;override fun setReminderDisabled(disabled:Boolean){this.disabled=disabled};override fun clearPendingProposal(){pendingProposal=false}
+        override suspend fun upload(owner:String,id:String,jpeg:ByteArray,token:String):String{uploadCount++;return "https://storage.example.invalid/avatars/"+owner+"/"+id}
+        override fun authorizationURL(provider:SocialProvider,challenge:String)="https://sandbox.example.invalid/?challenge="+challenge
+        suspend fun links(){svc.configureEmailLinks(AccountEmailLinks(pending,AccountPKCEFactory{AccountPKCE("v".repeat(43),"c".repeat(43))}))}
+    }
+    @Test fun settingsReadIsIdentityScopedAndPrefMatchesDevice()=runTest{
+        val f=Fixture();f.stored.value=session();assertFailsWith<AccountProblem>{f.settings.load(b)};assertTrue(f.requests.isEmpty())
+        f.reply("""[{"category":"Moda"}]""");f.reply("""[{"user_id":"$b","display_name":"Marcela"}]""")
+        val r=f.settings.load(a);assertEquals(listOf("Moda"),r.interests);assertEquals("Marcela",r.blocked.single().name);assertTrue(r.reminderEnabled)
+        assertEquals("eq."+a,f.requests.first().query["user_id"]);assertEquals("rest/v1/rpc/get_my_blocked_users",f.requests[1].path)
+        f.settings.setReminder(a,false);assertTrue(f.disabled);assertFalse(f.pendingProposal)
+    }
+    @Test fun allowsClearingSettingsInterestsButNotOnboarding()=runTest{
+        val f=Fixture();f.stored.value=session();f.reply();f.settings.saveInterests(a,emptyList());assertTrue(Json.parseToJsonElement(f.requests.single().payload!!).jsonObject.getValue("p_categories").jsonArray.isEmpty())
+        assertFailsWith<AccountProblem>{f.svc.onboard(emptyList())};assertEquals(1,f.requests.size)
+    }
+    @Test fun lostInterestReceiptRequiresExactSet()=runTest{
+        val f=Fixture();f.stored.value=session();f.reply(status=503);f.reply("""[{"category":"Moda"}]""");f.settings.saveInterests(a,listOf("Moda"))
+        f.reply(status=503);f.reply("[]");assertFailsWith<AccountProblem>{f.settings.saveInterests(a,listOf("Moda"))}
+    }
+    @Test fun unblockRequiresBothFiltersAndAbsentReadback()=runTest{
+        val f=Fixture();f.stored.value=session();f.reply(status=503);f.reply("[]");f.settings.unblock(a,b)
+        assertEquals("eq."+a,f.requests.first().query["blocker_id"]);assertEquals("eq."+b,f.requests.first().query["blocked_id"])
+        f.reply(status=503);f.reply("""[{"blocked_id":"$b"}]""");assertFailsWith<AccountProblem>{f.settings.unblock(a,b)}
+    }
+    @Test fun invalidAvatarCannotUploadAndWrongOwnerReceiptFails()=runTest{
+        val f=Fixture();f.stored.value=session();val image=byteArrayOf(-1,-40,-1,-39)
+        assertFailsWith<IllegalArgumentException>{f.settings.saveAvatar(a,b,byteArrayOf(1))};assertEquals(0,f.uploadCount)
+        f.reply("""[{"user_id":"$b","avatar_url":"https://storage.example.invalid/avatars/$a/$b"}]""");f.reply("[]")
+        assertFailsWith<AccountProblem>{f.settings.saveAvatar(a,b,image)};assertEquals(1,f.uploadCount)
+    }
+    @Test fun avatarReadbackAcceptsOnlyExactOwnerAndUrl()=runTest{
+        val f=Fixture();f.stored.value=session();val url="https://storage.example.invalid/avatars/$a/$b"
+        f.reply(status=503);f.reply("""[{"user_id":"$a","avatar_url":"$url"}]""");assertEquals(url,f.settings.saveAvatar(a,b,byteArrayOf(-1,-40,-1,-39)))
+        assertEquals("eq."+a,f.requests[0].query["user_id"])
+    }
+    @Test fun recoveryLinkConsumesVerifierOnceAndKeepsRecoveryIsolated()=runTest{
+        val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY)
+        val body=Json.parseToJsonElement(f.requests.single().payload!!).jsonObject
+        assertEquals("c".repeat(43),body.getValue("code_challenge").jsonPrimitive.content);assertFalse(body.toString().contains("v".repeat(43)))
+        val url="hypou://auth-callback/reset-password?code=fixture-code";f.reply(session())
+        assertEquals(CodePurpose.RECOVERY,f.svc.consumeAuthCallback(url));assertNull(f.svc.accessToken());assertNull(f.pending.value)
+        assertEquals("v".repeat(43),Json.parseToJsonElement(f.requests.last().payload!!).jsonObject.getValue("code_verifier").jsonPrimitive.content)
+        assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(url)};assertEquals(2,f.requests.size)
+    }
+    @Test fun invalidLinkAndRoutingMixupsDoNotExchange()=runTest {
+        val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY)
+        listOf("https://other.example.invalid/?code=x","hypou://auth-callback/reset-password?code=x&code=y","hypou://auth-callback/reset-password?code=x#error",
+               "hypou://auth-callback/explorar?code=x","hypou://auth-callback/reset-password?code=x&redirect_to=https://other.example.invalid")
+            .forEach {assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(it)}}
+        assertEquals(1,f.requests.size)
+    }
+    @Test fun expiredAndSwappedOwnerCallbacksFailBeforeAnyExchange()=runTest{
+        val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);val url="hypou://auth-callback/reset-password?code=x"
+        f.stored.value=session(b);assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(url)};f.stored.value=null
+        f.now+=24*60*60+1;assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(url)};assertNull(f.pending.value);assertEquals(1,f.requests.size)
+    }
+    @Test fun coldStartRestoreCannotEraseVerifiedRecoveryRoute()=runTest {
+        val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);val c=AccountController(f.svc);f.reply(session())
+        assertEquals(AccountPage.RESET_PASSWORD,c.callback("hypou://auth-callback/reset-password?code=fixture").page)
+        assertEquals(AccountPage.RESET_PASSWORD,c.perform(AccountAction.RESTORE,AccountFields()).page);assertNull(f.svc.accessToken())
+    }
+    @Test fun verifiedOtpDisarmsPendingEmailLink()=runTest {
+        val f=Fixture();f.links();f.reply();f.svc.sendCode(email,CodePurpose.RECOVERY);f.reply(session())
+        f.svc.verify(email,"123456",CodePurpose.RECOVERY);assertNull(f.pending.value)
+        assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback("hypou://auth-callback/reset-password?code=fixture")}
+    }
+    @Test fun oauthNeedsInitiatedFlowAndBoundRoute()=runTest{
+        val f=Fixture();f.links();val url="hypou://auth-callback/explorar?code=fixture"
+        assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback(url)}
+        assertTrue(f.svc.beginOAuth(SocialProvider.GOOGLE).startsWith("https://sandbox.example.invalid/"))
+        assertFailsWith<AccountProblem>{f.svc.consumeAuthCallback("hypou://auth-callback/onboarding?code=fixture")}
+        f.reply(session());f.svc.consumeAuthCallback(url);assertEquals(a,f.svc.restore()?.userId)
+    }
+}
