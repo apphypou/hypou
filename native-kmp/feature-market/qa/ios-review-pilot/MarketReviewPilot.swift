@@ -16,5 +16,5 @@ struct MarketReviewPilotView:View {
         Text("Conta de teste · sem conexão").font(.footnote)
         MarketReviewContent(content:examples[state])
         Button("Próximo estado de teste"){state=(state+1)%examples.count}
-    }.navigationTitle("Detalhes da negociação")}.navigationViewStyle(.stack)}
+    }.navigationTitle("Detalhes da negociação")}}
 }
