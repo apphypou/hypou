@@ -8,24 +8,33 @@ public struct MarketRootView: View {
     let service: any MarketplaceService
     let demo: Bool
     let showTradeDetail: ((UUID)->Void)?
+    let onListingRemoved:((UUID)->Void)?
     let showWishes:(()->Void)?
     @State private var listings: [ListingDraft] = []
     @State private var trades: [Trade] = []
     @State private var wishes: [TradeWish] = []
+    @State private var removalTarget:ListingDraft?
+    @State private var unconfirmed:ListingDraft?
+    @State private var removalFeedback=""
+    private var removalService:(any MarketOwnedListingService)?{
+        guard let api=service as? any MarketOwnedListingService,api.supportsOwnedListingRemoval else{return nil};return api
+    }
     @State private var edit: ListingDraft?
     @State private var wish: TradeWish?
     @State private var alert: String?
     @State private var pending: TradeIntent?
     @State private var loading = false
-    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil;showWishes=nil }
-    public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil,showWishes:(()->Void)?=nil) { self.service=service; demo=false;self.showTradeDetail=showTradeDetail;self.showWishes=showWishes }
+    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil;showWishes=nil;onListingRemoved=nil }
+    public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil,showWishes:(()->Void)?=nil,onListingRemoved:((UUID)->Void)?=nil) { self.service=service; demo=false;self.showTradeDetail=showTradeDetail;self.showWishes=showWishes;self.onListingRemoved=onListingRemoved }
     public var body: some View {
         List {
             if demo { Text("Demonstração local · sem conexão com sua conta").font(.footnote).foregroundColor(.secondary) }
             if loading { ProgressView("Atualizando mercado") }
             Section("Meus anúncios") {
                 Button { edit=ListingDraft() } label: { Label("Criar anúncio",systemImage:"plus.circle") }.accessibilityIdentifier("market.listing.create")
-                ForEach(listings) { d in Button { edit=d } label: { VStack(alignment:.leading) { Text(d.name); Text(currency(d.priceCents)+" por unidade").font(.caption) } }.accessibilityIdentifier("market.listing.edit."+d.id.uuidString.lowercased()) }
+                ForEach(listings){d in listingRow(d)}
+                if let unconfirmed {Button("Verificar remoção de "+unconfirmed.name){Task{await remove(unconfirmed,verifyOnly:true)}}.disabled(loading).accessibilityIdentifier("market.listing.verify")}
+                if !removalFeedback.isEmpty{Text(removalFeedback).accessibilityIdentifier("market.listing.removal.status")}
             }
             Section("Quero na troca") {
                 if let showWishes {Button("Meus desejos",action:showWishes).accessibilityIdentifier("market.wishes.open")} else {
@@ -46,6 +55,14 @@ public struct MarketRootView: View {
             if let alert { Text(alert).foregroundColor(.secondary) }
             Button("Atualizar") { Task { await reload() } }.disabled(loading)
         }
+        .sheet(item:$removalTarget){item in NavigationView{List{
+            Section {Text(item.name).bold()
+                Text("O anúncio sai da vitrine. Propostas e trocas em andamento ligadas a ele podem ser encerradas e a outra pessoa, avisada. O histórico é preservado.")
+                    .accessibilityIdentifier("market.listing.remove.warning")
+            } header:{Text("Remover anúncio?")}
+            Button("Voltar sem remover"){removalTarget=nil}.accessibilityIdentifier("market.listing.remove.cancel")
+            Button("Confirmar remoção",role:.destructive){Task{await remove(item,verifyOnly:false)}}.accessibilityIdentifier("market.listing.remove.confirm")
+        }.navigationTitle("Remover anúncio")}.marketStackNavigation()}
         .navigationTitle("Mercado")
         .task { await reload() }
         .refreshable { await reload() }
@@ -55,6 +72,30 @@ public struct MarketRootView: View {
             Alert(title:Text(intent.action.label+"?"),message:Text(intent.trade.title),
                   primaryButton:.default(Text("Confirmar")) { Task { await perform(intent) } }, secondaryButton:.cancel(Text("Voltar")))
         }
+    }
+    @ViewBuilder private func listingRow(_ d:ListingDraft)->some View {
+        VStack(alignment:.leading,spacing:6){
+            Button{edit=d} label:{VStack(alignment:.leading){Text(d.name);Text(currency(d.priceCents)+" por unidade").font(.caption)}}
+                .buttonStyle(.borderless).accessibilityIdentifier("market.listing.edit."+d.id.uuidString.lowercased())
+            if let status=d.displayedOwnerStatus{
+                Text(["active":"Ativo","inactive":"Inativo","rejected":"Não aprovado","pending_moderation":"Em análise"][status] ?? "Status indisponível")
+                    .accessibilityIdentifier("market.listing.status."+d.id.uuidString.lowercased())
+            }
+            if let free=d.displayedAvailable,let held=d.displayedReserved{Text("Disponíveis: "+String(free)+" · Reservadas: "+String(held)).font(.caption)}
+            if removalService != nil {Button("Remover anúncio",role:.destructive){removalTarget=d}
+                .buttonStyle(.borderless).disabled(loading || unconfirmed != nil).accessibilityIdentifier("market.listing.remove."+d.id.uuidString.lowercased())}
+        }
+    }
+    @MainActor private func remove(_ item:ListingDraft,verifyOnly:Bool)async{
+        guard !loading,let api=removalService else{return};loading=true;defer{loading=false};removalTarget=nil
+        do{if verifyOnly {
+                let isRemoved=try await api.isOwnedListingRemoved(item.id);try Task.checkCancellation()
+                guard isRemoved else{unconfirmed=nil;removalFeedback="O anúncio continua na vitrine. Para removê-lo, confirme novamente.";return}
+            }else{try await api.removeOwnedListing(item.id,userConfirmed:true);try Task.checkCancellation()}
+            listings.removeAll{$0.id==item.id};unconfirmed=nil;removalFeedback="Anúncio removido.";onListingRemoved?(item.id)
+            do{let updated=try await service.trades();try Task.checkCancellation();trades=updated}
+            catch{if !Task.isCancelled{trades=[];removalFeedback="Anúncio removido. Atualize para ver o estado das negociações."}}
+        }catch{if !Task.isCancelled{unconfirmed=item;removalFeedback="Não foi possível confirmar a remoção. Verifique antes de tentar novamente."}}
     }
     @MainActor private func reload() async {
         guard !loading else { return }; loading=true; defer { loading=false }
@@ -111,7 +152,7 @@ private struct ListingEditor: View {
     @State private var locked=false
     let service: any MarketplaceService
     init(initial: ListingDraft, service: any MarketplaceService) {
-        self.service=service; _d=State(initialValue:initial)
+        self.service=service; _d=State(initialValue:initial.preparedForEditor())
         _price=State(initialValue:initial.priceCents>0 ? String(format:"%d,%02d", initial.priceCents/100,initial.priceCents%100):"")
     }
     var body: some View {
@@ -138,7 +179,8 @@ private struct ListingEditor: View {
             Picker("Condição",selection:$d.condition) { ForEach(ListingCondition.allCases,id:\.self) { Text($0.label).tag($0) } }
             TextField("Localização",text:$d.location)
             TextField("Valor por unidade em reais",text:$price).accessibilityIdentifier("market.listing.price").keyboardType(.decimalPad)
-            Stepper("Estoque: "+String(d.stock), value:$d.stock,in:1...9999)
+            Stepper("Estoque: "+String(d.stock), value:$d.stock,in:d.minimumEditableStock...9999)
+            if d.isRestockingEmptyListing{Text("O anúncio está sem estoque. Salvar a reposição exige nova análise; voltar não altera a vitrine.").font(.caption)}
         }
     }
     private var marginFields:some View {
