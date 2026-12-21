@@ -117,6 +117,7 @@ class ExploreController(private val port: ExplorePort) {
     }
     fun showSeller(detailOffset:Int) {
         val item=state.active ?: return
+        if (state.surface == ExploreSurface.DETAIL && state.surfacePhase != ExplorePhase.READY) return
         val token=++surfaceEpoch
         apply(state.copy(surface=ExploreSurface.SELLER,seller=null,surfacePhase=ExplorePhase.LOADING,detailScrollOffset=detailOffset.coerceAtLeast(0)))
         port.advertiser(item.sellerId,{ seller ->
@@ -150,7 +151,11 @@ class ExploreFixturePort(private val pageSize:Int=2) : ExplorePort {
         ExploreAd("bike",seller.id,"Bicicleta de passeio","Esportes",78000,location=seller.location,condition="used"),
         ExploreAd("guitar",seller.id,"Guitarra azul","Instrumentos",125000,location=seller.location,condition="used"),
         ExploreAd("books",seller.id,"Coleção de livros","Livros",9000,location=seller.location,condition="like_new")
-    )
+    ) + listOf("Máquina de costura", "Cafeteira", "Escrivaninha", "Violino", "Notebook", "Poltrona",
+        "Monitor", "Balcão", "Cômoda", "Prancha", "Amplificador", "Estante").mapIndexed { index, name ->
+        ExploreAd("fixture-${index + 4}", seller.id, name, ExploreRules.categories[index], 150_000L + index * 10000L,
+            description="Anúncio fictício para validar a navegação em listas longas.", location=seller.location, condition="used")
+    }
     override fun page(criteria:ExploreCriteria, after:ExplorePageKey?, success:(ExploreBatch)->Unit, failure:()->Unit) {
         var all=rows.filter { ExploreRules.accepts(it,criteria) }
         all=when(criteria.order) { "price_asc" -> all.sortedBy{it.cents}; "price_desc" -> all.sortedByDescending{it.cents}; else -> all }
