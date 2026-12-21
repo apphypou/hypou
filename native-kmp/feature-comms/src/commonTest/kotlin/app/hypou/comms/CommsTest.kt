@@ -42,4 +42,21 @@ class CommsTest {
         val older=engine.messagePage(true)!!;engine.messageResult(engine.messagePage(false)!!,listOf(row(151).copy(deleted=true)))
         engine.messageResult(older,listOf(row(151),row(150)));assertTrue(engine.snapshot().messages.first{it.id==uuid(151)}.deleted)}
     @Test fun routingRequiresKnownTypeAndUUID(){assertEquals(id,engine.notification("missed_call",id));assertNull(engine.notification("other",id));assertNull(engine.notification("message","https://e.invalid"))}
+    @Test fun currentReadDeniedEvictsPrivateRowsButAnOldDenialCannotTouchANewRoute(){
+        val inbox=engine.inboxPage(false)!!;engine.inboxResult(inbox,listOf(CommsThread(id,"Anunciante","2026-01-01T00:00:00Z",1)))
+        ready();engine.messageResult(engine.messagePage(false)!!,listOf(row(2)));val outgoing=engine.prepareSend("oi",uuid(3))!!
+        val stale=engine.messagePage(false)!!;val fresh=engine.messagePage(false)!!
+        assertFalse(engine.denyRead(stale));assertEquals(1,engine.snapshot().messages.size)
+        assertTrue(engine.denyRead(fresh));val v=engine.snapshot()
+        assertTrue(v.threads.isEmpty());assertTrue(v.messages.isEmpty());assertNull(v.pending);assertNull(v.terms);assertEquals(id,v.thread)
+        assertFalse(engine.confirm(outgoing,row(5).copy(request=outgoing.request)))
+        assertFalse(engine.messageResult(stale,listOf(row(9))))
+        engine.open(uuid(90));engine.setTerms(true)
+        assertFalse(engine.denyRead(fresh));assertEquals(uuid(90),engine.snapshot().thread);assertEquals(true,engine.snapshot().terms)
+    }
+    @Test fun temporaryReadFailurePreservesDisplayedRowsAndExplicitRetry(){
+        ready();engine.messageResult(engine.messagePage(false)!!,listOf(row(2)));val p=engine.prepareSend("oi",uuid(3))
+        val failed=engine.messagePage(false)!!;engine.fail(failed)
+        assertEquals(1,engine.snapshot().messages.size);assertEquals(p,engine.retry())
+    }
 }

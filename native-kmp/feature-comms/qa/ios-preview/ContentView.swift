@@ -9,12 +9,21 @@ struct ContentView:View {
     @State private var stage=0
     @State private var call=0
     @State private var permitted=false
+    @State private var failNext=false
+    @State private var pending=false
+    @State private var receipts=0
     var body:some View {
         VStack {
             Text("HYPOU · Chat de demonstração").font(.headline)
             if call==0 {
                 if !last.isEmpty {Text(last)}
-                CommsChatComposer(draft:$draft,accepted:true,pending:false,sending:false) {last=draft;draft=""}
+                CommsChatComposer(draft:$draft,accepted:true,pending:pending,sending:false) {
+                    if failNext && !pending {failNext=false;pending=true;return}
+                    last=draft;draft="";pending=false;receipts += 1
+                }
+                if pending {Text("Envio sem confirmação.")}
+                if receipts>0 {Text("Recibos locais: "+String(receipts))}
+                Button("Simular falha no próximo envio"){ failNext=true }.disabled(pending)
                 if stage==2 {Text("Áudio preparado, não enviado.");Button("Descartar áudio"){stage=0;note=""}}
                 else {
                     VoiceNoteControls(active:stage==1,busy:false,note:note,start:{

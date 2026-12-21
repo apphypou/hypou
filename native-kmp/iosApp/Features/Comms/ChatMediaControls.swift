@@ -39,7 +39,7 @@ private enum NativeMediaPicker {
     }
 }
 @MainActor struct ChatMediaControls:View {
-    let thread:UUID, service:any ChatAttachmentTransport, accepted:Bool, changed:()async->Void
+    let thread:UUID, service:any ChatAttachmentTransport, presentation:IOSChatPresentation, accepted:Bool, changed:()async->Void
     @State private var showing=false
     @State private var working=false
     @State private var bytes:Data?
@@ -63,10 +63,10 @@ private enum NativeMediaPicker {
             if !note.isEmpty {Text(note).font(.caption)}
         }
         .fileImporter(isPresented:$showing,allowedContentTypes:[.image,.movie,.audio]) { result in
-            guard case .success(let url)=result else{return}
+            guard case .success(let url)=result,let ticket=presentation.ticket(for:thread) else{return}
             Task {
                 working=true;defer{working=false}
-                do {let pick=try await NativeMediaPicker.read(url)
+                do {let pick=try await NativeMediaPicker.read(url); guard presentation.allows(ticket) else{return}
                     guard let f=ChatMediaRules().select(thread:thread.uuidString,user:service.userID.uuidString,id:UUID().uuidString,mimeType:pick.mime,size:Int64(pick.bytes.count)) else{throw CommsError.invalidDraft}
                     bytes=pick.bytes;attempt=ChatMediaAttempt(file:f);note="Nada foi enviado."
                 }catch{note="Não foi possível preparar esse arquivo."}
@@ -74,18 +74,20 @@ private enum NativeMediaPicker {
         }
     }
     func submit(_ a:ChatMediaAttempt) async{
-        guard !working,accepted,let bytes,let id=UUID(uuidString:a.file.id) else{return}
+        guard !working,accepted,let ticket=presentation.ticket(for:thread),let bytes,let id=UUID(uuidString:a.file.id) else{return}
         working=true;defer{working=false}
         do {
             let f=try NativeChatFile(thread:thread,id:id,mime:a.file.mime)
             if a.startUpload(){do{try await service.upload(f,bytes:bytes);a.uploadConfirmed()}catch{a.uploadFailed();throw error}}
+            // Finishing storage does not authorize publishing a message after navigation or suspension.
+            guard presentation.allows(ticket) else {note="Anexo preparado. Toque em enviar para continuar.";return}
             let row:ChatMessage
             if a.stage == .awaitingReceipt,let found=try await service.receipt(f){row=found}
-            else if a.beginWrite(){row=try await service.sendUploaded(f)}
+            else if presentation.allows(ticket),a.beginWrite(){row=try await service.sendUploaded(f)}
             else{note="Envio ainda sem confirmação. Verifique novamente; não será reenviado.";return}
             let m=CommsMessage(id:row.id.uuidString.lowercased(),thread:row.conversation_id.uuidString.lowercased(),sender:row.sender_id.uuidString.lowercased(),stamp:row.created_at,text:row.content,kind:row.message_type,deleted:row.deleted_at != nil,request:row.request_id?.uuidString.lowercased(),mediaRef:row.media_url,readAt:row.read_at)
             guard a.confirm(message:m) else{throw CommsError.invalidReceipt}
-            self.bytes=nil;attempt=nil;note="Anexo enviado.";await changed()
+            self.bytes=nil;attempt=nil;guard presentation.allows(ticket) else{return};note="Anexo enviado.";await changed()
         }catch{note="Não foi possível confirmar o anexo. Tente verificar o envio."}
     }
 }

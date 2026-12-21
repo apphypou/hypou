@@ -3,6 +3,18 @@ import XCTest
 
 /// Add only to the separate offline HypouCommsPreview UITests target. Never open the real app here.
 final class CommsPreviewUITests:XCTestCase {
+    func testManualRetryPreservesDraftAndYieldsOnePresentationReceipt() throws {
+        let app=XCUIApplication();app.launch()
+        app.buttons["Simular falha no próximo envio"].tap()
+        let entry=app.textFields["Sua mensagem"];entry.tap();entry.typeText("Reenvio local")
+        app.buttons["Enviar"].tap();XCTAssertTrue(app.staticTexts["Envio sem confirmação."].exists)
+        XCTAssertFalse(entry.exists)
+        XCTAssertTrue(app.staticTexts["Reenvio local"].exists)
+        XCTAssertFalse(app.staticTexts["Recibos locais: 1"].exists)
+        app.buttons["Tentar novamente"].tap()
+        XCTAssertTrue(app.staticTexts["Reenvio local"].exists);XCTAssertTrue(app.staticTexts["Recibos locais: 1"].exists)
+        XCTAssertFalse(app.buttons["Tentar novamente"].exists)
+    }
     func testChatRecordingAndCallControls() throws {
         let app=XCUIApplication();app.launch()
         let banner=app.staticTexts["HYPOU · Chat de demonstração"]

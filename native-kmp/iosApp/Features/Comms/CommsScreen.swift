@@ -60,7 +60,11 @@ import HypouShared
                         VStack(alignment:.leading) { Text(m.sender.caseInsensitiveCompare(state.service.userID.uuidString) == .orderedSame ? "Você" : "Mensagem").font(.caption);Text(m.caption()).textSelection(.enabled)
                             if m.readAt != nil && m.sender.caseInsensitiveCompare(state.service.userID.uuidString) == .orderedSame {Text("Lida").font(.caption2)}
                             if let file=m.mediaRef, let row=state.loaded[m.id],let io=state.service as? any ChatAttachmentTransport, ChatMediaRules().ownedObject(ref:file,thread:m.thread,sender:m.sender) != nil && !m.deleted {
-                                Button("Abrir mídia"){Task{do{let u=try await io.playbackURL(row);if state.view.thread==m.thread{play=ChatPlayItem(url:u,kind:m.kind)}}catch{state.notice="Não foi possível abrir a mídia."}}}
+                                Button("Abrir mídia"){
+                                    guard let ticket=state.presentation.ticket(for:row.conversation_id) else{return}
+                                    Task{do{let u=try await io.playbackURL(row);if state.presentation.allows(ticket){play=ChatPlayItem(url:u,kind:m.kind)}}
+                                        catch{if state.presentation.allows(ticket){state.notice="Não foi possível abrir a mídia."}}}
+                                }
                             }
                             if ChatMediaRules().canDelete(message:m,account:state.service.userID.uuidString),let row=state.loaded[m.id],state.service is any ChatAttachmentTransport {
                                 Button("Excluir",role:.destructive){deletion=row}.font(.caption)
@@ -75,7 +79,7 @@ import HypouShared
                     }
                 }
                 if let svc=state.service as? any ChatAttachmentTransport,let thread=state.view.thread.flatMap(UUID.init(uuidString:)) {
-                    ChatMediaControls(thread:thread,service:svc,accepted:state.view.terms?.boolValue==true,changed:{await state.load(older:false)}).id(thread)
+                    ChatMediaControls(thread:thread,service:svc,presentation:state.presentation,accepted:state.view.terms?.boolValue==true,changed:{await state.load(older:false)}).id(thread.uuidString+state.protectedViewID.uuidString)
                 }
                 CommsChatComposer(draft:$state.draft,accepted:state.view.terms?.boolValue==true,pending:state.view.pending != nil,
                                   sending:state.sending,send:{Task{await state.send()}})
@@ -93,10 +97,13 @@ import HypouShared
             }.interactiveDismissDisabled(!calls.panel.allowClose)
         }
         .task(id:incoming){if let incoming{await calls.incoming(id:incoming)}}
-        .onDisappear{calls.detach()}
+        .onAppear{state.presentation.setVisible(phase == .active)}
+        .onDisappear{state.presentation.setVisible(false);play=nil;deletion=nil;calls.detach()}
         .onChange(of:phase){newPhase in
-            if newPhase == .background { calls.background() }
-            else if newPhase == .active && calls.showing {Task{await calls.refresh()}}
+            if newPhase == .background {
+                state.presentation.setVisible(false);play=nil;deletion=nil;calls.background()
+            } else if newPhase == .active {state.presentation.setVisible(true)}
+            if newPhase == .active && calls.showing {Task{await calls.refresh()}}
         }
         .task(id: deepLink) { if let deepLink { state.open(deepLink.uuidString) } }
         .task(id: (state.view.thread ?? "#") + (phase == .active ? "active" : "off")) {
@@ -114,6 +121,7 @@ import HypouShared
         .alert("Bloquear este usuário?",isPresented:$confirmingBlock) {
             Button("Cancelar",role:.cancel){};Button("Bloquear",role:.destructive){Task{await state.block(onPeerBlocked)}}
         } message:{Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")}
+        .onChange(of:state.protectedViewID){_ in play=nil;deletion=nil;showingReport=false;confirmingBlock=false;calls.detach()}
         .sheet(item:$play) { item in ChatPlayback(url:item.url,kind:item.kind) }
         .confirmationDialog("Excluir sua mensagem?",isPresented:Binding(get:{deletion != nil},set:{if !$0{deletion=nil}}),presenting:deletion){row in
             Button("Excluir mensagem",role:.destructive){Task{do{try await (state.service as? any ChatAttachmentTransport)?.deleteMine(row);await state.load(older:false)}catch{state.notice="Não foi possível confirmar a exclusão."}}}
@@ -124,12 +132,15 @@ import HypouShared
 }
 private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:String}
 @MainActor private final class KmpCommsState: ObservableObject {
+    let presentation=IOSChatPresentation()
     let engine: CommsSession
     let service: any ChatService
     @Published var view: ChatSnapshot
+    @Published private(set) var protectedViewID=UUID()
     @Published var draft=""
     @Published var notice=""
-    @Published var sending=false
+    @Published private var sendingThreads=Set<String>()
+    var sending:Bool { view.thread.map {sendingThreads.contains($0)} ?? false }
     @Published var accepting=false
     private var pendingText=[String:String]()
     private(set) var loaded=[String:ChatMessage]()
@@ -138,8 +149,8 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
         let e=CommsSession(account:service.userID.uuidString.lowercased());engine=e;view=e.snapshot()
     }
     func sync() { view=engine.snapshot() }
-    func open(_ id:String) { if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
-    func back() {if let old=view.thread {pendingText[old]=draft};engine.back();loaded=[:];sync();draft="";notice=""}
+    func open(_ id:String) { if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {presentation.open(UUID(uuidString:id));loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
+    func back() {presentation.open(nil);if let old=view.thread {pendingText[old]=draft};engine.back();loaded=[:];sync();draft="";notice=""}
     func resume(){engine.foreground();loaded=[:];sync()}
     func cursor(_ c:ChatPageKey?) -> ChatCursor? {
         guard let c,let id=UUID(uuidString:c.id) else{return nil};return .init(timestamp:c.stamp,id:id)
@@ -154,12 +165,12 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
         do {
             if let thread,let id=UUID(uuidString:thread) {
                 if !older {let ok=try await service.acceptedTerms();guard !Task.isCancelled, view.thread==thread else{return};engine.setTerms(accepted:KotlinBoolean(value:ok))}
-                let wasPending=view.pending
                 let rows = try await service.messages(in:id,before:cursor(req.cursor))
+                let pendingBeforeMerge=engine.snapshot().pending?.request
                 guard !Task.isCancelled,engine.messageResult(r:req,page:rows.map(model)) else{return}
                 for row in rows { loaded[row.id.uuidString.lowercased()]=row }
                 sync()
-                if wasPending != nil && view.pending == nil {draft="";pendingText[thread]=nil}
+                if let reqID=pendingBeforeMerge,IOSChatPresentation.resolvesComposer(request:reqID,pendingBeforeMerge:pendingBeforeMerge,pendingAfterMerge:view.pending?.request){draft="";pendingText[thread]=nil}
                 if !older {try? await service.markRead(id)}
             } else {
                 let rows:[ChatSummary]
@@ -169,7 +180,14 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
             }
             sync();notice=""
         } catch {
-            engine.fail(r:req);sync();if !Task.isCancelled && view.thread==thread {notice="Não foi possível atualizar."}
+            guard !Task.isCancelled else {engine.fail(r:req);return}
+            if let e=error as? CommsError,(e == .unauthenticated || e == .forbidden){
+                guard engine.denyRead(r:req) else{return}
+                presentation.open(thread.flatMap(UUID.init(uuidString:)));loaded.removeAll();pendingText.removeAll();draft=""
+                protectedViewID=UUID();sync();notice="Acesso à conversa indisponível."
+            }else{
+                engine.fail(r:req);sync();if view.thread==thread {notice="Não foi possível atualizar."}
+            }
         }
     }
     func toggleArchive(){if engine.showArchive(value:!engine.archived){sync()}}
@@ -195,14 +213,16 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
     func send() async {
         guard !sending else{return}
         guard let p=engine.retry() ?? engine.prepareSend(text:draft,requestID:UUID().uuidString),let id=UUID(uuidString:p.thread),let req=UUID(uuidString:p.request) else{notice="Digite de 1 a 4.000 caracteres.";return}
-        sending=true;sync();defer{sending=false}
+        sendingThreads.insert(p.thread);sync();defer{sendingThreads.remove(p.thread)}
         do {
             let sent=try await service.send(ChatDraft(conversation:id,text:p.content,requestID:req))
+            let before=view.thread==p.thread ? engine.snapshot().pending?.request:nil
             let accepted=engine.confirm(p:p,m:model(sent))
             sync()
-            if accepted || (view.thread==p.thread && view.pending == nil) {pendingText[p.thread]=nil;if view.thread==p.thread{draft="";notice=""}}
-            else if view.thread==p.thread {notice="Envio não confirmado."}
-        }catch{if view.thread==p.thread {notice="Envio não confirmado."}}
+            if accepted && view.thread != p.thread {pendingText[p.thread]=nil}
+            if accepted && view.thread==p.thread && IOSChatPresentation.resolvesComposer(request:p.request,pendingBeforeMerge:before,pendingAfterMerge:view.pending?.request){draft="";pendingText[p.thread]=nil;notice=""}
+            else if view.thread==p.thread && view.pending?.request==p.request {notice="Envio não confirmado."}
+        }catch{if view.thread==p.thread && view.pending?.request==p.request {notice="Envio não confirmado."}}
     }
 }
 @MainActor private struct ChatReportForm:View {

@@ -37,8 +37,14 @@ struct CommsChatComposer:View {
     private var canSend:Bool {accepted && !sending && (pending || !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
     private func submit(){guard canSend else{return};editing=false;send()}
     var body:some View{HStack{
-        TextField("Sua mensagem",text:$draft).textFieldStyle(.roundedBorder).disabled(!accepted || pending)
-            .focused($editing).submitLabel(.send).onSubmit(submit)
+        if pending {
+            // The unresolved request is immutable. Do not expose an editable control while retry
+            // will send the original body, even if accessibility/keyboard ignores disabled state.
+            Text(draft).lineLimit(3).frame(maxWidth:.infinity,alignment:.leading)
+        }else{
+            TextField("Sua mensagem",text:$draft).textFieldStyle(.roundedBorder).disabled(!accepted)
+                .focused($editing).submitLabel(.send).onSubmit(submit)
+        }
         Button(pending ? "Tentar novamente":"Enviar",action:submit)
             .disabled(!accepted || sending || (!pending && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
     }.padding()}

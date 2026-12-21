@@ -77,6 +77,13 @@ class CommsSession(val account:String) {
         return active && r.generation==generation && (r.thread==null || r.thread==selected) && expected[key]==r.sequence
     }
     fun fail(r:PageRequest) { if(current(r)) expected.remove(lane(r.thread,r.older)) }
+    /** A current 401/403 is authoritative, unlike a transient failure. Retain the route for
+     * an explicit retry, never old private rows, drafts, receipts or a pending automatic send. */
+    fun denyRead(r:PageRequest):Boolean {
+        if(!current(r))return false
+        generation++;expected.clear();terms=null;rows=emptyList();inbox=emptyList()
+        messageOlder=null;inboxOlder=null;outbox.clear();return true
+    }
     fun inboxResult(r:PageRequest, page:List<CommsThread>):Boolean {
         if(!current(r) || r.thread!=null || page.any{!validId(it.id)}) return false
         expected.remove(lane(null,r.older))
