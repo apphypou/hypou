@@ -6,6 +6,13 @@ import HypouShared
 /// The signed-in composition owns the transport and its token. The feature only supplies local JPEG data for explicit upload requests.
 public final class MarketDeviceSession {
     public let service:DurableMarketplace
+    private var connection:MarketConnection?
+    public init(owner:UUID,factory:any MarketConnectionFactory) throws {
+        let disk=MarketDeviceStore(),id=owner.uuidString.lowercased()
+        let active=try factory.build(journal:disk,vault:disk); connection=active;service=active.repository
+        stage={ photo,bytes in try disk.stageData(owner:id,id:photo,bytes:bytes) }
+    }
+    public func close(){connection?.close();connection=nil}
     fileprivate let stage:(String,Data)throws->Void
     public init(owner:UUID, origin:URL, makeTransport: (@escaping (String)throws->Data)->any MarketTransport) throws {
         guard origin.scheme=="https",origin.host != nil,origin.user==nil,origin.password==nil,origin.query==nil,origin.fragment==nil,["","/"].contains(origin.path) else {
