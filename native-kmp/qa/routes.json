@@ -1,0 +1,214 @@
+{
+  "baseline": "839519f793dbe1bbe12760b76f4c18b2fba9138f",
+  "evidence": "Declared route only. Requirement is not proof of implementation.",
+  "product": [
+    {
+      "path": "/",
+      "owner": "account",
+      "acceptance": "Login routing; preserve next target"
+    },
+    {
+      "path": "/lista-espera",
+      "owner": "web",
+      "acceptance": "Public waiting list; confirm native scope"
+    },
+    {
+      "path": "/baixar",
+      "owner": "web",
+      "acceptance": "Download landing page; confirm native scope"
+    },
+    {
+      "path": "/login",
+      "owner": "account",
+      "acceptance": "Login and resume session; failed response is not success"
+    },
+    {
+      "path": "/cadastro",
+      "owner": "account",
+      "acceptance": "Registration plus email challenge"
+    },
+    {
+      "path": "/confirmar-codigo",
+      "owner": "account",
+      "acceptance": "Confirm OTP and retry error"
+    },
+    {
+      "path": "/recuperar-senha",
+      "owner": "account",
+      "acceptance": "Recovery starts without disclosing account existence"
+    },
+    {
+      "path": "/reset-password",
+      "owner": "account",
+      "acceptance": "Consume callback, reject expired link, replace credentials"
+    },
+    {
+      "path": "/termos",
+      "owner": "account",
+      "acceptance": "Terms readable and accessible"
+    },
+    {
+      "path": "/privacidade",
+      "owner": "account",
+      "acceptance": "Privacy policy readable and accessible"
+    },
+    {
+      "path": "/excluir-conta",
+      "owner": "account",
+      "acceptance": "Deletion confirmation; test fixture only; no live destructive action"
+    },
+    {
+      "path": "/onboarding",
+      "owner": "account",
+      "acceptance": "Signed in but incomplete profile must return to onboarding"
+    },
+    {
+      "path": "/explorar",
+      "owner": "explore",
+      "acceptance": "Page feed, filters and restore exact prior item after seller"
+    },
+    {
+      "path": "/item/:itemId",
+      "owner": "explore",
+      "acceptance": "Encode item ID and open same item through /explorar?item="
+    },
+    {
+      "path": "/busca",
+      "owner": "explore",
+      "acceptance": "Legacy alias redirects to explore"
+    },
+    {
+      "path": "/shorts",
+      "owner": "explore",
+      "acceptance": "Legacy shorts alias redirects to explore"
+    },
+    {
+      "path": "/partidas",
+      "owner": "market",
+      "acceptance": "Signed-in matches list; empty and error distinct"
+    },
+    {
+      "path": "/match/:matchId",
+      "owner": "market",
+      "acceptance": "Detail from authorized match ID"
+    },
+    {
+      "path": "/chat",
+      "owner": "comms",
+      "acceptance": "Authorized conversations/inbox"
+    },
+    {
+      "path": "/chat/:conversationId",
+      "owner": "comms",
+      "acceptance": "Open selected conversation; no duplicate message on retry"
+    },
+    {
+      "path": "/chamada/:roomName",
+      "owner": "comms",
+      "acceptance": "Call permission/state; remote audio/video on physical device"
+    },
+    {
+      "path": "/chamadas",
+      "owner": "comms",
+      "acceptance": "Missed calls list and callback"
+    },
+    {
+      "path": "/meu-perfil",
+      "owner": "account",
+      "acceptance": "Own profile; hydrate on return"
+    },
+    {
+      "path": "/configuracoes",
+      "owner": "account",
+      "acceptance": "Settings, push choices, logout"
+    },
+    {
+      "path": "/novo-item",
+      "owner": "market",
+      "acceptance": "Create listing; media permission, retry and deduplication"
+    },
+    {
+      "path": "/editar-item/:itemId",
+      "owner": "market",
+      "acceptance": "Load and save edit with owner authorization"
+    },
+    {
+      "path": "/usuario/:userId",
+      "owner": "explore",
+      "acceptance": "Seller profile, no cross-profile state; return to caller"
+    },
+    {
+      "path": "*",
+      "owner": "foundation",
+      "acceptance": "Unknown route fallback; safe recovery"
+    }
+  ],
+  "admin": [
+    {
+      "path": "/admin/login",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "/admin",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "metricas",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "usuarios",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "itens",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "matches",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "reports",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "waitlist",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "testadores-beta",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "membros",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "status",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "assistente",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    },
+    {
+      "path": "lancamento",
+      "owner": "web-admin",
+      "acceptance": "Separate web admin surface; not in consumer native candidate; retain on existing web."
+    }
+  ],
+  "adminIndex": "/admin has an index dashboard; include in web regression."
+}
