@@ -13,16 +13,17 @@ data class ChatIdentity(val accountId:String,val accessToken:String)
  * authenticated Supabase Realtime host, never replaced by an imaginary local receipt. */
 class AndroidCommsGateway(baseURL:String,private val publishableKey:String,override val account:String,
     private val identity:suspend ()->ChatIdentity,
-    private val changes:(String,()->Unit)->CommsSubscription):CommsGateway, AndroidChatFiles {
+    private val changes:(String,()->Unit)->CommsSubscription):CommsGateway, AndroidChatFiles, ChatAdministration {
     private val base=URI(baseURL)
     init {require(base.scheme=="https" && base.host!=null && base.userInfo==null && base.port in listOf(-1,443) && base.path in listOf("","/") && base.query==null && base.fragment==null && publishableKey.isNotBlank())}
-    private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null):String {
+    private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null,prefer:String?=null):String {
         val current=identity();require(current.accountId.equals(account,true) && current.accessToken.isNotBlank())
         val query=q.entries.joinToString("&"){(k,v)->URLEncoder.encode(k,"UTF-8")+"="+URLEncoder.encode(v,"UTF-8")}
         return withContext(Dispatchers.IO) {
             val conn=base.resolve(path+(if(query.isEmpty()) "" else "?"+query)).toURL().openConnection() as HttpsURLConnection
             try {conn.instanceFollowRedirects=false;conn.connectTimeout=8000;conn.readTimeout=8000;conn.requestMethod=method
                 conn.setRequestProperty("Authorization","Bearer "+current.accessToken);conn.setRequestProperty("apikey",publishableKey)
+                if(prefer!=null)conn.setRequestProperty("Prefer",prefer)
                 if(body!=null){conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json");conn.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}}
                 check(conn.responseCode in 200..299) {"Não foi possível confirmar a solicitação."}
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
@@ -32,8 +33,9 @@ class AndroidCommsGateway(baseURL:String,private val publishableKey:String,overr
     private fun JSONObject.stringOrNull(k:String) = if(isNull(k)) null else getString(k)
     private fun row(j:JSONObject)=CommsMessage(j.getString("id"),j.getString("conversation_id"),j.getString("sender_id"),j.getString("created_at"),
         j.optString("content",""),j.getString("message_type"),!j.isNull("deleted_at"),j.stringOrNull("request_id"),j.stringOrNull("media_url"),j.stringOrNull("read_at"))
-    override suspend fun inbox(before:ChatPageKey?):List<CommsThread>{
-        val b=JSONObject().put("p_mode","main").put("p_limit",30);if(before!=null)b.put("p_before",before.stamp).put("p_before_id",before.id)
+    override suspend fun inbox(before:ChatPageKey?)=inboxMode(before,false)
+    override suspend fun inboxMode(before:ChatPageKey?,archived:Boolean):List<CommsThread>{
+        val b=JSONObject().put("p_mode",if(archived)"archived" else "main").put("p_limit",30);if(before!=null)b.put("p_before",before.stamp).put("p_before_id",before.id)
         val a=JSONArray(request("/rest/v1/rpc/conversation_page","POST",body=b))
         return List(a.length()){val j=a.getJSONObject(it);CommsThread(j.getString("id"),j.optJSONObject("other_user")?.stringOrNull("display_name")?:"Pessoa da troca",j.getString("last_message_at"),j.getInt("unread_count"))}
     }
@@ -47,6 +49,37 @@ class AndroidCommsGateway(baseURL:String,private val publishableKey:String,overr
     override suspend fun acceptTerms(){request("/rest/v1/profiles","PATCH",mapOf("user_id" to "eq.$account"),JSONObject().put("chat_terms_accepted_at",now()));check(acceptedTerms())}
     override suspend fun send(p:PendingSend):CommsMessage {check(p.account==account && acceptedTerms());return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread).put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request))))}
     override suspend fun read(thread:String){request("/rest/v1/messages","PATCH",mapOf("conversation_id" to "eq.$thread","sender_id" to "neq.$account","read_at" to "is.null"),JSONObject().put("read_at",now()))}
+    override suspend fun archive(thread:String,archived:Boolean){
+        require(ChatMediaRules().validMessageId(thread));val path="/rest/v1/conversation_archives"
+        val where=mapOf("user_id" to "eq.$account","conversation_id" to "eq.$thread")
+        try{if(archived)request(path,"POST",mapOf("on_conflict" to "user_id,conversation_id"),JSONObject().put("user_id",account).put("conversation_id",thread),"resolution=ignore-duplicates")
+            else request(path,"DELETE",where)}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){val rows=JSONArray(request(path,q=where+("select" to "conversation_id")))
+            check(if(archived)rows.length()==1 && rows.getJSONObject(0).getString("conversation_id").equals(thread,true) else rows.length()==0)}
+    }
+    private suspend fun peer(thread:String):String {
+        require(ChatMediaRules().validMessageId(thread))
+        val rows=JSONArray(request("/rest/v1/conversations",q=mapOf("id" to "eq.$thread","select" to "id,matches!inner(user_a_id,user_b_id)")))
+        check(rows.length()==1);val row=rows.getJSONObject(0);check(row.getString("id").equals(thread,true));val m=row.getJSONObject("matches")
+        return requireNotNull(ChatSafetyRules().target(account,m.getString("user_a_id"),m.getString("user_b_id")))
+    }
+    override suspend fun report(thread:String,reason:String,description:String) {
+        val rules=ChatSafetyRules();require(rules.validReason(reason));val other=peer(thread)
+        val b=JSONObject().put("reporter_id",account).put("reported_user_id",other).put("reason",reason);if(description.isNotEmpty())b.put("description",description)
+        try{request("/rest/v1/reports","POST",body=b)}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){val rows=JSONArray(request("/rest/v1/reports",q=mapOf("reporter_id" to "eq.$account","reported_user_id" to "eq.$other","status" to "eq.pending","select" to "reason,description","limit" to "2")))
+            check(rows.length()==1);val r=rows.getJSONObject(0);check(rules.sameReport(reason,description,r.getString("reason"),r.stringOrNull("description")))}
+    }
+    override suspend fun block(thread:String):String{
+        val other=peer(thread);val path="/rest/v1/blocked_users"
+        try{request(path,"POST",mapOf("on_conflict" to "blocker_id,blocked_id"),JSONObject().put("blocker_id",account).put("blocked_id",other),"resolution=ignore-duplicates")}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){val rows=JSONArray(request(path,q=mapOf("blocker_id" to "eq.$account","blocked_id" to "eq.$other","select" to "blocked_id")))
+            check(rows.length()==1 && rows.getJSONObject(0).getString("blocked_id").equals(other,true))}
+        return other
+    }
     private val mediaRules=ChatMediaRules()
     override suspend fun uploadMedia(f:SelectedChatFile,bytes:ByteArray) {
         require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,bytes.size.toLong())==f && acceptedTerms())

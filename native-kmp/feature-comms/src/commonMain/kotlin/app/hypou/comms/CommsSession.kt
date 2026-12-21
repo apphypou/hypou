@@ -42,6 +42,12 @@ class CommsSession(val account:String) {
     private val expected = mutableMapOf<String,Long>()
     private var selected:String? = null
     private var terms:Boolean? = null
+    var archived:Boolean = false
+        private set
+    fun showArchive(value:Boolean):Boolean {
+        if(!active || selected!=null || value==archived)return false
+        generation++;expected.clear();archived=value;inbox=emptyList();inboxOlder=null;return true
+    }
     private var inbox = listOf<CommsThread>()
     private var rows = listOf<CommsMessage>()
     private var inboxOlder:ChatPageKey? = null

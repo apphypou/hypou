@@ -9,10 +9,13 @@ import HypouShared
     @Environment(\.scenePhase) private var phase
     @State private var play: ChatPlayItem?
     @State private var deletion: ChatMessage?
+    @State private var showingReport=false, confirmingBlock=false
+    private let onPeerBlocked:(UUID)->Void
     private let fixture: Bool
     private let deepLink: UUID?
-    public init() { _state = StateObject(wrappedValue: KmpCommsState(FixtureChatService())); fixture=true; deepLink=nil }
-    public init(service: any ChatService, conversation: UUID? = nil) {
+    public init() { _state = StateObject(wrappedValue: KmpCommsState(FixtureChatService())); fixture=true; deepLink=nil; onPeerBlocked={_ in} }
+    public init(service: any ChatService, conversation: UUID? = nil, onPeerBlocked:@escaping(UUID)->Void = {_ in}) {
+        self.onPeerBlocked=onPeerBlocked
         _state = StateObject(wrappedValue:KmpCommsState(service)); fixture=false; deepLink=conversation
     }
     public var body: some View {
@@ -20,16 +23,26 @@ import HypouShared
             if fixture { Text("Demonstração local").font(.caption) }
             if state.view.thread == nil {
                 List {
+                    if state.service is any ChatAdministrationTransport {
+                        Button(state.engine.archived ? "Voltar para conversas" : "Ver arquivadas") {state.toggleArchive();Task{await state.load(older:false)}}
+                    }
                     ForEach(state.view.threads, id: \.id) { r in
                         Button { state.open(r.id) } label: {
                             HStack { Text(r.name); Spacer(); if r.unread > 0 { Text("\(r.unread) não lidas").font(.caption) } }
-                        }
+                        }.contextMenu{if state.service is any ChatAdministrationTransport {
+                            Button(state.engine.archived ? "Desarquivar" : "Arquivar"){Task{await state.toggleRow(r.id)}}
+                        }}
                     }
                     if state.view.mayLoadThreads { Button("Mais conversas") { Task { await state.load(older:true) } } }
                     Link("Falar com o suporte", destination:URL(string:"mailto:hypouapp@gmail.com")!)
                 }
             } else {
-                HStack { Button("Voltar") { state.back() }; Spacer(); Text("Conversa").font(.headline); Spacer() }.padding(.horizontal)
+                HStack { Button("Voltar") { state.back() }; Spacer(); Text("Conversa").font(.headline); Spacer()
+                    if state.service is any ChatAdministrationTransport {Menu("Opções"){
+                        Button("Denunciar usuário"){showingReport=true}
+                        Button("Bloquear usuário",role:.destructive){confirmingBlock=true}
+                    }}
+                }.padding(.horizontal)
                 List {
                     if state.view.mayLoadMessages { Button("Mensagens anteriores") { Task { await state.load(older:true) } } }
                     ForEach(state.view.messages,id:\.id) { m in
@@ -74,6 +87,12 @@ import HypouShared
                 }
             }
         }
+        .sheet(isPresented:$showingReport) {
+            ChatReportForm { reason,detail in try await state.report(reason,detail:detail) }
+        }
+        .alert("Bloquear este usuário?",isPresented:$confirmingBlock) {
+            Button("Cancelar",role:.cancel){};Button("Bloquear",role:.destructive){Task{await state.block(onPeerBlocked)}}
+        } message:{Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")}
         .sheet(item:$play) { item in ChatPlayback(url:item.url,kind:item.kind) }
         .confirmationDialog("Excluir sua mensagem?",isPresented:Binding(get:{deletion != nil},set:{if !$0{deletion=nil}}),presenting:deletion){row in
             Button("Excluir mensagem",role:.destructive){Task{do{try await (state.service as? any ChatAttachmentTransport)?.deleteMine(row);await state.load(older:false)}catch{state.notice="Não foi possível confirmar a exclusão."}}}
@@ -120,13 +139,31 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
                 if wasPending != nil && view.pending == nil {draft="";pendingText[thread]=nil}
                 if !older {try? await service.markRead(id)}
             } else {
-                let rows=try await service.conversations(before:cursor(req.cursor))
+                let rows:[ChatSummary]
+                if let admin=service as? any ChatAdministrationTransport {rows=try await admin.conversations(before:cursor(req.cursor),archived:engine.archived)}
+                else {rows=try await service.conversations(before:cursor(req.cursor))}
                 guard !Task.isCancelled, engine.inboxResult(r:req,page:rows.map{.init(id:$0.id.uuidString.lowercased(),name:$0.name,lastStamp:$0.last_message_at,unread:Int32(clamping:$0.unread_count))}) else{return}
             }
             sync();notice=""
         } catch {
             engine.fail(r:req);sync();if !Task.isCancelled && view.thread==thread {notice="Não foi possível atualizar."}
         }
+    }
+    func toggleArchive(){if engine.showArchive(value:!engine.archived){sync()}}
+    func toggleRow(_ row:String) async{
+        guard let id=UUID(uuidString:row),let io=service as? any ChatAdministrationTransport else{return}
+        do{try await io.archive(id,archived:!engine.archived);await load(older:false)}
+        catch{notice="Não foi possível confirmar a alteração no arquivo."}
+    }
+    func report(_ reason:String,detail:String) async throws{
+        guard let id=view.thread.flatMap(UUID.init(uuidString:)),let io=service as? any ChatAdministrationTransport,
+              ChatSafetyRules().validReason(reason:reason) else{throw CommsError.invalidDraft}
+        try await io.report(id,reason:reason,description:detail);notice="Denúncia enviada para análise."
+    }
+    func block(_ notify:(UUID)->Void) async{
+        guard let id=view.thread.flatMap(UUID.init(uuidString:)),let io=service as? any ChatAdministrationTransport else{return}
+        do{let peer=try await io.block(id);notify(peer);if view.thread==id.uuidString.lowercased(){back()};await load(older:false);notice="Usuário bloqueado."}
+        catch{notice="Não foi possível confirmar o bloqueio."}
     }
     func accept() async {
         guard !accepting else{return};accepting=true;defer{accepting=false}
@@ -143,6 +180,22 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
             if accepted || (view.thread==p.thread && view.pending == nil) {pendingText[p.thread]=nil;if view.thread==p.thread{draft="";notice=""}}
             else if view.thread==p.thread {notice="Envio não confirmado."}
         }catch{if view.thread==p.thread {notice="Envio não confirmado."}}
+    }
+}
+@MainActor private struct ChatReportForm:View {
+    @Environment(\.dismiss) var dismiss
+    @State var reason="Golpe",detail="",busy=false,failed=false
+    let send:(String,String)async throws->Void
+    var body:some View {
+        Form {
+            Section("Denunciar usuário"){
+                Picker("Motivo",selection:$reason){ForEach(ChatSafetyRules().reasons,id:\.self){r in Text(r).tag(r)}}
+                TextField("Detalhes (opcional)",text:$detail)
+                if failed{Text("Não foi possível confirmar a denúncia.")}
+                Button("Enviar denúncia"){Task{busy=true;defer{busy=false};do{try await send(reason,detail);dismiss()}catch{failed=true}}}.disabled(busy)
+                Button("Cancelar",role:.cancel){dismiss()}.disabled(busy)
+            }
+        }
     }
 }
 #endif

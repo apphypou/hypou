@@ -48,6 +48,10 @@ private enum NativeMediaPicker {
             HStack {
                 if attempt==nil {
                     Button("Anexar mídia") {showing=true}
+                    VoiceCaptureButton { content in
+                        guard let f=ChatMediaRules().select(thread:thread.uuidString,user:service.userID.uuidString,id:UUID().uuidString,mimeType:"audio/mp4",size:Int64(content.count)) else{note="Áudio inválido.";return}
+                        bytes=content;attempt=ChatMediaAttempt(file:f);note="Áudio gravado. Toque em enviar para compartilhar."
+                    }
                 }else if let a=attempt {
                     Text(a.file.kind=="image" ? "Foto selecionada" : (a.file.kind=="audio" ? "Áudio selecionado":"Vídeo selecionado")).font(.caption)
                     Button(a.stage == .awaitingReceipt ? "Verificar envio":"Enviar anexo") {Task{await submit(a)}}
@@ -92,6 +96,68 @@ private enum NativeMediaPicker {
             if kind=="image"{AsyncImage(url:url){phase in switch phase{case .success(let image):image.resizable().scaledToFit();case .failure:Text("Não foi possível abrir a foto.");default:ProgressView()}}}
             else{VideoPlayer(player:player)}
         }.onAppear{if kind != "image"{player=AVPlayer(url:url)}}.onDisappear{player?.pause();player=nil}
+    }
+}
+#endif
+
+#if os(iOS)
+@MainActor private final class VoiceCapture: NSObject, ObservableObject, AVAudioRecorderDelegate {
+    @Published var active=false, busy=false, note=""
+    private var recorder:AVAudioRecorder?, file:URL?, ownsSession=false
+    private var generation=UUID()
+    func start() async {
+        guard !active && !busy else{return}
+        guard Bundle.main.object(forInfoDictionaryKey:"NSMicrophoneUsageDescription") as? String != nil else{note="Microfone não configurado neste aplicativo.";return}
+        let token=UUID();generation=token;busy=true;defer{if generation==token{busy=false}}
+        let session=AVAudioSession.sharedInstance()
+        let allowed:Bool
+        switch session.recordPermission {
+        case .granted:allowed=true
+        case .undetermined:allowed=await withCheckedContinuation{continuation in session.requestRecordPermission{continuation.resume(returning:$0)}}
+        default:allowed=false
+        }
+        guard generation==token else{return}
+        guard allowed else{note="Permita o microfone em Ajustes para gravar.";return}
+        do {
+            let target=FileManager.default.temporaryDirectory.appendingPathComponent("hypou-voice-"+UUID().uuidString+".m4a")
+            file=target
+            try session.setCategory(.playAndRecord,mode:.default,options:[.defaultToSpeaker]);try session.setActive(true);ownsSession=true
+            let r=try AVAudioRecorder(url:target,settings:[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:44_100,AVNumberOfChannelsKey:1,AVEncoderBitRateKey:64_000,AVEncoderAudioQualityKey:AVAudioQuality.medium.rawValue])
+            r.delegate=self;recorder=r
+            guard r.prepareToRecord(),r.record(forDuration:120) else{throw CommsError.unavailable}
+            try FileManager.default.setAttributes([.protectionKey:FileProtectionType.complete],ofItemAtPath:target.path)
+            active=true;note="Gravando. Toque em concluir ou cancelar."
+        }catch{cancel();note="Não foi possível iniciar a gravação."}
+    }
+    func finish() ->Data? {
+        guard active, let file else{return nil}
+        recorder?.delegate=nil;recorder?.stop();defer{cancel()}
+        guard let n=try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize,n>0,n<=10*1024*1024,
+              let data=try? Data(contentsOf:file),data.count>=12, String(decoding:data[4..<8],as:UTF8.self)=="ftyp" else{note="Áudio muito curto ou inválido.";return nil}
+        note="";return data
+    }
+    func cancel() {
+        generation=UUID();recorder?.delegate=nil;recorder?.stop();recorder=nil
+        if let file{try? FileManager.default.removeItem(at:file)};file=nil
+        if ownsSession{try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation);ownsSession=false};active=false;busy=false
+    }
+    nonisolated func audioRecorderDidFinishRecording(_ recorder:AVAudioRecorder,successfully flag:Bool) {
+        Task{@MainActor in guard self.recorder===recorder else{return};self.cancel();self.note="Gravação interrompida ou limite atingido. Nenhum áudio enviado."}
+    }
+}
+@MainActor private struct VoiceCaptureButton:View {
+    @Environment(\.scenePhase) var phase
+    @StateObject var microphone=VoiceCapture()
+    let receive:(Data)->Void
+    var body:some View {
+        VStack {
+            if microphone.active{HStack{Button("Concluir gravação"){if let data=microphone.finish(){receive(data)}};Button("Cancelar gravação"){microphone.cancel();microphone.note=""}}}
+            else{Button("Gravar áudio"){Task{await microphone.start()}}.disabled(microphone.busy)}
+            if !microphone.note.isEmpty{Text(microphone.note).font(.caption)}
+        }
+        .onDisappear{microphone.cancel()}
+        .onChange(of:phase){state in if state == .background {microphone.cancel();microphone.note=""}}
+        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){_ in microphone.cancel();microphone.note=""}
     }
 }
 #endif

@@ -103,4 +103,35 @@ final class TransportTests:XCTestCase {
             do {try await svc.deleteMine(m);XCTFail("forbidden")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
         }
     }
+    func testArchivedInboxUsesDistinctRPCMode() async throws {
+        let svc=try make(user){r in
+            XCTAssertEqual(r.url?.path,"/rest/v1/rpc/conversation_page");let body=try XCTUnwrap(r.httpBody)
+            let json=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:Any]);XCTAssertEqual(json["p_mode"] as? String,"archived");return(200,Data("[]".utf8))
+        };_=try await svc.conversations(before:nil,archived:true)
+    }
+    func testBlockResolvesPeerAndUsesScopedConflictKeys() async throws {
+        let svc=try make(user){[user,other,thread] r in
+            if r.url?.path=="/rest/v1/conversations"{return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":other.uuidString,"user_b_id":user.uuidString]]]))}
+            XCTAssertEqual(r.url?.path,"/rest/v1/blocked_users");XCTAssertEqual(r.value(forHTTPHeaderField:"Prefer"),"resolution=ignore-duplicates")
+            let b=try XCTUnwrap(r.httpBody);let j=try XCTUnwrap(JSONSerialization.jsonObject(with:b) as? [String:String]);XCTAssertEqual(j["blocker_id"],user.uuidString);XCTAssertEqual(j["blocked_id"],other.uuidString);return(204,Data())
+        };try await svc.block(thread)
+    }
+    func testForeignConversationNeverEmitsReport() async throws {
+        let svc=try make(user){[thread,other] r in
+            XCTAssertEqual(r.url?.path,"/rest/v1/conversations")
+            return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":other.uuidString,"user_b_id":UUID().uuidString]]]))
+        };do{try await svc.report(thread,reason:"Golpe",description:"x");XCTFail("foreign")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+    }
+    func testLostReportAckMustMatchExactReport() async throws {
+        for found in ["my details","other details"]{
+            let svc=try make(user){[thread,user,other] r in
+                if r.url?.path=="/rest/v1/conversations"{return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))}
+                if r.httpMethod=="POST"{return(503,Data())}
+                XCTAssertEqual(r.url?.path,"/rest/v1/reports");return(200,try JSONSerialization.data(withJSONObject:[["reason":"Golpe","description":found]]))
+            }
+            if found=="my details"{try await svc.report(thread,reason:"Golpe",description:"my details")}else{
+                do{try await svc.report(thread,reason:"Golpe",description:"my details");XCTFail("wrong receipt")}catch{XCTAssertEqual(error as? CommsError,.invalidReceipt)}
+            }
+        }
+    }
 }
