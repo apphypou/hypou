@@ -32,10 +32,14 @@ struct CallPanel:View {
 
 struct CommsChatComposer:View {
     @Binding var draft:String
+    @FocusState private var editing:Bool
     let accepted:Bool, pending:Bool, sending:Bool, send:()->Void
+    private var canSend:Bool {accepted && !sending && (pending || !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}
+    private func submit(){guard canSend else{return};editing=false;send()}
     var body:some View{HStack{
         TextField("Sua mensagem",text:$draft).textFieldStyle(.roundedBorder).disabled(!accepted || pending)
-        Button(pending ? "Tentar novamente":"Enviar",action:send)
+            .focused($editing).submitLabel(.send).onSubmit(submit)
+        Button(pending ? "Tentar novamente":"Enviar",action:submit)
             .disabled(!accepted || sending || (!pending && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
     }.padding()}
 }
