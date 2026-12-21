@@ -25,8 +25,15 @@ public struct AccountScreen: View {
     @State private var standaloneURL: URL?
     @State private var restored = false
     @State private var busy = false
-    @State private var page = "LOGIN", status = "", email = "", password = "", confirmation = "", code = ""
-    @State private var name = "", location = "", bio = ""
+    @State private var page = "LOGIN"
+    @State private var status = ""
+    @State private var email = ""
+    @State private var password = ""
+    @State private var confirmation = ""
+    @State private var code = ""
+    @State private var name = ""
+    @State private var location = ""
+    @State private var bio = ""
     @State private var accepted = false
     @State private var interests = Set<String>()
     @State private var owner: String?
@@ -36,18 +43,23 @@ public struct AccountScreen: View {
         #if canImport(HypouShared)
         if let bridge = bridge {
             Form {
-                Section(header: Text(title).font(.headline)) {
+                Section {
                     AccountEntryFields(page:page,email:$email,password:$password,confirmation:$confirmation,code:$code,accepted:$accepted)
                     if page == "EDIT_PROFILE" { TextField("Nome",text:$name); TextField("Localização",text:$location); TextField("Bio",text:$bio) }
                     if page == "INTERESTS" { ForEach(bridge.categories(),id:\.self) { item in
                         Toggle(item,isOn:Binding(get:{interests.contains(item)},set:{if $0 {interests.insert(item)} else {interests.remove(item)}}))
                     } }
-                    if page == "DELETE_CONFIRM" { Toggle("Confirmo a exclusão permanente",isOn:$accepted) }
+                    if page == "DELETE_CONFIRM" {
+                        Toggle("Confirmo a exclusão permanente",isOn:$accepted)
+                        if needsApple && social?.providers.contains("apple") != true {
+                            Label("Esta conta precisa de uma nova confirmação da Apple para ser excluída. O login Apple não está habilitado nesta versão.",systemImage:"info.circle").font(.footnote)
+                        }
+                    }
                     if page == "HOME" { Text(name);Text(email).foregroundStyle(.secondary); if settings != nil {Button("Preferências e bloqueios"){settingsOpen=true}} }
                     if !status.isEmpty { Label(status, systemImage:"info.circle").accessibilityIdentifier("account.status") }
                     if busy { ProgressView("Aguarde") }
-                }
-                if page != "HOME" { AccountSubmitButton(page:page) { Task { await run("SUBMIT",bridge) } }.disabled(page.hasSuffix("_CODE") && !AccountEntryCopy.completeCode(code) || page == "DELETE_CONFIRM" && !accepted) }
+                } header: { Text(title).font(.headline) }
+                if page != "HOME" { AccountSubmitButton(page:page) { Task { await run("SUBMIT",bridge) } }.disabled(page.hasSuffix("_CODE") && !AccountEntryCopy.completeCode(code) || page == "DELETE_CONFIRM" && (!accepted || (needsApple && social?.providers.contains("apple") != true))) }
                 if page == "LOGIN" { if let social { ForEach(social.providers,id:\.self) { provider in Button("Continuar com "+provider.capitalized) { Task { await runSocial(provider,social,bridge) } } } }; command("Criar conta","REGISTER",bridge);command("Esqueci a senha","RECOVER",bridge) }
                 else if page == "HOME" {
                     command("Editar perfil","EDIT",bridge);command("Alterar senha","CHANGE_PASSWORD",bridge);command("Sair","LOGOUT",bridge);command("Excluir conta","REQUEST_DELETE",bridge)
@@ -141,7 +153,10 @@ enum AccountEntryCopy {
 
 private struct AccountEntryFields: View {
     let page:String
-    @Binding var email:String, password:String, confirmation:String, code:String
+    @Binding var email:String
+    @Binding var password:String
+    @Binding var confirmation:String
+    @Binding var code:String
     @Binding var accepted:Bool
     var body: some View {
         Group {
@@ -196,14 +211,19 @@ private struct AccountSubmitButton: View {
 
 /// No framework, backend or synthetic identity. Runs the same iOS form; no action claims authentication.
 public struct AccountEntryPreview: View {
-    @State private var stage:String, email="", password="", confirmation="", code="", notice=""
+    @State private var stage:String
+    @State private var email=""
+    @State private var password=""
+    @State private var confirmation=""
+    @State private var code=""
+    @State private var notice=""
     @State private var accepted=false
     public init(initialStage:String="LOGIN") {
         _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","RECOVERY_CODE","RESET_PASSWORD"].contains(initialStage) ? initialStage:"LOGIN")
     }
     public var body: some View {
         Form {
-            Section(header:Text("Conta Hypou")) {
+            Section {
                 Text("Prévia local • sem conexão").font(.footnote).foregroundStyle(.secondary)
                 Picker("Tela",selection:$stage) {
                     Text("Entrar").tag("LOGIN"); Text("Cadastro").tag("REGISTER"); Text("Recuperar acesso").tag("RECOVER")
@@ -213,7 +233,7 @@ public struct AccountEntryPreview: View {
                 AccountSubmitButton(page:stage){ notice="Prévia local: nenhum dado foi enviado." }
                     .disabled(stage.hasSuffix("_CODE") && !AccountEntryCopy.completeCode(code))
                 if !notice.isEmpty {Text(notice)}
-            }
+            } header: { Text("Conta Hypou") }
         }.onChange(of:stage) { _ in password="";confirmation="";code="";accepted=false;notice="" }
     }
 }
@@ -229,7 +249,8 @@ private struct NativeAccountSettingsPanel: View {
     @State private var data:SettingsResult?
     @State private var selected=Set<String>()
     @State private var unblockID:String?
-    @State private var busy=false, picker=false
+    @State private var busy=false
+    @State private var picker=false
     @State private var message=""
     var body: some View {
         NavigationView {

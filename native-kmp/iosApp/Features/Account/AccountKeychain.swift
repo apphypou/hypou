@@ -1,3 +1,13 @@
+// Shared by the real Keychain adapter and its offline input-contract tests; no secret values needed.
+internal enum AccountKeychainName {
+    static func valid(_ value:String) -> Bool {
+        let bytes=value.utf8
+        return (1...64).contains(bytes.count) && bytes.allSatisfy { c in
+            (65...90).contains(c) || (97...122).contains(c) || (48...57).contains(c) || c == 45 || c == 95
+        }
+    }
+}
+
 #if canImport(HypouShared) && canImport(Security)
 import Foundation
 import Security
@@ -7,7 +17,7 @@ import HypouShared
 public final class NativeAccountVault: NSObject, AccountVault {
     private let service: String
     public init(namespace: String) throws {
-        guard namespace.range(of: #"^[A-Za-z0-9_-]{1,64}$"#,options:.regularExpression) != nil else { throw VaultFailure.invalidConfiguration }
+        guard AccountKeychainName.valid(namespace) else { throw VaultFailure.invalidConfiguration }
         service = "app.hypou.native." + namespace
     }
     private enum VaultFailure: Error { case invalidConfiguration, unavailable }
