@@ -98,14 +98,14 @@ import HypouShared
         }
         .task(id:incoming){if let incoming{await calls.incoming(id:incoming)}}
         .onAppear{state.presentation.setVisible(phase == .active)}
-        .onDisappear{state.presentation.setVisible(false);play=nil;deletion=nil;calls.detach()}
+        .onDisappear{state.cancelExternal();state.presentation.setVisible(false);play=nil;deletion=nil;calls.detach()}
         .onChange(of:phase){newPhase in
             if newPhase == .background {
-                state.presentation.setVisible(false);play=nil;deletion=nil;calls.background()
+                state.cancelExternal();state.presentation.setVisible(false);play=nil;deletion=nil;calls.background()
             } else if newPhase == .active {state.presentation.setVisible(true)}
             if newPhase == .active && calls.showing {Task{await calls.refresh()}}
         }
-        .task(id: deepLink) { if let deepLink { state.open(deepLink.uuidString) } }
+        .task(id: deepLink) { if let deepLink { await state.external(deepLink) } }
         .task(id: (state.view.thread ?? "#") + (phase == .active ? "active" : "off")) {
             guard phase == .active else { return }
             state.resume(); await state.load(older:false)
@@ -143,6 +143,16 @@ import HypouShared
 private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let url:URL;let kind:String}
 @MainActor private final class KmpCommsState: ObservableObject {
     let presentation=IOSChatPresentation()
+    private let ingress:IOSChatIngress?
+    func cancelExternal(){ingress?.cancelPending()}
+    func external(_ id:UUID) async {
+        guard let ingress else{notice="Não foi possível abrir essa conversa.";return}
+        switch await ingress.resolve(.conversation(id)) {
+        case .destination(.conversation(let verified)):open(verified.uuidString)
+        case .unavailable:notice="Não foi possível confirmar o acesso à conversa."
+        default:break
+        }
+    }
     let engine: CommsSession
     let service: any ChatService
     @Published var view: ChatSnapshot
@@ -157,6 +167,7 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
     private(set) var loaded=[String:ChatMessage]()
     init(_ service:any ChatService) {
         self.service=service
+        ingress=(service as? any IOSChatIngressAuthority).map{IOSChatIngress(authority:$0)}
         let e=CommsSession(account:service.userID.uuidString.lowercased());engine=e;view=e.snapshot()
     }
     func sync() {
@@ -164,8 +175,8 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
         let next=Set(view.messages.filter{$0.deleted}.map{$0.id})
         if redacted != next{redacted=next}
     }
-    func open(_ id:String) { if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {presentation.open(UUID(uuidString:id));loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
-    func back() {presentation.open(nil);if let old=view.thread {pendingText[old]=draft};engine.back();loaded=[:];sync();draft="";notice=""}
+    func open(_ id:String) { cancelExternal();if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {presentation.open(UUID(uuidString:id));loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
+    func back() {cancelExternal();presentation.open(nil);if let old=view.thread {pendingText[old]=draft};engine.back();loaded=[:];sync();draft="";notice=""}
     func resume(){engine.foreground();loaded=[:];sync()}
     func cursor(_ c:ChatPageKey?) -> ChatCursor? {
         guard let c,let id=UUID(uuidString:c.id) else{return nil};return .init(timestamp:c.stamp,id:id)
