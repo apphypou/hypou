@@ -26,7 +26,7 @@ interface MarketRepository {
 }
 
 /** Readback uses both stable IDs and owner filters. Session/RLS remains authoritative. */
-class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource, MarketRatingSource {
+class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement {
     private val owner=MarketRules.uuid(owner)
     init { require(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(origin)) }
     private val repr=mapOf("Prefer" to "return=representation")
@@ -39,6 +39,11 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     private fun Map<String,Any?>.text(key:String)=this[key] as? String ?: error("Campo ausente: "+key)
     private fun Map<String,Any?>.int(key:String,default:Int?=null)=(this[key] as? Number)?.toInt() ?: default ?: error("Campo ausente: "+key)
     private fun uncertain(status:Int) = status==0 || status>=500
+    private val wishManagement=OwnedWishes(owner,transport)
+    override suspend fun wishPage(before:MarketCursor?)=wishManagement.page(before)
+    override suspend fun saveManagedWish(wish:MarketWish)=saveWish(wish)
+    override suspend fun setWishActive(id:String,version:String,active:Boolean)=wishManagement.change(id,version,active)
+    override suspend fun deleteWish(id:String,version:String)=wishManagement.change(id,version,null)
     private val rating=MarketRatings(owner,transport)
     override suspend fun ratingContext(id:String)=rating.context(id)
     override suspend fun sendRating(review:MarketRatingContext,score:Int,comment:String)=rating.send(review,score,comment)
