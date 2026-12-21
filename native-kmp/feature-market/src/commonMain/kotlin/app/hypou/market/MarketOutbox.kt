@@ -28,8 +28,8 @@ interface MarketReplay {
 data class MarketPendingAttempt(val key:String,val kind:String,val label:String,val completed:Boolean,val containsPhotos:Boolean)
 data class MarketRetryOutcome(val state:String,val detail:String,val receipt:String?=null)
 
-private fun packed(values:List<String>) = buildString { for(v in values) { append(v.length); append(':'); append(v) } }
-private fun unpacked(value:String):List<String> {
+internal fun packed(values:List<String>) = buildString { for(v in values) { append(v.length); append(':'); append(v) } }
+internal fun unpacked(value:String):List<String> {
     require(value.length<=48_000); var i=0;val result=mutableListOf<String>()
     while(i<value.length) {
         val end=value.indexOf(':',i);require(end in (i+1)..(i+5))
@@ -45,12 +45,12 @@ private data class Record(val kind:String,val body:String,val phase:String="pend
         fun decode(value:String):Record {val f=unpacked(value);require(f.size==6 && f[0]=="1" && f[1] in setOf("listing","offer"));return Record(f[1],f[2],f[3],f[4],f[5])}
     }
 }
-private fun encode(listing:MarketListing)=packed(listOf(listing.id,listing.name,listing.detailsText,listing.category,listing.condition,listing.location,
+private fun encode(listing:MarketListing)=packed((if(listing.editContext!=null)listOf("edit2",listing.editContext)else emptyList())+listOf(listing.id,listing.name,listing.detailsText,listing.category,listing.condition,listing.location,
     listing.priceCents.toString(),listing.stock.toString(),listing.marginDown.toString(),listing.marginUp.toString(),listing.editing.toString())+
     listing.photos.flatMap { listOf(it.id,it.existing.toString(),it.jpegBytes.toString()) })
-private fun decodeListing(body:String):MarketListing {val f=unpacked(body);require(f.size>=14 && (f.size-11)%3==0)
+private fun decodeListing(body:String):MarketListing {val all=unpacked(body);val context=if(all.firstOrNull()=="edit2")all[1] else null;val f=if(context!=null)all.drop(2) else all;require(f.size>=14 && (f.size-11)%3==0)
     return MarketListing(f[0],f[1],f[2],f[3],f[4],f[5],f[6].toInt(),f[7].toInt(),f.drop(11).chunked(3).map{MarketPhoto(it[0],it[1].toBooleanStrict(),it[2].toInt())},
-        true,f[8].toInt(),f[9].toInt(),f[10].toBooleanStrict())
+        true,f[8].toInt(),f[9].toInt(),f[10].toBooleanStrict(),context)
 }
 private fun encode(o:MarketOffer)=packed(listOf(o.requestId,o.target,o.cash.toString())+o.lines.flatMap{listOf(it.id,it.quantity.toString())})
 private fun decodeOffer(body:String):MarketOffer {val f=unpacked(body);require(f.size>=3 && (f.size-3)%2==0);return MarketOffer(f[0],f[1],f.drop(3).chunked(2).map{MarketOfferLine(it[0],it[1].toInt())},f[2].toInt())}
@@ -58,7 +58,8 @@ private fun offerKey(o:MarketOffer)="o-"+MarketRules.uuid(o.target)+"-"+o.cash+o
 
 /** Only save/submit/resume send requests. Constructing this object, listing attempts, stage or acknowledge never does. */
 class DurableMarketplace(owner:String,private val api:MarketRepository,private val replay:MarketReplay,
-    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api {
+    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource {
+    override suspend fun previews(itemId:String):Map<String,String> = (api as? MarketPreviewSource)?.previews(itemId) ?: emptyMap()
     private val owner=MarketRules.uuid(owner);private val writes=Mutex()
     private fun record(key:String)=store.read(owner,key)?.let(Record::decode)
     private fun update(key:String,previous:Record?,next:Record?) {
@@ -75,6 +76,13 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     override suspend fun save(listing:MarketListing):MarketModeration = writes.withLock {
         listing.validate()
         val key="l-"+MarketRules.uuid(listing.id);val prior=record(key);val body=encode(listing)
+        // Saving a new independently loaded revision after a terminal receipt is not an uncertain replay.
+        if(prior?.phase=="done" && prior.kind=="listing" && prior.body!=body && listing.revision()!=null) {
+            checkPhotos(listing);val next=Record("listing",body);update(key,prior,next)
+            val used=store.keys(owner).mapNotNull(::record).filter{it.kind=="listing"}.flatMap{decodeListing(it.body).photos}.map{it.id}.toSet()
+            for(old in decodeListing(prior.body).photos.filter{!it.existing && it.id !in used})media.remove(owner,MarketRules.uuid(old.id))
+            return@withLock runListing(key,next,false)
+        }
         require(prior==null || prior.kind=="listing" && prior.body==body) {"Existe outro envio para este anúncio. Revise a tentativa salva."}
         if(prior?.phase=="done")return@withLock MarketModeration(prior.result,prior.reason)
         // Do not start a partial remote write if the local selection cannot survive restart.
