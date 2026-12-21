@@ -8,10 +8,10 @@ import kotlinx.serialization.json.*
 
 /** Live read adapter. The application injects A1's same-origin authenticated transport.
  * Use a main/UI scope owned by the current identity, cancel it on logout, then discard the whole controller.
- * Never turns transport failure into absence; no signed URLs, privileged keys, analytics or writes are generated.
+ * Never turns transport failure into absence; no signed URLs, privileged keys or analytics. Only explicit authenticated bookmarks can write.
  */
 class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?, private val scope:CoroutineScope,
-                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort, ExploreAccessSignal {
+                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort, ExploreAccessSignal, ExploreSavedPort {
     private var deniedListener:(()->Unit)?=null
     override fun onAccessDenied(listener:(()->Unit)?) {deniedListener=listener}
     override val signedIn:Boolean get()=viewerId!=null
@@ -37,7 +37,7 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
             Json.parseToJsonElement(r.body)
         } catch(e:ApiHttpException) {
             if(viewerId!=null && (e.status==401 || e.status==403) &&
-                path.last() in setOf("items","public_profiles","blocked_users","adaptive_feed")) deniedListener?.invoke()
+                path.last() in setOf("items","public_profiles","blocked_users","adaptive_feed","favorites")) deniedListener?.invoke()
             throw e
         }
     }
@@ -159,6 +159,72 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         } catch(e:CancellationException){throw e} catch(_:Exception){null}
         SellerReputation(count,if(count==0)null else ((sum*20+count)/(count.toLong()*2)).toInt(),completed)
     }
+
+    override val supportsSaved:Boolean get() = viewerId!=null
+    private suspend fun savedRead(query:Map<String,String>):JsonArray {
+        val owner=requireNotNull(viewerId)
+        return read(listOf("favorites"),query+("user_id" to "eq.$owner")).jsonArray
+    }
+    override fun savedIds(ok:(Set<String>)->Unit,fail:()->Unit)=dispatch(ok,fail){
+        check(viewerId!=null)
+        val ids=linkedSetOf<String>();var last:String?=null
+        do {
+            val q=mutableMapOf("select" to "item_id","order" to "item_id.asc","limit" to "500")
+            last?.let{q["item_id"]="gt.$it"}
+            val page=savedRead(q);require(page.size<=500)
+            for(v in page){
+                val id=v.jsonObject.getValue("item_id").jsonPrimitive.content.lowercase()
+                require(uuid.matches(id) && (last==null || id>last));last=id;ids.add(id)
+            }
+        }while(page.size==500)
+        ids.toSet()
+    }
+    override fun savedCatalog(ok:(List<ExploreAd>)->Unit,fail:()->Unit)=dispatch(ok,fail){
+        check(viewerId!=null)
+        val blocked=blocks();val out=mutableListOf<ExploreAd>()
+        val fields=available().getValue("select")
+        var cursor:String?=null;val visited=mutableSetOf<String>()
+        do {
+            val q=mutableMapOf("select" to "id,created_at,items!inner($fields)",
+                "items.status" to "eq.active","items.available_quantity" to "gt.0","items.deleted_at" to "is.null",
+                "order" to "created_at.desc,id.desc","limit" to "500")
+            cursor?.let{q["or"]=it}
+            val page=savedRead(q);require(page.size<=500)
+            val ads=page.map{decode(it.jsonObject.getValue("items").jsonObject)}.filter{it.sellerId !in blocked}
+            val allowed=mutableSetOf<String>()
+            for(chunk in ads.map{it.sellerId}.distinct().chunked(100)){
+                val r=read(listOf("public_profiles"),mapOf("select" to "user_id","user_id" to "in."+inIds(chunk))).jsonArray
+                for(v in r){val id=v.jsonObject.getValue("user_id").jsonPrimitive.content;require(id in chunk);allowed.add(id)}
+            }
+            out+=ads.filter{it.sellerId in allowed}
+            if(page.size==500){
+                val end=page.last().jsonObject;val id=end.getValue("id").jsonPrimitive.content
+                val time=end.getValue("created_at").jsonPrimitive.content
+                require(uuid.matches(id) && visited.add(id) && Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+Z-]{8,32}").matches(time))
+                cursor="(created_at.lt.$time,and(created_at.eq.$time,id.lt.$id))"
+            }
+        }while(page.size==500)
+        out.distinctBy{it.id}
+    }
+    override fun setSaved(id:String,wanted:Boolean,ok:()->Unit,fail:()->Unit)=dispatch({_:Unit->ok()},fail) {
+        val owner=requireNotNull(viewerId);require(uuid.matches(id))
+        val scoped=mapOf("user_id" to "eq.$owner","item_id" to "eq.$id")
+        val request=if(wanted)ApiRequest("POST",listOf("rest","v1","favorites"),body=buildJsonObject{put("user_id",owner);put("item_id",id)}.toString(),authenticated=true)
+            else ApiRequest("DELETE",listOf("rest","v1","favorites"),query=scoped,authenticated=true)
+        // A mutation can commit even if its response is lost. Never resend: reconcile by reading exactly this membership.
+        try{
+            val response=api.execute(request)
+            if(response.status !in 200..299) throw ApiHttpException(response.status)
+        }catch(e:CancellationException){throw e}
+        catch(e:ApiHttpException){
+            if(e.status==401||e.status==403){deniedListener?.invoke();throw e}
+            if(e.status !in 500..599 && !(wanted&&e.status==409))throw e
+        }catch(_:Exception){ /* transport ambiguity: authoritative GET below */ }
+        val proof=savedRead(mapOf("select" to "item_id","item_id" to "eq.$id","limit" to "1"))
+        require(proof.size<=1 && proof.all{it.jsonObject.getValue("item_id").jsonPrimitive.content==id})
+        check(proof.isNotEmpty()==wanted)
+    }
+
     override fun listing(id:String,success:(ExploreAd?)->Unit,failure:()->Unit) = dispatch(success,failure) {
         require(uuid.matches(id))
         val item=read(listOf("items"),available().apply{put("id","eq.$id");put("limit","1")}).jsonArray.singleOrNull()?.let {decode(it.jsonObject)}

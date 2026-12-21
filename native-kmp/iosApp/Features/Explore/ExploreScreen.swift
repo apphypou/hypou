@@ -10,6 +10,10 @@ public struct ExploreScreen: View {
     private let demo: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var shareSheet: ExploreSystemShare?
+    @State private var bookmarks: ExploreSavedState
+    @State private var showingSaved=false
+    @State private var returnToSaved=false
+    @State private var savedAnchor:String?
     @State private var loginPrompt=false
     @State private var loginMessage=""
     private let onGuestSeller:((ExploreAd)->Void)?
@@ -40,6 +44,7 @@ public struct ExploreScreen: View {
     private init(controller: ExploreController, demo: Bool, onGuestSeller:((ExploreAd)->Void)?,onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
         self.controller = controller; self.demo = demo; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer;self.onGuestSeller=onGuestSeller
         _state = State(initialValue: controller.state)
+        _bookmarks=State(initialValue:controller.savedItems.state)
     }
 
     public var body: some View {
@@ -69,9 +74,14 @@ public struct ExploreScreen: View {
                                      maximum:q.max < 0 ? "" : ExploreRules.shared.formatCents(cents:q.max))
                 if (try? JSONDecoder().decode(ExploreSettings.self,from:saved)) != p, let value=try? JSONEncoder().encode(p) { saved=value }
             }
+            controller.savedItems.attach { next in
+                bookmarks=next
+                if !next.enabled { showingSaved=false;returnToSaved=false;savedAnchor=nil }
+            }
             controller.start()
+            controller.savedItems.refresh()
         }
-        .onDisappear { shareSheet=nil; controller.detach() }
+        .onDisappear { shareSheet=nil; controller.savedItems.detach(); controller.detach() }
         .task(id: watchKey) {
             guard scenePhase == .active, let id=watchedItem else {return}
             while !Task.isCancelled {
@@ -79,6 +89,14 @@ public struct ExploreScreen: View {
                 do {try await Task.sleep(nanoseconds:30_000_000_000)} catch { return }
             }
         }
+        .onChange(of:scenePhase){ phase in if phase == .active {controller.savedItems.refresh()} }
+        .onChange(of:state.surface){ surface in
+            if surface == .feed && returnToSaved {
+                returnToSaved=false
+                if bookmarks.enabled && !state.accessDenied {controller.savedItems.openCatalog();showingSaved=true}
+            }
+        }
+        .sheet(isPresented:$showingSaved,onDismiss:{controller.savedItems.closeCatalog()}) { savedList }
         .alert(loginMessage,isPresented:$loginPrompt){ Button("Entendi"){} }
         .sheet(item:$shareSheet) { share in NativeExploreShareSheet(share:share) }
         .sheet(isPresented: $filters) { KMPExploreFilters(controller: controller, criteria: state.criteria) }
@@ -91,8 +109,14 @@ public struct ExploreScreen: View {
         let anchorTarget=controller.restoreViewport()
         return VStack(alignment: .leading,spacing: 8) {
             HStack { Text("Explorar").font(.largeTitle.bold()); Spacer()
+                if !demo && bookmarks.enabled {
+                    Button { savedAnchor=nil;controller.savedItems.openCatalog();showingSaved=true } label: {
+                        Image(systemName:"bookmark").frame(minWidth:44,minHeight:44)
+                    }.accessibilityLabel("Itens salvos").accessibilityIdentifier("explore.saved")
+                }
                 ExploreFilterButton { filters = true }
             }
+            if !bookmarks.message.isEmpty { Text(bookmarks.message).font(.caption).accessibilityIdentifier("explore.bookmark.error") }
             if demo { Text("Dados de demonstração").font(.caption) }
             HStack {
                 TextField("Buscar anúncios",text:$term).textFieldStyle(.roundedBorder).submitLabel(.search).onSubmit { controller.search(value: term) }
@@ -127,6 +151,7 @@ public struct ExploreScreen: View {
                             HStack {
                                 Button("Não tenho interesse") { controller.dismiss(id:item.id) }.frame(minHeight:44)
                                 Spacer()
+                                bookmarkButton(item.id)
                                 shareButton(item.id)
                             }.padding(.horizontal,14)
                         }.background(Color(uiColor:.secondarySystemBackground))
@@ -169,6 +194,50 @@ public struct ExploreScreen: View {
             proxy.scrollTo("explore.anchor." + target.id,anchor:.top)
         }
     }
+    @ViewBuilder private func bookmarkButton(_ id:String) -> some View {
+        if !demo && !state.accessDenied {
+            Button {
+                if bookmarks.enabled {controller.toggleSaved(id:id)}
+                else {loginMessage="Entre na sua conta para salvar anúncios.";loginPrompt=true}
+            } label: {
+                Image(systemName:bookmarks.phase == .failed ? "arrow.clockwise" : bookmarks.ids.contains(id) ? "bookmark.fill" : "bookmark")
+                    .frame(minWidth:44,minHeight:44)
+            }
+            .disabled(bookmarks.busyId != nil || bookmarks.phase == .loading)
+            .accessibilityLabel(bookmarks.phase == .failed ? "Atualizar itens salvos" : bookmarks.ids.contains(id) ? "Remover dos itens salvos" : "Salvar item")
+            .accessibilityIdentifier("explore.bookmark." + id)
+        }
+    }
+    private var savedList: some View {
+        NavigationView {
+            ScrollViewReader { reader in
+                List {
+                    if !bookmarks.message.isEmpty { Text(bookmarks.message) }
+                    if bookmarks.phase == .failed || bookmarks.catalogPhase == .failed {
+                        Button("Atualizar itens salvos") {controller.savedItems.refresh()}
+                    } else if bookmarks.catalogPhase == .ready && bookmarks.catalog.isEmpty {
+                        Text("Nenhum anúncio ativo nos seus salvos.")
+                    } else if bookmarks.catalogPhase == .loading || bookmarks.catalogPhase == .idle {ProgressView("Carregando salvos…")}
+                    ForEach(bookmarks.catalog,id:\.id){ ad in
+                        HStack {
+                            Button {
+                                savedAnchor=ad.id
+                                controller.openSavedListing(id:ad.id)
+                                if controller.state.surface == .detail {returnToSaved=true;showingSaved=false}
+                            } label: {
+                                VStack(alignment:.leading) {Text(ad.name).font(.headline);Text(ExploreRules.shared.formatCents(cents:ad.cents))}
+                            }.buttonStyle(.borderless)
+                             .accessibilityIdentifier("explore.saved.item." + ad.id)
+                            Spacer()
+                            bookmarkButton(ad.id).buttonStyle(.borderless)
+                        }.id(ad.id)
+                    }
+                }.onChange(of:bookmarks.catalogPhase){ phase in if phase == .ready,let id=savedAnchor {reader.scrollTo(id,anchor:.center)} }
+            }.navigationTitle("Itens salvos").toolbar {
+                ToolbarItem(placement:.cancellationAction){Button("Fechar"){showingSaved=false}}
+            }
+        }.navigationViewStyle(.stack)
+    }
     @ViewBuilder private func shareButton(_ id:String) -> some View {
         if !demo, ExploreItemSharing.shared.current(controller:controller,id:id) != nil {
             Button {
@@ -193,7 +262,7 @@ public struct ExploreScreen: View {
                             if let clip=item.video { NativeExploreVideo(clip:clip,visible:state.surface == .detail && scenePhase == .active) }
                             Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
                             Text(item.bodyText).textSelection(.enabled)
-                            shareButton(item.id)
+                            HStack { bookmarkButton(item.id);shareButton(item.id) }
                             Button("Ver perfil do anunciante") { controller.requestSeller(detailOffset:detailY) { ad in
                                 if let onGuestSeller {onGuestSeller(ad)} else {loginMessage="Entre na sua conta para ver o perfil do anunciante.";loginPrompt=true}
                             } }.accessibilityIdentifier("explore.seller.open")

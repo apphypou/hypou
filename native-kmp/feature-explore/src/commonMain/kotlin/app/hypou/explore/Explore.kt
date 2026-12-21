@@ -78,6 +78,20 @@ object ExploreRules {
  */
 class ExploreController(private val port: ExplorePort) {
     var state = ExploreState(); private set
+    val savedItems=ExploreSavedStore(port as? ExploreSavedPort)
+    fun toggleSaved(id:String) {
+        if (ended || state.accessDenied) return
+        val visible=when(state.surface){
+            ExploreSurface.FEED->state.rows.any{it.id==id} || savedItems.state.catalog.any{it.id==id}
+            ExploreSurface.DETAIL->state.surfacePhase==ExplorePhase.READY && state.active?.id==id
+            ExploreSurface.SELLER->false
+        }
+        if(visible)savedItems.toggle(id)
+    }
+    fun openSavedListing(id:String) {
+        if(!ended && !state.accessDenied && state.surface==ExploreSurface.FEED)
+            savedItems.state.catalog.firstOrNull{it.id==id}?.let{showDetail(it)}
+    }
     private var observe: ((ExploreState) -> Unit)? = null
     private var feedEpoch = 0L
     private var surfaceEpoch = 0L
@@ -87,6 +101,7 @@ class ExploreController(private val port: ExplorePort) {
     init { (port as? ExploreAccessSignal)?.onAccessDenied { revokeReadAccess() } }
     private fun revokeReadAccess() {
         if(ended)return
+        savedItems.reset()
         ++feedEpoch; ++surfaceEpoch; resetSurfaceRequests(); anchorOrder=emptyList()
         retryReplace=true; revisitPass=false; hasAdaptiveFeed=false
         apply(ExploreState(criteria=state.criteria,feedPhase=ExplorePhase.FAILED,accessDenied=true))
@@ -99,7 +114,7 @@ class ExploreController(private val port: ExplorePort) {
         subscription=source.subscribe { id -> if(!ended && eventEpoch==generation)revalidateVisible(id) }
     }
     fun disposeSession() {
-        ended=true; (port as? ExploreAccessSignal)?.onAccessDenied(null); ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
+        ended=true; savedItems.reset(terminal=true); (port as? ExploreAccessSignal)?.onAccessDenied(null); ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
         checkingId=null; anchorOrder=emptyList();++eventEpoch;subscription?.close();subscription=null
         val previous=observe;observe=null;state=ExploreState();previous?.invoke(state)
     }
@@ -176,7 +191,7 @@ class ExploreController(private val port: ExplorePort) {
     }
     fun attach(observer: (ExploreState) -> Unit) { if(!ended) observe = observer; observer(state) }
     fun detach() { observe = null }
-    private fun apply(s: ExploreState) { state = s; observe?.invoke(s) }
+    private fun apply(s: ExploreState) { state = s; observe?.invoke(s); if(!s.accessDenied && s.feedPhase==ExplorePhase.READY)savedItems.allowAfterRead() }
     fun start() { if (state.feedPhase == ExplorePhase.IDLE) refresh() }
     fun filters(term: String, categories: List<String>, minimum: String, maximum: String, condition: String, order: String): Boolean {
         val lo = if (minimum.isBlank()) 0 else ExploreRules.parseCents(minimum) ?: return false

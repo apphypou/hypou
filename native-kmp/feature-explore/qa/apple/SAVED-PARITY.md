@@ -1,0 +1,9 @@
+# iOS Saved / favorites
+
+Parity source: React main 839519f793dbe1bbe12760b76f4c18b2fba9138f, src/services/favoriteService.ts and src/pages/Explorar.tsx. Authenticated-only transport bound once to the host session. UIKit/SwiftUI do not receive a mutable user ID or database credential. No change to guest allowlists.
+
+**Flow:** Bookmark on feed/detail → confirmed membership → Itens salvos → visible active listing → detail → back to Itens salvos. Member reloads on foreground, when opening the list and after a successful mutation. Guest can see a local sign-in explanation but performs no favorites read/write. No persistence of another account's catalog. The bookmark updates only after confirmation (different from the React client's optimistic animation). This implementation does not emit product analytics.
+
+**Data:** GET rest/v1/favorites scoped by user_id; keyset pages of 500 item IDs or 500 catalog joins ordered by created_at/id. Catalog omits unavailable/deleted items and sellers not visible via public_profiles or present in blocked_users. POST binds user_id and item_id; DELETE filters both. Unique/conflict/network/5xx never cause a second write; check membership via GET, report uncertainty unless confirmed. Duplicate taps blocked. A denied read or write clears scope; terminal logout invalidates pending callbacks. Unexpected/failed reads are not treated as membership void. Timeout is surfaced and a retry first reconciles via read, without resending.
+
+**Local proof:** 10 extra fixtures for duplicate taps, stale session/write, read-only guests, denial, refresh, correct POST/DELETE and ambiguous receipt, join privacy, and 500→501 pagination. Native sheet/voiceover and authenticated live RLS still require approved Apple/staging tests. Saved list restores selected row ID (not pixel geometry like the main feed). Dashboard-wide counts and external-session push are not implemented.
