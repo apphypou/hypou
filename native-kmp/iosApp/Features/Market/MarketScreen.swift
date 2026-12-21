@@ -3,6 +3,17 @@ import SwiftUI
 import HypouShared
 import HypouMarket
 
+/// Enter the existing native editor without any eager staging, moderation or submission.
+public struct MarketCreateListingScreen:View {
+    private let adapter:KmpMarketAdapter
+    init(repository:any MarketRepository,stagePhoto:@escaping (String,Data)throws->Void){
+        adapter=KmpMarketAdapter(repository:repository,stage:stagePhoto)
+    }
+    public var body:some View {
+        MarketNewListingView(service:adapter).id(ObjectIdentifier(adapter.repository as AnyObject))
+    }
+}
+
 /// SwiftUI behaves like a native feature; shared Kotlin owns operations and state transitions.
 /// The no-argument entry point is explicitly LOCAL, with no account or network fallback.
 public struct MarketScreen: View {
