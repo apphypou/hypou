@@ -11,7 +11,9 @@ import kotlinx.serialization.json.*
  * Never turns transport failure into absence; no signed URLs, privileged keys, analytics or writes are generated.
  */
 class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?, private val scope:CoroutineScope,
-                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort {
+                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort, ExploreAccessSignal {
+    private var deniedListener:(()->Unit)?=null
+    override fun onAccessDenied(listener:(()->Unit)?) {deniedListener=listener}
     override val signedIn:Boolean get()=viewerId!=null
     private val origins=mediaOrigins.map{it.trimEnd('/')}.toSet()
     private val uuid=Regex("[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}")
@@ -29,9 +31,15 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         }
     }
     private suspend fun read(path:List<String>,query:Map<String,String>,body:JsonObject?=null):JsonElement {
-        val r=api.execute(ApiRequest(if(body==null)"GET" else "POST",listOf("rest","v1")+path,query,body?.toString(),viewerId!=null))
-        if(r.status !in 200..299) throw ApiHttpException(r.status)
-        return Json.parseToJsonElement(r.body)
+        return try {
+            val r=api.execute(ApiRequest(if(body==null)"GET" else "POST",listOf("rest","v1")+path,query,body?.toString(),viewerId!=null))
+            if(r.status !in 200..299) throw ApiHttpException(r.status)
+            Json.parseToJsonElement(r.body)
+        } catch(e:ApiHttpException) {
+            if(viewerId!=null && (e.status==401 || e.status==403) &&
+                path.last() in setOf("items","public_profiles","blocked_users","adaptive_feed")) deniedListener?.invoke()
+            throw e
+        }
     }
     private fun JsonObject.text(key:String):String? = this[key]?.jsonPrimitive?.contentOrNull
     private fun available()=mutableMapOf("select" to "id,user_id,name,description,category,condition,location,market_value,item_images!inner(position,image_url),item_videos(video_url,thumbnail_url)",
@@ -102,7 +110,14 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
                 ExploreBatch(rows,if(rows.size==pageSize && offset+rows.size<2000) ExplorePageKey(offset+rows.size) else null,absent)
             }
         }
+    private suspend fun hasVisibleAdvertiser(id:String):Boolean {
+        require(uuid.matches(id))
+        if(id in blocks())return false
+        val rows=read(listOf("public_profiles"),mapOf("select" to "user_id","user_id" to "eq.$id","limit" to "1")).jsonArray
+        return rows.singleOrNull()?.jsonObject?.text("user_id")?.equals(id,ignoreCase=true)==true
+    }
     private suspend fun profile(id:String):Advertiser? {
+        check(viewerId!=null) { "Entre para ver o perfil do anunciante." }
         require(uuid.matches(id))
         if(id in blocks()) return null
         return read(listOf("public_profiles"),mapOf("select" to "user_id,display_name,location,bio","user_id" to "eq.$id","limit" to "1"))
@@ -114,7 +129,7 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         require(uuid.matches(id))
         val fields=available().apply {put("id","eq.$id");put("deleted_at","is.null");put("user_id","neq.$viewer");put("limit","1")}
         val item=read(listOf("items"),fields).jsonArray.singleOrNull()?.let { decode(it.jsonObject) }
-        if(item!=null && item.id.equals(id,true) && !item.sellerId.equals(viewer,true) && profile(item.sellerId)!=null) item else null
+        if(item!=null && item.id.equals(id,true) && !item.sellerId.equals(viewer,true) && hasVisibleAdvertiser(item.sellerId)) item else null
     }
     override fun availability(id:String,success:(Boolean)->Unit,failure:()->Unit)=dispatch(success,failure) {
         require(uuid.matches(id))
@@ -123,6 +138,7 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         if(rows.isEmpty()) false else { check(rows.size==1 && rows.single().jsonObject.getValue("id").jsonPrimitive.content.equals(id,true));true }
     }
     override fun reputation(sellerId:String,success:(SellerReputation)->Unit,failure:()->Unit)=dispatch(success,failure) {
+        check(viewerId!=null) { "Entre para ver as avaliações." }
         require(uuid.matches(sellerId))
         var after:String?=null;var count=0;var sum=0L
         do {
@@ -138,7 +154,7 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
             }
         } while(rows.size==1000)
         // Completed trades is an independent optional signal. Never erase a valid rating on a failed trade-count read.
-        val completed=if(viewerId==null) null else try {
+        val completed=try {
             read(listOf("rpc","get_profile_completed_trades"),emptyMap(),buildJsonObject{put("p_user_id",sellerId)}).jsonPrimitive.intOrNull?.takeIf{it>=0}
         } catch(e:CancellationException){throw e} catch(_:Exception){null}
         SellerReputation(count,if(count==0)null else ((sum*20+count)/(count.toLong()*2)).toInt(),completed)
@@ -146,7 +162,7 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
     override fun listing(id:String,success:(ExploreAd?)->Unit,failure:()->Unit) = dispatch(success,failure) {
         require(uuid.matches(id))
         val item=read(listOf("items"),available().apply{put("id","eq.$id");put("limit","1")}).jsonArray.singleOrNull()?.let {decode(it.jsonObject)}
-        if(item!=null && profile(item.sellerId)!=null) item else null
+        if(item!=null && hasVisibleAdvertiser(item.sellerId)) item else null
     }
     override fun advertiser(id:String,success:(Advertiser?)->Unit,failure:()->Unit)=dispatch(success,failure){profile(id)}
 }

@@ -9,6 +9,8 @@ public struct ExploreScreen: View {
     private let demo: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var loginPrompt=false
+    @State private var loginMessage=""
+    private let onGuestSeller:((ExploreAd)->Void)?
     private let onGuestOffer: ((ExploreAd)->Void)?
     private let onOffer: ((ExploreAd) -> Void)?
     @State private var state: ExploreState
@@ -21,20 +23,20 @@ public struct ExploreScreen: View {
     /// Smoke-only entry point. A live host uses init(controller:onOffer:) scoped to its signed-in identity.
     public init() {
         let c = ExploreController(port: ExploreFixturePort(pageSize: 2))
-        self.init(controller: c, demo: true, onGuestOffer:nil, onOffer: nil)
+        self.init(controller: c, demo: true, onGuestSeller:nil,onGuestOffer:nil, onOffer: nil)
     }
     #if DEBUG
     /// Dedicated UI tests only. Readable demo data, no persisted filters, token, socket or network adapter.
     public init(fixturePageSize: Int32) {
         self.init(controller: ExploreController(port: ExploreFixturePort(pageSize: fixturePageSize)),
-                  demo: true, onGuestOffer:nil, onOffer:nil)
+                  demo: true, onGuestSeller:nil,onGuestOffer:nil, onOffer:nil)
     }
     #endif
-    public init(controller: ExploreController, onGuestOffer: ((ExploreAd)->Void)? = nil, onOffer: ((ExploreAd) -> Void)? = nil) {
-        self.init(controller: controller, demo: false, onGuestOffer:onGuestOffer, onOffer: onOffer)
+    public init(controller: ExploreController, onGuestSeller:((ExploreAd)->Void)? = nil,onGuestOffer: ((ExploreAd)->Void)? = nil, onOffer: ((ExploreAd) -> Void)? = nil) {
+        self.init(controller: controller, demo: false, onGuestSeller:onGuestSeller,onGuestOffer:onGuestOffer, onOffer: onOffer)
     }
-    private init(controller: ExploreController, demo: Bool, onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
-        self.controller = controller; self.demo = demo; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer
+    private init(controller: ExploreController, demo: Bool, onGuestSeller:((ExploreAd)->Void)?,onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
+        self.controller = controller; self.demo = demo; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer;self.onGuestSeller=onGuestSeller
         _state = State(initialValue: controller.state)
     }
 
@@ -72,7 +74,7 @@ public struct ExploreScreen: View {
                 do {try await Task.sleep(nanoseconds:30_000_000_000)} catch { return }
             }
         }
-        .alert("Entre na sua conta para fazer uma proposta.",isPresented:$loginPrompt){ Button("Entendi"){} }
+        .alert(loginMessage,isPresented:$loginPrompt){ Button("Entendi"){} }
         .sheet(isPresented: $filters) { KMPExploreFilters(controller: controller, criteria: state.criteria) }
     }
     private var watchedItem:String? {
@@ -95,7 +97,7 @@ public struct ExploreScreen: View {
                 LazyVStack(alignment:.leading,spacing:14) {
                     if state.feedPhase == .loading { ProgressView("Carregando…") }
                     if state.feedPhase == .failed {
-                        Text(state.rows.isEmpty ? "Não foi possível carregar os anúncios." : "Sem atualização. Mostrando os anúncios já carregados.")
+                        Text(state.accessDenied ? "Acesso não confirmado. Entre novamente ou tente atualizar." : state.rows.isEmpty ? "Não foi possível carregar os anúncios." : "Sem atualização. Mostrando os anúncios já carregados.")
                         Button("Tentar novamente") { controller.retry() }
                     }
                     if state.feedPhase == .ready && state.rows.isEmpty { Text("Nenhum anúncio por aqui.") }
@@ -163,11 +165,13 @@ public struct ExploreScreen: View {
                             if let clip=item.video { NativeExploreVideo(clip:clip,visible:state.surface == .detail && scenePhase == .active) }
                             Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
                             Text(item.bodyText)
-                            Button("Ver perfil do anunciante") { controller.showSeller(detailOffset:detailY) }.accessibilityIdentifier("explore.seller.open")
+                            Button("Ver perfil do anunciante") { controller.requestSeller(detailOffset:detailY) { ad in
+                                if let onGuestSeller {onGuestSeller(ad)} else {loginMessage="Entre na sua conta para ver o perfil do anunciante.";loginPrompt=true}
+                            } }.accessibilityIdentifier("explore.seller.open")
                             if onOffer != nil || onGuestOffer != nil {
                                 Button(state.offerPhase == .loading ? "Verificando anúncio…" : "Fazer proposta") {
                                     controller.requestOffer(ready:{ onOffer?($0) },guest:{ ad in
-                                        if let onGuestOffer { onGuestOffer(ad) } else { loginPrompt=true }
+                                        if let onGuestOffer { onGuestOffer(ad) } else { loginMessage="Entre na sua conta para fazer uma proposta.";loginPrompt=true }
                                     })
                                 }.disabled(state.offerPhase == .loading).accessibilityIdentifier("explore.offer")
                             }

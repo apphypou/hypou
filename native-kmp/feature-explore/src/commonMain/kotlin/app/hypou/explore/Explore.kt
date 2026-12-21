@@ -12,6 +12,8 @@ data class SellerReputation(val count:Int,val averageTenths:Int?,val completed:I
     fun label():String = if(count==0) "Sem avaliações" else "${averageTenths!!/10},${averageTenths%10} · $count " + if(count==1) "avaliação" else "avaliações"
 }
 /** Read-only extensions implemented by the bound transport. Realtime notifications are hints, never data. */
+/** One UI owner per identity-bound port. Authorization denial is distinct from transient connectivity. */
+interface ExploreAccessSignal { fun onAccessDenied(listener:(()->Unit)?) }
 fun interface ExploreEventSubscription { fun close() }
 /** Subscribe only to item UPDATE/DELETE within the current account's read-policy context.
  * Only item IDs are accepted. Never trust raw event contents for ownership/availability. */
@@ -35,7 +37,7 @@ data class ExploreState(val criteria: ExploreCriteria = ExploreCriteria(), val r
                         val seller: Advertiser? = null, val surfacePhase: ExplorePhase = ExplorePhase.IDLE,
                         val feedAnchorId: String? = null, val feedAnchorOffset: Int = 0,
                         val detailScrollOffset: Int = 0, val dismissed: Set<String> = emptySet(),
-                        val offerPhase:ExplorePhase=ExplorePhase.IDLE, val stockCheckFailed:Boolean=false,
+                        val offerPhase:ExplorePhase=ExplorePhase.IDLE, val stockCheckFailed:Boolean=false, val accessDenied:Boolean=false,
                         val reputation:SellerReputation?=null,val reputationPhase:ExplorePhase=ExplorePhase.IDLE)
 
 /** Complete on the UI actor/main thread. Success(null) means confirmed absent, failure means not verified.
@@ -82,6 +84,13 @@ class ExploreController(private val port: ExplorePort) {
     private var availabilityEpoch=0L; private var offerEpoch=0L; private var reputationEpoch=0L
     private var checkingId:String?=null
     private var ended=false
+    init { (port as? ExploreAccessSignal)?.onAccessDenied { revokeReadAccess() } }
+    private fun revokeReadAccess() {
+        if(ended)return
+        ++feedEpoch; ++surfaceEpoch; resetSurfaceRequests(); anchorOrder=emptyList()
+        retryReplace=true; revisitPass=false; hasAdaptiveFeed=false
+        apply(ExploreState(criteria=state.criteria,feedPhase=ExplorePhase.FAILED,accessDenied=true))
+    }
     private var subscription:ExploreEventSubscription?=null;private var eventEpoch=0L
     fun bindEvents(source:ExploreEventSource?) {
         val generation=++eventEpoch
@@ -90,7 +99,7 @@ class ExploreController(private val port: ExplorePort) {
         subscription=source.subscribe { id -> if(!ended && eventEpoch==generation)revalidateVisible(id) }
     }
     fun disposeSession() {
-        ended=true; ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
+        ended=true; (port as? ExploreAccessSignal)?.onAccessDenied(null); ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
         checkingId=null; anchorOrder=emptyList();++eventEpoch;subscription?.close();subscription=null
         val previous=observe;observe=null;state=ExploreState();previous?.invoke(state)
     }
@@ -211,7 +220,7 @@ class ExploreController(private val port: ExplorePort) {
                 if(!replace) state.rows.filterNot { it.id in page.unavailable }.forEach { merged[it.id]=it }
                 page.items.forEach { merged[it.id]=it }
                 val rows=merged.values.filterNot { it.id in state.dismissed }
-                apply(state.copy(rows=rows, cursor=page.next?.takeIf { it != cursor },feedPhase=ExplorePhase.READY))
+                apply(state.copy(rows=rows, cursor=page.next?.takeIf { it != cursor },feedPhase=ExplorePhase.READY,accessDenied=false))
                 if(token+1==feedEpoch && rows.isEmpty() && state.cursor==null && !revisitPass && page.adaptive) restartPass()
             }
         }, { if (token == feedEpoch) { ++feedEpoch; apply(state.copy(feedPhase=ExplorePhase.FAILED)) } })
@@ -237,7 +246,14 @@ class ExploreController(private val port: ExplorePort) {
             }
         }, { if(token==surfaceEpoch) { ++surfaceEpoch; apply(state.copy(surfacePhase=ExplorePhase.FAILED)) } })
     }
+    fun requestSeller(detailOffset:Int,guest:(ExploreAd)->Unit) {
+        val item=state.active ?: return
+        if(ended || state.surface!=ExploreSurface.DETAIL || state.surfacePhase!=ExplorePhase.READY) return
+        if((port as? ExploreLivePort)?.signedIn==false) {guest(item);return}
+        showSeller(detailOffset)
+    }
     fun showSeller(detailOffset:Int) {
+        if(ended || (port as? ExploreLivePort)?.signedIn==false)return
         val item=state.active ?: return
         if (state.surface == ExploreSurface.DETAIL && state.surfacePhase != ExplorePhase.READY) return
         val token=++surfaceEpoch;resetSurfaceRequests()
