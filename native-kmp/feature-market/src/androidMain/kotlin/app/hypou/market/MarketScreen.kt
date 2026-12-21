@@ -29,6 +29,9 @@ private fun uniqueID()=UUID.randomUUID().toString()
 @Composable fun MarketScreen() { val fixture=remember { MarketFixture() }; MarketScreen(fixture,{_,_ -> },true) }
 /** stagePhoto puts bytes in the authenticated transport's private upload store, not in navigation/state. */
 @Composable fun MarketScreen(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean=false, offerTarget:String?=null,expectedSeller:String?=null) {
+    var detailID by remember(service){mutableStateOf<String?>(null)}
+    val detailSource=service as? MarketTradeDetailsSource
+    if(detailID!=null && detailSource!=null){ContractDetail(detailID!!,detailSource){detailID=null};return}
     val scope=rememberCoroutineScope()
     var listings by remember(service) { mutableStateOf(emptyList<MarketListing>()) }
     var wishes by remember(service) { mutableStateOf(emptyList<MarketWish>()) }
@@ -71,7 +74,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
         item { Text("Quero na troca",style=MaterialTheme.typography.titleMedium);TextButton(onClick={message="";wish=MarketWish(uniqueID(),"")}){Text("Adicionar desejo")} }
         wishes.forEach { w->item(key="wish-"+w.id){TextButton(onClick={message="";wish=w}){Text(w.name)}} }
         item {Text("Propostas e trocas",style=MaterialTheme.typography.titleMedium)}
-        trades.forEach { t -> item(key="trade-"+t.id){ Column { Text(t.title);Text(t.statusLabel()); t.actions().forEach{ a->TextButton(enabled=!busy,onClick={action=t to a}){Text(a.label)} } } } }
+        trades.forEach { t -> item(key="trade-"+t.id){ Column { Text(t.title);Text(t.statusLabel()); if(detailSource!=null)TextButton(onClick={detailID=t.id}){Text("Ver detalhes da negociação")};t.actions().forEach{ a->TextButton(enabled=!busy,onClick={action=t to a}){Text(a.label)} } } } }
         item { if(message.isNotBlank())Text(message); TextButton(enabled=!busy,onClick={run {refresh()}}){Text("Atualizar")} }
     }
 }
@@ -201,4 +204,32 @@ private fun loadJPEG(resolver:ContentResolver,uri:Uri):ByteArray {
         }
     }
     bitmap?.let{Image(it.asImageBitmap(),"Foto existente",Modifier.size(52.dp))}
+}
+
+/** This view only reads; action confirmation remains explicit in the row after returning. */
+@Composable private fun ContractDetail(id:String,source:MarketTradeDetailsSource,close:()->Unit){
+    var result by remember(id,source){mutableStateOf<MarketTradeDetail?>(null)}
+    var message by remember(id,source){mutableStateOf("Carregando negociação…")};var retry by remember(id,source){mutableStateOf(0)}
+    LaunchedEffect(id,source,retry){result=null;message="Carregando negociação…"
+        try {result=source.tradeDetail(id);message=if(result==null)"Negociação não encontrada." else ""}
+        catch(e:CancellationException){throw e}catch(e:Exception){message="Não foi possível carregar a negociação."}}
+    val d=result
+    LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        item {Text("Detalhes da negociação",style=MaterialTheme.typography.headlineSmall);TextButton(onClick=close){Text("Voltar")}}
+        if(message.isNotEmpty())item{Text(message)}
+        if(d!=null){
+            item{Text(d.statusText,style=MaterialTheme.typography.titleMedium)}
+            for(mine in listOf(true,false)){
+                val items=if(mine)d.mine else d.theirs;val cash=if(mine)d.myCash else d.theirCash
+                item{Text(if(mine)"Sua parte" else "Parte da outra pessoa",style=MaterialTheme.typography.titleMedium)}
+                items.forEach{entry->item{Text(d.describe(entry))}}
+                if(cash>0)item{Text("Dinheiro combinado: "+d.money(cash.toLong()))}
+                item{Text(d.subtotalText(mine))}
+                if(items.isEmpty() && cash==0)item{Text("Nenhum item ou valor identificado.")}
+            }
+            if(d.unassignedCash>0)item{Text("Valor sem pagador identificado: "+d.money(d.unassignedCash.toLong()))}
+            d.confirmations?.let{item{Text(it)}};d.closure?.let{item{Text(it)}}
+        }
+        item {TextButton(onClick={retry++}){Text("Recarregar detalhes")}}
+    }
 }
