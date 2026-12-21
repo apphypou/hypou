@@ -33,3 +33,9 @@ lane("proposal","tapid qa.market.offer.open; wait 0.5; dump views reviewed.txt; 
 check("reviewed","id=market.review.total text=Total: R$ 100,00");check("reviewed","id=qa.market.writes text=Envios confirmados: 0");check("sent","id=market.review.sent");check("sent","id=qa.market.writes text=Envios confirmados: 1")
 assert "id=market.proposal.send" not in (out/"sent.txt").read_text(),"still actionable after receipt"
 print("PASS: create/edit SwiftUI, saved/reopened single listing, review 0 -> explicit receipt 1 (offline fixture).")
+
+lane("owned-listing","tapid qa.market.editor.open; wait 0.5; tapid market.listing.remove.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee; wait 0.5; dump views remove-review.txt; shot remove-review.png; tapid market.listing.remove.cancel; wait 0.5; dump views kept.txt; tapid market.listing.remove.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee; wait 0.5; tapid market.listing.remove.confirm; wait 0.6; dump views gone.txt; shot gone.png")
+check("remove-review","id=market.listing.remove.warning")
+check("kept","id="+id);check("gone","id=market.listing.removal.status text=Anúncio removido.")
+assert ("id="+id) not in (out/"gone.txt").read_text(),"removed fixture still visible"
+print("PASS: explicit cancellation preserves listing; confirmed fixture removal hides only chosen listing.")
