@@ -7,10 +7,11 @@ import UIKit
 public struct MarketRootView: View {
     let service: any MarketplaceService
     let demo: Bool
+    let showTradeDetail: ((UUID)->Void)?
     @State private var listings: [ListingDraft] = [], trades: [Trade] = [], wishes: [TradeWish] = []
     @State private var edit: ListingDraft?, wish: TradeWish?, alert: String?, pending: TradeIntent?, loading = false
-    public init() { service = FixtureMarket(); demo = true }
-    public init(service: any MarketplaceService) { self.service=service; demo=false }
+    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil }
+    public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil) { self.service=service; demo=false;self.showTradeDetail=showTradeDetail }
     public var body: some View {
         List {
             if demo { Text("Demonstração local · sem conexão com sua conta").font(.footnote).foregroundColor(.secondary) }
@@ -28,6 +29,7 @@ public struct MarketRootView: View {
                 ForEach(trades) { trade in
                     VStack(alignment:.leading,spacing:8) {
                         Text(trade.title).bold(); Text(trade.statusLabel).font(.subheadline)
+                        if let showTradeDetail { Button("Ver detalhes da negociação"){showTradeDetail(trade.id)}.buttonStyle(.borderless) }
                         ForEach(trade.actions) { a in Button(a.label) { pending=TradeIntent(trade:trade,action:a) }.buttonStyle(.borderless) }
                     }.padding(.vertical,4)
                 }
