@@ -58,13 +58,14 @@ private fun offerKey(o:MarketOffer)="o-"+MarketRules.uuid(o.target)+"-"+o.cash+o
 
 /** Only save/submit/resume send requests. Constructing this object, listing attempts, stage or acknowledge never does. */
 class DurableMarketplace(owner:String,private val api:MarketRepository,private val replay:MarketReplay,
-    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals {
+    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals, MarketTradeDetailsSource {
     /** No fallback to challenge data when a host did not supply an authenticated account. */
     private val lifetime=kotlinx.coroutines.flow.MutableStateFlow(true)
     private fun checkLease(){check(lifetime.value){"Sua sessão mudou. Reabra o Mercado."}}
     /** Also prevents an app-supplied staging closure from being bound to another owner's folder. */
     @Throws(Exception::class) fun requireActiveOwner(expectedOwner:String){checkLease();check(owner==MarketRules.uuid(expectedOwner)){"A conta selecionada mudou."}}
     private suspend fun <T> whileOpen(action:suspend ()->T):T {checkLease();val value=action();checkLease();return value}
+    override suspend fun tradeDetail(id:String)=whileOpen{(api as? MarketTradeDetailsSource ?: error("Detalhes indisponíveis.")).tradeDetail(id)}
     override suspend fun listings()=whileOpen{api.listings()}
     override suspend fun wishes()=whileOpen{api.wishes()}
     override suspend fun trades()=whileOpen{api.trades()}
