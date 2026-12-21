@@ -1,0 +1,104 @@
+{
+  "time": "2026-12-21T01:11:01.585408+00:00",
+  "sha": null,
+  "dirty": true,
+  "gate": "KMP JVM common tests + routes",
+  "routeErrors": [],
+  "platformsNotTested": [
+    "Android UI/SDK",
+    "Apple framework/SwiftUI",
+    "devices",
+    "backend"
+  ],
+  "gradleExit": 0,
+  "modules": {
+    "shared": {
+      "status": "PASSED",
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "feature-account": {
+      "status": "PASSED",
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    "feature-explore": {
+      "status": "PASSED",
+      "passed": 30,
+      "skipped": 0,
+      "failed": 0
+    },
+    "feature-market": {
+      "status": "PASSED",
+      "passed": 27,
+      "skipped": 0,
+      "failed": 0
+    },
+    "feature-comms": {
+      "status": "PASSED",
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "bridge": {
+      "status": "PASSED",
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    }
+  },
+  "logSHA256": "3ffd3376ba60ea2e84c979f2efb72161598576954509e3c485b3cbfca35905e2",
+  "status": "PASSED",
+  "checkedSource": "0e45649663a1fc52f6edb6ec50153c39829565af",
+  "fullNativeKmpFilesMatched": 118,
+  "executedTasks": 30,
+  "gradleDurationSeconds": 84,
+  "passed": 111,
+  "skipped": 0,
+  "sourceVerification": "Read immutable GitHub source and verified Git blob hashes for the entire native-kmp directory. Report itself used an assembled directory, not a Git working tree.",
+  "junitXmlSha256": {
+    "TEST-app.hypou.market.MarketTest.xml": "1fa888885aacf9ea7d139d14c0508b8d93ef1ad6c87f8d2c900a7d6324c66336",
+    "TEST-app.hypou.market.MarketRestartTest.xml": "6e4a287e18bc221e0f7e22dbd59549a2abfa8c882de2bbbf17c1e72383b7cbfb",
+    "TEST-app.hypou.market.MarketParityTest.xml": "951fe3b0c217e2fcb582d4ab1f723ab45069d95b357c1d939dcc6b171752cd57",
+    "TEST-app.hypou.shared.FoundationTest.xml": "bf98cb3106f4f42f0cbd1fb32ff999c09cd2bb07239b2e9267816d66b1c9531d",
+    "TEST-app.hypou.explore.ExploreLiveTest.xml": "a7cdc91f182dcbda3f69e1641a82480254fcfb0d4683a97928fca27074fe2513",
+    "TEST-app.hypou.explore.ExploreTest.xml": "e6c28fed6230ca7836e26cacb04b079fe0f72c7e67c620003ecd8081e766f37d",
+    "TEST-app.hypou.explore.ExploreParityTest.xml": "1281e147a52cdc960702e8a04883dcfa1163255259db982952d67c392ca479fc",
+    "TEST-app.hypou.explore.ExploreReadTest.xml": "d2d47d3a468db80482af5d67904172b5e4a6b4446f8ac5c0c840cc5272f635b9",
+    "TEST-app.hypou.comms.CommsTest.xml": "078a7f0eee776f3043664ac32ea70ccf9a0b6d3d55e6d4164d1d6ee24abe9a79",
+    "TEST-app.hypou.comms.ChatMediaTest.xml": "d7f8a6d63e467b318d209bf753dfdea6ef7b2114695f76a4b342af1f58bdb075",
+    "TEST-app.hypou.bridge.AuthenticatedCompositionTest.xml": "59c20bbb636fc67d475c6fccc0ae8a9a823108c93fd17608b65a79be9b61429e",
+    "TEST-app.hypou.bridge.SessionIsolationTest.xml": "efa9d1ff21a340215bf8354586a964c42647fb2ce2eb0ae9ce9e3af8904a3c7d",
+    "TEST-app.hypou.bridge.StagingRoundTripTest.xml": "f4389c3eeed4a0cfc4b666b4b3d93318c99c1a883a36b8869d9b6d139ab1cbba",
+    "TEST-app.hypou.account.AccountTest.xml": "d34fb3c1a8df6c98da7d4de443df1c09ab31035dfac1b2ccd351beb0803ed12f",
+    "TEST-app.hypou.account.AccountHttpTest.xml": "e9feeb4c46e63c1826d80e4d069ff55237362176a86bf20607d3def65fd2cbf6"
+  },
+  "androidDebug": {
+    "file": "Hypou-Android-Preview-Debug-0e45649.apk",
+    "bytes": 12046174,
+    "sha256": "1ab9799d0d5b0bfb0dc0017e1cf09fbc5c96278304ee56bd96d98cf444802b46",
+    "build": "First Gradle daemon exited before packaging (cause unproven). Repeated the same :androidApp:assembleDebug with one worker, -Xmx1400m and in-process Kotlin; successful in 19s; 9 executed and 148 up-to-date.",
+    "logSha256": "52a4ef18804a44243216ce346570115a695515cdcb495046a78e522754df327d",
+    "checks": {
+      "zip": "OK",
+      "dexFiles": 9,
+      "apkSignatureV2": "valid",
+      "debuggable": true,
+      "package": "app.hypou.nativepreview",
+      "launcher": "app.hypou.nativepreview.MainActivity",
+      "minSdk": 24,
+      "targetSdk": 35,
+      "stagingEnabled": false,
+      "stagingUrl": "",
+      "stagingKey": ""
+    },
+    "didNotRun": [
+      "Android device/emulator or UI test execution",
+      "physical provider lifecycle",
+      "iOS SDK or Xcode",
+      "no release build, no publication"
+    ]
+  }
+}
