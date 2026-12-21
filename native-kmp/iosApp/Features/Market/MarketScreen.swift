@@ -33,22 +33,69 @@ private struct MarketContractSheet:View {
     var body:some View { NavigationView {List {
         if !message.isEmpty{Text(message)}
         if let d=detail {
-            Text(d.statusText).bold()
-            side("Sua parte",d.mine,Int(d.myCash),d,true);side("Parte da outra pessoa",d.theirs,Int(d.theirCash),d,false)
-            if d.unassignedCash>0 {Text("Valor sem pagador identificado: "+d.money(cents:Int64(d.unassignedCash)))}
-            if let c=d.confirmations{Text(c)};if let c=d.closure{Text(c)}
+            MarketReviewContent(content:presentation(d))
+            if d.status=="completed", let ratings=source as? any MarketRatingSource { MarketRatingSection(id:id,source:ratings).id(id) }
         }
         Button("Recarregar detalhes"){refresh+=1}
     }.navigationTitle("Detalhes da negociação").toolbar{ToolbarItem(placement:.cancellationAction){Button("Voltar"){dismiss()}}} }
     .navigationViewStyle(.stack).task(id:refresh){await load()} }
-    @ViewBuilder private func side(_ title:String,_ lines:[MarketContractLine],_ cash:Int,_ d:MarketTradeDetail,_ mine:Bool)->some View {
-        Section(title){ForEach(Array(lines.enumerated()),id:\.offset){row in Text(d.describe(line:row.element))}
-            if cash>0 {Text("Dinheiro combinado: "+d.money(cents:Int64(cash)))}
-            Text(d.subtotalText(isMine:mine));if lines.isEmpty && cash==0 {Text("Nenhum item ou valor identificado.")}}
+    private func presentation(_ d:MarketTradeDetail)->MarketReviewPresentation {
+        func side(_ lines:[MarketContractLine],_ cash:Int32,_ mine:Bool)->[String]{
+            var rows=lines.map{d.describe(line:$0)}
+            if cash>0 {rows.append("Dinheiro combinado: "+d.money(cents:Int64(cash)))}
+            if rows.isEmpty {rows.append("Nenhum item ou valor identificado.")}
+            rows.append(d.subtotalText(isMine:mine));return rows
+        }
+        var notices=[d.confirmations,d.closure].compactMap{$0}
+        if d.unassignedCash>0 {notices.append("Valor sem pagador identificado: "+d.money(cents:Int64(d.unassignedCash)))}
+        return MarketReviewPresentation(status:d.statusText,mine:side(d.mine,d.myCash,true),theirs:side(d.theirs,d.theirCash,false),notices:notices)
     }
     @MainActor private func load()async {detail=nil;message="Carregando negociação…"
         do {let d=try await source.tradeDetail(id:id.uuidString.lowercased());try Task.checkCancellation();detail=d;message=d==nil ? "Negociação não encontrada." : ""}
         catch{if !Task.isCancelled{message="Não foi possível carregar a negociação."}}
+    }
+}
+/// Reads an existing receipt first; never posts on appearance, selection, dismissal or retry.
+private struct MarketRatingSection:View {
+    let id:UUID,source:any MarketRatingSource
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var context:MarketRatingContext?,saved:MarketRating?,score=0,comment="",message="",editing=false,busy=false,revision=0
+    var body:some View {Section("Avaliação da negociação") {
+        if let saved {
+            Label("Sua avaliação: "+String(saved.score)+" de 5 estrelas",systemImage:"star.fill").accessibilityIdentifier("market.rating.receipt")
+            if let comment=saved.comment {Text(comment)}
+        }else if context != nil {
+            if editing {
+                Picker("Nota", selection:$score) {Text("Escolher").tag(0);ForEach(1...5,id:\.self){value in Text(String(value)+(value==1 ? " estrela" : " estrelas")).tag(value)}}
+                    .accessibilityIdentifier("market.rating.score")
+                TextField("Comentário opcional",text:$comment).accessibilityIdentifier("market.rating.comment")
+                Text(String(comment.utf16.count)+"/300").font(.caption)
+                if comment.utf16.count>300 {Text("Reduza o comentário para até 300 caracteres.")}
+                primary.disabled(busy || score==0 || comment.utf16.count>300)
+                Button("Voltar sem avaliar"){editing=false;score=0;comment=""}.disabled(busy)
+            }else{Button("Avaliar negociação"){editing=true}.accessibilityIdentifier("market.rating.open")}
+        }
+        if busy {ProgressView("Conferindo avaliação")}
+        if !message.isEmpty {Text(message);Button("Verificar avaliação"){revision+=1}.disabled(busy)}
+    }.task(id:revision){await reload()} }
+    private var submitButton:some View {Button {Task{await send()}} label:{Label("Enviar avaliação",systemImage:"star").frame(minHeight:44)}.accessibilityIdentifier("market.rating.send")}
+    @ViewBuilder private var primary:some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0,*), !reduceTransparency {submitButton.buttonStyle(.glassProminent)}
+        else {submitButton.buttonStyle(.borderedProminent)}
+        #else
+        submitButton.buttonStyle(.borderedProminent)
+        #endif
+    }
+    @MainActor private func reload()async {guard !busy else{return};busy=true;defer{busy=false}
+        do{let value=try await source.ratingContext(id:id.uuidString.lowercased());try Task.checkCancellation()
+            context=value;saved=value.previous;message=""}
+        catch{if !Task.isCancelled{message="Não foi possível conferir sua avaliação."}}
+    }
+    @MainActor private func send()async {guard !busy,let review=context,saved==nil,score>0 else{return};busy=true;defer{busy=false}
+        do{let value=try await source.sendRating(review:review,score:Int32(score),comment:comment);try Task.checkCancellation()
+            saved=value;editing=false;message=""}
+        catch{if !Task.isCancelled{message="Avaliação não confirmada. Verifique antes de tentar novamente."}}
     }
 }
 private struct PendingMarketAttempts: View {
@@ -98,7 +145,7 @@ public struct MarketProposalScreen: View {
     private var cents:Int32 {if cash.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return 0};return MarketRules.shared.cents(text:cash)?.int32Value ?? -1}
     public var body: some View {Form {
         if let review {
-            Section("Anúncio selecionado") { Text(review.target.name).bold();Text(money(Int64(review.target.priceCents)))
+            Section("Anúncio selecionado") { Text(review.target.name).bold().accessibilityIdentifier("market.proposal.target");Text(money(Int64(review.target.priceCents)))
                 Text("Faixa: "+money(review.target.minCents)+" a "+money(review.target.maxCents)) }
             Section("Seus itens disponíveis") {
                 if !review.inventoryAvailable {Text("Estoque indisponível; você ainda pode oferecer só dinheiro.")}
@@ -112,12 +159,12 @@ public struct MarketProposalScreen: View {
                 Button("Cadastrar um item para oferecer"){creating=true}
                 if !quantities.isEmpty {Button("Limpar seleção"){quantities.removeAll();attempt=UUID()}}
             }.disabled(busy || sent)
-            Section("Oferta") { TextField("Dinheiro em reais",text:$cash).keyboardType(.decimalPad)
+            Section("Oferta") { TextField("Dinheiro em reais",text:$cash).accessibilityIdentifier("market.proposal.cash").keyboardType(.decimalPad)
                 .onChange(of:cash){_ in attempt=UUID()}.disabled(busy || sent)
                 Text("O Hypou não processa pagamentos. Este valor registra o combinado.").font(.caption)
                 let value=review.assess(lines:lines,cashCents:cents)
                 Text("Total: "+money(value.totalCents)+" · "+value.notice)
-                Button("Enviar proposta"){Task{await confirm(review)}}.disabled(busy || sent || !value.enabled)
+                Button("Enviar proposta"){Task{await confirm(review)}}.accessibilityIdentifier("market.proposal.send").disabled(busy || sent || !value.enabled)
             }
         }
         if busy {ProgressView("Conferindo proposta")};if let message{Text(message)}
