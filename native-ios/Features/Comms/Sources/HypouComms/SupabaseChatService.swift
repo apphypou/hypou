@@ -21,6 +21,7 @@ public struct SupabaseChatService: ChatService {
         self.session = session; self.credentials = credentials
     }
     func token() async throws -> String {
+        try Task.checkCancellation()
         let current = try await credentials()
         guard userID == current.userID, !current.accessToken.isEmpty else { throw CommsError.unauthenticated }
         return current.accessToken
@@ -38,7 +39,11 @@ public struct SupabaseChatService: ChatService {
         let (bytes, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw CommsError.unavailable }
         switch http.statusCode {
-        case 200..<300: return bytes
+        case 200..<300:
+            // A member lease can expire while URLSession is delivering its response. Never
+            // expose an old inbox, media URL, or call ticket even if this HTTP request succeeded.
+            _ = try await token()
+            return bytes
         case 401: throw CommsError.unauthenticated
         case 403: throw CommsError.forbidden
         default: throw CommsError.unavailable

@@ -1,5 +1,6 @@
 package app.hypou.comms
 
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -11,16 +12,23 @@ import javax.net.ssl.HttpsURLConnection
 data class ChatIdentity(val accountId:String,val accessToken:String)
 /** Bearer tokens are read per request; redirect following is off. Observer supplied by
  * authenticated Supabase Realtime host, never replaced by an imaginary local receipt. */
-class AndroidCommsGateway(baseURL:String,private val publishableKey:String,override val account:String,
+class AndroidCommsGateway internal constructor(baseURL:String,private val publishableKey:String,override val account:String,
     private val identity:suspend ()->ChatIdentity,
-    private val changes:(String,()->Unit)->CommsSubscription):CommsGateway, AndroidChatFiles, ChatAdministration {
+    private val changes:(String,()->Unit)->CommsSubscription,
+    private val open:(java.net.URL)->HttpsURLConnection):CommsGateway, AndroidChatFiles, ChatAdministration {
+    constructor(baseURL:String,publishableKey:String,account:String,identity:suspend ()->ChatIdentity,changes:(String,()->Unit)->CommsSubscription)
+        :this(baseURL,publishableKey,account,identity,changes,{it.openConnection() as HttpsURLConnection})
     private val base=URI(baseURL)
     init {require(base.scheme=="https" && base.host!=null && base.userInfo==null && base.port in listOf(-1,443) && base.path in listOf("","/") && base.query==null && base.fragment==null && publishableKey.isNotBlank())}
+    private suspend fun credential():ChatIdentity {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        return identity().also { require(it.accountId.equals(account,true) && it.accessToken.isNotBlank()) }
+    }
     private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null,prefer:String?=null):String {
-        val current=identity();require(current.accountId.equals(account,true) && current.accessToken.isNotBlank())
+        val current=credential()
         val query=q.entries.joinToString("&"){(k,v)->URLEncoder.encode(k,"UTF-8")+"="+URLEncoder.encode(v,"UTF-8")}
-        return withContext(Dispatchers.IO) {
-            val conn=base.resolve(path+(if(query.isEmpty()) "" else "?"+query)).toURL().openConnection() as HttpsURLConnection
+        val result = withContext(Dispatchers.IO) {
+            val conn=open(base.resolve(path+(if(query.isEmpty()) "" else "?"+query)).toURL())
             try {conn.instanceFollowRedirects=false;conn.connectTimeout=8000;conn.readTimeout=8000;conn.requestMethod=method
                 conn.setRequestProperty("Authorization","Bearer "+current.accessToken);conn.setRequestProperty("apikey",publishableKey)
                 if(prefer!=null)conn.setRequestProperty("Prefer",prefer)
@@ -29,6 +37,8 @@ class AndroidCommsGateway(baseURL:String,private val publishableKey:String,overr
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
             } finally { conn.disconnect() }
         }
+        credential() // Drop a late response after account replacement, including private media URLs.
+        return result
     }
     private fun JSONObject.stringOrNull(k:String) = if(isNull(k)) null else getString(k)
     private fun row(j:JSONObject)=CommsMessage(j.getString("id"),j.getString("conversation_id"),j.getString("sender_id"),j.getString("created_at"),
@@ -83,12 +93,11 @@ class AndroidCommsGateway(baseURL:String,private val publishableKey:String,overr
     private val mediaRules=ChatMediaRules()
     override suspend fun uploadMedia(f:SelectedChatFile,bytes:ByteArray) {
         require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,bytes.size.toLong())==f && acceptedTerms())
-        suspend fun headers()=identity().also{require(it.accountId.equals(account,true)&&it.accessToken.isNotBlank())}
-        val me=headers()
+
         withContext(Dispatchers.IO) {
-            fun conn(path:String)= (base.resolve(path).toURL().openConnection() as HttpsURLConnection).apply{
+            suspend fun conn(path:String):HttpsURLConnection { val me=credential();return open(base.resolve(path).toURL()).apply{
                 instanceFollowRedirects=false;connectTimeout=8000;readTimeout=45000;setRequestProperty("apikey",publishableKey);setRequestProperty("Authorization","Bearer "+me.accessToken)
-            }
+            }}
             val upload=conn("/storage/v1/object/chat-media-private/"+f.path)
             try {
                 upload.requestMethod="POST";upload.doOutput=true;upload.setRequestProperty("Content-Type",f.mime);upload.setRequestProperty("x-upsert","false");upload.setFixedLengthStreamingMode(bytes.size)
@@ -99,6 +108,7 @@ class AndroidCommsGateway(baseURL:String,private val publishableKey:String,overr
                 try {verify.requestMethod="HEAD";check(verify.responseCode==200 && verify.contentType.substringBefore(';')==f.mime && verify.contentLength.toLong()==f.bytes)}finally{verify.disconnect()}
             } finally {upload.disconnect()}
         }
+        credential() // No successful upload checkpoint if the member lease ended.
     }
     override suspend fun sendMedia(f:SelectedChatFile):CommsMessage {
         require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,f.bytes)==f)

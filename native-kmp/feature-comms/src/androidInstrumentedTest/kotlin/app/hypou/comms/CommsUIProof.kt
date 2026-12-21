@@ -60,6 +60,17 @@ import org.junit.runner.RunWith
         compose.runOnIdle{visible=false};compose.waitForIdle();compose.runOnIdle{perm.respond(true)}
         compose.runOnIdle{assertEquals(0,mic.starts);assertEquals(0,files.posts)}
     }
+    @Test fun signingOutDiscardsStagedAudioWithoutSendingItToEitherAccount(){
+        val a=CommsFixture();val b="22222222-2222-4222-8222-222222222222"
+        val perm=Permission().apply{allowed=true};val mic=Capture();val first=Files();val second=Files()
+        var current:String? by mutableStateOf(a.account)
+        compose.setContent{current?.let{owner->key(owner){Column{FilePicker(LocalContext.current,a.thread,owner,if(owner==a.account)first else second,true,true,mic,perm){}}}}}
+        compose.onNodeWithText("Gravar áudio").performClick();compose.onNodeWithText("Concluir gravação").performClick()
+        compose.onNodeWithText("Enviar anexo").assertExists()
+        compose.runOnIdle{current=null};compose.waitForIdle();compose.runOnIdle{current=b}
+        compose.onNodeWithText("Gravar áudio").assertExists();compose.onNodeWithText("Enviar anexo").assertDoesNotExist()
+        compose.runOnIdle{assertEquals(0,first.uploads);assertEquals(0,first.posts);assertEquals(0,second.uploads);assertEquals(0,second.posts)}
+    }
     private class AdminFixture(private val base:CommsFixture=CommsFixture()):CommsGateway by base,ChatAdministration {
         val id=base.thread;var archived=false;var reportCalls=0;var blocked=0
         override suspend fun inboxMode(before:ChatPageKey?,archived:Boolean)=if(this.archived==archived)base.inbox(before)else emptyList()

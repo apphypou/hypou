@@ -21,6 +21,13 @@ private final class ChatMockProtocol: URLProtocol, @unchecked Sendable {
     }
     override func stopLoading(){}
 }
+private final class TestChatLease: @unchecked Sendable {
+    private let lock=NSLock()
+    private var value:ChatCredentials
+    init(_ value: ChatCredentials){self.value=value}
+    func read()->ChatCredentials { lock.lock();defer{lock.unlock()};return value }
+    func change(_ value: ChatCredentials){lock.lock();defer{lock.unlock()};self.value=value}
+}
 final class TransportTests:XCTestCase {
     let user=UUID(), other=UUID(), thread=UUID()
     func make(_ auth:UUID,handler:@escaping (URLRequest)throws->(Int,Data)) throws -> SupabaseChatService {
@@ -31,6 +38,22 @@ final class TransportTests:XCTestCase {
     func testAnotherAccountNeverTouchesTransport() async throws {
         let svc=try make(other){_ in XCTFail("must not contact backend");return (200,Data())}
         do {_=try await svc.conversations(before:nil);XCTFail("scope")}catch{XCTAssertEqual(error as? CommsError,.unauthenticated)}
+    }
+    func testPlaybackOnlyReturnsToTheStillActiveAccountEvenIfTokenRotates() async throws {
+        let p="\(thread.uuidString)/\(user.uuidString)/\(UUID().uuidString).jpg"
+        var m=ChatMessage(id:UUID(),conversation_id:thread,sender_id:user,content:"Foto",message_type:"image",created_at:"now",deleted_at:nil,request_id:nil)
+        m.media_url="chat-media-private:"+p
+        for next in [other,user] {
+            let lease=TestChatLease(.init(userID:user,accessToken:"fixture-one"))
+            let stub=try make(user){r in
+                XCTAssertEqual(r.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-one")
+                lease.change(.init(userID:next,accessToken:"fixture-two"))
+                return(200,try JSONSerialization.data(withJSONObject:["signedURL":"/object/sign/chat-media-private/"+p+"?token=fixture"]))
+            }
+            let service=try SupabaseChatService(baseURL:stub.base,publishableKey:stub.key,userID:user,session:stub.session){lease.read()}
+            if next==user {let url=try await service.playbackURL(m);XCTAssertEqual(url.host,"chat.example.invalid")}
+            else {do{_=try await service.playbackURL(m);XCTFail("Private playback completed after the account switched")}catch{XCTAssertEqual(error as? CommsError,.unauthenticated)}}
+        }
     }
     func testPageHasCompositeCursorAndAuthenticatedRequest() async throws {
         let id=UUID(),tm="2026-04-02T11:13:00.000111+00:00"
