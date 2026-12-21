@@ -102,4 +102,34 @@ class NativeCallTest {
         begin.await();f.logout();holder.close();release.complete(Unit)
         assertTrue(result.await().isFailure);assertEquals(0,liveRooms);assertTrue(disconnects>=2)
     }
+
+    @Test fun queuedDisconnectCannotEndReplacementEvenForSameAccountAndCallID(){
+        val previous=flow(s=CallStatus.ACCEPTED);val replacement=flow(s=CallStatus.ACCEPTED)
+        previous.logout()
+        assertNull(replacement.hangUpFor(previous))
+        assertFalse(replacement.confirmationPending)
+        val legitimate=assertNotNull(replacement.hangUpFor(replacement))
+        assertEquals(CallStatus.ENDED,legitimate.desired);assertTrue(replacement.ownsPending(legitimate))
+    }
+    @Test fun oldBackgroundMutationCannotCloseReplacementMediaBeforeIdentityCheck(){
+        val old=flow(s=CallStatus.ACCEPTED);val command=assertNotNull(old.hangUp())
+        assertTrue(old.ownsPending(command));old.logout()
+        val replacement=flow(s=CallStatus.ACCEPTED);val next=assertNotNull(replacement.hangUp())
+        assertFalse(old.ownsPending(command));assertFalse(replacement.ownsPending(command));assertTrue(replacement.ownsPending(next))
+        replacement.reconcile(next,row(CallStatus.ENDED),5000);assertFalse(replacement.ownsPending(next))
+    }
+
+    @Test fun replacingCallOrAccountStopsOldQueuedRoomEffects(){
+        val old=flow(s=CallStatus.ACCEPTED);val backgroundCommand=assertNotNull(old.hangUp());old.logout()
+        for ((who,nextCall) in listOf(a to call, a to call.copy(id=t,conversation=id), b to call.copy(id=t,caller=b,callee=a))){
+            val next=NativeCallFlow(who,NativeCallRow(nextCall,CallStatus.ACCEPTED),2000)
+            var roomCloses=0;var writes=0
+            fun execute(m:CallMutation){if(next.ownsPending(m)){roomCloses++;writes++}}
+            // Queued operations arrive after the old room has been detached.
+            next.hangUpFor(old)?.let(::execute);execute(backgroundCommand)
+            assertEquals(0,roomCloses);assertEquals(0,writes);assertEquals(CallPhase.ACCEPTED,next.phase)
+            val valid=assertNotNull(next.hangUpFor(next));execute(valid)
+            assertEquals(1,roomCloses);assertEquals(1,writes)
+        }
+    }
 }
