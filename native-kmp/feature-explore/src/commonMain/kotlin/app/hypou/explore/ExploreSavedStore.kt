@@ -26,19 +26,29 @@ class ExploreSavedStore internal constructor(private val port:ExploreSavedPort?)
     internal fun allowAfterRead(){if(revoked&&!ended&&enabled){revoked=false;put(ExploreSavedState(true));refresh()}}
     fun refresh(){
         if(ended||revoked||!enabled||state.busyId!=null)return
-        val token=++readVersion;put(state.copy(phase=ExplorePhase.LOADING))
+        val token=++readVersion;++catalogVersion;put(state.copy(phase=ExplorePhase.LOADING))
         port!!.savedIds({ids->if(token==readVersion){++readVersion
             put(state.copy(phase=ExplorePhase.READY,ids=ids,message="",catalog=state.catalog.filter{it.id in ids}))
             if(wantsCatalog)loadCatalog()
         }},{if(token==readVersion){++readVersion;put(state.copy(phase=ExplorePhase.FAILED,message="Não foi possível atualizar os itens salvos."))}})
     }
-    fun openCatalog(){if(!enabled||ended||revoked)return;wantsCatalog=true;if(state.phase==ExplorePhase.READY)loadCatalog() else refresh()}
+    fun openCatalog(){
+        if(!enabled||ended||revoked)return
+        wantsCatalog=true;++catalogVersion
+        put(state.copy(catalog=emptyList(),catalogPhase=ExplorePhase.LOADING))
+        // Another phone/session may change membership while this feed is open. Re-read every visit.
+        // If a local write is still in flight, its completion schedules this refresh once.
+        refresh()
+    }
     fun closeCatalog(){wantsCatalog=false;++catalogVersion;put(state.copy(catalogPhase=ExplorePhase.IDLE,catalog=emptyList()))}
     private fun loadCatalog(){
         if(!wantsCatalog||ended||revoked||state.busyId!=null)return
         val token=++catalogVersion;put(state.copy(catalogPhase=ExplorePhase.LOADING))
         port!!.savedCatalog({rows->if(token==catalogVersion){++catalogVersion
-            put(state.copy(catalogPhase=ExplorePhase.READY,catalog=rows.distinctBy{it.id}.filter{it.id in state.ids}))
+            // The catalog query is itself an owner-scoped membership read. If another session saved
+            // between the ID read and this later query, the newer visible row must not be discarded.
+            val visible=rows.distinctBy{it.id}
+            put(state.copy(catalogPhase=ExplorePhase.READY,catalog=visible,ids=state.ids+visible.map{it.id}))
         }},{if(token==catalogVersion){++catalogVersion;put(state.copy(catalogPhase=ExplorePhase.FAILED,catalog=emptyList()))}})
     }
     /** Single in-flight mutation for an identity. Unknown state retries a READ only; never toggle blindly. */
