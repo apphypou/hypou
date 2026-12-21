@@ -22,4 +22,16 @@ class ChatMediaTest {
           assertFalse(a.beginDiscard());assertEquals(t=="audio/mpeg",a.beginExplicitAudioRetry())
         }
     }
+    @Test fun staleReceiptLeavesAttemptVerifiableUponReturningWithoutAnotherSend(){
+        for (mime in listOf("audio/mp4","image/jpeg")) {
+            val b=file(mime); val a=ChatMediaAttempt(b);a.startUpload();a.uploadConfirmed();assertTrue(a.beginWrite())
+            val receipt=ack(b)
+            // A reply started on a previous appearance (even the same thread) or attempt is not
+            // the current UI's acknowledgement. Leave the pending object available for a fresh GET.
+            assertFalse(a.confirmVisibleReceipt(receipt,false));assertEquals(MediaStage.AWAITING_RECEIPT,a.stage)
+            assertFalse(a.confirmVisibleReceipt(receipt.copy(sender=id),true));assertEquals(MediaStage.AWAITING_RECEIPT,a.stage)
+            assertTrue(a.confirmVisibleReceipt(receipt,true));assertEquals(MediaStage.DELIVERED,a.stage)
+            assertFalse(a.beginWrite())
+        }
+    }
 }

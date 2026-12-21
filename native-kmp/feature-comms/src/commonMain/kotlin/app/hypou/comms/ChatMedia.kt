@@ -41,6 +41,9 @@ class ChatMediaAttempt(val file:SelectedChatFile) {
     fun mayWrite():Boolean = !discardRequested && (stage==MediaStage.READY_TO_SEND || (stage==MediaStage.AWAITING_RECEIPT && file.usesRpcRequestId))
     fun beginExplicitAudioRetry():Boolean = stage==MediaStage.AWAITING_RECEIPT && file.usesRpcRequestId && beginWrite()
     fun beginWrite():Boolean{if(!mayWrite())return false;stage=MediaStage.AWAITING_RECEIPT;return true}
+    /** A receipt from a superseded native presentation cannot consume the pending media attempt. */
+    fun confirmVisibleReceipt(message:CommsMessage,currentPresentation:Boolean):Boolean =
+        currentPresentation && confirm(message)
     fun confirm(message:CommsMessage):Boolean {
         if(stage!=MediaStage.AWAITING_RECEIPT || !ChatMediaRules().validMessageId(message.id) || message.deleted || !message.thread.equals(file.thread,true) || !message.sender.equals(file.owner,true) || message.kind!=file.kind || message.mediaRef!=file.reference || (file.usesRpcRequestId && !message.request.equals(file.id,true)))return false
         stage=MediaStage.DELIVERED;return true

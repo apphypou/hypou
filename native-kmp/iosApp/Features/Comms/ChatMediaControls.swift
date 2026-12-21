@@ -108,9 +108,12 @@ private enum NativeMediaPicker {
                     (a.stage == .readyToSend ? a.beginWrite() : (retryAudio && a.beginExplicitAudioRetry())){row=try await service.sendUploaded(f)}
             else{note="Envio ainda sem confirmação. Verifique novamente; não será reenviado.";return}
             let m=CommsMessage(id:row.id.uuidString.lowercased(),thread:row.conversation_id.uuidString.lowercased(),sender:row.sender_id.uuidString.lowercased(),stamp:row.created_at,text:row.content,kind:row.message_type,deleted:row.deleted_at != nil,request:row.request_id?.uuidString.lowercased(),mediaRef:row.media_url,readAt:row.read_at)
-            guard a.confirm(message:m) else{throw CommsError.invalidReceipt}
-            guard presentation.allows(ticket),attempt === a else{return};self.bytes=nil;attempt=nil;note="Anexo enviado.";await changed()
-        }catch{note="Não foi possível confirmar o anexo. Tente verificar o envio."}
+            let current=presentation.allows(ticket) && attempt === a
+            guard a.confirmVisibleReceipt(message:m,currentPresentation:current) else{
+                if current{throw CommsError.invalidReceipt};return
+            }
+            self.bytes=nil;attempt=nil;note="Anexo enviado.";await changed()
+        }catch{if presentation.allows(ticket),attempt === a{note="Não foi possível confirmar o anexo. Tente verificar o envio."}}
     }
 }
 
