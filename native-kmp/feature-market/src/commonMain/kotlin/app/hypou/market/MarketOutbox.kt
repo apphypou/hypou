@@ -1,0 +1,137 @@
+package app.hypou.market
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Owner-bound, device-private storage. CAS must commit durably before returning.
+ * Implementations must use atomic replacement or a database transaction. Never put a token, key or JPEG in this journal.
+ */
+interface MarketJournalStorage {
+    @Throws(Exception::class) fun read(owner:String,key:String):String?
+    @Throws(Exception::class) fun keys(owner:String):List<String>
+    @Throws(Exception::class) fun replace(owner:String,key:String,expected:String?,next:String?):Boolean
+}
+/** JPEG-only, account-private durable staging area. Caller stages selected bytes before submit.
+ * Refuse replacing the same id with different bytes. Never upload on prepare, launch or reconnect.
+ */
+interface MarketPhotoVault {
+    @Throws(Exception::class) fun stage(owner:String,id:String,jpeg:ByteArray)
+    @Throws(Exception::class) fun load(owner:String,id:String):ByteArray?
+    @Throws(Exception::class) fun size(owner:String,id:String):Int = load(owner,id)?.size ?: -1
+    @Throws(Exception::class) fun remove(owner:String,id:String)
+}
+interface MarketProgress { fun phase():String; fun record(phase:String) }
+interface MarketReplay {
+    @Throws(Exception::class) suspend fun priorOffer(requestId:String):String?
+    @Throws(Exception::class) suspend fun writeListing(listing:MarketListing,journal:MarketProgress?,retry:Boolean):MarketModeration
+}
+data class MarketPendingAttempt(val key:String,val kind:String,val label:String,val completed:Boolean,val containsPhotos:Boolean)
+data class MarketRetryOutcome(val state:String,val detail:String,val receipt:String?=null)
+
+private fun packed(values:List<String>) = buildString { for(v in values) { append(v.length); append(':'); append(v) } }
+private fun unpacked(value:String):List<String> {
+    require(value.length<=48_000); var i=0;val result=mutableListOf<String>()
+    while(i<value.length) {
+        val end=value.indexOf(':',i);require(end in (i+1)..(i+5))
+        val size=value.substring(i,end).toIntOrNull() ?: error("Registro local inválido.")
+        require(size>=0 && end+1+size<=value.length && result.size<256)
+        result+=value.substring(end+1,end+1+size);i=end+1+size
+    }
+    return result
+}
+private data class Record(val kind:String,val body:String,val phase:String="pending",val result:String="",val reason:String="") {
+    fun encode()=packed(listOf("1",kind,body,phase,result,reason))
+    companion object {
+        fun decode(value:String):Record {val f=unpacked(value);require(f.size==6 && f[0]=="1" && f[1] in setOf("listing","offer"));return Record(f[1],f[2],f[3],f[4],f[5])}
+    }
+}
+private fun encode(listing:MarketListing)=packed(listOf(listing.id,listing.name,listing.detailsText,listing.category,listing.condition,listing.location,
+    listing.priceCents.toString(),listing.stock.toString(),listing.marginDown.toString(),listing.marginUp.toString(),listing.editing.toString())+
+    listing.photos.flatMap { listOf(it.id,it.existing.toString(),it.jpegBytes.toString()) })
+private fun decodeListing(body:String):MarketListing {val f=unpacked(body);require(f.size>=14 && (f.size-11)%3==0)
+    return MarketListing(f[0],f[1],f[2],f[3],f[4],f[5],f[6].toInt(),f[7].toInt(),f.drop(11).chunked(3).map{MarketPhoto(it[0],it[1].toBooleanStrict(),it[2].toInt())},
+        true,f[8].toInt(),f[9].toInt(),f[10].toBooleanStrict())
+}
+private fun encode(o:MarketOffer)=packed(listOf(o.requestId,o.target,o.cash.toString())+o.lines.flatMap{listOf(it.id,it.quantity.toString())})
+private fun decodeOffer(body:String):MarketOffer {val f=unpacked(body);require(f.size>=3 && (f.size-3)%2==0);return MarketOffer(f[0],f[1],f.drop(3).chunked(2).map{MarketOfferLine(it[0],it[1].toInt())},f[2].toInt())}
+private fun offerKey(o:MarketOffer)="o-"+MarketRules.uuid(o.target)+"-"+o.cash+o.lines.sortedBy{MarketRules.uuid(it.id)}.joinToString(""){"-"+MarketRules.uuid(it.id)+"-"+it.quantity}
+
+/** Only save/submit/resume send requests. Constructing this object, listing attempts, stage or acknowledge never does. */
+class DurableMarketplace(owner:String,private val api:MarketRepository,private val replay:MarketReplay,
+    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api {
+    private val owner=MarketRules.uuid(owner);private val writes=Mutex()
+    private fun record(key:String)=store.read(owner,key)?.let(Record::decode)
+    private fun update(key:String,previous:Record?,next:Record?) {
+        check(store.replace(owner,key,previous?.encode(),next?.encode())) { "A tentativa mudou. Atualize antes de continuar." }
+    }
+    @Throws(Exception::class) fun pending():List<MarketPendingAttempt> = store.keys(owner).mapNotNull { key ->
+        record(key)?.let{r-> if(r.kind=="listing") {val d=decodeListing(r.body);MarketPendingAttempt(key,r.kind,d.name,r.phase=="done",d.photos.any{!it.existing})}
+            else MarketPendingAttempt(key,r.kind,"Proposta de troca",r.phase=="done",false)}
+    }
+    @Throws(Exception::class) fun stagePhoto(id:String,jpeg:ByteArray) {
+        require(jpeg.size in 1..(10*1024*1024));media.stage(owner,MarketRules.uuid(id),jpeg)
+    }
+    @Throws(Exception::class) fun photoForUpload(id:String):ByteArray = media.load(owner,MarketRules.uuid(id)) ?: error("Foto local indisponível. Nenhum envio foi iniciado.")
+    override suspend fun save(listing:MarketListing):MarketModeration = writes.withLock {
+        listing.validate()
+        val key="l-"+MarketRules.uuid(listing.id);val prior=record(key);val body=encode(listing)
+        require(prior==null || prior.kind=="listing" && prior.body==body) {"Existe outro envio para este anúncio. Revise a tentativa salva."}
+        if(prior?.phase=="done")return@withLock MarketModeration(prior.result,prior.reason)
+        // Do not start a partial remote write if the local selection cannot survive restart.
+        checkPhotos(listing)
+        val r=prior ?: Record("listing",body).also{update(key,null,it)}
+        runListing(key,r,prior!=null)
+    }
+    private fun checkPhotos(listing:MarketListing) {
+        for(photo in listing.photos.filterNot{it.existing}) {
+            val length=media.size(owner,MarketRules.uuid(photo.id));check(length==photo.jpegBytes){"Foto local indisponível ou alterada. Não reenviamos o anúncio."}
+        }
+    }
+    private suspend fun runListing(key:String,row:Record,retrying:Boolean):MarketModeration {
+        if(row.phase=="done")return MarketModeration(row.result,row.reason)
+        val draft=decodeListing(row.body);draft.validate();if(row.phase!="moderation")checkPhotos(draft)
+        var current=row
+        val result=replay.writeListing(draft,object:MarketProgress{
+            override fun phase()=current.phase
+            override fun record(phase:String) {
+                require(phase=="media" || phase=="moderation")
+                if(current.phase!=phase){val next=current.copy(phase=phase);update(key,current,next);current=next}
+            }
+        },retrying)
+        update(key,current,current.copy(phase="done",result=result.state,reason=result.reason))
+        return result
+    }
+    override suspend fun submit(offer:MarketOffer):String = writes.withLock {
+        offer.validate();val key=offerKey(offer);val prior=record(key)
+        val row=prior ?: Record("offer",encode(offer)).also{update(key,null,it)}
+        runOffer(key,row,prior!=null)
+    }
+    private suspend fun runOffer(key:String,row:Record,retrying:Boolean):String {
+        if(row.phase=="done")return MarketRules.uuid(row.result)
+        check(row.kind=="offer")
+        val stored=decodeOffer(row.body);stored.validate()
+        val prior=if(retrying)replay.priorOffer(stored.requestId) else null
+        val id=prior ?: try { api.submit(stored) } catch (e: DefinitiveOfferRejection) {
+            // The mutation itself (not its readback) returned a definitive rejection.
+            update(key,row,null);throw e
+        }
+        val receipt=MarketRules.uuid(id)
+        update(key,row,row.copy(phase="done",result=receipt));return receipt
+    }
+    @Throws(Exception::class) suspend fun resume(key:String,userConfirmed:Boolean):MarketRetryOutcome=writes.withLock {
+        require(userConfirmed) { "Confirme a retomada para enviar os dados." }
+        val row=record(key) ?: error("Tentativa não encontrada.")
+        if(row.kind=="offer") MarketRetryOutcome("sent","Proposta enviada.",runOffer(key,row,true))
+        else {val outcome=runListing(key,row,true);MarketRetryOutcome(outcome.state,outcome.reason)}
+    }
+    /** Only terminal records may be acknowledged. An interrupted negotiation is never silently discarded. */
+    @Throws(Exception::class) suspend fun acknowledge(key:String)=writes.withLock {
+        val row=record(key) ?: return@withLock
+        require(row.phase=="done"){"Esta tentativa ainda não foi confirmada."}
+        if(row.kind=="listing") {
+            val others=store.keys(owner).filter{it!=key}.mapNotNull(::record).filter{it.kind=="listing"}.flatMap{decodeListing(it.body).photos}.map{it.id}.toSet()
+            for(photo in decodeListing(row.body).photos.filter{!it.existing && it.id !in others})media.remove(owner,MarketRules.uuid(photo.id))
+        }
+        update(key,row,null)
+    }
+}
