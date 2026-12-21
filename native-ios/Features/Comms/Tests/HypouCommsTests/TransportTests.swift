@@ -57,4 +57,16 @@ final class TransportTests:XCTestCase {
         }
         do{_=try await svc.send(d);XCTFail("receipt")}catch{XCTAssertEqual(error as? CommsError,.invalidReceipt)}
     }
+    func testDeviceTokenRPCsAreExplicitAndAuthenticated() async throws {
+        let svc=try make(user){r in
+            XCTAssertEqual(r.httpMethod,"POST");XCTAssertEqual(r.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-token")
+            XCTAssertTrue(["/rest/v1/rpc/register_device_token","/rest/v1/rpc/unregister_device_token"].contains(r.url!.path))
+            let body=try XCTUnwrap(r.httpBody)
+            let json=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:String])
+            XCTAssertEqual(json["p_token"],"0001ff");XCTAssertEqual(json["p_platform"],r.url!.path.hasSuffix("/register_device_token") ? "ios" : nil)
+            return(204,Data())
+        }
+        try await svc.registerAPNs(token:Data([0,1,255]));try await svc.unregisterAPNs(token:Data([0,1,255]))
+        do{try await svc.registerAPNs(token:Data());XCTFail("empty")}catch{XCTAssertEqual(error as? CommsError,.invalidConfiguration)}
+    }
 }

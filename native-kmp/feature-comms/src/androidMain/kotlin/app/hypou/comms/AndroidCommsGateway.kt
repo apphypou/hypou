@@ -47,5 +47,11 @@ class AndroidCommsGateway(baseURL:String,private val publishableKey:String,overr
     override suspend fun acceptTerms(){request("/rest/v1/profiles","PATCH",mapOf("user_id" to "eq.$account"),JSONObject().put("chat_terms_accepted_at",now()));check(acceptedTerms())}
     override suspend fun send(p:PendingSend):CommsMessage {check(p.account==account && acceptedTerms());return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread).put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request))))}
     override suspend fun read(thread:String){request("/rest/v1/messages","PATCH",mapOf("conversation_id" to "eq.$thread","sender_id" to "neq.$account","read_at" to "is.null"),JSONObject().put("read_at",now()))}
+    /** Called only after notification opt-in + account auth, from the host's FCM token callback. */
+    suspend fun registerFcm(token:String){require(token.length in 1..4096 && token.none(Char::isWhitespace))
+        request("/rest/v1/rpc/register_device_token","POST",body=JSONObject().put("p_token",token).put("p_platform","android"))}
+    /** Invoke before auth teardown and clear the per-account stored token only after success. */
+    suspend fun unregisterFcm(token:String){require(token.length in 1..4096 && token.none(Char::isWhitespace))
+        request("/rest/v1/rpc/unregister_device_token","POST",body=JSONObject().put("p_token",token))}
     override fun subscribe(thread:String,invalidated:()->Unit)=changes(thread,invalidated)
 }
