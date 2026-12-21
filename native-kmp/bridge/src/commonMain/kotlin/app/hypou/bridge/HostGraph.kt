@@ -14,10 +14,18 @@ import kotlinx.coroutines.flow.collect
 class HostGraph private constructor(
     val config: StagingConfig, val account: AccountService, val gate: SessionGate,
     private val credentials: CredentialSource, private val reader: (AccessTokenProvider?) -> ClientSlot,
-    private val closeGraph: () -> Unit
+    private val closeGraph: () -> Unit,
+    private val makeSettings: ((AccountPreferences)->SettingsBridge)? = null
 ) {
     val accountController = AccountController(account)
     val accountBridge = AccountBridge(accountController)
+    /** Shares the same verified account/wire; no settings are fabricated for an injected graph. */
+    fun settings(preferences:AccountPreferences):SettingsBridge? = makeSettings?.invoke(preferences)
+    /** Configure only before presenting auth UI and only upon explicit staging opt-in. */
+    @Throws(Exception::class)
+    suspend fun enablePreviewLinks(pending:AccountVault, factory:AccountPKCEFactory) {
+        account.configureEmailLinks(AccountEmailLinks(pending, factory))
+    }
     /** Guest services never acquire an account credential. Includes only reads known to the feed. */
     fun guest():GuestExplore {
         val slot=reader(null)
@@ -67,7 +75,7 @@ class HostGraph private constructor(
             return HostGraph(config,service,gate,bindCredentials(service),{ provider ->
                 val http=KtorApiTransport(config.origin,config.publishableKey,provider,engine)
                 ClientSlot(http,http::close)
-            },auth::close)
+            },auth::close,{ prefs -> SettingsBridge(AccountSettings(service,auth,prefs,auth)) })
         }
         fun injected(config:StagingConfig, account:AccountService, gate:SessionGate,
                      credentials:CredentialSource, reader:(AccessTokenProvider?) -> ClientSlot):HostGraph =

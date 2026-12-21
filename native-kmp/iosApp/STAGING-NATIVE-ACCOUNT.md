@@ -1,0 +1,7 @@
+# Conta nativa no host iOS
+
+O app de demonstração continua offline. Em homologação, a mesma sessão verificada fornece os serviços de interesses, bloqueios, avatar e preferência de lembrete; Apple e Google continuam sem botão até as respectivas credenciais, entitlements, SDKs e dispositivos serem verificados. Nunca colocar chave secreta ou service_role no cliente.
+
+O recebimento de links está **desligado por padrão**. Primeiro configure UM Supabase de teste com os três redirects exatos listados em feature-account/STAGING-CALLBACKS.md e o modelo de e-mail correspondente. No build Debug local configure o host com o seu hostname e chave publicável, depois defina `HYPOU_PREVIEW_INFO_PLIST=Info-PreviewLinks.plist`. Release usa Info.plist incondicionalmente e não registra o esquema. A versão Capacitor conserva `hypou://`. Nenhuma configuração hospedada foi alterada.
+
+Um URL recebido só é encaminhado pelo host se passar pela validação do bridge. O slot é efêmero em memória e tem um consumidor: AccountScreen aguarda a restauração inicial, limpa-o e valida o código com o PKCE do ambiente. Isso não depende de Apple/Google login. O verificador fica em item de Keychain separado da sessão; o app não persiste nem registra URL/código. O objetivo no Mac é verificar abertura a frio e a quente nas abas Explorar/Perfil, retorno enquanto a restauração está em andamento, repetição do link e troca de conta. Não usar produção para estes testes.

@@ -5,7 +5,20 @@ import HypouComms
 
 @MainActor final class LiveHostState: ObservableObject {
     let installation: InstalledHost?
+    private(set) var settings: SettingsBridge?
+    private var pendingVault: NativeAccountVault?
+    private(set) var linksRequested=false
+    @Published private(set) var ready=false
+    @Published private(set) var linkIssue=false
     let issue: String?
+    func prepare() async {
+        guard !ready else{return}
+        if let installation, let pendingVault,linksRequested {
+            do {try await installation.graph.enablePreviewLinks(pending:pendingVault,factory:NativeAccountPKCE())}
+            catch {linkIssue=true}
+        }
+        ready=true
+    }
     init(bundle: Bundle = .main) {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--qa-offline-fixtures") {
@@ -19,7 +32,19 @@ import HypouComms
             guard let host=bundle.object(forInfoDictionaryKey:"HypouStagingHost") as? String,
                   let key=bundle.object(forInfoDictionaryKey:"HypouStagingPublicKey") as? String else {throw HostSetup.invalid}
             let vault=try NativeAccountVault(namespace:host.replacingOccurrences(of:".",with:"_"))
-            installation=try AppleHosts.shared.open(host:host,key:key,vault:vault);issue=nil
+            guard let suite=UserDefaults(suiteName:"app.hypou.preview."+host) else {throw HostSetup.invalid}
+            #if DEBUG
+            linksRequested=bundle.object(forInfoDictionaryKey:"HypouPreviewEmailLinks") as? Bool == true
+            if linksRequested {
+                // Project-specific namespaces and non-boundary joins cannot alias the session namespace.
+                let slug=host.replacingOccurrences(of:".",with:"_")
+                guard slug.count<=61 else {throw HostSetup.invalid}
+                pendingVault=try NativeAccountVault(namespace:"_p_"+slug)
+            }
+            #endif
+            let graph=try AppleHosts.shared.open(host:host,key:key,vault:vault)
+            settings=graph.graph.settings(preferences:NativeAccountPreferences(defaults:suite))
+            installation=graph;issue=nil
         } catch {
             installation=nil;issue="Configuração de homologação inválida. Nenhuma conta foi conectada."
         }
@@ -91,12 +116,15 @@ private struct OfferTarget:Identifiable { let id:UUID;let seller:UUID }
 
 @MainActor struct AuthenticatedHostView:View {
     let installation:InstalledHost
+    let settings:SettingsBridge?
+    let acceptsLinks:Bool
+    @Binding var pendingURL:URL?
     @StateObject private var state:SignedHostState
     @State private var selected=0
     @State private var offer:OfferTarget?
     @State private var guest:GuestExplore?
-    init(installation:InstalledHost) {
-        self.installation=installation
+    init(installation:InstalledHost,settings:SettingsBridge?,acceptsLinks:Bool,pendingURL:Binding<URL?>) {
+        self.installation=installation;self.settings=settings;self.acceptsLinks=acceptsLinks;self._pendingURL=pendingURL
         _state=StateObject(wrappedValue:SignedHostState(installation:installation))
     }
     var body:some View {
@@ -108,7 +136,7 @@ private struct OfferTarget:Identifiable { let id:UUID;let seller:UUID }
                     }).tabItem{Label("Explorar",systemImage:"safari")}.tag(0)
                     MarketScreen(session:current.market).tabItem{Label("Trocas",systemImage:"arrow.left.arrow.right")}.tag(1)
                     CommsScreen(service:current.chat,onPeerBlocked:{peer in state.blocked(peer,by:current)}).tabItem{Label("Chat",systemImage:"bubble.left.and.bubble.right")}.tag(2)
-                    AccountScreen(bridge:installation.graph.accountBridge,onIdentityChanged:state.refresh)
+                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $pendingURL : .constant(nil),onIdentityChanged:state.refresh)
                         .tabItem{Label("Perfil",systemImage:"person.crop.circle")}.tag(3)
                 }.id(current.id).sheet(item:$offer) { target in
                     MarketProposalScreen(target:target.id,expectedSeller:target.seller,session:current.market)
@@ -121,12 +149,17 @@ private struct OfferTarget:Identifiable { let id:UUID;let seller:UUID }
             } else {
                 VStack {
                     if let error=state.error {Text(error).foregroundStyle(.secondary)}
-                    AccountScreen(bridge:installation.graph.accountBridge,onIdentityChanged:state.refresh)
+                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $pendingURL : .constant(nil),onIdentityChanged:state.refresh)
                     Button("Continuar com a sessão atual"){state.refresh(nil)}.padding()
                     Button("Explorar sem entrar"){guest=installation.graph.guest()}.padding()
                 }
             }
-        }.onAppear {state.start()}.onDisappear {state.stop();guest?.close();guest=nil;offer=nil}
-        .onChange(of:state.current?.id) { _ in guest?.close();guest=nil;selected=0;offer=nil }
+        }.onAppear {state.start();selectCallbackIfNeeded()}.onDisappear {state.stop();guest?.close();guest=nil;offer=nil}
+        .onChange(of:state.current?.id) { _ in guest?.close();guest=nil;selected=pendingURL == nil ? 0 : 3;offer=nil }
+        .onChange(of:pendingURL) { _ in selectCallbackIfNeeded() }
+    }
+    private func selectCallbackIfNeeded() {
+        guard acceptsLinks, pendingURL != nil else{return}
+        guest?.close();guest=nil;offer=nil;selected=3
     }
 }

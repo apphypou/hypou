@@ -1,0 +1,13 @@
+import XCTest
+
+final class PreviewWelcomeUITests: XCTestCase {
+    @MainActor func testOpensOnlyOnTap() {
+        let app = XCUIApplication()
+        app.launch()
+        let start = app.buttons["Abrir demonstração"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Demonstração aberta"].exists)
+        start.tap()
+        XCTAssertTrue(app.staticTexts["Demonstração aberta"].waitForExistence(timeout: 5))
+    }
+}
