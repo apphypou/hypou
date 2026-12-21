@@ -12,7 +12,7 @@ public final class MarketDeviceSession {
         let active=try factory.build(journal:disk,vault:disk); connection=active;service=active.repository
         stage={ photo,bytes in try disk.stageData(owner:id,id:photo,bytes:bytes) }
     }
-    public func close(){connection?.close();connection=nil}
+    public func close(){service.closeProposalSession();connection?.close();connection=nil}
     fileprivate let stage:(String,Data)throws->Void
     public init(owner:UUID, origin:URL, makeTransport: (@escaping (String)throws->Data)->any MarketTransport) throws {
         guard origin.scheme=="https",origin.host != nil,origin.user==nil,origin.password==nil,origin.query==nil,origin.fragment==nil,["","/"].contains(origin.path) else {
@@ -24,7 +24,8 @@ public final class MarketDeviceSession {
             return bytes
         }
         let api=RemoteMarketplace(owner:id,origin:origin.absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/")),transport:wire)
-        service=DurableMarketplace(owner:id,api:api,replay:api,store:disk,media:disk)
+        let guarded=ScopedProposalMarket(owner:id,remote:api,wire:wire)
+        service=DurableMarketplace(owner:id,api:guarded,replay:guarded,store:disk,media:disk)
         stage={ photo,bytes in try disk.stageData(owner:id,id:photo,bytes:bytes) }
     }
 }
@@ -32,6 +33,6 @@ public extension MarketScreen {
     init(session:MarketDeviceSession) { self.init(repository:session.service,stagePhoto:session.stage) }
 }
 public extension MarketProposalScreen {
-    init(target:UUID,session:MarketDeviceSession) { self.init(target:target,repository:session.service,stagePhoto:session.stage) }
+    init(target:UUID,expectedSeller:UUID?=nil,session:MarketDeviceSession) { self.init(target:target,expectedSeller:expectedSeller,repository:session.service,stagePhoto:session.stage) }
 }
 #endif
