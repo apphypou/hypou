@@ -45,6 +45,7 @@ def observe(files,started_ns):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--repo",type=Path,default=BASE.parents[1]);p.add_argument("--route-only",action="store_true")
+    p.add_argument("--with-bridge",action="store_true",help="Also require :bridge:jvmTest on candidates with the authenticated bridge")
     p.add_argument("--gradle",help="Existing executable, or repository wrapper when available");p.add_argument("--output",type=Path,required=True,help="New directory outside repo")
     a=p.parse_args();repo=a.repo.resolve();mobile=repo/"native-kmp";out=a.output.resolve()
     if out.is_relative_to(repo):p.error("output directory must be outside repository")
@@ -53,19 +54,20 @@ def main():
         proc=subprocess.run(["git","-C",str(repo),*args],capture_output=True,text=True)
         return proc.stdout.strip() if proc.returncode==0 else None
     report=dict(time=datetime.datetime.now(datetime.timezone.utc).isoformat(),sha=git("rev-parse","HEAD"),dirty=git("status","--porcelain") not in ("",),gate="routes" if a.route_only else "KMP JVM common tests + routes",routeErrors=routes(repo),platformsNotTested=["Android UI/SDK","Apple framework/SwiftUI","devices","backend"])
+    modules=(*MODS,"bridge") if a.with_bridge else MODS
     failed=bool(report["routeErrors"])
     if not a.route_only:
         gradle=a.gradle or (str(mobile/"gradlew") if (mobile/"gradlew").is_file() else shutil.which("gradle"))
-        absent=[m for m in MODS if not (mobile/m/"src").is_dir()]
+        absent=[m for m in modules if not (mobile/m/"src").is_dir()]
         if absent or not gradle:report.update(error={"missingModules":absent,"gradleMissing":not gradle});failed=True
         else:
-            cmd=[gradle,"--no-daemon","--no-build-cache","--max-workers=2","--rerun-tasks","--console=plain","-PjvmOnly=true",*[f":{m}:jvmTest" for m in MODS]]
+            cmd=[gradle,"--no-daemon","--no-build-cache","--max-workers=2","--rerun-tasks","--console=plain","-PjvmOnly=true",*[f":{m}:jvmTest" for m in modules]]
             start=time.time_ns()
             try:
                 with (out/"gradle.log").open("w") as f:proc=subprocess.run(cmd,cwd=mobile,stdout=f,stderr=subprocess.STDOUT,timeout=1800)
                 report["gradleExit"]=proc.returncode;failed|=proc.returncode!=0
             except (OSError,subprocess.TimeoutExpired) as e:report["error"]=str(e);failed=True
-            report["modules"]={m:observe((mobile/m/"build/test-results/jvmTest").glob("TEST-*.xml"),start) for m in MODS}
+            report["modules"]={m:observe((mobile/m/"build/test-results/jvmTest").glob("TEST-*.xml"),start) for m in modules}
             failed|=any(v["status"]!="PASSED" for v in report["modules"].values())
             if (out/"gradle.log").is_file():report["logSHA256"]=hashlib.sha256((out/"gradle.log").read_bytes()).hexdigest()
     report["status"]="FAILED" if failed else "PASSED"

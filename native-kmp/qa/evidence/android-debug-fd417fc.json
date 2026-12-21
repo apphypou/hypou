@@ -1,0 +1,35 @@
+{
+  "source": "fd417fc7513931854202462c03573610e7c8b24e",
+  "sourceVerification": "80 native-kmp files fetched at ref and checked with git hash-object; no app source edits",
+  "artifact": "Hypou-Android-Preview-Debug-fd417fc.apk",
+  "sizeBytes": 11882240,
+  "sha256": "4945a4e3166a3decc1b5e4f1017cfc7ae0d0f60aeefd654c5c2a0d5f2f7730fd",
+  "command": "gradle --no-daemon --no-build-cache --max-workers=2 --console=plain :androidApp:assembleDebug",
+  "elapsedSeconds": 461,
+  "executedTasks": 137,
+  "gradle": "8.11.1",
+  "jdk": "Temurin 21.0.13.1+2",
+  "androidCommandlineTools": "19.0 (commandlinetools-linux-13114758_latest.zip)",
+  "toolsSha256": "7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee",
+  "sdk": "Android API 35 rev 2",
+  "buildTools": "34.0.0",
+  "platformTools": "37.0.3 stable",
+  "sdkSource": "Google official SDK Manager repository https://dl.google.com/android/repository/repository2-3.xml; packages from dl.google.com only; isolated workspace",
+  "apkChecks": {
+    "zip": "OK",
+    "appId": "app.hypou.nativepreview",
+    "launcher": "app.hypou.nativepreview.MainActivity",
+    "minSdk": 24,
+    "targetSdk": 35,
+    "debuggable": true,
+    "dexFiles": 8,
+    "signatureSchemeV2": "valid"
+  },
+  "logSha256": "fa96c4fc60f0bdd0c54e383614abc0b4bec8de750baab81dd505d7e4520a3c24",
+  "notRun": [
+    "install/launch on emulator or device",
+    "Android UI instrumentation",
+    "physical GPS/media/notification behavior",
+    "release signing, store, publication or production backend"
+  ]
+}
