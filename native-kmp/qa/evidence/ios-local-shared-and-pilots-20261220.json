@@ -1,0 +1,294 @@
+{
+  "date": "2026-12-20",
+  "dataset": "offline synthetic",
+  "no_ci": true,
+  "shared_candidate": "98563f1787792dc5bcf0ad24e96ae5ba7007aaea",
+  "diff": {
+    "ahead": 3,
+    "behind": 0,
+    "files": 85,
+    "base": "0e45649663a1fc52f6edb6ec50153c39829565af"
+  },
+  "method": "Independent source snapshot compared against 53 GitHub blobs, K2JVMCompiler 2.2.20 all 53 common sources, separate new output then JUnitCore per module on JVM. Original A1 compile separately enforced 6 module boundaries; no Apple or Android build is inferred.",
+  "tests": {
+    "shared": 5,
+    "account": 51,
+    "explore": 38,
+    "market": 27,
+    "comms": 20,
+    "bridge": 12
+  },
+  "confirmed_git_blobs": [
+    {
+      "path": "native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/Bridge.kt",
+      "sha": "2f59beaefb589c89d91f5980f9e7bdc3196c7034"
+    },
+    {
+      "path": "native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt",
+      "sha": "c4a727e7a17296ba73bc52329e6b664deb55c35e"
+    },
+    {
+      "path": "native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/HostPolicy.kt",
+      "sha": "40fed1aaf2e951bbcb62288b31d8916f516cc1b9"
+    },
+    {
+      "path": "native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/InstalledHost.kt",
+      "sha": "b3b8cd9b9bc071154adff7dfccb12626d9849801"
+    },
+    {
+      "path": "native-kmp/bridge/src/commonTest/kotlin/app/hypou/bridge/AuthenticatedCompositionTest.kt",
+      "sha": "8f1acb5124bc7fe66c8aac6d9e5b59d1437d5da1"
+    },
+    {
+      "path": "native-kmp/bridge/src/commonTest/kotlin/app/hypou/bridge/HostPrivacyTest.kt",
+      "sha": "c4c34199257b694fc36dc361c9df3288b4f32b8d"
+    },
+    {
+      "path": "native-kmp/bridge/src/commonTest/kotlin/app/hypou/bridge/SessionIsolationTest.kt",
+      "sha": "afac867437fb89bb175b2e71aa1b30c9851dd1bf"
+    },
+    {
+      "path": "native-kmp/bridge/src/commonTest/kotlin/app/hypou/bridge/StagingRoundTripTest.kt",
+      "sha": "1e7ac38aa4ee706b87d0f8a68fda1d0e014c7f34"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/Account.kt",
+      "sha": "12670a33ba5410d69d1cea601ac763d456862697"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountBridge.kt",
+      "sha": "8d44ae4204083e363d2b3d6b8172446819bb418a"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt",
+      "sha": "a55e12aa62c490928244f9698b3f4ac377caedd0"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountEmailLinks.kt",
+      "sha": "71a976d62e8bc22b2cfadef63b176a2f1c773233"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt",
+      "sha": "07cdbdcd3843768d38c8a50938ba1d34315ee2b2"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountSettings.kt",
+      "sha": "a2201e0e179e82b002fb856c0b4ae218d56fb21e"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/SettingsBridge.kt",
+      "sha": "bafedb23cae88db0b6202e8a4eff648d74b10328"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountHttpTest.kt",
+      "sha": "2c7cbefa2adf008964faed4dc9866a2d09aaf59b"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountOtpOwnerTest.kt",
+      "sha": "fdd72b4c471cb47233389643b09e74a0e45ff48c"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountTest.kt",
+      "sha": "f904ff26ac44187e4fe058498aa4da08a5bae8c1"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountWorkflowIsolationTest.kt",
+      "sha": "ac5e73f6ef312790cd0ac8711a722fb0d2b5dd92"
+    },
+    {
+      "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/SettingsLinksTest.kt",
+      "sha": "94fa3b8a9ff41e3a88e0e36c396278309c8b7f12"
+    },
+    {
+      "path": "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/ChatMedia.kt",
+      "sha": "a094205679ca35624bc04bfb4917c229405c25f0"
+    },
+    {
+      "path": "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/ChatTermsCopy.kt",
+      "sha": "b6db0622e647a9298aa1bfbfe08c571e5cc06f9c"
+    },
+    {
+      "path": "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/CommsGateway.kt",
+      "sha": "cf6ec17cb53d995585a3852641b1ba2f12e4d698"
+    },
+    {
+      "path": "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/CommsSafety.kt",
+      "sha": "fe181f224f948fa86945bd5315b5e15678a8730c"
+    },
+    {
+      "path": "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/CommsSession.kt",
+      "sha": "5b47551d1e044ba7ec457679e753104bc13d73b8"
+    },
+    {
+      "path": "native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/ChatMediaTest.kt",
+      "sha": "f8b94482587c86022254180198bb54d5da094bb9"
+    },
+    {
+      "path": "native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/ChatSafetyTest.kt",
+      "sha": "6c821e412a05946484d10793cea9b8e8d92fb771"
+    },
+    {
+      "path": "native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/CommsTest.kt",
+      "sha": "9ee7acfaa2b13361806ae4559d853195319ee1bc"
+    },
+    {
+      "path": "native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/Explore.kt",
+      "sha": "16a1ba2f5cbd1213adec6362bbfaf76fbef8efef"
+    },
+    {
+      "path": "native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/ExploreReadPort.kt",
+      "sha": "e624688f62a3a464d7cddf0c59f4d52ec4ee040b"
+    },
+    {
+      "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExploreLiveTest.kt",
+      "sha": "3a511c6cd847056ca7fb71952980650524fcc05a"
+    },
+    {
+      "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExploreParityTest.kt",
+      "sha": "cd57724aa1e815ffdece1a6a366f6cfb41fa4c92"
+    },
+    {
+      "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExplorePrivacyTest.kt",
+      "sha": "910df1e24105089cfe33fdda3cd6f0952a1f9b15"
+    },
+    {
+      "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExploreReadTest.kt",
+      "sha": "767eca512b27df6724fdc61b063d3236fb11830c"
+    },
+    {
+      "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExploreTest.kt",
+      "sha": "86fd2b43a4966857e6aec35649a277450a4776cc"
+    },
+    {
+      "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExploreVideoTest.kt",
+      "sha": "1f5b5b3155afd234adbd84654dd78c97ff856e5d"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/A1MarketTransport.kt",
+      "sha": "abdc95fa459d3c97a5e23dfb99386eb32cd98277"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/Market.kt",
+      "sha": "ef1e6b291c2f4683fe752ff438ae1257364b0fde"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketConnection.kt",
+      "sha": "63de06de8a1f24f311163b9ecdf35d9b33dfd5e3"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketEdit.kt",
+      "sha": "90ef12abfde762481d86fe066dddca5b870f530d"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketFixture.kt",
+      "sha": "292c583427d75b2dd0e5cbe3dde6530c22514591"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketOutbox.kt",
+      "sha": "ddacdba386baa370622d619d4c13889042a47dec"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketPages.kt",
+      "sha": "a17504e5a7f21110a6fd42510ea104e7b0a14784"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketProposal.kt",
+      "sha": "5e5bd620010ae2f246f70bcb2fa12027cdfb7a38"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/Marketplace.kt",
+      "sha": "99f2014923eb90d7a9e37948e50323bce0dc01b9"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketParityTest.kt",
+      "sha": "0fe7112dfaed5a6222cd80c6895b686c470fcc6b"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketRestartTest.kt",
+      "sha": "3ad5e79dc1c5fd82a06704e07e73adad937c7626"
+    },
+    {
+      "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketTest.kt",
+      "sha": "aaac3aaa233993ae017e10dde69f53ba2af88850"
+    },
+    {
+      "path": "native-kmp/shared/src/commonMain/kotlin/app/hypou/shared/Api.kt",
+      "sha": "df5e14992f28573c154959a4ae7da7ba6b1cc199"
+    },
+    {
+      "path": "native-kmp/shared/src/commonMain/kotlin/app/hypou/shared/KtorApiTransport.kt",
+      "sha": "2241206130a426b24eaa7323be1cd36d2eb1c958"
+    },
+    {
+      "path": "native-kmp/shared/src/commonMain/kotlin/app/hypou/shared/Navigation.kt",
+      "sha": "3576fecf839c821f68c0a1a229d37390570fdf62"
+    },
+    {
+      "path": "native-kmp/shared/src/commonMain/kotlin/app/hypou/shared/PrivateCache.kt",
+      "sha": "cb43c0c7db447778a6fa78a75d7ba0a17af9b30e"
+    },
+    {
+      "path": "native-kmp/shared/src/commonTest/kotlin/app/hypou/shared/FoundationTest.kt",
+      "sha": "af703d9cb874549a44e62095de64ce1c0dc31ac8"
+    }
+  ],
+  "increment": {
+    "head": "987f107b700ce55c5c1c81ddbab121520db7d107",
+    "blobs": [
+      "2b39c865deed65ab7e5a81020249c0a4aaa7c412",
+      "2cfef0e7ce4259b7b9d25820e9c8dc034f4efa5d"
+    ],
+    "bridge_test_count": 13,
+    "other_modules_rerun": false,
+    "junit_log_sha256": "76b25e855f14ba42828d6a02256eeeb9bf51e0d99f5bf8d19756050dc4fa02b0"
+  },
+  "toolchain": {
+    "isim": "0.36.0",
+    "isim_tar_sha256": "d8c53a24daa9eddbad0bc8e51efe93d3854c9f2d868f3d7f452102aa34746520",
+    "swift": "6.2.4",
+    "llvm": "22.1.8",
+    "os": "Debian Linux x86_64"
+  },
+  "visual": [
+    {
+      "name": "Welcome",
+      "sha": "d77feed8468f1d7daf8037b728142d1b878d62a6",
+      "assertion": "CTA state transition, local UI test 1/1"
+    },
+    {
+      "name": "Account",
+      "sha": "43900994bd3477e9bb6808a9066e857a2da33363",
+      "assertion": "17 fixture states / six forms; no sign-in request"
+    },
+    {
+      "name": "Explore",
+      "sha": "ff68aeeaab14e739f23786a4121e904e57b66a8a",
+      "assertion": "15 synthetic cards, list > detail > seller > detail > list; offset 3288 points and matching before/after PNG SHA",
+      "before_after": "313dfb1150d71c43c12cd958caf02577b2d475656005cd186b391ba5703603cc"
+    },
+    {
+      "name": "Market",
+      "sha": "76df704b05450ce198032d2d9e8394f684b63fa1",
+      "assertion": "A6 compiled two unmodified blobs, generated new QA app and checked accessible text Proposta / Negociação aceita / Concluída following two taps",
+      "blobs": [
+        "66b8419d2db15a47e66902460d4717d5dffce86c",
+        "69d410b334e4c15906703fbd112578f8f5089506"
+      ],
+      "png_sha256": [
+        "62e51f72a96f23a29b401074c3a25c2cc48c1c61d86f888aa3fe3a5aadfbe76d",
+        "0782bb7bda7570897df47f042821dd93ecc472edc324c53b2010cafc9bca195b",
+        "7f588a128346228c5a52cfaf97bf660cadaaa3195cfe0e071ae11df96328efd3"
+      ]
+    },
+    {
+      "name": "Comms",
+      "sha": "c1c3f69745c1df9dab25a9b357596259dccea893",
+      "assertion": "8 independently observed fixture states, later native composer keyboard regression fixed and targeted clean-room XCTest 1/1",
+      "fixed": "1f6957ecb3aa7fa6c9814109a97e06956c26406c"
+    }
+  ],
+  "caveats": [
+    "Screens from separate tiny native QA applications and revisions; NOT an integrated HYPOU application.",
+    "isim uses a compatibility implementation of SwiftUI. No Apple SDK, Xcode, Apple simulator, real phone, radio, backend, provider or shipping verification. Android-specific builds paused."
+  ]
+}
