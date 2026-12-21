@@ -26,7 +26,7 @@ interface MarketRepository {
 }
 
 /** Readback uses both stable IDs and owner filters. Session/RLS remains authoritative. */
-class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource {
+class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource {
     private val owner=MarketRules.uuid(owner)
     init { require(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(origin)) }
     private val repr=mapOf("Prefer" to "return=representation")
@@ -39,6 +39,7 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     private fun Map<String,Any?>.text(key:String)=this[key] as? String ?: error("Campo ausente: "+key)
     private fun Map<String,Any?>.int(key:String,default:Int?=null)=(this[key] as? Number)?.toInt() ?: default ?: error("Campo ausente: "+key)
     private fun uncertain(status:Int) = status==0 || status>=500
+    override suspend fun tradeDetail(id:String)=fetchTradeDetail(owner,id,transport)
     override suspend fun listings():List<MarketListing> {
         val r=send("GET",items,mapOf("select" to "id,status,name,description,location,category,condition,stock_quantity,reserved_quantity,market_value,margin_up,margin_down,item_images(id,position)",
             "user_id" to "eq."+owner,"deleted_at" to "is.null","status" to "neq.deleted","order" to "created_at.desc"))
@@ -298,11 +299,11 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
         require(action in trade.actions()); val id=MarketRules.uuid(trade.id)
         val r=send("POST","rest/v1/rpc/"+action.rpc,body=mapOf("p_match_id" to id))
         if(uncertain(r.status)) {
-            val read=send("GET",matches,mapOf("select" to tradeSelect,"id" to "eq."+id)); read.requireSuccess()
-            val current=read.rows.singleOrNull()?.let(::trade)
+            val read=send("GET",matches,mapOf("select" to tradeSelect+",cancelled_by","id" to "eq."+id,"or" to "(user_a_id.eq."+owner+",user_b_id.eq."+owner+")")); read.requireSuccess()
+            val receipt=read.rows.singleOrNull()?.takeIf{eqUUID(it["id"],id)};val current=receipt?.let(::trade)
             if(current!=null && when(action) {
                     MarketAction.ACCEPT -> current.status in listOf("accepted","completed"); MarketAction.REJECT -> current.status=="rejected"
-                    MarketAction.CANCEL -> current.status=="cancelled"; MarketAction.CONFIRM -> current.status in listOf("accepted","completed") && current.mineConfirmed
+                    MarketAction.CANCEL -> current.status=="cancelled" && eqUUID(receipt["cancelled_by"],owner); MarketAction.CONFIRM -> current.status in listOf("accepted","completed") && current.mineConfirmed
                 }) return
         }
         r.requireSuccess(); check(r.value!=false && r.value!=null) { "Alteração não confirmada." }
