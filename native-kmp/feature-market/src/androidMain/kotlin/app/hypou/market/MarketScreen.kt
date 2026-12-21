@@ -28,7 +28,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
 /** Local-only smoke, not a signed-in production route. */
 @Composable fun MarketScreen() { val fixture=remember { MarketFixture() }; MarketScreen(fixture,{_,_ -> },true) }
 /** stagePhoto puts bytes in the authenticated transport's private upload store, not in navigation/state. */
-@Composable fun MarketScreen(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean=false, offerTarget:String?=null) {
+@Composable fun MarketScreen(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean=false, offerTarget:String?=null,expectedSeller:String?=null) {
     val scope=rememberCoroutineScope()
     var listings by remember(service) { mutableStateOf(emptyList<MarketListing>()) }
     var wishes by remember(service) { mutableStateOf(emptyList<MarketWish>()) }
@@ -42,9 +42,9 @@ private fun uniqueID()=UUID.randomUUID().toString()
     fun run(job:suspend ()->Unit) {
         if(busy) return; busy=true; scope.launch { try { job() } catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Não foi possível atualizar."} finally{busy=false} }
     }
-    LaunchedEffect(service) { try { refresh() } catch(e:CancellationException){throw e} catch(e:Exception){message="Falha ao atualizar."} }
+    LaunchedEffect(service,offerTarget) { if(offerTarget!=null)return@LaunchedEffect;try { refresh() } catch(e:CancellationException){throw e} catch(e:Exception){message="Falha ao atualizar."} }
     if(creating || edit!=null) { ListingForm(service,edit,stagePhoto,onClose={editing -> creating=false; edit=null; if(editing) run {refresh()} });return }
-    if(offer && offerTarget!=null) { OfferForm(service,offerTarget,listings){offer=false;run {refresh()}};return }
+    if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto){offer=false;run {refresh()}};return }
     chosen?.let { attempt-> AlertDialog(onDismissRequest={chosen=null},title={Text(if(attempt.completed)"Limpar comprovante?" else "Retomar envio?")},
         text={Text(if(attempt.completed)"Isso libera os arquivos locais. Não altera o anúncio ou a proposta." else "Você autoriza o reenvio deste pedido e, para anúncios, o uso das fotos e dados salvos na análise por IA.")},
         confirmButton={TextButton(enabled=!busy,onClick={chosen=null;run { if(outbox!=null) {
@@ -124,21 +124,48 @@ private fun uniqueID()=UUID.randomUUID().toString()
         DropdownMenu(expanded=open,onDismissRequest={open=false}) { values.forEach{v-> DropdownMenuItem(text={Text(v)},onClick={set(v);open=false})} }
     }
 }
-@Composable private fun OfferForm(service:MarketRepository,target:String,stock:List<MarketListing>,close:()->Unit) {
-    val scope=rememberCoroutineScope();var lines by remember {mutableStateOf(mapOf<String,Int>())};var cash by remember { mutableStateOf("") }
-    val attempt=remember(lines,cash,target){uniqueID()};var busy by remember{mutableStateOf(false)};var message by remember{mutableStateOf("")}
-    LazyColumn(contentPadding=PaddingValues(16.dp)) {
-        item { Text("Fazer proposta",style=MaterialTheme.typography.headlineSmall) }
-        stock.filter { it.id != target }.forEach { l ->item(key=l.id) { val n=lines[l.id]?:0;Row{
-            Text(l.name+" × "+n);TextButton(enabled=!busy && n>0,onClick={lines=if(n==1)lines-l.id else lines+(l.id to n-1)}){Text("−")}
-            TextButton(enabled=!busy && n<l.stock && (n>0 || lines.size<3),onClick={lines=lines+(l.id to n+1)}){Text("+")}
-        }} }
-        item {Field("Dinheiro (R$)",cash,!busy,KeyboardType.Decimal){cash=it};if(message.isNotBlank())Text(message)
-            Button(enabled=!busy,onClick={busy=true;scope.launch {try {
-                val cents=if(cash.isBlank())0 else MarketRules.cents(cash) ?: error("Dinheiro inválido.")
-                service.submit(MarketOffer(attempt,target,lines.map{MarketOfferLine(it.key,it.value)},cents));close()
-            }catch(e:CancellationException){throw e}catch(e:Exception){message=e.message ?: "Falha no envio."}finally{busy=false}}}){Text("Enviar proposta")}
-            TextButton(enabled=!busy,onClick=close){Text("Voltar")}
+private fun money(cents:Long)= "R$ "+(cents/100)+","+(cents%100).toString().padStart(2,'0')
+@Composable private fun OfferForm(service:MarketRepository,target:String,expectedSeller:String?,stagePhoto:(String,ByteArray)->Unit,close:()->Unit) {
+    val scope=rememberCoroutineScope();val source=service as? MarketProposals
+    var context by remember(service,target){mutableStateOf<MarketProposalContext?>(null)}
+    var amounts by remember(service,target){mutableStateOf(mapOf<String,Int>())};var cash by remember(service,target){mutableStateOf("")}
+    var busy by remember(service,target){mutableStateOf(false)};var message by remember(service,target){mutableStateOf("")};var loaded by remember(service,target){mutableStateOf(0)}
+    var seller by remember(service,target,expectedSeller){mutableStateOf(expectedSeller)}
+    var creating by remember(service,target){mutableStateOf(false)}
+    val attempt=remember(service,target,amounts,cash){uniqueID()}
+    LaunchedEffect(service,target,expectedSeller,loaded) {
+        context=null;busy=true
+        try {context=(source ?: error("Entre na sua conta para fazer uma proposta.")).reviewedTarget(target,seller);seller=context?.target?.seller;message=""}
+        catch(e:CancellationException){throw e}catch(e:Exception){message=e.message ?: "Não foi possível conferir o anúncio."}finally{busy=false}
+    }
+    if(creating) {ListingForm(service,null,stagePhoto){creating=false;loaded++};return}
+    val reviewed=context;val lines=amounts.map{MarketOfferLine(it.key,it.value)}
+    val cents=if(cash.isBlank())0 else MarketRules.cents(cash) ?: -1
+    val summary=reviewed?.assess(lines,cents)
+    LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        item {Text("Fazer proposta",style=MaterialTheme.typography.headlineSmall)
+            if(reviewed!=null){Text(reviewed.target.name);Text(money(reviewed.target.priceCents.toLong()));Text("Faixa: "+money(reviewed.target.minCents)+" a "+money(reviewed.target.maxCents))
+                if(!reviewed.inventoryAvailable)Text("Não foi possível carregar o estoque. Uma oferta só em dinheiro ainda é possível.")}
+        }
+        reviewed?.inventory?.forEach{itemRow->item(key=itemRow.id){val n=amounts[itemRow.id]?:0
+            Column{Text(itemRow.name+" · "+money(itemRow.unitCents.toLong())+" por unidade");Row{
+                Text("Quantidade: "+n+" / "+itemRow.available)
+                TextButton(enabled=!busy && n>0,onClick={amounts=if(n==1)amounts-itemRow.id else amounts+(itemRow.id to n-1)}){Text("−")}
+                TextButton(enabled=!busy && n<itemRow.available && (n>0 || amounts.size<3),onClick={amounts=amounts+(itemRow.id to n+1)}){Text("+")}
+            }}
+        }}
+        item{ if(reviewed!=null){
+            TextButton(enabled=!busy,onClick={creating=true}){Text("Cadastrar um item para oferecer")}
+            Field("Dinheiro (R$)",cash,!busy,KeyboardType.Decimal){cash=it}
+            Text("O Hypou não processa pagamentos. Este valor fica registrado como combinado.")
+            summary?.let{Text("Total: "+money(it.totalCents)+" · "+it.notice)}
+            if(amounts.isNotEmpty())TextButton(enabled=!busy,onClick={amounts=emptyMap()}){Text("Limpar itens selecionados")}
+        };if(message.isNotBlank())Text(message)
+        Button(enabled= !busy && reviewed!=null && summary?.enabled==true,onClick={
+            if(reviewed!=null && source!=null){busy=true;scope.launch{try {
+                source.confirmProposal(reviewed,MarketOffer(attempt,target,lines,cents));close()
+            }catch(e:CancellationException){throw e}catch(e:Exception){message=e.message ?: "Não foi possível enviar."}finally{busy=false}}}
+        }){Text("Enviar proposta")};TextButton(enabled=!busy,onClick={loaded++}){Text("Recarregar anúncio")};TextButton(enabled=!busy,onClick=close){Text("Voltar")}
         }
     }
 }
