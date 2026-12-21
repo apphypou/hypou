@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -54,7 +55,7 @@ class MainActivity : ComponentActivity() {
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Scaffold(bottomBar={
         NavigationBar { for(tab in Tab.entries) {
-            NavigationBarItem(selected=tab==selected,onClick={tabName=tab.name}, icon={
+            NavigationBarItem(modifier=Modifier.testTag("host-tab-"+tab.name),selected=tab==selected,onClick={tabName=tab.name}, icon={
                 Text(when(tab){Tab.EXPLORE -> "◎"; Tab.TRADES -> "⇄"; Tab.CHAT -> "◌"; Tab.PROFILE -> "○"})
             }, label={Text(tab.label)})
         } }

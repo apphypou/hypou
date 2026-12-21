@@ -7,6 +7,11 @@ import HypouComms
     let installation: InstalledHost?
     let issue: String?
     init(bundle: Bundle = .main) {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--qa-offline-fixtures") {
+            installation=nil; issue=nil; return
+        }
+        #endif
         guard bundle.object(forInfoDictionaryKey:"HypouStagingEnabled") as? String == "YES" else {
             installation=nil;issue=nil;return
         }

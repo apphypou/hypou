@@ -34,3 +34,15 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
 }
+
+android { defaultConfig { testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner" } }
+kotlin.sourceSets.getByName("androidInstrumentedTest").dependencies {
+    implementation(project.dependencies.platform(libs.compose.bom))
+    implementation("androidx.compose.ui:ui-test-junit4")
+    implementation("androidx.test.ext:junit:1.2.1")
+    implementation("androidx.test:runner:1.6.2")
+}
+dependencies {
+    add("debugImplementation",platform(libs.compose.bom))
+    add("debugImplementation","androidx.compose.ui:ui-test-manifest")
+}
