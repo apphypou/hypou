@@ -8,7 +8,7 @@ public struct ChatCredentials: Sendable {
     public let accessToken: String
     public init(userID: UUID, accessToken: String) { self.userID = userID; self.accessToken = accessToken }
 }
-public struct SupabaseChatService: ChatService {
+public struct SupabaseChatService: ChatService, ChatInboxInvalidations {
     public let userID: UUID
     let base: URL, key: String, session: URLSession
     let credentials: @Sendable () async throws -> ChatCredentials
@@ -86,5 +86,6 @@ public struct SupabaseChatService: ChatService {
     public func markRead(_ id: UUID) async throws {
         _ = try await data("rest/v1/messages", "PATCH", [.init(name:"conversation_id", value:"eq." + id.uuidString), .init(name:"sender_id", value:"neq." + userID.uuidString), .init(name:"read_at", value:"is.null")], body:["read_at":ISO8601DateFormatter().string(from: Date())])
     }
-    public func changes(in id: UUID) -> AsyncStream<Void> { RealtimeInvalidations.stream(service: self, conversation: id) }
+    public func changes(in id: UUID) -> AsyncStream<Void> { RealtimeInvalidations.stream(service: self, scope: .conversation(id)) }
+    public func inboxChanges() -> AsyncStream<Void> { RealtimeInvalidations.stream(service:self,scope:.inbox(userID)) }
 }

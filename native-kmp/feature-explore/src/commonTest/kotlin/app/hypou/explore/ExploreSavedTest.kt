@@ -94,4 +94,25 @@ class ExploreSavedTest {
         }}
         var got=emptyList<ExploreAd>();p.savedCatalog({got=it},{fail()});assertEquals(listOf("Item 1"),got.map{it.name})
     }
+
+    @Test fun openRechecksBothExternalSaveAndRemovalWithoutWriting(){
+        val p=Delayed(item);val c=ExploreController(p);c.start();c.savedItems.refresh()
+        p.ids=setOf(id) // saved from second device while the first app stays open
+        c.savedItems.openCatalog();p.onCatalog!!(listOf(item))
+        assertEquals(2,p.reads);assertEquals(setOf(id),c.savedItems.state.ids);assertEquals(listOf(item),c.savedItems.state.catalog)
+        c.savedItems.closeCatalog();p.ids=emptySet()
+        c.savedItems.openCatalog();p.onCatalog!!(emptyList())
+        assertEquals(3,p.reads);assertTrue(c.savedItems.state.ids.isEmpty());assertTrue(c.savedItems.state.catalog.isEmpty());assertEquals(0,p.writes)
+    }
+    @Test fun newerOwnerScopedCatalogMembershipSurvivesRaceAfterIdRead(){
+        val p=Delayed(item);val c=ExploreController(p);c.start();c.savedItems.refresh();c.savedItems.openCatalog()
+        assertTrue(c.savedItems.state.ids.isEmpty());p.ids=setOf(id)
+        p.onCatalog!!(listOf(item,item))
+        assertEquals(setOf(id),c.savedItems.state.ids);assertEquals(listOf(item),c.savedItems.state.catalog);assertEquals(0,p.writes)
+    }
+    @Test fun mountedCatalogLateBeforeAccountChangeCannotRepopulateNewOwner(){
+        val p=Delayed(item);val c=ExploreController(p);c.start();c.savedItems.openCatalog()
+        val old=p.onCatalog!!;c.disposeSession();val other=ExploreController(Delayed(item));other.start();other.savedItems.refresh()
+        old(listOf(item));assertTrue(c.savedItems.state.catalog.isEmpty());assertTrue(other.savedItems.state.ids.isEmpty());assertEquals(0,p.writes)
+    }
 }

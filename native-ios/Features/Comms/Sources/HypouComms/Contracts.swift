@@ -66,6 +66,11 @@ public protocol ChatService: Sendable {
     func changes(in id: UUID) -> AsyncStream<Void>
 }
 
+/// Optional capability; fixtures/other transports do not silently simulate an online inbox.
+public protocol ChatInboxInvalidations: Sendable {
+    func inboxChanges() -> AsyncStream<Void>
+}
+
 public struct MessageTimeline: Sendable {
     public private(set) var rows: [ChatMessage] = []
     public init() {}

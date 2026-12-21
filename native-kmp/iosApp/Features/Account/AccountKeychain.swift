@@ -8,13 +8,12 @@ internal enum AccountKeychainName {
     }
 }
 
-#if canImport(HypouShared) && canImport(Security)
+#if canImport(Security)
 import Foundation
 import Security
-import HypouShared
 
 /// Project-scoped Keychain entry. No sync, backup migration, UserDefaults or logging.
-public final class NativeAccountVault: NSObject, AccountVault {
+public final class NativeAccountVault: NSObject {
     private let service: String
     public init(namespace: String) throws {
         guard AccountKeychainName.valid(namespace) else { throw VaultFailure.invalidConfiguration }
@@ -41,6 +40,10 @@ public final class NativeAccountVault: NSObject, AccountVault {
         guard status==errSecItemNotFound,SecItemAdd(query.merging(attrs){_,v in v} as CFDictionary,nil)==errSecSuccess else {throw VaultFailure.unavailable}
     }
 }
+#if canImport(HypouShared)
+import HypouShared
+extension NativeAccountVault: AccountVault {}
+#endif
 #endif
 
 #if canImport(HypouShared) && canImport(Security)

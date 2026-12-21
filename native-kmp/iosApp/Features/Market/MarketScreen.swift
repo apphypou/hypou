@@ -145,7 +145,18 @@ private struct PendingMarketList: View {
         } catch {errorText=error.localizedDescription}
     }
 }
+private struct MarketProposalViewKey: Hashable {let target:UUID, seller:UUID?, source:ObjectIdentifier}
 public struct MarketProposalScreen: View {
+    private let target:UUID, expectedSeller:UUID?, repository:any MarketRepository, stagePhoto:(String,Data)throws->Void
+    public init(target:UUID,expectedSeller:UUID?=nil,repository:any MarketRepository,stagePhoto:@escaping(String,Data)throws->Void){
+        self.target=target;self.expectedSeller=expectedSeller;self.repository=repository;self.stagePhoto=stagePhoto
+    }
+    public var body:some View {
+        MarketProposalSession(target:target,expectedSeller:expectedSeller,repository:repository,stagePhoto:stagePhoto)
+            .id(MarketProposalViewKey(target:target,seller:expectedSeller,source:ObjectIdentifier(repository as AnyObject)))
+    }
+}
+private struct MarketProposalSession: View {
     let target:UUID, source:(any MarketProposals)?, adapter:KmpMarketAdapter, expectedSeller:UUID?
     @Environment(\.dismiss) private var dismiss
     @State private var review:MarketProposalContext?
@@ -153,18 +164,20 @@ public struct MarketProposalScreen: View {
     @State private var cash=""
     @State private var attempt=UUID()
     @State private var busy=false
-    @State private var sent=false
+    @State private var flow=MarketProposalReviewFlow()
+    private var sent:Bool {flow.phase == .sent}
     @State private var message:String?
     @State private var creating=false
     @State private var checkedSeller:String?
-    public init(target:UUID, expectedSeller:UUID?=nil, repository:any MarketRepository, stagePhoto:@escaping (String,Data)throws->Void) {
+    init(target:UUID, expectedSeller:UUID?=nil, repository:any MarketRepository, stagePhoto:@escaping (String,Data)throws->Void) {
         self.target=target;self.expectedSeller=expectedSeller;self.source=repository as? any MarketProposals;self.adapter=KmpMarketAdapter(repository:repository,stage:stagePhoto)
     }
     private func money(_ cents:Int64)->String { String(format:"R$ %lld,%02lld",cents/100,cents%100) }
     private var lines:[HypouShared.MarketOfferLine] {quantities.sorted{$0.key<$1.key}.map{HypouShared.MarketOfferLine(id:$0.key,quantity:Int32($0.value))}}
     private var cents:Int32 {if cash.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return 0};return MarketRules.shared.cents(text:cash)?.int32Value ?? -1}
-    public var body: some View {Form {
-        if let review {
+    var body: some View {Form {
+        if flow.phase != .draft { MarketProposalReviewContent(flow:flow,send:{Task{await confirm()}},edit:{flow.edit()}) }
+        else if let review {
             Section("Anúncio selecionado") { Text(review.target.name).bold().accessibilityIdentifier("market.proposal.target");Text(money(Int64(review.target.priceCents)))
                 Text("Faixa: "+money(review.target.minCents)+" a "+money(review.target.maxCents)) }
             Section("Seus itens disponíveis") {
@@ -184,24 +197,38 @@ public struct MarketProposalScreen: View {
                 Text("O Hypou não processa pagamentos. Este valor registra o combinado.").font(.caption)
                 let value=review.assess(lines:lines,cashCents:cents)
                 Text("Total: "+money(value.totalCents)+" · "+value.notice)
-                Button("Enviar proposta"){Task{await confirm(review)}}.accessibilityIdentifier("market.proposal.send").disabled(busy || sent || !value.enabled)
+                Button("Revisar proposta"){openReview(review)}.accessibilityIdentifier("market.proposal.review").disabled(busy || sent || !value.enabled)
             }
         }
         if busy {ProgressView("Conferindo proposta")};if let message{Text(message)}
-        if !sent {Button("Recarregar anúncio"){Task{await load()}}.disabled(busy)}
+        if flow.phase == .draft {Button("Recarregar anúncio"){Task{await load()}}.disabled(busy)}
         Button(sent ? "Concluir":"Voltar"){dismiss()}.disabled(busy)
     }.navigationTitle("Fazer proposta").task(id:target){await load()}
       .sheet(isPresented:$creating,onDismiss:{Task{await load()}}){MarketNewListingView(service:adapter)} }
-    @MainActor private func load()async {guard !busy else{return};busy=true;review=nil;defer{busy=false}
+    private func openReview(_ context:MarketProposalContext){
+        let summary=context.assess(lines:lines,cashCents:cents)
+        guard !busy,flow.phase == .draft,summary.enabled else{return}
+        var recap=lines.compactMap{line -> String? in
+            guard let row=context.inventory.first(where:{$0.id==line.id})else{return nil}
+            return String(line.quantity)+" × "+row.name+" · "+money(Int64(row.unitCents))+" por unidade"
+        }
+        if cents>0{recap.append("Dinheiro combinado: "+money(Int64(cents)))}
+        flow.open(MarketProposalTicket(id:attempt,target:target,seller:context.target.seller,buyer:context.buyer,quantities:quantities,cash:cents,itemTitle:context.target.name,lines:recap,total:money(summary.totalCents)))
+    }
+    @MainActor private func load()async {guard !busy,flow.phase == .draft else{return};busy=true;review=nil;defer{busy=false}
         guard let source else{message="Entre na sua conta para fazer uma proposta.";return}
         do{let context=try await source.reviewedTarget(target:target.uuidString.lowercased(),expectedSeller:expectedSeller?.uuidString.lowercased() ?? checkedSeller);try Task.checkCancellation();checkedSeller=context.target.seller;review=context;message=nil}
         catch{if !Task.isCancelled{message=error.localizedDescription}}
     }
-    @MainActor private func confirm(_ review:MarketProposalContext) async {
-        guard !busy,!sent,let source else{return};busy=true;defer{busy=false}
-        do{let value=HypouShared.MarketOffer(requestId:attempt.uuidString.lowercased(),target:target.uuidString.lowercased(),lines:lines,cash:cents,reviewedTerms:nil)
-            _=try await source.confirmProposal(context:review,offer:value);try Task.checkCancellation();sent=true;message="Proposta enviada."
-        }catch{if !Task.isCancelled{message=error.localizedDescription}}
+    @MainActor private func confirm() async {
+        guard !busy,let review,let source,let ticket=flow.begin() else{return};busy=true;defer{busy=false}
+        guard ticket.target==target,ticket.seller==review.target.seller,ticket.buyer==review.buyer else{flow.failed(ticket.id);message="Sua conta ou anúncio mudou. Volte ao Explorar.";return}
+        let frozen=ticket.quantities.sorted{$0.key<$1.key}.map{HypouShared.MarketOfferLine(id:$0.key,quantity:Int32($0.value))}
+        do{let value=HypouShared.MarketOffer(requestId:ticket.id.uuidString.lowercased(),target:ticket.target.uuidString.lowercased(),lines:frozen,cash:ticket.cash,reviewedTerms:nil)
+            let receipt=try await source.confirmProposal(context:review,offer:value);try Task.checkCancellation()
+            if receipt.isEmpty{flow.failed(ticket.id);message="Comprovante indisponível."}
+            else{flow.finish(ticket.id,receipt:receipt);message=nil}
+        }catch{flow.failed(ticket.id);if !Task.isCancelled{message=error.localizedDescription}}
     }
 }
 private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarket.MarketPhotoPreviewProviding {

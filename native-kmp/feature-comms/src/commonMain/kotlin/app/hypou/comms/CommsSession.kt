@@ -77,12 +77,29 @@ class CommsSession(val account:String) {
         return active && r.generation==generation && (r.thread==null || r.thread==selected) && expected[key]==r.sequence
     }
     fun fail(r:PageRequest) { if(current(r)) expected.remove(lane(r.thread,r.older)) }
+    /** A current 401/403 is authoritative, unlike a transient failure. Retain the route for
+     * an explicit retry, never old private rows, drafts, receipts or a pending automatic send. */
+    fun denyRead(r:PageRequest):Boolean {
+        if(!current(r))return false
+        generation++;expected.clear();terms=null;rows=emptyList();inbox=emptyList()
+        messageOlder=null;inboxOlder=null;outbox.clear();return true
+    }
     fun inboxResult(r:PageRequest, page:List<CommsThread>):Boolean {
         if(!current(r) || r.thread!=null || page.any{!validId(it.id)}) return false
         expected.remove(lane(null,r.older))
         if(!r.older) expected.remove(lane(null,true))
         inbox=((if(r.older)inbox else emptyList()) + page).distinctBy{it.id.lowercase()}
         inboxOlder=page.lastOrNull()?.takeIf{page.size==30}?.let{ChatPageKey(it.lastStamp,it.id)}
+        return true
+    }
+    /** Replace an already paged inbox with freshly re-read consecutive canonical pages, not
+     * just page one. Older rows absent from that window must not survive an archive/match change. */
+    fun inboxWindow(r:PageRequest,page:List<CommsThread>,lastPageSize:Int):Boolean {
+        if(r.older || r.thread!=null || !current(r) || lastPageSize !in 0..30 ||
+            page.size<lastPageSize || (page.size-lastPageSize)%30!=0 || page.any{!validId(it.id)})return false
+        expected.remove(lane(null,false));expected.remove(lane(null,true))
+        inbox=page.distinctBy{it.id.lowercase()}
+        inboxOlder=page.lastOrNull()?.takeIf{lastPageSize==30}?.let{ChatPageKey(it.lastStamp,it.id)}
         return true
     }
     fun messageResult(r:PageRequest,page:List<CommsMessage>):Boolean {
@@ -98,7 +115,18 @@ class CommsSession(val account:String) {
         return true
     }
     private fun merge(page:List<CommsMessage>) {
-        rows=(rows+page).associateBy{it.id.lowercase()}.values.sortedWith(compareBy({utcSortKey(it.stamp)},{it.id.lowercase()}))
+        val known=rows.associateByTo(mutableMapOf()){it.id.lowercase()}
+        for(item in page){
+            val key=item.id.lowercase();val old=known[key]
+            // A stale refetch cannot resurrect a deletion or turn a read receipt into unread.
+            known[key]=when {
+                old?.deleted==true && !item.deleted -> old
+                item.deleted -> item.copy(text="",mediaRef=null,readAt=item.readAt?:old?.readAt)
+                old?.readAt!=null && item.readAt==null -> item.copy(readAt=old.readAt)
+                else -> item
+            }
+        }
+        rows=known.values.sortedWith(compareBy({utcSortKey(it.stamp)},{it.id.lowercase()}))
         val pending=outbox[selected] ?: return
         if(page.any{matches(pending,it)}) outbox.remove(pending.thread)
     }

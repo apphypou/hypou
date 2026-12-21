@@ -10,6 +10,7 @@
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+<key>NSMicrophoneUsageDescription</key><string>O Hypou usa o microfone quando você escolhe gravar uma mensagem de voz no chat.</string>
 <key>UILaunchScreen</key><dict/>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
 <key>HypouStagingEnabled</key><string>$(HYPOU_STAGING_ENABLED)</string>
