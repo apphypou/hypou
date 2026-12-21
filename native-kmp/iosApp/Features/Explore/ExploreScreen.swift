@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import UIKit
 import Combine
 import HypouShared
 
@@ -8,6 +9,7 @@ public struct ExploreScreen: View {
     private let controller: ExploreController
     private let demo: Bool
     @Environment(\.scenePhase) private var scenePhase
+    @State private var shareSheet: ExploreSystemShare?
     @State private var loginPrompt=false
     @State private var loginMessage=""
     private let onGuestSeller:((ExploreAd)->Void)?
@@ -58,6 +60,9 @@ public struct ExploreScreen: View {
             }
             controller.attach { next in
                 state=next
+                if let open=shareSheet, ExploreItemSharing.shared.current(controller:controller,id:open.id)?.text != open.text {
+                    shareSheet=nil
+                }
                 guard !demo, next.feedPhase != .idle else { return }
                 let q=next.criteria
                 let p=ExploreSettings(categories:q.categories.sorted(),minimum:ExploreRules.shared.formatCents(cents:q.min),
@@ -66,7 +71,7 @@ public struct ExploreScreen: View {
             }
             controller.start()
         }
-        .onDisappear { controller.detach() }
+        .onDisappear { shareSheet=nil; controller.detach() }
         .task(id: watchKey) {
             guard scenePhase == .active, let id=watchedItem else {return}
             while !Task.isCancelled {
@@ -75,6 +80,7 @@ public struct ExploreScreen: View {
             }
         }
         .alert(loginMessage,isPresented:$loginPrompt){ Button("Entendi"){} }
+        .sheet(item:$shareSheet) { share in NativeExploreShareSheet(share:share) }
         .sheet(isPresented: $filters) { KMPExploreFilters(controller: controller, criteria: state.criteria) }
     }
     private var watchedItem:String? {
@@ -118,7 +124,11 @@ public struct ExploreScreen: View {
                                     } else { ExploreNoPhoto() }
                                 }
                             }.buttonStyle(.plain).accessibilityIdentifier("explore.item." + item.id)
-                            Button("Não tenho interesse") { controller.dismiss(id:item.id) }.frame(minHeight:44).padding(.horizontal,14)
+                            HStack {
+                                Button("Não tenho interesse") { controller.dismiss(id:item.id) }.frame(minHeight:44)
+                                Spacer()
+                                shareButton(item.id)
+                            }.padding(.horizontal,14)
                         }.background(Color(uiColor:.secondarySystemBackground))
                          .clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
                          .id(item.id)
@@ -159,6 +169,18 @@ public struct ExploreScreen: View {
             proxy.scrollTo("explore.anchor." + target.id,anchor:.top)
         }
     }
+    @ViewBuilder private func shareButton(_ id:String) -> some View {
+        if !demo, ExploreItemSharing.shared.current(controller:controller,id:id) != nil {
+            Button {
+                // Re-read at tap time: do not keep an activity payload from an earlier account or listing.
+                guard let item=ExploreItemSharing.shared.current(controller:controller,id:id),
+                      let url=URL(string:item.url) else {return}
+                shareSheet=ExploreSystemShare(id:item.itemId,title:item.title,text:item.text,url:url)
+            } label: {
+                Image(systemName:"square.and.arrow.up").frame(minWidth:44,minHeight:44)
+            }.accessibilityLabel("Compartilhar item").accessibilityIdentifier("explore.share." + id)
+        }
+    }
     private var detail: some View {
         VStack(alignment:.leading,spacing:12) {
             Button("Voltar") { controller.back() }.accessibilityIdentifier("explore.back.detail")
@@ -171,6 +193,7 @@ public struct ExploreScreen: View {
                             if let clip=item.video { NativeExploreVideo(clip:clip,visible:state.surface == .detail && scenePhase == .active) }
                             Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
                             Text(item.bodyText).textSelection(.enabled)
+                            shareButton(item.id)
                             Button("Ver perfil do anunciante") { controller.requestSeller(detailOffset:detailY) { ad in
                                 if let onGuestSeller {onGuestSeller(ad)} else {loginMessage="Entre na sua conta para ver o perfil do anunciante.";loginPrompt=true}
                             } }.accessibilityIdentifier("explore.seller.open")
@@ -311,4 +334,27 @@ private struct NativeExploreVideo: View {
         }.onChange(of:visible) { if !$0 {stop()} }.onDisappear{ stop() }
     }
     private func stop(){ player?.pause();player?.replaceCurrentItem(with:nil);player=nil }
+}
+
+private struct ExploreSystemShare: Identifiable {
+    let id:String
+    let title:String
+    let text:String
+    let url:URL
+}
+/// Only when tapped, never chooses a recipient or sends automatically; cancel dismisses normally.
+private struct NativeExploreShareSheet: UIViewControllerRepresentable {
+    let share:ExploreSystemShare
+    func makeUIViewController(context:Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems:[ExploreShareMessage(share.title,share.text),share.url],applicationActivities:nil)
+    }
+    func updateUIViewController(_ uiViewController:UIActivityViewController,context:Context) {}
+}
+private final class ExploreShareMessage:NSObject,UIActivityItemSource {
+    let subject:String
+    let message:String
+    init(_ subject:String,_ message:String){self.subject=subject;self.message=message}
+    func activityViewControllerPlaceholderItem(_ activityViewController:UIActivityViewController)->Any {message}
+    func activityViewController(_ activityViewController:UIActivityViewController,itemForActivityType activityType:UIActivity.ActivityType?)->Any? {message}
+    func activityViewController(_ activityViewController:UIActivityViewController,subjectForActivityType activityType:UIActivity.ActivityType?)->String {subject}
 }
