@@ -1,0 +1,42 @@
+{
+  "target": "ios_simulator_arm64",
+  "toolchain": "Kotlin/Native 2.2.20 + Gradle 8.11.1",
+  "product_source": "cacae48ae18a0d7139055fd1af4632f9d5d37563",
+  "producer_coverage": "6 intermediate KLIBs, no Apple SDK, no framework, no Mach-O app, no Xcode validation",
+  "producer_catalog": "74/75 source and build blobs identical, one reduced SDK-free version catalog 6f6f113c376370c519dea59af8a2a52f7087eabb vs upstream 90a1ffa359c233add2fd42ea15e40653135dfcbd",
+  "independent_inspection": {
+    "manifests": "All contained builtins_platform=NATIVE, compiler_version=2.2.20, native_targets=ios_simulator_arm64; nine nonempty serialized IR files each.",
+    "serialized_ir_bytes": {
+      "shared": 82680,
+      "feature-account": 240705,
+      "feature-explore": 322013,
+      "feature-market": 549283,
+      "feature-comms": 208142,
+      "bridge": 75519
+    },
+    "framework_dirs": 0,
+    "producer_log_sha256": {
+      "metadata": "40b67459eec0182be4220f879cfae43c282e9983606c8e18b5a949a672188b05",
+      "klib": "087a55c16c84b9be6ea929f7670a9bf52f1691788b99e7e28fe61cdf22b583cf"
+    }
+  },
+  "independent_cold_rebuild": "75/75 upstream inputs pinned and checked, full catalog restored. Compiler stopped while the shared workspace went offline; Ktor Darwin klib and working directories disappeared during execution. NO independent clean build PASS.",
+  "candidate_jvm": "30f8027be2e81a016748c9499e64e7481c4490b1: 65/65 common source and test blobs checked; independent compiler workspace disappeared before JUnit could run. 200 portable JVM tests reported by producer, not independently rerun yet.",
+  "account_qa": {
+    "sha": "654f818d594c3d5bf17bcfe36dbcb45c483315d6",
+    "git_blobs": 4,
+    "isolated_isim_stages": [
+      "PROFILE",
+      "DELETE_APPLE"
+    ],
+    "offline_states_passed": 8,
+    "scope": "No real session, Apple authorization or deletion."
+  },
+  "inbox_qa": {
+    "sha": "f2ea8407586ca86df4c8d1ca92fe9eb06869d4c8",
+    "git_blobs": 12,
+    "kotlin_junit": 15,
+    "swift_xctest": 7,
+    "scope": "Fresh local CLI compiles; synthetic scope filters and Phoenix frames, not service delivery."
+  }
+}
