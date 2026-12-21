@@ -28,6 +28,9 @@ data class MarketListing(
     val location:String, val priceCents:Int, val stock:Int, val photos:List<MarketPhoto>,
     val consent:Boolean, val marginDown:Int=10, val marginUp:Int=15, val editing:Boolean=false, val editContext:String?=null
 ) {
+    val ownerStatus:String? get()=runCatching{revision()?.status}.getOrNull()
+    val ownerReserved:Int? get()=runCatching{revision()?.reserved}.getOrNull()
+    val ownerAvailable:Int? get()=ownerReserved?.let{(stock-it).coerceAtLeast(0)}
     fun validate() {
         MarketRules.uuid(id)
         require(name.trim().length in 1..120 && detailsText.trim().length in 1..5000) { "Informe nome e descrição válidos." }
