@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Development fixture: writes only into a fresh temporary project. No HypouShared SDK, backend or auth.
 set -euo pipefail
-SOURCE="$(cd "$(dirname "$0")/.." && pwd)/AccountScreen.swift"
+FIXTURES="$(cd "$(dirname "$0")" && pwd)"
+SOURCE="$(dirname "$FIXTURES")/AccountScreen.swift"
 ISIM="${ISIM:-isim}"
 STAGE="${1:-LOGIN}"
 case "$STAGE" in LOGIN|REGISTER|RECOVER|RECOVERY_CODE|RESET_PASSWORD) ;; *) echo "Unknown preview stage" >&2; exit 2;; esac
 TMP="$(mktemp -d)"
 cd "$TMP"
-"$ISIM" new HypouAccountFixture --org app.hypou.fixture
+if [[ "${RUN_TESTS:-0}" == "1" ]]; then
+    "$ISIM" new HypouAccountFixture --org app.hypou.fixture --tests
+else
+    "$ISIM" new HypouAccountFixture --org app.hypou.fixture
+fi
 cd HypouAccountFixture
 VIEW="$(find . -type f -name ContentView.swift -print -quit)"
 if [[ ! -f "$VIEW" ]]; then echo "Unsupported isim template: no ContentView.swift; project left at $PWD" >&2; exit 3; fi
@@ -16,5 +21,12 @@ if [[ ! -f "$VIEW" ]]; then echo "Unsupported isim template: no ContentView.swif
 sed 's/#if compiler(>=6.2) \&\& !HYPOU_ISIM/#if false/' "$SOURCE" > "$VIEW"
 printf '\nstruct ContentView: View { var body: some View { AccountEntryPreview(initialStage:"%s") } }\n' "$STAGE" >> "$VIEW"
 "$ISIM" build -project HypouAccountFixture.xcodeproj -scheme HypouAccountFixture
+if [[ "${RUN_TESTS:-0}" == "1" ]]; then
+    CASEFILE="$(find . -type f -name '*UITests.swift' -print -quit)"
+    if [[ -z "$CASEFILE" ]]; then echo "Unsupported isim test template: no UI test case" >&2; exit 4; fi
+    cp "$FIXTURES/AccountFixtureUITests.swift.in" "$CASEFILE"
+    if [[ "$STAGE" != LOGIN ]]; then echo "Run automated UI tests with LOGIN; use stage flags only for manual runs" >&2; exit 5; fi
+    "$ISIM" test -project HypouAccountFixture.xcodeproj -scheme HypouAccountFixture
+fi
 echo "Fixture built at: $PWD/build/HypouAccountFixture.app"
 if [[ "${RUN_PREVIEW:-0}" == "1" ]]; then "$ISIM" run build/HypouAccountFixture.app; fi

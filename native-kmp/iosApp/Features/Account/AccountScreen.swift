@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 #if canImport(HypouShared)
 import HypouShared
 #endif
