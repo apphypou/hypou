@@ -1,0 +1,11 @@
+# Comms acceptance / parity
+Baseline: apphypou/hypou 839519f793dbe1bbe12760b76f4c18b2fba9138f. No production traffic, signing or deployment.
+
+- KMP reducer owns account lifetime, active thread, foreground/back fences, 30-row inbox/50-row message keysets, replay/receipt validation, ambiguous retries, redaction and notifications-to-chat UUID validation.
+- SwiftUI and Compose each have explicit fixture and injectable-user-service constructors. Use a new feature instance per account; never substitute fixture automatically when authentication fails.
+- Original baseline contracts: src/services/messageService.ts, src/services/callService.ts, src/lib/notificationPath.ts and src/components/ChatSafetyDialog.tsx.
+- iOS REST/Realtime use native URLSession. Optional LiveKitRooms package contains token→Room→camera/mic/disconnect adapter. App must configure permissions and signed entitlements. It is not imported or launched automatically; never create a ringing server session just to test transport.
+- Android HTTPS adapter uses an authenticated host provider and requires a cancellable realtime subscription provider; there is no fake realtime or fake delivery receipt. No new server endpoint.
+- Actual evidence: Kotlin 2.2.20/JVM compiled commonMain + commonTest with JUnit 4.13.2: 11 tests passed. Swift 6.2.4/Linux using the actual feature manifest plus A1 Foundation: 8 XCTest cases passed (4 transport contract tests via URLProtocol; 4 domain/fixture tests). Not Apple/Android UI or two-user proof.
+- Reproduce normal package tests via :feature-comms:jvmTest and swift test --package-path native-ios/Features/Comms. No keystore/secrets are required.
+- Gate before parity: real iOS K/N framework + SwiftUI typecheck, Compose/Android assemble, authenticated staging two-account test (same timestamp boundaries, duplicate sends, interrupted POST, background TTL/reconnect and back to another account), external notification into correct conversation, native call flow incl actual mic/camera, device interruptions / denial, drop and call-end recovery, and delivery by APNs/FCM. Also pending chat attachment upload/playback, archive controls, safety moderation actions and persistence of retry intent over process death. No claim of device, media, push or LiveKit E2E validation.
