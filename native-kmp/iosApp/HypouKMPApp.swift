@@ -2,12 +2,15 @@ import SwiftUI
 import HypouShared
 
 @main struct HypouKMPApp: App {
+    @StateObject private var live = LiveHostState()
     var body: some Scene { WindowGroup {
+        if let installation=live.installation { AuthenticatedHostView(installation:installation) } else if let issue=live.issue { Text(issue).padding() } else {
         #if DEBUG
         HypouDemoHost()
         #else
         Text("Esta versão interna não está disponível para uso em produção.").padding()
         #endif
+        }
     } }
 }
 

@@ -1,0 +1,37 @@
+package app.hypou.bridge
+
+import app.hypou.account.*
+import app.hypou.market.*
+import io.ktor.client.engine.HttpClientEngine
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+
+/** Narrow entry point for SwiftUI and Compose. No host code accepts an access token from UI fields.
+ * Explicitly created with the native secure vault and the validated operator-provided public key.
+ * Notifications are not registered by this preview; do not claim a device push token exists.
+ */
+class InstalledHost internal constructor(val graph:HostGraph,private val engine:HttpClientEngine) {
+    fun market(member:HostMember):MarketConnectionFactory {
+        require(graph.config === member.config) { "Ambiente incompatível" }
+        return MarketConnectionFactory { journal,vault ->
+            MarketConnection(member.userID,member.config.origin,member.config.publishableKey,
+                member.scopedTokens(),engine,journal,vault)
+        }
+    }
+    @Throws(Exception::class)
+    suspend fun close() { try { graph.close() } finally { engine.close() } }
+    companion object {
+        @OptIn(ExperimentalTime::class)
+        internal fun create(config: StagingConfig,engine: HttpClientEngine,vault: AccountVault):InstalledHost {
+            val lifecycle=object:AccountLifecycle {
+                override fun nowEpochSeconds()=Clock.System.now().epochSeconds
+                override suspend fun clearPrivateData(previousUserId:String?)=Unit // graph's decorator invalidates leases/cancels signed-in views
+                override suspend fun devicePushToken():String?=null
+                override suspend fun forgetDevicePushToken()=Unit
+            }
+            return try { InstalledHost(HostGraph.create(config,engine,vault,lifecycle) { svc ->
+                CredentialSource { owner -> svc.tokenFor(owner) }
+            },engine) } catch(e:Exception) { engine.close(); throw e }
+        }
+    }
+}

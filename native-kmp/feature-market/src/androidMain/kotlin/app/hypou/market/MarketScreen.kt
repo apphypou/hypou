@@ -4,6 +4,8 @@ import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -87,8 +89,10 @@ private fun uniqueID()=UUID.randomUUID().toString()
         busy=true;scope.launch {try {val bytes=withContext(Dispatchers.IO){loadJPEG(resolver,uri)};val photo=MarketPhoto(uniqueID(),jpegBytes=bytes.size);stage(photo.id,bytes);photos=photos+photo}
             catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Falha na foto."} finally{busy=false}}
     }}
+    var previews by remember(initial?.id){mutableStateOf(emptyMap<String,String>())}
+    LaunchedEffect(initial?.id) { if(initial!=null && service is MarketPreviewSource)try {previews=service.previews(initial.id)}catch(e:CancellationException){throw e}catch(e:Exception){message="Não foi possível carregar as prévias."} }
     val editable=!busy && !locked && !finished
-    suspend fun save(d:MarketListing) { locked=true;val result=service.save(d);finished=true;message=when(result.state){"approved"->"Anúncio aprovado.";"queued"->"Anúncio enviado para análise.";else->"Anúncio recusado: "+result.reason} }
+    suspend fun save(d:MarketListing) { locked=true;val result=service.save(d);finished=true;message=when(result.state){"approved"->"Anúncio aprovado.";"queued"->"Anúncio enviado para análise.";"saved"->"Alterações salvas.";else->"Anúncio recusado: "+result.reason} }
     fun execute(job:suspend ()->Unit){ if(busy)return;busy=true;scope.launch { try{job()}catch(e:CancellationException){throw e}catch(e:Exception){message=e.message ?: "Falha na publicação."}finally{busy=false} } }
     review?.let { (draft,reason)->AlertDialog(onDismissRequest={review=null},title={Text("Conferir preço")},text={Text(reason)},confirmButton={TextButton(onClick={review=null;execute {save(draft)}}){Text("Confirmo o valor")}},dismissButton={TextButton(onClick={review=null}){Text("Revisar")}}) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -97,11 +101,14 @@ private fun uniqueID()=UUID.randomUUID().toString()
         item {Options("Categoria",category,MarketRules.categories,editable){category=it};Options("Condição",condition,MarketRules.conditions,editable){condition=it}}
         item {Field("Valor por unidade (R$)",price,editable,KeyboardType.Decimal){price=it};Field("Estoque",stock,editable,KeyboardType.Number){stock=it}}
         item {Field("Margem abaixo (%)",down,editable,KeyboardType.Number){down=it};Field("Margem acima (%)",up,editable,KeyboardType.Number){up=it}}
-        item { Text("Fotos: ${photos.size}/10");TextButton(enabled=editable && photos.size<10,onClick={choose.launch("image/*")}){Text("Escolher foto")}
+        item { Text("Fotos: ${photos.size}/10");photos.forEachIndexed { index,p->Row {
+            val url=previews[p.id];if(url!=null)MarketRemoteThumbnail(url)
+            Text("Foto "+(index+1));TextButton(enabled=editable,onClick={photos=photos.filterNot{it.id==p.id}}){Text("Remover")}
+        } };TextButton(enabled=editable && photos.size<10,onClick={choose.launch("image/*")}){Text("Escolher foto")}
             Row {Checkbox(consent,{consent=it},enabled=editable);Text("Autorizo a análise do anúncio por IA")} }
         item { if(message.isNotBlank())Text(message)
             if(!finished) Button(enabled=!busy,onClick={execute {
-                val draft=MarketListing(id,name,desc,category,condition,location,MarketRules.cents(price) ?: -1,stock.toIntOrNull() ?:0,photos,consent,down.toIntOrNull() ?: -1,up.toIntOrNull() ?: -1,initial!=null)
+                val draft=MarketListing(id,name,desc,category,condition,location,MarketRules.cents(price) ?: -1,stock.toIntOrNull() ?:0,photos,consent,down.toIntOrNull() ?: -1,up.toIntOrNull() ?: -1,initial!=null,initial?.editContext)
                 draft.validate();val warning=if(locked)null else service.price(draft).warning;if(warning!=null)review=draft to warning else save(draft)
             }}){Text(if(locked)"Tentar novamente" else "Enviar para análise")}
             TextButton(enabled=!busy,onClick={onClose(finished)}){Text(if(finished)"Concluir" else "Voltar")}
@@ -146,4 +153,25 @@ private fun loadJPEG(resolver:ContentResolver,uri:Uri):ByteArray {
     var sample=1;while(maxOf(bounds.outWidth,bounds.outHeight)/sample>2048)sample*=2
     val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample}) ?: error("Foto inválida.")
     return try {ByteArrayOutputStream().use { out->check(bitmap.compress(Bitmap.CompressFormat.JPEG,82,out));out.toByteArray() }} finally {bitmap.recycle()}
+}
+
+/** Short-lived owner-verified URL; do not forward it or persist it. No redirects or external image cache. */
+@Composable private fun MarketRemoteThumbnail(url:String) {
+    var bitmap by remember(url){mutableStateOf<Bitmap?>(null)}
+    LaunchedEffect(url) {
+        bitmap=withContext(Dispatchers.IO) {
+            val remote=java.net.URL(url);if(remote.protocol!="https")return@withContext null
+            val conn=remote.openConnection() as javax.net.ssl.HttpsURLConnection
+            try {
+                conn.connectTimeout=5000;conn.readTimeout=5000;conn.instanceFollowRedirects=false;conn.useCaches=false
+                if(conn.responseCode!=200)return@withContext null
+                val bytes=conn.inputStream.use{src->val out=ByteArrayOutputStream();val chunk=ByteArray(16384);while(true){val n=src.read(chunk);if(n<0)break;if(out.size()+n>10*1024*1024)return@withContext null;out.write(chunk,0,n)};out.toByteArray()}
+                val b=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeByteArray(bytes,0,bytes.size,b)
+                if(b.outWidth<1 || b.outHeight<1)return@withContext null
+                var sample=1;while(maxOf(b.outWidth,b.outHeight)/sample>256)sample*=2
+                BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})
+            }catch(e:java.io.IOException){null} finally {conn.disconnect()}
+        }
+    }
+    bitmap?.let{Image(it.asImageBitmap(),"Foto existente",Modifier.size(52.dp))}
 }

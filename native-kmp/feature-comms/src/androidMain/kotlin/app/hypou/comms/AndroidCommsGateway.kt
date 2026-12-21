@@ -13,7 +13,7 @@ data class ChatIdentity(val accountId:String,val accessToken:String)
  * authenticated Supabase Realtime host, never replaced by an imaginary local receipt. */
 class AndroidCommsGateway(baseURL:String,private val publishableKey:String,override val account:String,
     private val identity:suspend ()->ChatIdentity,
-    private val changes:(String,()->Unit)->CommsSubscription):CommsGateway {
+    private val changes:(String,()->Unit)->CommsSubscription):CommsGateway, AndroidChatFiles {
     private val base=URI(baseURL)
     init {require(base.scheme=="https" && base.host!=null && base.userInfo==null && base.port in listOf(-1,443) && base.path in listOf("","/") && base.query==null && base.fragment==null && publishableKey.isNotBlank())}
     private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null):String {
@@ -31,14 +31,14 @@ class AndroidCommsGateway(baseURL:String,private val publishableKey:String,overr
     }
     private fun JSONObject.stringOrNull(k:String) = if(isNull(k)) null else getString(k)
     private fun row(j:JSONObject)=CommsMessage(j.getString("id"),j.getString("conversation_id"),j.getString("sender_id"),j.getString("created_at"),
-        j.optString("content",""),j.getString("message_type"),!j.isNull("deleted_at"),j.stringOrNull("request_id"))
+        j.optString("content",""),j.getString("message_type"),!j.isNull("deleted_at"),j.stringOrNull("request_id"),j.stringOrNull("media_url"),j.stringOrNull("read_at"))
     override suspend fun inbox(before:ChatPageKey?):List<CommsThread>{
         val b=JSONObject().put("p_mode","main").put("p_limit",30);if(before!=null)b.put("p_before",before.stamp).put("p_before_id",before.id)
         val a=JSONArray(request("/rest/v1/rpc/conversation_page","POST",body=b))
         return List(a.length()){val j=a.getJSONObject(it);CommsThread(j.getString("id"),j.optJSONObject("other_user")?.stringOrNull("display_name")?:"Pessoa da troca",j.getString("last_message_at"),j.getInt("unread_count"))}
     }
     override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage>{
-        val q=mutableMapOf("conversation_id" to "eq.$thread","order" to "created_at.desc,id.desc","limit" to "50","select" to "id,conversation_id,sender_id,created_at,content,message_type,deleted_at,request_id")
+        val q=mutableMapOf("conversation_id" to "eq.$thread","order" to "created_at.desc,id.desc","limit" to "50","select" to "id,conversation_id,sender_id,created_at,content,message_type,deleted_at,request_id,media_url,read_at")
         if(before!=null){require(before.stamp.matches(Regex("[0-9T.Z:+-]{20,40}")) && before.id.matches(Regex("[0-9a-fA-F-]{36}")));val t=JSONObject.quote(before.stamp);q["or"]="(created_at.lt.$t,and(created_at.eq.$t,id.lt.${before.id}))"}
         val a=JSONArray(request("/rest/v1/messages",q=q));return List(a.length()){row(a.getJSONObject(it))}
     }
@@ -47,5 +47,49 @@ class AndroidCommsGateway(baseURL:String,private val publishableKey:String,overr
     override suspend fun acceptTerms(){request("/rest/v1/profiles","PATCH",mapOf("user_id" to "eq.$account"),JSONObject().put("chat_terms_accepted_at",now()));check(acceptedTerms())}
     override suspend fun send(p:PendingSend):CommsMessage {check(p.account==account && acceptedTerms());return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread).put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request))))}
     override suspend fun read(thread:String){request("/rest/v1/messages","PATCH",mapOf("conversation_id" to "eq.$thread","sender_id" to "neq.$account","read_at" to "is.null"),JSONObject().put("read_at",now()))}
+    private val mediaRules=ChatMediaRules()
+    override suspend fun uploadMedia(f:SelectedChatFile,bytes:ByteArray) {
+        require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,bytes.size.toLong())==f && acceptedTerms())
+        suspend fun headers()=identity().also{require(it.accountId.equals(account,true)&&it.accessToken.isNotBlank())}
+        val me=headers()
+        withContext(Dispatchers.IO) {
+            fun conn(path:String)= (base.resolve(path).toURL().openConnection() as HttpsURLConnection).apply{
+                instanceFollowRedirects=false;connectTimeout=8000;readTimeout=45000;setRequestProperty("apikey",publishableKey);setRequestProperty("Authorization","Bearer "+me.accessToken)
+            }
+            val upload=conn("/storage/v1/object/chat-media-private/"+f.path)
+            try {
+                upload.requestMethod="POST";upload.doOutput=true;upload.setRequestProperty("Content-Type",f.mime);upload.setRequestProperty("x-upsert","false");upload.setFixedLengthStreamingMode(bytes.size)
+                upload.outputStream.use{it.write(bytes)};check(upload.responseCode in 200..299)
+            } catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception) {
+                val verify=conn("/storage/v1/object/authenticated/chat-media-private/"+f.path)
+                try {verify.requestMethod="HEAD";check(verify.responseCode==200 && verify.contentType.substringBefore(';')==f.mime && verify.contentLength.toLong()==f.bytes)}finally{verify.disconnect()}
+            } finally {upload.disconnect()}
+        }
+    }
+    override suspend fun sendMedia(f:SelectedChatFile):CommsMessage {
+        require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,f.bytes)==f)
+        val b=JSONObject().put("p_conversation_id",f.thread).put("p_message_type",f.kind).put("p_media_url",f.reference)
+            .put("p_content",if(f.kind=="image")"📷 Imagem" else if(f.kind=="audio")"🎤 Áudio" else "🎬 Vídeo")
+        if(f.usesRpcRequestId)b.put("p_request_id",f.id)
+        return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=b)))
+    }
+    override suspend fun mediaReceipt(f:SelectedChatFile):CommsMessage? {
+        require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,f.bytes)==f);val a=JSONArray(request("/rest/v1/messages",q=mapOf("conversation_id" to "eq."+f.thread,"sender_id" to "eq."+account,"media_url" to "eq."+f.reference,"limit" to "2")))
+        check(a.length()<=1);return if(a.length()==1)row(a.getJSONObject(0)) else null
+    }
+    override suspend fun playback(m:CommsMessage):String {
+        check(!m.deleted);val path=requireNotNull(mediaRules.ownedObject(m.mediaRef,m.thread,m.sender))
+        val signed=URI(JSONObject(request("/storage/v1/object/sign/chat-media-private/"+path,"POST",body=JSONObject().put("expiresIn",600))).getString("signedURL"))
+        check(signed.scheme==null && signed.rawAuthority==null && signed.rawPath=="/object/sign/chat-media-private/"+path && signed.rawFragment==null && signed.rawQuery?.split("&")?.any{it.startsWith("token=")&&it.length>6}==true)
+        return base.resolve("/storage/v1"+signed.toASCIIString()).toString()
+    }
+    override suspend fun deleteMine(m:CommsMessage){require(mediaRules.canDelete(m,account));request("/rest/v1/rpc/soft_delete_message","POST",body=JSONObject().put("p_message_id",m.id))}
+    /** Called only after notification opt-in + account auth, from the host's FCM token callback. */
+    suspend fun registerFcm(token:String){require(token.length in 1..4096 && token.none(Char::isWhitespace))
+        request("/rest/v1/rpc/register_device_token","POST",body=JSONObject().put("p_token",token).put("p_platform","android"))}
+    /** Invoke before auth teardown and clear the per-account stored token only after success. */
+    suspend fun unregisterFcm(token:String){require(token.length in 1..4096 && token.none(Char::isWhitespace))
+        request("/rest/v1/rpc/unregister_device_token","POST",body=JSONObject().put("p_token",token))}
     override fun subscribe(thread:String,invalidated:()->Unit)=changes(thread,invalidated)
 }

@@ -26,7 +26,7 @@ data class MarketPhoto(val id: String, val existing: Boolean = false, val jpegBy
 data class MarketListing(
     val id:String, val name:String, val detailsText:String, val category:String, val condition:String,
     val location:String, val priceCents:Int, val stock:Int, val photos:List<MarketPhoto>,
-    val consent:Boolean, val marginDown:Int=10, val marginUp:Int=15, val editing:Boolean=false
+    val consent:Boolean, val marginDown:Int=10, val marginUp:Int=15, val editing:Boolean=false, val editContext:String?=null
 ) {
     fun validate() {
         MarketRules.uuid(id)
@@ -36,7 +36,8 @@ data class MarketListing(
         require(marginDown in 0..50 && marginUp in 0..50) { "Faixa de troca inválida." }
         require(photos.size in 1..10 && photos.map { MarketRules.uuid(it.id) }.distinct().size == photos.size) { "Adicione de 1 a 10 fotos distintas." }
         require(editing || photos.none { it.existing }) { "Um novo anúncio precisa de fotos locais." }
-        require(consent) { "Autorize a análise do anúncio por IA." }
+        val original=revision();if(original!=null && "stock_quantity" in changes(original))require(stock>=original.reserved){"Estoque abaixo da quantidade reservada."}
+        require(consent || original!=null && !moderates(original) && !needsPrice(original)) { "Autorize a análise do anúncio por IA." }
     }
 }
 data class MarketWish(val id:String,val name:String,val details:String="",val version:String?=null) {

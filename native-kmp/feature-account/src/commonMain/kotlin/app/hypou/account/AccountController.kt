@@ -8,14 +8,14 @@ enum class AccountPage { LOGIN, REGISTER, SIGNUP_CODE, RECOVER, RECOVERY_CODE, R
 enum class AccountAction { RESTORE, BACK, REGISTER, RECOVER, EDIT, CHANGE_PASSWORD, REQUEST_DELETE, SUBMIT, RESEND, LOGOUT }
 class AccountFields(val email:String="", val password:String="", val confirm:String="", val code:String="", val accepted:Boolean=false,
                     val name:String="", val location:String="", val bio:String="", val interests:List<String> = emptyList(), val appleCode:String?=null)
-class AccountSnapshot(val page:AccountPage, val email:String, val profile:AccountProfile?, val status:String, val userId:String?)
+class AccountSnapshot(val page:AccountPage, val email:String, val profile:AccountProfile?, val status:String, val userId:String?, val needsApple:Boolean=false)
 class AccountController(private val service:AccountService) {
     private val guard=Mutex()
     private var page=AccountPage.LOGIN
     private var email=""
     private var owner:PublicAccount?=null
     private var profile:AccountProfile?=null
-    private fun snapshot(status:String="")=AccountSnapshot(page,email,profile,status,owner?.userId)
+    private fun snapshot(status:String="")=AccountSnapshot(page,email,profile,status,owner?.userId,owner?.appleLinked==true)
     private suspend fun loadProfile() {
         page=AccountPage.LOAD_PROFILE
         profile=service.profile()
@@ -39,6 +39,16 @@ class AccountController(private val service:AccountService) {
         AccountIssue.NEED_APPLE -> "Confirme sua identidade com a Apple."
         AccountIssue.UNCONFIRMED_WRITE -> "Não foi possível confirmar a alteração."
         AccountIssue.UNAVAILABLE -> "Serviço indisponível. Tente novamente."
+    }
+    suspend fun signInSocial(provider:SocialProvider,idToken:String,nonce:String?,providerAccess:String?):AccountSnapshot {
+        if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
+        try {
+            if(page!=AccountPage.LOGIN && page!=AccountPage.REGISTER)return snapshot()
+            entered(service.social(provider,idToken,nonce,providerAccess));return snapshot()
+        } catch(e:CancellationException){throw e}
+          catch(e:AccountProblem){return snapshot(message(e))}
+          catch(e:Exception){return snapshot("Não foi possível entrar com o provedor.")}
+        finally{guard.unlock()}
     }
     suspend fun perform(action:AccountAction,fields:AccountFields):AccountSnapshot {
         if(!guard.tryLock()) return snapshot("Aguarde a operação em andamento.")
@@ -77,13 +87,13 @@ class AccountController(private val service:AccountService) {
                     AccountPage.LOAD_PROFILE -> loadProfile()
                     AccountPage.EDIT_PROFILE -> {profile=service.saveProfile(fields.name,fields.bio,fields.location);page=if(profile?.onboarded==true) AccountPage.HOME else AccountPage.INTERESTS}
                     AccountPage.INTERESTS -> {service.onboard(fields.interests);loadProfile()}
-                    AccountPage.DELETE_CONFIRM -> { if(!fields.accepted)return snapshot("Confirme a exclusão permanente.");service.deleteAccount(fields.appleCode);cleared() }
+                    AccountPage.DELETE_CONFIRM -> { if(!fields.accepted)return snapshot("Confirme a exclusão permanente.");val expected=owner?.userId ?: return snapshot();service.deleteAccount(fields.appleCode,expected);cleared() }
                     AccountPage.HOME -> Unit
                 }
             }
             return snapshot()
         } catch(e:CancellationException){throw e}
-          catch(e:AccountProblem){ if(e.issue==AccountIssue.CONFIRM_EMAIL && page==AccountPage.LOGIN)page=AccountPage.SIGNUP_CODE;return snapshot(message(e)) }
+          catch(e:AccountProblem){ if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()==null)cleared(); if(e.issue==AccountIssue.CONFIRM_EMAIL && page==AccountPage.LOGIN)page=AccountPage.SIGNUP_CODE;return snapshot(message(e)) }
           catch(e:Exception){return snapshot("Não foi possível confirmar a operação. Tente novamente.")}
         finally {guard.unlock()}
     }

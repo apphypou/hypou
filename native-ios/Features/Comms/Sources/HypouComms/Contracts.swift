@@ -25,6 +25,8 @@ public struct ChatMessage: Identifiable, Decodable, Equatable, Sendable {
     public let created_at: String
     public let deleted_at: String?
     public let request_id: UUID?
+    public var media_url: String? = nil
+    public var read_at: String? = nil
     public var cursor: ChatCursor { .init(timestamp: created_at, id: id) }
     public var displayText: String {
         if deleted_at != nil { return "Mensagem excluída" }

@@ -3,6 +3,7 @@ package app.hypou.bridge
 import app.hypou.account.*
 import app.hypou.explore.*
 import app.hypou.shared.*
+import app.hypou.market.*
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.drop
@@ -69,17 +70,17 @@ class HostMember internal constructor(private val lease:MemberLease, private val
     /** Private scope for the feed, killed on identity change or disappearing signed-in host. */
     private val scope=CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val explore=ExploreController(ExploreReadPort(api,userID,scope,listOf(config.origin)))
-    private var closed=false
+    private val closed=kotlinx.coroutines.flow.MutableStateFlow(false)
     @Throws(InactiveSession::class,CancellationException::class)
     suspend fun accessToken():String {
-        if (closed) throw InactiveSession()
+        if (closed.value) throw InactiveSession()
         val t=credentials.accessToken() ?: throw InactiveSession()
-        if (closed) throw InactiveSession()
+        if (closed.value) throw InactiveSession()
         return t
     }
     /** Access only through verified services. Login screen never handles tokens. */
     fun scopedTokens():AccessTokenProvider = AccessTokenProvider { accessToken() }
     fun close() {
-        if (!closed) { closed=true; explore.detach(); scope.cancel(); release() }
+        if (closed.compareAndSet(false,true)) { explore.detach(); scope.cancel(); release() }
     }
 }

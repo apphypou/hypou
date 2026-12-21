@@ -13,14 +13,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
 import app.hypou.shared.Tab
+import app.hypou.bridge.AndroidHosts
+import app.hypou.bridge.InstalledHost
+import kotlinx.coroutines.*
 
 class MainActivity : ComponentActivity() {
+    private var installation:InstalledHost?=null
+    private var setupFailed=false
+    override fun onDestroy() {
+        val old=installation
+        installation=null
+        if(old!=null) CoroutineScope(Dispatchers.Main.immediate).launch { old.close() }
+        super.onDestroy()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(BuildConfig.HYPOU_STAGING_ENABLED) {
+            try { installation=AndroidHosts.open(this,BuildConfig.HYPOU_STAGING_HOST,BuildConfig.HYPOU_STAGING_KEY) }
+            catch(_:Exception) { setupFailed=true }
+        }
         setContent {
             val colors = if (isSystemInDarkTheme()) darkColorScheme(primary=Color(0xFF0FE6DF)) else lightColorScheme(primary=Color(0xFF006461))
             MaterialTheme(colorScheme=colors) {
-                if (BuildConfig.DEBUG) DemoHost()
+                val live=installation
+                if(live!=null) AuthenticatedHost(live)
+                else if(setupFailed) Text("Configuração de homologação inválida. Nenhuma conta foi conectada.",modifier=Modifier.padding(24.dp))
+                else if (BuildConfig.DEBUG) DemoHost()
                 else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                     Text("Esta versão interna não está disponível para uso em produção.",modifier=Modifier.padding(24.dp))
                 }

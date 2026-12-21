@@ -7,6 +7,8 @@ import HypouShared
 @MainActor public struct CommsScreen: View {
     @StateObject private var state: KmpCommsState
     @Environment(\.scenePhase) private var phase
+    @State private var play: ChatPlayItem?
+    @State private var deletion: ChatMessage?
     private let fixture: Bool
     private let deepLink: UUID?
     public init() { _state = StateObject(wrappedValue: KmpCommsState(FixtureChatService())); fixture=true; deepLink=nil }
@@ -31,7 +33,15 @@ import HypouShared
                 List {
                     if state.view.mayLoadMessages { Button("Mensagens anteriores") { Task { await state.load(older:true) } } }
                     ForEach(state.view.messages,id:\.id) { m in
-                        VStack(alignment:.leading) { Text(m.sender.caseInsensitiveCompare(state.service.userID.uuidString) == .orderedSame ? "Você" : "Mensagem").font(.caption);Text(m.caption()).textSelection(.enabled) }
+                        VStack(alignment:.leading) { Text(m.sender.caseInsensitiveCompare(state.service.userID.uuidString) == .orderedSame ? "Você" : "Mensagem").font(.caption);Text(m.caption()).textSelection(.enabled)
+                            if m.readAt != nil && m.sender.caseInsensitiveCompare(state.service.userID.uuidString) == .orderedSame {Text("Lida").font(.caption2)}
+                            if let file=m.mediaRef, let row=state.loaded[m.id],let io=state.service as? any ChatAttachmentTransport, ChatMediaRules().ownedObject(ref:file,thread:m.thread,sender:m.sender) != nil && !m.deleted {
+                                Button("Abrir mídia"){Task{do{let u=try await io.playbackURL(row);if state.view.thread==m.thread{play=ChatPlayItem(url:u,kind:m.kind)}}catch{state.notice="Não foi possível abrir a mídia."}}}
+                            }
+                            if ChatMediaRules().canDelete(message:m,account:state.service.userID.uuidString),let row=state.loaded[m.id],state.service is any ChatAttachmentTransport {
+                                Button("Excluir",role:.destructive){deletion=row}.font(.caption)
+                            }
+                        }
                     }
                     if state.view.terms?.boolValue == false {
                         Section("Termos de uso do chat") {
@@ -39,6 +49,9 @@ import HypouShared
                             Button("Li e aceito os termos do chat") { Task { await state.accept() } }.disabled(state.accepting)
                         }
                     }
+                }
+                if let svc=state.service as? any ChatAttachmentTransport,let thread=state.view.thread.flatMap(UUID.init(uuidString:)) {
+                    ChatMediaControls(thread:thread,service:svc,accepted:state.view.terms?.boolValue==true,changed:{await state.load(older:false)}).id(thread)
                 }
                 HStack {
                     TextField("Sua mensagem",text:$state.draft).textFieldStyle(.roundedBorder)
@@ -61,9 +74,15 @@ import HypouShared
                 }
             }
         }
+        .sheet(item:$play) { item in ChatPlayback(url:item.url,kind:item.kind) }
+        .confirmationDialog("Excluir sua mensagem?",isPresented:Binding(get:{deletion != nil},set:{if !$0{deletion=nil}}),presenting:deletion){row in
+            Button("Excluir mensagem",role:.destructive){Task{do{try await (state.service as? any ChatAttachmentTransport)?.deleteMine(row);await state.load(older:false)}catch{state.notice="Não foi possível confirmar a exclusão."}}}
+            Button("Cancelar",role:.cancel){}
+        }
         .accessibilityIdentifier("comms-screen")
     }
 }
+private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:String}
 @MainActor private final class KmpCommsState: ObservableObject {
     let engine: CommsSession
     let service: any ChatService
@@ -71,20 +90,21 @@ import HypouShared
     @Published var draft="", notice=""
     @Published var sending=false, accepting=false
     private var pendingText=[String:String]()
+    private(set) var loaded=[String:ChatMessage]()
     init(_ service:any ChatService) {
         self.service=service
         let e=CommsSession(account:service.userID.uuidString.lowercased());engine=e;view=e.snapshot()
     }
     func sync() { view=engine.snapshot() }
-    func open(_ id:String) { if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
-    func back() {if let old=view.thread {pendingText[old]=draft};engine.back();sync();draft="";notice=""}
-    func resume(){engine.foreground();sync()}
+    func open(_ id:String) { if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
+    func back() {if let old=view.thread {pendingText[old]=draft};engine.back();loaded=[:];sync();draft="";notice=""}
+    func resume(){engine.foreground();loaded=[:];sync()}
     func cursor(_ c:ChatPageKey?) -> ChatCursor? {
         guard let c,let id=UUID(uuidString:c.id) else{return nil};return .init(timestamp:c.stamp,id:id)
     }
     func model(_ m:ChatMessage)->CommsMessage {
         .init(id:m.id.uuidString.lowercased(),thread:m.conversation_id.uuidString.lowercased(),sender:m.sender_id.uuidString.lowercased(),
-            stamp:m.created_at,text:m.content,kind:m.message_type,deleted:m.deleted_at != nil,request:m.request_id?.uuidString.lowercased())
+            stamp:m.created_at,text:m.content,kind:m.message_type,deleted:m.deleted_at != nil,request:m.request_id?.uuidString.lowercased(),mediaRef:m.media_url,readAt:m.read_at)
     }
     func load(older:Bool) async {
         let thread=view.thread
@@ -95,6 +115,7 @@ import HypouShared
                 let wasPending=view.pending
                 let rows = try await service.messages(in:id,before:cursor(req.cursor))
                 guard !Task.isCancelled,engine.messageResult(r:req,page:rows.map(model)) else{return}
+                for row in rows { loaded[row.id.uuidString.lowercased()]=row }
                 sync()
                 if wasPending != nil && view.pending == nil {draft="";pendingText[thread]=nil}
                 if !older {try? await service.markRead(id)}

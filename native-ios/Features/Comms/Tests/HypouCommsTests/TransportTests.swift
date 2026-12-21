@@ -57,4 +57,50 @@ final class TransportTests:XCTestCase {
         }
         do{_=try await svc.send(d);XCTFail("receipt")}catch{XCTAssertEqual(error as? CommsError,.invalidReceipt)}
     }
+    func testDeviceTokenRPCsAreExplicitAndAuthenticated() async throws {
+        let svc=try make(user){r in
+            XCTAssertEqual(r.httpMethod,"POST");XCTAssertEqual(r.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-token")
+            XCTAssertTrue(["/rest/v1/rpc/register_device_token","/rest/v1/rpc/unregister_device_token"].contains(r.url!.path))
+            let body=try XCTUnwrap(r.httpBody)
+            let json=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:String])
+            XCTAssertEqual(json["p_token"],"0001ff");XCTAssertEqual(json["p_platform"],r.url!.path.hasSuffix("/register_device_token") ? "ios" : nil)
+            return(204,Data())
+        }
+        try await svc.registerAPNs(token:Data([0,1,255]));try await svc.unregisterAPNs(token:Data([0,1,255]))
+        do{try await svc.registerAPNs(token:Data());XCTFail("empty")}catch{XCTAssertEqual(error as? CommsError,.invalidConfiguration)}
+    }
+    func testPrivateMediaOnlySignsOwnedRouteAndRejectsExternalRedirect() async throws {
+        let mediaID=UUID()
+        let obj=thread.uuidString.lowercased()+"/"+user.uuidString.lowercased()+"/"+mediaID.uuidString.lowercased()+".jpg"
+        var m=ChatMessage(id:UUID(),conversation_id:thread,sender_id:user,content:"Foto",message_type:"image",created_at:"now",deleted_at:nil,request_id:nil)
+        m.media_url="chat-media-private:"+obj
+        for bad in [false,true] {
+            let svc=try make(user){r in XCTAssertEqual(r.url?.path,"/storage/v1/object/sign/chat-media-private/"+obj)
+                let route=(bad ? "https://unexpected.invalid":"")+"/object/sign/chat-media-private/"+obj+"?token=fixture"
+                return(200,try JSONSerialization.data(withJSONObject:["signedURL":route]))}
+            if bad {do{_=try await svc.playbackURL(m);XCTFail("unsafe redirect")}catch{XCTAssertEqual(error as? CommsError,.invalidReceipt)}}
+            else {let u=try await svc.playbackURL(m);XCTAssertEqual(u.host,"chat.example.invalid");XCTAssertEqual(u.path,"/storage/v1/object/sign/chat-media-private/"+obj)}
+        }
+        m.media_url="chat-media-private:../outside.jpg";let svc=try make(user){_ in XCTFail("foreign object");return(500,Data())}
+        do{_=try await svc.playbackURL(m);XCTFail("must reject")}catch{}
+    }
+    func testPhotoRPCHasNoRequestIDButAudioKeepsStableKey() async throws {
+        for kind in ["audio","image"] {
+            let id=UUID(), f=try NativeChatFile(thread:thread,id:id,mime:kind=="audio" ? "audio/mp4":"image/jpeg")
+            let svc=try make(user){[user,thread] r in
+                let body=try XCTUnwrap(r.httpBody);let payload=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:String])
+                XCTAssertEqual(payload["p_request_id"],kind=="audio" ? id.uuidString:nil);XCTAssertEqual(payload["p_message_type"],kind)
+                var row:[String:Any]=["id":UUID().uuidString,"sender_id":user.uuidString,"conversation_id":thread.uuidString,
+                    "content":"anexo","message_type":kind,"created_at":"now","media_url":try XCTUnwrap(payload["p_media_url"])]
+                if kind=="audio"{row["request_id"]=id.uuidString};return(200,try JSONSerialization.data(withJSONObject:row))
+            };let ack=try await svc.sendUploaded(f);XCTAssertEqual(ack.message_type,kind)
+        }
+    }
+    func testDeletionRefusesAnotherSenderAndSystemMessageBeforeIO() async throws {
+        let svc=try make(user){_ in XCTFail("unowned");return(403,Data())}
+        for (sender,kind) in [(other,"text"),(user,"system")]{
+            let m=ChatMessage(id:UUID(),conversation_id:thread,sender_id:sender,content:"m",message_type:kind,created_at:"now",deleted_at:nil,request_id:nil)
+            do {try await svc.deleteMine(m);XCTFail("forbidden")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+        }
+    }
 }

@@ -3,18 +3,19 @@ package app.hypou.account
 import io.ktor.client.*
 import io.ktor.client.engine.*
 import io.ktor.client.request.*
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.statement.*
 import io.ktor.http.*
 
 /** Supply A1's Darwin/Android engine. Owns its client; never follows 30x with credentials. */
 class AccountHttp(engine: HttpClientEngine, origin: String, private val publishableKey: String): AccountWire {
     private val base=Url(origin)
-    private val http=HttpClient(engine) { followRedirects=false; expectSuccess=false }
     init {
         require(base.protocol==URLProtocol.HTTPS && base.host.isNotBlank() && base.user==null && base.password==null &&
             base.encodedPath in listOf("","/") && base.parameters.isEmpty() && base.fragment.isEmpty())
         require(publishableKey.isNotBlank() && !publishableKey.startsWith("sb_secret_"))
     }
+    private val http=HttpClient(engine) { followRedirects=false; expectSuccess=false; install(HttpTimeout){ requestTimeoutMillis=45_000; connectTimeoutMillis=12_000 } }
     override suspend fun send(request:AccountRequest): AccountReply {
         val segments=request.path.split('/')
         require(segments.isNotEmpty() && segments.all { Regex("[A-Za-z0-9_-]+").matches(it) })

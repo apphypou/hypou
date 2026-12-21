@@ -8,6 +8,8 @@ kotlin {
     }
     sourceSets {
         commonMain.dependencies { products.forEach { api(project(it)) }; implementation(libs.coroutines); implementation(libs.json) }
+        androidMain.dependencies { implementation(libs.ktor.okhttp) }
+        iosMain.dependencies { implementation(libs.ktor.darwin) }
         commonTest.dependencies { implementation(kotlin("test")); implementation(libs.coroutines.test) }
     }
 }

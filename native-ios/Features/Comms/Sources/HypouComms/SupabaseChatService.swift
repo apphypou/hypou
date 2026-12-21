@@ -49,7 +49,7 @@ public struct SupabaseChatService: ChatService {
         return try JSONDecoder().decode([ChatSummary].self, from: await data("rest/v1/rpc/conversation_page", "POST", body: body))
     }
     public func messages(in id: UUID, before: ChatCursor?) async throws -> [ChatMessage] {
-        var query: [URLQueryItem] = [.init(name:"conversation_id", value:"eq." + id.uuidString), .init(name:"select", value:"id,conversation_id,sender_id,content,message_type,created_at,deleted_at,request_id"), .init(name:"order", value:"created_at.desc,id.desc"), .init(name:"limit", value:"50")]
+        var query: [URLQueryItem] = [.init(name:"conversation_id", value:"eq." + id.uuidString), .init(name:"select", value:"id,conversation_id,sender_id,content,message_type,created_at,deleted_at,request_id,media_url,read_at"), .init(name:"order", value:"created_at.desc,id.desc"), .init(name:"limit", value:"50")]
         if let before {
             // Accept only server-style timestamps before building PostgREST's filter expression.
             guard before.timestamp.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$"#, options:.regularExpression) != nil else { throw CommsError.invalidReceipt }

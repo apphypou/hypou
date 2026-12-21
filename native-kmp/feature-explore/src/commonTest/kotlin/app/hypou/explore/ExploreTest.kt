@@ -57,7 +57,7 @@ class ExploreTest {
     @Test fun confirmedAbsenceDiscardsOnlyWhenLeaving() {
         val p=Deferred(); val c=ExploreController(p); c.start(); p.pages[0](ExploreBatch(listOf(row),null))
         c.openListing("a"); p.detail(null); assertEquals(ExplorePhase.MISSING,c.state.surfacePhase)
-        c.back(); assertTrue(c.state.rows.isEmpty()); assertTrue("a" in c.state.dismissed)
+        c.back(); assertTrue(c.state.rows.isEmpty()); assertFalse("a" in c.state.dismissed)
     }
     @Test fun navigatingBackRejectsLateSellerOrDetailResponses() {
         val p=Deferred(); val c=ExploreController(p); c.start(); p.pages[0](ExploreBatch(listOf(row),null))

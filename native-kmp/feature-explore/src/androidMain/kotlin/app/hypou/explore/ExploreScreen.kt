@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
@@ -21,9 +22,31 @@ import androidx.compose.ui.unit.dp
 @Composable fun ExploreScreen(controller:ExploreController, demo:Boolean=false,
     photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onOffer:((ExploreAd)->Unit)?=null) {
     var state by remember(controller){mutableStateOf(controller.state)}
-    DisposableEffect(controller) { controller.attach { state=it }; controller.start(); onDispose { controller.detach() } }
+    val context=LocalContext.current
+    val prefs=remember(context) { context.getSharedPreferences("hypou.explore.categories-price.v1",0) }
+    DisposableEffect(controller) {
+        if (!demo && controller.state.feedPhase==ExplorePhase.IDLE) {
+            runCatching { controller.restorePreferences(prefs.getStringSet("categories",emptySet()).orEmpty().toList(),
+                prefs.getString("minimum","").orEmpty(),prefs.getString("maximum","").orEmpty(),"","recent") }
+        }
+        controller.attach { state=it }; controller.start(); onDispose { controller.detach() }
+    }
+    LaunchedEffect(state.criteria, demo, state.feedPhase==ExplorePhase.IDLE) {
+        if(!demo && state.feedPhase!=ExplorePhase.IDLE) {
+            val q=state.criteria
+            prefs.edit().putStringSet("categories",q.categories).putString("minimum",ExploreRules.formatCents(q.min))
+                .putString("maximum",if(q.max<0) "" else ExploreRules.formatCents(q.max)).apply()
+        }
+    }
     val feed = rememberLazyListState()
     val detail = rememberScrollState()
+    // A reorder during detail or seller navigation invalidates a saved numeric index.
+    LaunchedEffect(controller,state.surface) {
+        if (state.surface==ExploreSurface.FEED) {
+            val target=controller.restoreViewport()
+            if(target!=null) feed.scrollToItem(target.index,target.offset)
+        }
+    }
     var input by remember(controller){mutableStateOf(state.criteria.term)}
     var showFilters by remember { mutableStateOf(false) }
     BackHandler(enabled=state.surface != ExploreSurface.FEED) { controller.back() }

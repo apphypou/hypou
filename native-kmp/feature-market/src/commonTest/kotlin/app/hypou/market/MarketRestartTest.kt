@@ -10,14 +10,14 @@ class MarketRestartTest {
     private fun row(i:Int)=mapOf<String,Any?>("id" to uuid(i),"created_at" to stamp,"status" to "proposal","user_a_id" to owner,"user_b_id" to target)
     @Test fun exactlyThirtyDoesNotRequestAnotherPage() {
         var reads=0;val s=RemoteMarketplace(owner,"https://example.invalid",MarketTransport {r ->
-            reads++;assertEquals("31",r.query["limit"]);assertEquals("created_at.desc,id.desc",r.query["order"])
+            if(r.path.endsWith("/match_items"))return@MarketTransport MarketReply(200);reads++;assertEquals("31",r.query["limit"]);assertEquals("created_at.desc,id.desc",r.query["order"])
             MarketReply(200,rows=(30 downTo 1).map(::row))
         })
         assertEquals(30,base.sync{s.trades()}.size);assertEquals(1,reads)
     }
     @Test fun thirtyOneWithEqualTimestampsUsesThirtiethRowAsCursor() {
         val calls=mutableListOf<MarketRequest>()
-        val s=RemoteMarketplace(owner,"https://example.invalid",MarketTransport {r->calls+=r
+        val s=RemoteMarketplace(owner,"https://example.invalid",MarketTransport {r->if(r.path.endsWith("/match_items"))return@MarketTransport MarketReply(200);calls+=r
             MarketReply(200,rows=if(calls.size==1) (31 downTo 1).map(::row) else listOf(row(1)))})
         val trades=base.sync{s.trades()};assertEquals((31 downTo 1).map(::uuid),trades.map{it.id});assertEquals(2,calls.size)
         val q=calls[1].query;val filter=q.getValue("and");assertContains(filter,"user_a_id.eq."+owner);assertContains(filter,"user_b_id.eq."+owner)
@@ -31,7 +31,7 @@ class MarketRestartTest {
         assertFails{MarketCursor("2026-01-01),id.neq.x",uuid(4))};assertFails{MarketCursor(stamp,"not-a-uuid")}
     }
     @Test fun stalledCursorIsNotAnInfiniteLoop() {
-        var n=0;val s=RemoteMarketplace(owner,"https://example.invalid",MarketTransport{n++;MarketReply(200,rows=(31 downTo 1).map(::row))})
+        var n=0;val s=RemoteMarketplace(owner,"https://example.invalid",MarketTransport{r->if(r.path.endsWith("/match_items"))return@MarketTransport MarketReply(200);n++;MarketReply(200,rows=(31 downTo 1).map(::row))})
         assertFails{base.sync{s.trades()}};assertEquals(2,n)
     }
     @Test fun receiptSurvivesRestartAndNewComposerID() {
@@ -78,6 +78,18 @@ class MarketRestartTest {
         assertEquals(1,calls.count{it.uploadPhotoID!=null});assertEquals(1,calls.count{it.path=="rest/v1/items" && it.method=="POST"})
         assertEquals(1,calls.count{it.path.endsWith("moderate-item")});assertEquals(1,calls.count{it.method=="HEAD"})
         base.sync{resumed.acknowledge(key)};assertNull(disk.load(owner,base.photo));assertTrue(resumed.pending().isEmpty())
+    }
+    @Test fun terminalReceiptDoesNotPreventALaterStockEdit() {
+        val disk=TestDisk();var stock=3;var writes=0
+        val api=RemoteMarketplace(owner,"https://example.invalid",MarketTransport {r->
+            if(r.method=="PATCH"){writes++;stock=r.body.getValue("stock_quantity") as Int}
+            MarketReply(200,rows=listOf(mapOf("id" to item,"status" to "active","name" to "Violão","category" to "Instrumentos","condition" to "used","description" to "Acústico",
+                "location" to "BH","market_value" to 17000,"stock_quantity" to stock,"reserved_quantity" to 0,"item_images" to listOf(mapOf("id" to base.photo,"position" to 0)))))
+        })
+        val service=DurableMarketplace(owner,api,api,disk,disk)
+        assertEquals("saved",base.sync{service.save(service.listings().single().copy(stock=2))}.state)
+        assertEquals("saved",base.sync{service.save(service.listings().single().copy(stock=1))}.state)
+        assertEquals(2,writes);assertEquals(1,stock)
     }
     @Test fun definitiveRejectionDoesNotLeaveUnretryableOffer() {
         val disk=TestDisk();val calls=mutableListOf<MarketRequest>()

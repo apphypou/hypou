@@ -62,7 +62,14 @@ public struct MarketProposalScreen: View {
     }
     public var body: some View { MarketOfferView(target:target,service:adapter) }
 }
-private final class KmpMarketAdapter: HypouMarket.MarketplaceService {
+private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarket.MarketPhotoPreviewProviding {
+    func previews(for item:UUID) async throws -> [UUID:URL] {
+        guard let source=repository as? any MarketPreviewSource else {return [:]}
+        let signed=try await source.previews(itemId:item.uuidString.lowercased())
+        var result:[UUID:URL]=[:]
+        for (key,value) in signed { if let id=UUID(uuidString:key),let url=URL(string:value),url.scheme=="https"{result[id]=url} }
+        return result
+    }
     let repository:any MarketRepository, stage:(String,Data)throws->Void
     init(repository:any MarketRepository,stage:@escaping(String,Data)throws->Void) {self.repository=repository;self.stage=stage}
     func listings() async throws -> [HypouMarket.ListingDraft] {
@@ -70,7 +77,7 @@ private final class KmpMarketAdapter: HypouMarket.MarketplaceService {
             guard let id=UUID(uuidString:row.id) else {throw HypouMarket.MarketError("Anúncio inválido.")}
             var d=HypouMarket.ListingDraft();d.id=id;d.name=row.name;d.description=row.detailsText;d.category=row.category
             d.location=row.location;d.condition=HypouMarket.ListingCondition(rawValue:row.condition) ?? .used
-            d.stock=Int(row.stock);d.priceCents=Int(row.priceCents);d.marginUp=Int(row.marginUp);d.marginDown=Int(row.marginDown);d.isEdit=true
+            d.stock=Int(row.stock);d.priceCents=Int(row.priceCents);d.marginUp=Int(row.marginUp);d.marginDown=Int(row.marginDown);d.isEdit=true;d.editContext=row.editContext
             d.photos=try row.photos.map { p in
                 guard let id=UUID(uuidString:p.id) else {throw HypouMarket.MarketError("Foto inválida.")}
                 return HypouMarket.ListingPhoto(id:id,remoteURL:"photo:"+p.id)
@@ -79,20 +86,20 @@ private final class KmpMarketAdapter: HypouMarket.MarketplaceService {
     }
     private func listing(_ d:HypouMarket.ListingDraft, prepare:Bool) throws -> HypouShared.MarketListing {
         // The display form is validated again by the shared domain prior to transport.
-        try d.validate()
+        try d.validate(requireConsent: !(d.isEdit && d.editContext != nil))
         let photos=try d.photos.map { p -> HypouShared.MarketPhoto in
             if prepare,let jpeg=p.jpeg {try stage(p.id.uuidString.lowercased(),jpeg)}
             return HypouShared.MarketPhoto(id:p.id.uuidString.lowercased(),existing:p.jpeg==nil,jpegBytes:Int32(p.jpeg?.count ?? 0))
         }
         return HypouShared.MarketListing(id:d.id.uuidString.lowercased(),name:d.name,detailsText:d.description,category:d.category,condition:d.condition.rawValue,
-            location:d.location,priceCents:Int32(d.priceCents),stock:Int32(d.stock),photos:photos,consent:d.consent,marginDown:Int32(d.marginDown),marginUp:Int32(d.marginUp),editing:d.isEdit)
+            location:d.location,priceCents:Int32(d.priceCents),stock:Int32(d.stock),photos:photos,consent:d.consent,marginDown:Int32(d.marginDown),marginUp:Int32(d.marginUp),editing:d.isEdit,editContext:d.editContext)
     }
     func review(_ d:HypouMarket.ListingDraft) async throws -> HypouMarket.PriceReview {
         let result=try await repository.price(listing:listing(d,prepare:false));return .init(warning:result.warning)
     }
     func save(_ d:HypouMarket.ListingDraft) async throws -> HypouMarket.ListingResult {
         let result=try await repository.save(listing:listing(d,prepare:true))
-        switch result.state {case "approved":return .approved;case "queued":return .queued;case "rejected":return .rejected(result.reason);default:throw HypouMarket.MarketError("Resultado de análise desconhecido.")}
+        switch result.state {case "approved":return .approved;case "queued":return .queued;case "saved":return .saved;case "rejected":return .rejected(result.reason);default:throw HypouMarket.MarketError("Resultado de análise desconhecido.")}
     }
     func wishes() async throws -> [HypouMarket.TradeWish] {
         try await repository.wishes().map { w in
