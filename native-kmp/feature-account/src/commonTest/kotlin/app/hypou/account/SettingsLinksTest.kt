@@ -42,6 +42,24 @@ class SettingsLinksTest {
         f.now=300000L;assertFalse(bridge.deviceReminder(a).ready);assertFalse(bridge.updateDeviceReminder(a,false).ready)
         assertFalse(f.disabled);assertTrue(f.pendingProposal);assertTrue(f.requests.isEmpty())
     }
+    @Test fun editingInterestsDoesNotFetchPrivateBlockedPeople()=runTest {
+        val f=Fixture();f.stored.value=session();val bridge=SettingsBridge(f.settings)
+        f.reply("""[{"category":"Moda"}]""");assertEquals(listOf("Moda"),bridge.interestSelection(a).interests)
+        f.reply();f.reply("[]");assertTrue(bridge.updateInterestSelection(a,emptyList()).ready)
+        assertEquals(listOf("rest/v1/user_categories","rest/v1/rpc/replace_user_categories","rest/v1/user_categories"),f.requests.map{it.path})
+        f.reply();f.reply("[]");assertFalse(bridge.updateInterestSelection(a,listOf("Moda")).ready)
+    }
+    @Test fun privateBlockedListOnlyOnRequestAndNeverReportedGoneIfStillPresent()=runTest {
+        val f=Fixture();f.stored.value=session();val bridge=SettingsBridge(f.settings)
+        val row="""[{"user_id":"$b","display_name":"Fixture"}]"""
+        f.reply(status=503);assertFalse(bridge.interestSelection(a).ready)
+        f.reply(row);assertEquals(b,bridge.blockedPeople(a).blocked.single().id)
+        f.reply(status=204);f.reply(row);assertFalse(bridge.confirmUnblock(a,b).ready)
+        f.reply(status=204);f.reply("[]");assertTrue(bridge.confirmUnblock(a,b).ready)
+        val n=f.requests.size;f.stored.value=session(b)
+        assertFalse(bridge.blockedPeople(a).ready);assertFalse(bridge.confirmUnblock(a,b).ready)
+        assertFalse(bridge.interestSelection(a).ready);assertEquals(n,f.requests.size)
+    }
     @Test fun allowsClearingSettingsInterestsButNotOnboarding()=runTest{
         val f=Fixture();f.stored.value=session();f.reply();f.settings.saveInterests(a,emptyList());assertTrue(Json.parseToJsonElement(f.requests.single().payload!!).jsonObject.getValue("p_categories").jsonArray.isEmpty())
         assertFailsWith<AccountProblem>{f.svc.onboard(emptyList())};assertEquals(1,f.requests.size)

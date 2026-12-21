@@ -452,7 +452,6 @@ private struct NativeAccountSettingsPanel: View {
     @State private var selected=Set<String>()
     @State private var reminder:Bool?
     @State private var reminderBusy=false
-    @State private var unblockID:String?
     @State private var busy=false
     @State private var picker=false
     @State private var message=""
@@ -470,24 +469,18 @@ private struct NativeAccountSettingsPanel: View {
                 if let r=data, r.ready {
                     Section("Interesses") { ForEach(bridge.choices(),id:\.self){item in
                         Toggle(item,isOn:Binding(get:{selected.contains(item)},set:{if $0{selected.insert(item)}else{selected.remove(item)}}))
-                    };Button("Salvar interesses"){Task{await apply{try await bridge.interests(owner:owner,selected:Array(selected))}}} }
-                    Section("Foto de perfil") {Button("Selecionar nova foto"){picker=true}}
-                    Section("Pessoas bloqueadas") {
-                        if r.blocked.isEmpty {Text("Nenhuma pessoa bloqueada.")}
-                        ForEach(r.blocked,id:\.id){user in Button("Desbloquear "+user.name){unblockID=user.id}}
-                    }
-                } else if !busy {Button("Atualizar"){Task{await refresh()}}}
+                    };Button("Salvar interesses"){Task{await apply{try await bridge.updateInterestSelection(owner:owner,selected:Array(selected))}}} }
+                } else if !busy {Button("Atualizar interesses"){Task{await refresh()}}}
+                Section("Foto de perfil") {Button("Selecionar nova foto"){picker=true}}
+                NavigationLink(destination:AccountBlockedPeoplePanel(bridge:bridge,owner:owner).id(owner)) { Text("Pessoas bloqueadas") }
             }
             .disabled(busy).navigationTitle("Configurações").toolbar {ToolbarItem(placement:.confirmationAction){Button("Fechar"){dismiss()}}}
             .task(id:owner){reminder=nil; await updateReminder(nil); await refresh()}
-            .alert("Desbloquear esta pessoa?",isPresented:Binding(get:{unblockID != nil},set:{if !$0{unblockID=nil}}),presenting:unblockID){id in
-                Button("Desbloquear"){Task{await apply {try await bridge.unblock(owner:owner,userId:id)}}};Button("Cancelar",role:.cancel){}
-            }
             .sheet(isPresented:$picker){ AccountAvatarPicker { bytes in
                 picker=false
                 guard let bytes else {message="Nenhuma foto válida selecionada.";return}
                 let k=KotlinByteArray(size:Int32(bytes.count));for(i,b) in bytes.enumerated(){k.set(index:Int32(i),value:Int8(bitPattern:b))}
-                Task {await apply {try await bridge.avatar(owner:owner,objectId:UUID().uuidString.lowercased(),jpeg:k)}}
+                Task {await savePhoto(k)}
             } }
         }.navigationViewStyle(.stack)
     }
@@ -500,11 +493,53 @@ private struct NativeAccountSettingsPanel: View {
             if !Task.isCancelled {reminder=result.ready ? result.enabled : nil}
         } catch {if !Task.isCancelled {reminder=nil}}
     }
-    @MainActor private func refresh() async {await apply {try await bridge.load(owner:owner)}}
+    @MainActor private func savePhoto(_ jpeg:KotlinByteArray) async {
+        guard !busy else{return};busy=true;defer{busy=false}
+        do {let r=try await bridge.updateAvatarOnly(owner:owner,objectId:UUID().uuidString.lowercased(),jpeg:jpeg)
+            if !Task.isCancelled {message=r.ready ? "Foto atualizada." : r.status}
+        } catch {if !Task.isCancelled {message="Não foi possível confirmar a foto."}}
+    }
+    @MainActor private func refresh() async {await apply {try await bridge.interestSelection(owner:owner)}}
     @MainActor private func apply(_ block:() async throws->SettingsResult) async {
         guard !busy else{return};busy=true;defer{busy=false}
         do {let r=try await block();data=r;selected=Set(r.interests);message=r.status}
         catch{data=nil;selected=[];message="Não foi possível confirmar as configurações."}
+    }
+}
+private struct AccountBlockedPeoplePanel:View {
+    let bridge:SettingsBridge
+    let owner:String
+    @State private var data:SettingsResult?
+    @State private var working=false
+    @State private var attempted=false
+    @State private var target:String?
+    @State private var requestID=UUID()
+    var body:some View {
+        Form {
+            if working || !attempted { ProgressView("Carregando pessoas bloqueadas") }
+            if let data,data.ready {
+                if data.blocked.isEmpty {Text("Nenhuma pessoa bloqueada.")}
+                ForEach(data.blocked,id:\.id){person in Button("Desbloquear "+person.name){target=person.id}}
+            } else if attempted && !working {
+                Text("Não foi possível carregar as pessoas bloqueadas.")
+                Button("Tentar novamente"){Task{await update(nil)}}
+            }
+        }.disabled(working).navigationTitle("Pessoas bloqueadas")
+        .task(id:owner){await update(nil)}
+        .onDisappear{requestID=UUID();data=nil;target=nil;working=false;attempted=false}
+        .alert("Desbloquear esta pessoa?",isPresented:Binding(get:{target != nil},set:{if !$0{target=nil}}),presenting:target){id in
+            Button("Desbloquear"){Task{await update(id)}};Button("Cancelar",role:.cancel){}
+        }
+    }
+    @MainActor private func update(_ target:String?) async {
+        guard !working else{return};let ticket=UUID();requestID=ticket;working=true
+        defer{if requestID==ticket {working=false;attempted=true}}
+        do {
+            let r:SettingsResult
+            if let target {r=try await bridge.confirmUnblock(owner:owner,userId:target)}
+            else {r=try await bridge.blockedPeople(owner:owner)}
+            if requestID==ticket && !Task.isCancelled {data=r}
+        } catch {if requestID==ticket {data=nil}}
     }
 }
 private struct AccountAvatarPicker:UIViewControllerRepresentable {

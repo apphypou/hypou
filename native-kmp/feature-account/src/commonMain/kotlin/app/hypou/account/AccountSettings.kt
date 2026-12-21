@@ -23,6 +23,8 @@ class AccountSettings(private val account:AccountService, private val wire:Accou
         val r=row.jsonObject;val id=r.getValue("user_id").jsonPrimitive.content;if(!userID.matches(id))fail(AccountIssue.UNCONFIRMED_WRITE)
         BlockedAccount(id,r["display_name"]?.let{if(it==JsonNull)null else it.jsonPrimitive.content} ?: "Usuário")
     }
+    suspend fun interestSelection(owner:String)=account.scoped(owner){token->interests(owner,token)}
+    suspend fun blockedPeople(owner:String)=account.scoped(owner){token->blocked(token)}
     suspend fun load(owner:String)=account.scoped(owner){token-> AccountSettingsState(interests(owner,token),blocked(token),!preferences.reminderDisabled()) }
     suspend fun saveInterests(owner:String,selected:List<String>)=account.scoped(owner){token->
         val categories=selected.distinct()
