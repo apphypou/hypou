@@ -1,0 +1,63 @@
+import SwiftUI
+import Foundation
+import Security
+
+private enum FixtureError: Error { case failed(Int) }
+private enum VaultCases {
+    static func run() throws -> Int {
+        var count=0
+        func check(_ value: Bool) throws { guard value else { throw FixtureError.failed(count+1) }; count += 1 }
+        let ns="fixture-"+UUID().uuidString
+        let session=try NativeAccountVault(namespace: ns)
+        let proof=try NativeAccountVault(namespace: ns+"-pkce")
+        // These fresh fixture-only entries never address an existing user's service.
+        defer { try? session.store(session:nil); try? proof.store(session:nil) }
+        try check((try? NativeAccountVault(namespace:ns+"\n")) == nil)
+        try check(try session.load() == nil); try check(try proof.load() == nil)
+        try session.store(session:"fixture-one"); try check(try session.load()=="fixture-one")
+        let reopened=try NativeAccountVault(namespace:ns);try check(try reopened.load()=="fixture-one")
+        try check(try proof.load()==nil)
+        try proof.store(session:"synthetic-pending");try check(try proof.load()=="synthetic-pending")
+        try session.store(session:"fixture-two");try check(try reopened.load()=="fixture-two")
+        try check(try proof.load()=="synthetic-pending")
+        try session.store(session:nil);try check(try reopened.load()==nil)
+        try check(try proof.load()=="synthetic-pending")
+        try reopened.store(session:nil);try check(try session.load()==nil)
+        try proof.store(session:nil);try check(try proof.load()==nil)
+        return count
+    }
+}
+private enum VaultRestartCases {
+    static func run() throws -> Int {
+        let defaults=UserDefaults.standard
+        let nsKey="fixture.namespace",phaseKey="fixture.phase"
+        let phase=defaults.integer(forKey:phaseKey)
+        if phase==0 {
+            let ns="fixture-restart-"+UUID().uuidString
+            let store=try NativeAccountVault(namespace:ns)
+            guard try store.load()==nil else { throw FixtureError.failed(14) }
+            try store.store(session:"synthetic-restart-receipt")
+            defaults.set(ns,forKey:nsKey);defaults.set(1,forKey:phaseKey)
+            return 1
+        }
+        guard let ns=defaults.string(forKey:nsKey),ns.hasPrefix("fixture-restart-") else { throw FixtureError.failed(15) }
+        let store=try NativeAccountVault(namespace:ns)
+        if phase==1 {
+            guard try store.load()=="synthetic-restart-receipt" else {throw FixtureError.failed(16)}
+            try store.store(session:nil); defaults.set(2,forKey:phaseKey)
+            return 2
+        }
+        guard phase==2,try store.load()==nil else {throw FixtureError.failed(17)}
+        defaults.removeObject(forKey:nsKey);defaults.removeObject(forKey:phaseKey)
+        return 3
+    }
+}
+struct ContentView: View {
+    @State private var summary="Iniciando teste do cofre"
+    var body: some View {
+        Text(summary).accessibilityIdentifier("vault-summary").task {
+            do { let count=try VaultCases.run(); let phase=try VaultRestartCases.run(); summary="KEYCHAIN FIXTURE PASS \(count)/13 • COLD \(phase)/3" }
+            catch { summary="KEYCHAIN FIXTURE FAILED" }
+        }
+    }
+}
