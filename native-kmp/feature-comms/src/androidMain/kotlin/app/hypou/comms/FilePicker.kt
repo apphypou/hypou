@@ -36,7 +36,7 @@ private suspend fun prepare(context:Context,uri:Uri):Pair<String,ByteArray> = wi
     }
 }
 
-@Composable internal fun FilePicker(context:Context,thread:String,account:String,service:AndroidChatFiles,enabled:Boolean,visible:Boolean,refresh:suspend ()->Unit) {
+@Composable internal fun FilePicker(context:Context,thread:String,account:String,service:AndroidChatFiles,enabled:Boolean,visible:Boolean,voice:VoiceSource?=null,permission:VoicePermissionPort?=null,refresh:suspend ()->Unit) {
     val scope=rememberCoroutineScope();var attempt by remember(thread){mutableStateOf<ChatMediaAttempt?>(null)}
     var bytes by remember(thread){mutableStateOf<ByteArray?>(null)};var busy by remember(thread){mutableStateOf(false)}
     var note by remember(thread){mutableStateOf("")}
@@ -50,7 +50,7 @@ private suspend fun prepare(context:Context,uri:Uri):Pair<String,ByteArray> = wi
     }
     val a=attempt
     if(a==null){TextButton(enabled=enabled && !busy,onClick={pick.launch(arrayOf("image/*","video/*","audio/*"))}){Text("Anexar mídia")}
-        VoiceCaptureButton(context,visible,enabled&&!busy){recorded->
+        VoiceCaptureButton(context,visible,enabled&&!busy,voice,permission){recorded->
             val f=ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),"audio/mp4",recorded.size.toLong())
             if(f!=null){attempt=ChatMediaAttempt(f);bytes=recorded;note="Áudio gravado. Toque em enviar para compartilhar."}
         }}

@@ -1,0 +1,87 @@
+package app.hypou.comms
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Runs in Android instrumentation. No real account, microphone, storage, network or device token. */
+@RunWith(AndroidJUnit4::class) class CommsUIProof {
+    @get:Rule val compose=createComposeRule()
+    private class Permission:VoicePermissionPort {
+        var allowed=false;var prompts=0;var complete:((Boolean)->Unit)?=null
+        override fun granted()=allowed
+        override fun request(result:(Boolean)->Unit){prompts++;complete=result}
+        fun respond(grant:Boolean){allowed=grant;val f=complete;complete=null;f?.invoke(grant)}
+    }
+    private class Capture:VoiceSource {
+        var starts=0;var finishes=0;var cancels=0
+        override fun start(onInterrupted:()->Unit){starts++}
+        override fun finish():ByteArray{finishes++;return byteArrayOf(1,2,3,4)}
+        override fun cancel(){cancels++}
+    }
+    private class Files:AndroidChatFiles {
+        var uploads=0;var posts=0
+        override suspend fun uploadMedia(f:SelectedChatFile,bytes:ByteArray){uploads++;assertArrayEquals(byteArrayOf(1,2,3,4),bytes)}
+        override suspend fun sendMedia(f:SelectedChatFile):CommsMessage {posts++;return CommsMessage(f.id,f.thread,f.owner,"2026-01-01T00:00:00Z","Áudio","audio",false,f.id,f.reference)}
+        override suspend fun mediaReceipt(f:SelectedChatFile):CommsMessage?=null
+        override suspend fun playback(m:CommsMessage):String = error("not used")
+        override suspend fun deleteMine(m:CommsMessage)=error("not used")
+    }
+    @Test fun permissionCancelAndExplicitSendAreSeparate() {
+        val f=CommsFixture();val perm=Permission();val mic=Capture();val files=Files()
+        compose.setContent{Column{FilePicker(LocalContext.current,f.thread,f.account,files,true,true,mic,perm){}}}
+        compose.runOnIdle{assertEquals(0,perm.prompts);assertEquals(0,mic.starts)}
+        compose.onNodeWithText("Gravar áudio").performClick()
+        compose.runOnIdle{assertEquals(1,perm.prompts);assertEquals(0,mic.starts);perm.respond(false)}
+        compose.onNodeWithText("Microfone não autorizado.").assertIsDisplayed()
+        compose.onNodeWithText("Gravar áudio").performClick()
+        compose.runOnIdle{perm.respond(true)}
+        compose.onNodeWithText("Cancelar gravação").performClick()
+        compose.runOnIdle{assertEquals(1,mic.starts);assertEquals(0,mic.finishes);assertEquals(0,files.posts)}
+        compose.onNodeWithText("Gravar áudio").performClick();compose.onNodeWithText("Concluir gravação").performClick()
+        compose.onNodeWithText("Enviar anexo").assertExists()
+        compose.runOnIdle{assertEquals(2,mic.starts);assertEquals(1,mic.finishes);assertEquals(0,files.uploads);assertEquals(0,files.posts)}
+        compose.onNodeWithText("Enviar anexo").performClick()
+        compose.onNodeWithText("Anexo enviado.").assertExists()
+        compose.runOnIdle{assertEquals(1,files.uploads);assertEquals(1,files.posts)}
+    }
+    @Test fun stalePermissionAfterBackgroundCannotStartCapture(){
+        val f=CommsFixture();val perm=Permission();val mic=Capture();val files=Files()
+        var visible by mutableStateOf(true)
+        compose.setContent{Column{FilePicker(LocalContext.current,f.thread,f.account,files,true,visible,mic,perm){}}}
+        compose.onNodeWithText("Gravar áudio").performClick()
+        compose.runOnIdle{visible=false};compose.waitForIdle();compose.runOnIdle{perm.respond(true)}
+        compose.runOnIdle{assertEquals(0,mic.starts);assertEquals(0,files.posts)}
+    }
+    private class AdminFixture(private val base:CommsFixture=CommsFixture()):CommsGateway by base,ChatAdministration {
+        val id=base.thread;var archived=false;var reportCalls=0;var blocked=0
+        override suspend fun inboxMode(before:ChatPageKey?,archived:Boolean)=if(this.archived==archived)base.inbox(before)else emptyList()
+        override suspend fun archive(thread:String,archived:Boolean){require(thread==id);this.archived=archived}
+        override suspend fun report(thread:String,reason:String,description:String){require(thread==id);require(reason=="Assédio" && description=="descrição de teste");reportCalls++}
+        override suspend fun block(thread:String):String{require(thread==id);blocked++;return "00000000-0000-4000-8000-000000000099"}
+    }
+    @Test fun archiveAndModerationRequireUserActions(){
+        val f=AdminFixture();var invalidations=0
+        compose.setContent{CommsScreen(service=f,onPeerBlocked={invalidations++})}
+        compose.onNodeWithText("Arquivar").performClick();compose.runOnIdle{assertTrue(f.archived)}
+        compose.onNodeWithText("Ver arquivadas").performClick();compose.onNodeWithText("Desarquivar").performClick()
+        compose.runOnIdle{assertFalse(f.archived)}
+        compose.onNodeWithText("Voltar para conversas").performClick();compose.onNodeWithText("Conversa de demonstração").performClick()
+        compose.onNodeWithText("Denunciar").performClick();compose.onNodeWithText("Assédio").performClick()
+        compose.onNodeWithText("Detalhes (opcional)").performTextInput("descrição de teste")
+        compose.runOnIdle{assertEquals(0,f.reportCalls)};compose.onNodeWithText("Enviar denúncia").performClick()
+        compose.runOnIdle{assertEquals(1,f.reportCalls)}
+        compose.onNodeWithText("Bloquear").performClick();compose.onNodeWithText("Cancelar").performClick()
+        compose.runOnIdle{assertEquals(0,f.blocked);assertEquals(0,invalidations)}
+        compose.onNodeWithText("Bloquear").performClick()
+        compose.onNode(hasText("Bloquear") and hasAnyAncestor(isDialog())).performClick()
+        compose.runOnIdle{assertEquals(1,f.blocked);assertEquals(1,invalidations)}
+    }
+}
