@@ -6,15 +6,20 @@ import HypouShared
 /// SwiftUI renders; KMP owns inbox/thread cursors, retry IDs, receipts and stale-response rejection.
 @MainActor public struct CommsScreen: View {
     @StateObject private var state: KmpCommsState
+    @StateObject private var calls:IOSCallScreenModel
+    private var incoming:UUID?
     @Environment(\.scenePhase) private var phase
     @State private var play: ChatPlayItem?
     @State private var deletion: ChatMessage?
-    @State private var showingReport=false, confirmingBlock=false
+    @State private var showingReport=false
+    @State private var confirmingBlock=false
     private let onPeerBlocked:(UUID)->Void
     private let fixture: Bool
     private let deepLink: UUID?
-    public init() { _state = StateObject(wrappedValue: KmpCommsState(FixtureChatService())); fixture=true; deepLink=nil; onPeerBlocked={_ in} }
-    public init(service: any ChatService, conversation: UUID? = nil, onPeerBlocked:@escaping(UUID)->Void = {_ in}) {
+    public init() { _calls=StateObject(wrappedValue:IOSCallScreenModel(nil));incoming=nil; _state = StateObject(wrappedValue: KmpCommsState(FixtureChatService())); fixture=true; deepLink=nil; onPeerBlocked={_ in} }
+    public init(service: any ChatService, conversation: UUID? = nil, onPeerBlocked:@escaping(UUID)->Void = {_ in},calls:CommsCallConfiguration?=nil,incomingCall:UUID?=nil) {
+        let allowed=calls?.account==service.userID ? calls:nil
+        _calls=StateObject(wrappedValue:IOSCallScreenModel(allowed));incoming=incomingCall
         self.onPeerBlocked=onPeerBlocked
         _state = StateObject(wrappedValue:KmpCommsState(service)); fixture=false; deepLink=conversation
     }
@@ -37,6 +42,12 @@ import HypouShared
                     Link("Falar com o suporte", destination:URL(string:"mailto:hypouapp@gmail.com")!)
                 }
             } else {
+                if calls.available, state.view.terms?.boolValue==true, let thread=state.view.thread.flatMap(UUID.init(uuidString:)) {
+                    HStack {
+                        Button {Task{await calls.begin(thread:thread,video:false)}} label:{Label("Ligar",systemImage:"phone")}
+                        Button {Task{await calls.begin(thread:thread,video:true)}} label:{Label("Vídeo",systemImage:"video")}
+                    }.disabled(calls.showing)
+                }
                 HStack { Button("Voltar") { state.back() }; Spacer(); Text("Conversa").font(.headline); Spacer()
                     if state.service is any ChatAdministrationTransport {Menu("Opções"){
                         Button("Denunciar usuário"){showingReport=true}
@@ -66,16 +77,26 @@ import HypouShared
                 if let svc=state.service as? any ChatAttachmentTransport,let thread=state.view.thread.flatMap(UUID.init(uuidString:)) {
                     ChatMediaControls(thread:thread,service:svc,accepted:state.view.terms?.boolValue==true,changed:{await state.load(older:false)}).id(thread)
                 }
-                HStack {
-                    TextField("Sua mensagem",text:$state.draft).textFieldStyle(.roundedBorder)
-                        .disabled(state.view.terms?.boolValue != true || state.view.pending != nil)
-                    Button(state.view.pending == nil ? "Enviar" : "Tentar novamente") { Task { await state.send() } }
-                        .disabled(state.view.terms?.boolValue != true || state.sending || (state.view.pending == nil && state.draft.isEmpty))
-                }.padding()
+                CommsChatComposer(draft:$state.draft,accepted:state.view.terms?.boolValue==true,pending:state.view.pending != nil,
+                                  sending:state.sending,send:{Task{await state.send()}})
             }
             if !state.notice.isEmpty {
                 Button(state.notice+" Atualizar.") { Task { await state.load(older:false) } }.font(.footnote)
             }
+        }
+        .sheet(isPresented:$calls.showing,onDismiss:{calls.detach()}) {
+            VStack {
+                if let video=calls.videoView{video.frame(minHeight:140,maxHeight:260)}
+                CallPanel(state:calls.panel,accept:{Task{await calls.accept()}},decline:{Task{await calls.decline()}},
+                          end:{Task{await calls.end()}},verify:{Task{await calls.refresh()}},close:{calls.detach()},
+                          toggleMic:{Task{await calls.toggle(false)}},toggleCamera:{Task{await calls.toggle(true)}})
+            }.interactiveDismissDisabled(!calls.panel.allowClose)
+        }
+        .task(id:incoming){if let incoming{await calls.incoming(id:incoming)}}
+        .onDisappear{calls.detach()}
+        .onChange(of:phase){newPhase in
+            if newPhase == .background { calls.background() }
+            else if newPhase == .active && calls.showing {Task{await calls.refresh()}}
         }
         .task(id: deepLink) { if let deepLink { state.open(deepLink.uuidString) } }
         .task(id: (state.view.thread ?? "#") + (phase == .active ? "active" : "off")) {
@@ -106,8 +127,10 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
     let engine: CommsSession
     let service: any ChatService
     @Published var view: ChatSnapshot
-    @Published var draft="", notice=""
-    @Published var sending=false, accepting=false
+    @Published var draft=""
+    @Published var notice=""
+    @Published var sending=false
+    @Published var accepting=false
     private var pendingText=[String:String]()
     private(set) var loaded=[String:ChatMessage]()
     init(_ service:any ChatService) {
@@ -184,7 +207,10 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
 }
 @MainActor private struct ChatReportForm:View {
     @Environment(\.dismiss) var dismiss
-    @State var reason="Golpe",detail="",busy=false,failed=false
+    @State var reason="Golpe"
+    @State var detail=""
+    @State var busy=false
+    @State var failed=false
     let send:(String,String)async throws->Void
     var body:some View {
         Form {

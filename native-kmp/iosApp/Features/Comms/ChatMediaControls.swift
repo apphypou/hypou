@@ -40,8 +40,10 @@ private enum NativeMediaPicker {
 }
 @MainActor struct ChatMediaControls:View {
     let thread:UUID, service:any ChatAttachmentTransport, accepted:Bool, changed:()async->Void
-    @State private var showing=false, working=false
-    @State private var bytes:Data?,attempt:ChatMediaAttempt?
+    @State private var showing=false
+    @State private var working=false
+    @State private var bytes:Data?
+    @State private var attempt:ChatMediaAttempt?
     @State private var note=""
     var body:some View {
         VStack {
@@ -102,7 +104,9 @@ private enum NativeMediaPicker {
 
 #if os(iOS)
 @MainActor private final class VoiceCapture: NSObject, ObservableObject, AVAudioRecorderDelegate {
-    @Published var active=false, busy=false, note=""
+    @Published var active=false
+    @Published var busy=false
+    @Published var note=""
     private var recorder:AVAudioRecorder?, file:URL?, ownsSession=false
     private var generation=UUID()
     func start() async {
@@ -150,11 +154,9 @@ private enum NativeMediaPicker {
     @StateObject var microphone=VoiceCapture()
     let receive:(Data)->Void
     var body:some View {
-        VStack {
-            if microphone.active{HStack{Button("Concluir gravação"){if let data=microphone.finish(){receive(data)}};Button("Cancelar gravação"){microphone.cancel();microphone.note=""}}}
-            else{Button("Gravar áudio"){Task{await microphone.start()}}.disabled(microphone.busy)}
-            if !microphone.note.isEmpty{Text(microphone.note).font(.caption)}
-        }
+        VoiceNoteControls(active:microphone.active,busy:microphone.busy,note:microphone.note,
+            start:{Task{await microphone.start()}},finish:{if let data=microphone.finish(){receive(data)}},
+            cancel:{microphone.cancel();microphone.note=""})
         .onDisappear{microphone.cancel()}
         .onChange(of:phase){state in if state == .background {microphone.cancel();microphone.note=""}}
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){_ in microphone.cancel();microphone.note=""}

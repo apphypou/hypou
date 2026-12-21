@@ -1,0 +1,20 @@
+#if canImport(XCTest)
+import XCTest
+
+/// Add only to the separate offline HypouCommsPreview UITests target. Never open the real app here.
+final class CommsPreviewUITests:XCTestCase {
+    func testChatRecordingAndCallControls() throws {
+        let app=XCUIApplication();app.launch()
+        let banner=app.staticTexts["HYPOU · Chat de demonstração"]
+        XCTAssertTrue(banner.waitForExistence(timeout:4))
+        let field=app.textFields["Sua mensagem"];field.tap();field.typeText("Teste local");app.buttons["Enviar"].tap()
+        XCTAssertTrue(app.staticTexts["Teste local"].exists)
+        app.buttons["Gravar áudio"].tap();XCTAssertTrue(app.staticTexts["Microfone não autorizado."].exists)
+        app.buttons["Permitir microfone simulado"].tap();app.buttons["Gravar áudio"].tap()
+        app.buttons["Concluir gravação"].tap();XCTAssertTrue(app.staticTexts["Áudio preparado, não enviado."].exists)
+        app.buttons["Descartar áudio"].tap();app.buttons["Simular chamada recebida"].tap()
+        XCTAssertTrue(app.staticTexts["Chamada recebida"].exists);app.buttons["Atender"].tap();XCTAssertTrue(app.staticTexts["Em chamada"].exists)
+        app.buttons["Encerrar"].tap();app.buttons["Fechar"].tap();XCTAssertTrue(app.buttons["Gravar áudio"].exists)
+    }
+}
+#endif
