@@ -1,0 +1,53 @@
+package app.hypou.account
+
+import kotlin.test.*
+import kotlin.coroutines.*
+import kotlinx.serialization.json.*
+
+class AccountTest {
+    private val a="00000000-0000-4000-8000-000000000001";private val b="00000000-0000-4000-8000-000000000002"
+    private val email="pessoa@example.invalid";private val pw="fixture_password123"
+    private fun session(id:String=a,expiry:Long=9000,provider:String="email")="""{"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_at":$expiry,"user":{"id":"$id","email":"$email","identities":[{"provider":"$provider"}]}}"""
+    private fun profile(id:String=a,done:Boolean=true) = """[{"user_id":"$id","display_name":"Lia","location":"MG","bio":"Teste","onboarding_completed":$done}]"""
+    private class Fixture:AccountVault,AccountWire,AccountLifecycle {
+        val calls=mutableListOf<AccountRequest>();val replies=ArrayDeque<AccountReply>();val clears=mutableListOf<String?>()
+        var raw:String?=null;var push:String?=null
+        override fun store(session:String?){raw=session};override fun load()=raw
+        override suspend fun send(request:AccountRequest):AccountReply {calls+=request;return replies.removeFirst()}
+        override fun nowEpochSeconds()=1000L;override suspend fun clearPrivateData(previousUserId:String?){clears+=previousUserId}
+        override suspend fun devicePushToken()=push;override suspend fun forgetDevicePushToken(){push=null}
+        fun reply(json:String="{}",status:Int=200){replies+=AccountReply(status,json)}
+        val svc=AccountService(this,this,this)
+    }
+    // Fixtures are immediate; fail, rather than silently pass, if an assertion chain suspends or is skipped.
+    private fun testNow(run:suspend()->Unit) {
+        var completed=false;var failure:Throwable?=null
+        run.startCoroutine(object:Continuation<Unit>{override val context=EmptyCoroutineContext;override fun resumeWith(result:Result<Unit>){completed=true;failure=result.exceptionOrNull()}})
+        assertTrue(completed,"Fixture failed to complete");failure?.let{throw it}
+    }
+    @Test fun passwordRulesAndOtpMatchSource() { assertFailsWith<AccountProblem>{AccountRules.password("letterswithoutdigits")};AccountRules.password("abcdefghijk1");assertFailsWith<AccountProblem>{AccountRules.code("１２３４５６")};AccountRules.code("012345") }
+    @Test fun badSignupMakesNoRequests()=testNow{val f=Fixture();assertEquals(AccountIssue.TERMS,assertFailsWith<AccountProblem>{f.svc.signup(email,pw,false)}.issue);assertTrue(f.calls.isEmpty())}
+    @Test fun duplicateSignupHasNoSessionOrResend()=testNow{val f=Fixture();f.reply("""{"id":"$a","identities":[]}""");assertEquals(AccountIssue.DUPLICATE,assertFailsWith<AccountProblem>{f.svc.signup(email,pw,true)}.issue);assertNull(f.raw);assertEquals(1,f.calls.size)}
+    @Test fun signupReceiptRequiresCode()=testNow{val f=Fixture();f.reply("""{"id":"$a","identities":[{"provider":"email"}]}""");assertNull(f.svc.signup(email,pw,true));assertNull(f.raw);val req=f.calls.single();assertEquals("hypou://auth-callback/onboarding",req.query["redirect_to"]);assertEquals(true,Json.parseToJsonElement(req.payload!!).jsonObject.getValue("data").jsonObject.getValue("terms_accepted").jsonPrimitive.boolean)}
+    @Test fun switchClearsPreviousIdentityAndRefreshesOnlySameUser()=testNow{val f=Fixture();f.raw=session(a);f.reply(session(b));assertEquals(b,f.svc.login(" $email ",pw).userId);assertEquals(listOf<String?>(a),f.clears);assertEquals("password",f.calls.single().query["grant_type"]);assertEquals(email,Json.parseToJsonElement(f.calls.single().payload!!).jsonObject.getValue("email").jsonPrimitive.content)}
+    @Test fun refreshRejectsIdentityChange()=testNow{val f=Fixture();f.raw=session(a,1030);f.reply(session(b));assertEquals(AccountIssue.UNAUTHORIZED,assertFailsWith<AccountProblem>{f.svc.accessToken()}.issue);assertNull(f.raw);assertEquals(listOf<String?>(a),f.clears)}
+    @Test fun transientRefreshFailurePreservesSession()=testNow{val f=Fixture();f.raw=session(a,1030);f.reply("{}",503);assertFailsWith<AccountProblem>{f.svc.accessToken()};assertNotNull(f.raw);assertTrue(f.clears.isEmpty())}
+    @Test fun recoveryTokenNeverAuthenticatesBeforePasswordReceipt()=testNow{val f=Fixture();f.reply(session());assertNull(f.svc.verify(email,"123456",CodePurpose.RECOVERY));assertNull(f.svc.accessToken());f.reply("""{"id":"$b"}""");assertFailsWith<AccountProblem>{f.svc.updatePassword(pw,true)};assertNull(f.raw);f.reply("""{"id":"$a"}""");assertEquals(a,f.svc.updatePassword(pw,true).userId);assertEquals("fixture-access",f.svc.accessToken());assertFailsWith<AccountProblem>{f.svc.updatePassword(pw,true)}}
+    @Test fun signupVerificationUsesExactPurpose()=testNow{val f=Fixture();f.reply(session());assertEquals(a,f.svc.verify(email,"123456",CodePurpose.SIGNUP)?.userId);assertEquals("signup",Json.parseToJsonElement(f.calls.single().payload!!).jsonObject.getValue("type").jsonPrimitive.content)}
+    @Test fun failedDeviceDetachRetainsSessionAndDoesNotRevoke()=testNow{val f=Fixture();f.raw=session();f.push="fixture-device";f.reply("{}",503);assertFailsWith<AccountProblem>{f.svc.logout()};assertNotNull(f.raw);assertEquals("fixture-device",f.push);assertEquals(listOf("rest/v1/rpc/unregister_device_token"),f.calls.map{it.path})}
+    @Test fun logoutDetachesBeforeRevokingThenClears()=testNow{val f=Fixture();f.raw=session();f.push="fixture-device";f.reply();f.reply();f.svc.logout();assertNull(f.raw);assertNull(f.push);assertEquals(listOf("rest/v1/rpc/unregister_device_token","auth/v1/logout"),f.calls.map{it.path});assertEquals(listOf<String?>(a),f.clears)}
+    @Test fun deletionRequiresAppleCodeAndSuccessReceipt()=testNow{val f=Fixture();f.raw=session(provider="apple");assertEquals(AccountIssue.NEED_APPLE,assertFailsWith<AccountProblem>{f.svc.deleteAccount(null)}.issue);f.reply("""{"success":false}""");assertFailsWith<AccountProblem>{f.svc.deleteAccount("test-code")};assertNotNull(f.raw);f.reply("""{"success":true}""");f.svc.deleteAccount("test-code");assertNull(f.raw)}
+    @Test fun foreignProfileFailsClosed()=testNow{val f=Fixture();f.raw=session();f.reply(profile(b));assertFailsWith<AccountProblem>{f.svc.profile()}}
+    @Test fun onboardingDoesNotCompleteAfterInterestFailure()=testNow{val f=Fixture();f.raw=session();f.reply("{}",503);assertFailsWith<AccountProblem>{f.svc.onboard(listOf("Moda"))};assertEquals("rest/v1/rpc/replace_user_categories",f.calls.single().path)}
+    @Test fun completeOnboardingChecksConfirmedProfileReceipt()=testNow{val f=Fixture();f.raw=session();f.reply();f.reply(profile());f.svc.onboard(listOf("Moda","Moda"));assertEquals(2,f.calls.size);assertEquals("eq."+a,f.calls.last().query["user_id"]);assertEquals(listOf("Moda"),Json.parseToJsonElement(f.calls.first().payload!!).jsonObject["p_categories"]!!.jsonArray.map{it.jsonPrimitive.content})}
+    @Test fun signupLoginProfileLogoutSharedWorkflow()=testNow{
+        val f=Fixture();val ui=AccountController(f.svc)
+        assertEquals(AccountPage.LOGIN,ui.perform(AccountAction.RESTORE,AccountFields()).page)
+        ui.perform(AccountAction.REGISTER,AccountFields());f.reply("""{"id":"$a","identities":[{}]}""")
+        assertEquals(AccountPage.SIGNUP_CODE,ui.perform(AccountAction.SUBMIT,AccountFields(email=email,password=pw,confirm=pw,accepted=true)).page)
+        f.reply(session());f.reply("[]");assertEquals(AccountPage.EDIT_PROFILE,ui.perform(AccountAction.SUBMIT,AccountFields(code="012345")).page)
+        f.reply(profile(done=false));assertEquals(AccountPage.INTERESTS,ui.perform(AccountAction.SUBMIT,AccountFields(name="Lia",location="MG",bio="Teste")).page)
+        f.reply();f.reply(profile());f.reply(profile());assertEquals(AccountPage.HOME,ui.perform(AccountAction.SUBMIT,AccountFields(interests=listOf("Moda"))).page)
+        f.reply();val end=ui.perform(AccountAction.LOGOUT,AccountFields());assertNull(end.userId);assertNull(end.profile);assertEquals(AccountPage.LOGIN,end.page)
+    }
+}

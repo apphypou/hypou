@@ -1,25 +1,44 @@
 import SwiftUI
 import HypouShared
 
-/// Development-only host linked to the shared Kotlin framework. No WebView, credentials or production bundle.
 @main struct HypouKMPApp: App {
-    var body: some Scene { WindowGroup { HypouKMPHost() } }
+    var body: some Scene { WindowGroup {
+        #if DEBUG
+        HypouDemoHost()
+        #else
+        Text("Esta versão interna não está disponível para uso em produção.").padding()
+        #endif
+    } }
 }
-private struct HypouKMPHost: View {
+
+#if DEBUG
+private struct HypouDemoHost: View {
+    @State private var enabled = false
     @State private var selected = 0
     private let tabs = [(Tab.explore,"safari"),(Tab.trades,"arrow.left.arrow.right"),
                         (Tab.chat,"bubble.left.and.bubble.right"),(Tab.profile,"person.crop.circle")]
     var body: some View {
-        TabView(selection:$selected) {
-            ForEach(tabs.indices, id:\.self) { index in
-                NavigationView {
-                    VStack(spacing:12) {
-                        Text("Integração pendente").font(.headline)
-                        Text("Esta compilação não acessa a sua conta.").foregroundStyle(.secondary)
-                    }.padding().navigationTitle(tabs[index].0.label)
-                }.navigationViewStyle(.stack)
-                .tabItem { Label(tabs[index].0.label,systemImage:tabs[index].1) }.tag(index)
+        if enabled {
+            TabView(selection: $selected) {
+                ExploreScreen().tabItem { label(0) }.tag(0)
+                VStack(spacing: 0) {
+                    Text("Prévia de anúncios e propostas. A lista de matches ainda não está integrada.")
+                        .font(.footnote).padding(8)
+                    MarketScreen()
+                }.tabItem { label(1) }.tag(1)
+                CommsScreen().tabItem { label(2) }.tag(2)
+                AccountScreen().tabItem { label(3) }.tag(3)
             }
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Hypou • prévia nativa").font(.largeTitle.bold())
+                Text("Dados de exemplo. Nada é enviado à sua conta.")
+                Button("Abrir demonstração") { enabled = true }.buttonStyle(.borderedProminent)
+            }.padding(24)
         }
     }
+    private func label(_ index: Int) -> some View {
+        Label(tabs[index].0.label, systemImage: tabs[index].1)
+    }
 }
+#endif

@@ -4,7 +4,7 @@ android {
     compileSdk = 35
     defaultConfig { applicationId = "app.hypou.nativepreview"; minSdk = 24; targetSdk = 35; versionCode = 1; versionName = "0.1-dev" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {

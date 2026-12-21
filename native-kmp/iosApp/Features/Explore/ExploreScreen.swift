@@ -1,0 +1,163 @@
+import SwiftUI
+import HypouShared
+
+/// Platform view only. The shared controller owns filtering, navigation, paging, identity and retry decisions.
+public struct ExploreScreen: View {
+    private let controller: ExploreController
+    private let demo: Bool
+    private let onOffer: ((ExploreAd) -> Void)?
+    @State private var state: ExploreState
+    @State private var term = ""
+    @State private var filters = false
+
+    /// Smoke-only entry point. A live host uses init(controller:onOffer:) scoped to its signed-in identity.
+    public init() {
+        let c = ExploreController(port: ExploreFixturePort(pageSize: 2))
+        self.init(controller: c, demo: true, onOffer: nil)
+    }
+    public init(controller: ExploreController, onOffer: ((ExploreAd) -> Void)? = nil) {
+        self.init(controller: controller, demo: false, onOffer: onOffer)
+    }
+    private init(controller: ExploreController, demo: Bool, onOffer: ((ExploreAd) -> Void)?) {
+        self.controller = controller; self.demo = demo; self.onOffer = onOffer
+        _state = State(initialValue: controller.state)
+    }
+
+    public var body: some View {
+        ZStack {
+            feed.opacity(state.surface == .feed ? 1 : 0)
+                .allowsHitTesting(state.surface == .feed).accessibilityHidden(state.surface != .feed)
+            if state.surface != .feed {
+                detail.opacity(state.surface == .detail ? 1 : 0)
+                    .allowsHitTesting(state.surface == .detail).accessibilityHidden(state.surface != .detail)
+            }
+            if state.surface == .seller { seller }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .onAppear { controller.attach { state = $0 }; controller.start() }
+        .onDisappear { controller.detach() }
+        .sheet(isPresented: $filters) { KMPExploreFilters(controller: controller, criteria: state.criteria) }
+    }
+    private var feed: some View {
+        VStack(alignment: .leading,spacing: 8) {
+            HStack { Text("Explorar").font(.largeTitle.bold()); Spacer()
+                Button { filters = true } label: { Image(systemName:"slider.horizontal.3").padding(10) }.accessibilityLabel("Filtros")
+            }
+            if demo { Text("Dados de demonstração").font(.caption) }
+            HStack {
+                TextField("Buscar anúncios",text:$term).textFieldStyle(.roundedBorder).submitLabel(.search).onSubmit { controller.search(value: term) }
+                Button("Buscar") { controller.search(value: term) }
+            }
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:14) {
+                    if state.feedPhase == .loading { ProgressView("Carregando…") }
+                    if state.feedPhase == .failed {
+                        Text(state.rows.isEmpty ? "Não foi possível carregar os anúncios." : "Sem atualização. Mostrando os anúncios já carregados.")
+                        Button("Tentar novamente") { controller.retry() }
+                    }
+                    if state.feedPhase == .ready && state.rows.isEmpty { Text("Nenhum anúncio por aqui.") }
+                    ForEach(state.rows, id: \.id) { item in
+                        VStack(alignment:.leading) {
+                            Button {
+                                controller.anchor(id: item.id,offset: 0)
+                                controller.openListing(id:item.id)
+                            } label: {
+                                VStack(alignment:.leading) {
+                                    if let url = item.imageUrls.first { image(url) }
+                                    Text(item.name).font(.title3.bold()); Text(ExploreRules.shared.formatCents(cents:item.cents))
+                                    Text(item.category + " · " + item.location).font(.subheadline)
+                                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityIdentifier("explore.item." + item.id)
+                            Button("Não tenho interesse") { controller.dismiss(id:item.id) }.padding(.vertical,4)
+                        }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))
+                    }
+                    if state.cursor != nil && state.feedPhase == .ready { Button("Ver mais anúncios") { controller.more() } }
+                }
+            }.refreshable { controller.refresh() }
+        }.padding()
+    }
+    private var detail: some View {
+        VStack(alignment:.leading,spacing:12) {
+            Button("Voltar") { controller.back() }
+            if state.surface == .seller || state.surfacePhase == .ready {
+                if let item=state.active {
+                    ScrollView {
+                        VStack(alignment:.leading, spacing:12) {
+                            Text(item.name).font(.largeTitle.bold())
+                            ForEach(Array(item.imageUrls.enumerated()),id: \.offset) { _, url in image(url) }
+                            Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
+                            Text(item.bodyText)
+                            Button("Ver perfil do anunciante") { controller.showSeller(detailOffset:0) }
+                            if let onOffer { Button("Fazer proposta") { onOffer(item) } }
+                        }.frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                }
+            } else { loadStatus("Anúncio indisponível.") }
+            Spacer(minLength:0)
+        }.padding().frame(maxWidth:.infinity,alignment:.leading).background(Color(uiColor:.systemBackground))
+    }
+    private var seller: some View {
+        VStack(alignment:.leading, spacing:12) {
+            Button("Voltar") { controller.back() }
+            if let seller = state.seller, state.surfacePhase == .ready {
+                Text(seller.name).font(.largeTitle.bold()); Text(seller.location); Text(seller.bio)
+            } else { loadStatus("Perfil indisponível.") }
+            Spacer()
+        }.padding().frame(maxWidth:.infinity,alignment:.leading).background(Color(uiColor:.systemBackground))
+    }
+    @ViewBuilder private func loadStatus(_ missing:String) -> some View {
+        if state.surfacePhase == .missing { Text(missing) }
+        else if state.surfacePhase == .failed { Text("Não foi possível carregar."); Button("Tentar novamente"){ controller.retry() } }
+        else { ProgressView("Carregando…") }
+    }
+    @ViewBuilder private func image(_ raw:String) -> some View {
+        if let url=URL(string:raw),url.scheme=="https",url.host != nil {
+            AsyncImage(url:url){ phase in
+                if let img=phase.image { img.resizable().scaledToFit() }
+                else if phase.error != nil { Label("Foto indisponível",systemImage:"photo") }
+                else { ProgressView() }
+            }.frame(maxWidth:.infinity).frame(height:164)
+        }
+    }
+}
+
+private struct KMPExploreFilters: View {
+    @Environment(\.dismiss) var dismiss
+    let controller:ExploreController
+    let criteria:ExploreCriteria
+    @State var category:Set<String>
+    @State var minimum:String
+    @State var maximum:String
+    @State var condition:String
+    @State var order:String
+    @State var invalid = false
+    init(controller: ExploreController,criteria: ExploreCriteria) {
+        self.controller=controller; self.criteria=criteria
+        _category=State(initialValue:criteria.categories)
+        _minimum=State(initialValue:criteria.min == 0 ? "" : ExploreRules.shared.formatCents(cents:criteria.min))
+        _maximum=State(initialValue:criteria.max < 0 ? "" : ExploreRules.shared.formatCents(cents:criteria.max))
+        _condition=State(initialValue:criteria.condition); _order=State(initialValue:criteria.order)
+    }
+    var body:some View {
+        NavigationView {
+            Form {
+                Section("Categorias") {
+                    ForEach(ExploreRules.shared.categories,id:\.self){ value in
+                        Toggle(value,isOn:Binding(get:{category.contains(value)},set:{ if $0 {category.insert(value)} else {category.remove(value)} }))
+                    }
+                }
+                Section("Faixa de valor") { TextField("Mínimo",text:$minimum).keyboardType(.decimalPad); TextField("Máximo",text:$maximum).keyboardType(.decimalPad) }
+                Picker("Condição",selection:$condition) {
+                    Text("Todas").tag(""); Text("Novo").tag("new");Text("Seminovo").tag("like_new");Text("Usado").tag("used");Text("Bem usado").tag("worn")
+                }
+                Picker("Ordem",selection:$order){Text("Recentes").tag("recent");Text("Menor valor").tag("price_asc");Text("Maior valor").tag("price_desc")}
+                if invalid { Text("Confira a faixa de valores.").foregroundColor(.red) }
+            }.navigationTitle("Filtros").navigationBarTitleDisplayMode(.inline).toolbar {
+                ToolbarItem(placement:.cancellationAction){Button("Cancelar"){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){Button("Aplicar"){
+                    if controller.filters(term:criteria.term,categories:Array(category),minimum:minimum,maximum:maximum,condition:condition,order:order){dismiss()} else {invalid=true}
+                }}
+            }
+        }.navigationViewStyle(.stack)
+    }
+}

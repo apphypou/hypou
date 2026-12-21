@@ -1,0 +1,114 @@
+package app.hypou.explore
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+
+/** No-arg variant intentionally shows fixtures and labels them. Release composition injects its own port. */
+@Composable fun ExploreScreen() {
+    val controller=remember { ExploreController(ExploreFixturePort()) }
+    ExploreScreen(controller=controller,demo=true)
+}
+
+@Composable fun ExploreScreen(controller:ExploreController, demo:Boolean=false,
+    photo:@Composable (String)->Unit = {}, onOffer:((ExploreAd)->Unit)?=null) {
+    var state by remember(controller){mutableStateOf(controller.state)}
+    DisposableEffect(controller) { controller.attach { state=it }; controller.start(); onDispose { controller.detach() } }
+    val feed = rememberLazyListState()
+    val detail = rememberScrollState()
+    var input by remember(controller){mutableStateOf(state.criteria.term)}
+    var showFilters by remember { mutableStateOf(false) }
+    BackHandler(enabled=state.surface != ExploreSurface.FEED) { controller.back() }
+    Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        when(state.surface) {
+            ExploreSurface.FEED -> {
+                Text("Explorar",style=MaterialTheme.typography.headlineLarge)
+                if(demo) Text("Dados de demonstração",style=MaterialTheme.typography.labelMedium)
+                OutlinedTextField(input,{input=it},singleLine=true,label={Text("Buscar anúncios")},modifier=Modifier.fillMaxWidth())
+                Row { TextButton(onClick={controller.search(input)}){Text("Buscar")}
+                    TextButton(onClick={showFilters=true}){Text("Filtros")}
+                    TextButton(onClick={controller.refresh()}){Text("Atualizar")} }
+                if(state.feedPhase==ExplorePhase.LOADING) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(state.feedPhase==ExplorePhase.FAILED) {
+                    Text(if(state.rows.isEmpty()) "Não foi possível carregar os anúncios." else "Sem atualização. Mostrando os anúncios já carregados.")
+                    TextButton(onClick={controller.retry()}){Text("Tentar novamente")}
+                }
+                if(state.rows.isEmpty() && state.feedPhase==ExplorePhase.READY) Text("Nenhum anúncio por aqui.")
+                LazyColumn(state=feed,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    items(state.rows,key={it.id}) { item ->
+                        ElevatedCard(Modifier.fillMaxWidth().testTag("explore.item."+item.id)) {
+                            Column(Modifier.fillMaxWidth().clickable {
+                                state.rows.getOrNull(feed.firstVisibleItemIndex)?.let { controller.anchor(it.id,feed.firstVisibleItemScrollOffset) }
+                                controller.openListing(item.id)
+                            }.padding(12.dp)) {
+                                item.imageUrls.firstOrNull()?.let { photo(it) }
+                                Text(item.name,style=MaterialTheme.typography.titleLarge)
+                                Text(ExploreRules.formatCents(item.cents)); Text(item.category + " · " + item.location)
+                            }
+                            TextButton(onClick={controller.dismiss(item.id)}) { Text("Não tenho interesse") }
+                        }
+                    }
+                    if(state.cursor!=null && state.feedPhase==ExplorePhase.READY)
+                        item { Button(onClick={controller.more()}){Text("Ver mais anúncios")} }
+                }
+            }
+            ExploreSurface.DETAIL, ExploreSurface.SELLER -> {
+                TextButton(onClick={controller.back()}){Text("Voltar")}
+                when(state.surfacePhase) {
+                    ExplorePhase.LOADING, ExplorePhase.IDLE -> CircularProgressIndicator()
+                    ExplorePhase.MISSING -> Text(if(state.surface==ExploreSurface.DETAIL) "Anúncio indisponível." else "Perfil indisponível.")
+                    ExplorePhase.FAILED -> { Text("Não foi possível carregar."); TextButton(onClick={controller.retry()}){Text("Tentar novamente")} }
+                    ExplorePhase.READY -> if(state.surface==ExploreSurface.DETAIL) {
+                        state.active?.let { item ->
+                            LaunchedEffect(item.id,state.surface){ detail.scrollTo(state.detailScrollOffset) }
+                            Column(Modifier.verticalScroll(detail),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Text(item.name,style=MaterialTheme.typography.headlineLarge); item.imageUrls.forEach { photo(it) }
+                                Text(ExploreRules.formatCents(item.cents)); Text(item.category); Text(item.location); Text(item.description)
+                                Button(onClick={controller.showSeller(detail.value)}){Text("Ver perfil do anunciante")}
+                                if (onOffer != null) Button(onClick={onOffer(item)}) {Text("Fazer proposta")}
+                            }
+                        }
+                    } else state.seller?.let { seller ->
+                        Text(seller.name,style=MaterialTheme.typography.headlineLarge); Text(seller.location); Text(seller.bio)
+                    }
+                }
+            }
+        }
+    }
+    if(showFilters) ExploreFilters(controller,state.criteria) {showFilters=false}
+}
+
+@Composable private fun ExploreFilters(controller:ExploreController,q:ExploreCriteria,close:()->Unit) {
+    var selected by remember{mutableStateOf(q.categories)}
+    var minimum by remember{mutableStateOf(if(q.min==0L) "" else ExploreRules.formatCents(q.min))}
+    var maximum by remember{mutableStateOf(if(q.max<0) "" else ExploreRules.formatCents(q.max))}
+    var condition by remember{mutableStateOf(q.condition)}; var order by remember{mutableStateOf(q.order)}
+    var error by remember{mutableStateOf(false)}
+    AlertDialog(onDismissRequest=close,title={Text("Filtros")},text={
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            ExploreRules.categories.forEach { label ->
+                Row(Modifier.fillMaxWidth().clickable { selected=if(label in selected) selected-label else selected+label }) {
+                    Checkbox(label in selected,null); Spacer(Modifier.width(6.dp)); Text(label)
+                }
+            }
+            OutlinedTextField(minimum,{minimum=it},label={Text("Mínimo (R$)")},singleLine=true)
+            OutlinedTextField(maximum,{maximum=it},label={Text("Máximo (sem limite)")},singleLine=true)
+            listOf("" to "Todas as condições","new" to "Novo","like_new" to "Seminovo","used" to "Usado","worn" to "Bem usado").forEach { (id,title) ->
+                Row(Modifier.fillMaxWidth().clickable{condition=id}.padding(5.dp)){RadioButton(condition==id,null);Text(title)}
+            }
+            listOf("recent" to "Recentes","price_asc" to "Menor valor","price_desc" to "Maior valor").forEach { (id,title) ->
+                Row(Modifier.fillMaxWidth().clickable{order=id}.padding(5.dp)){RadioButton(order==id,null);Text(title)}
+            }
+            if(error) Text("Confira a faixa de valores.",color=MaterialTheme.colorScheme.error)
+        }
+    },confirmButton={TextButton(onClick={if(controller.filters(q.term,selected.toList(),minimum,maximum,condition,order)) close() else error=true}){Text("Aplicar")}},
+    dismissButton={TextButton(onClick=close){Text("Cancelar")}})
+}

@@ -24,6 +24,7 @@ kotlin {
             implementation(libs.compose.material)
             implementation(libs.compose.foundation)
             implementation(libs.activity.compose)
+            implementation("com.squareup.okhttp3:okhttp:4.12.0")
         }
     }
 }

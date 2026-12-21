@@ -1,0 +1,166 @@
+package app.hypou.account
+
+import app.hypou.shared.AccessTokenProvider
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.*
+
+/** Paths are relative to the configured, trusted Supabase origin. Transport MUST reject redirects.
+ * Caller supplies only the project's public publishable key, never service_role or a secret key.
+ * Do not log request bodies, token headers, storage, or backend responses. */
+class AccountRequest(val method: String, val path: String, val query: Map<String,String>, val payload: String?,
+                     val bearer: String?, val prefer: String? = null)
+class AccountReply(val status: Int, val json: String)
+interface AccountWire { suspend fun send(request: AccountRequest): AccountReply }
+/** Keychain / Keystore protected storage, partitioned by project/environment, never preferences in clear text. */
+interface AccountVault { fun load(): String?; fun store(session: String? ) }
+interface AccountLifecycle {
+    fun nowEpochSeconds(): Long
+    suspend fun clearPrivateData(previousUserId: String?)
+    suspend fun devicePushToken(): String?
+    suspend fun forgetDevicePushToken()
+}
+enum class AccountIssue { INVALID_EMAIL, INVALID_CODE, INVALID_PASSWORD, TERMS, INVALID_NAME, INVALID_INTERESTS, UNAUTHORIZED, CONFIRM_EMAIL, DUPLICATE, INVALID_CREDENTIALS, SAME_PASSWORD, RATE_LIMIT, UNAVAILABLE, UNCONFIRMED_WRITE, NEED_APPLE }
+class AccountProblem(val issue: AccountIssue) : Exception(issue.name)
+private fun fail(issue: AccountIssue): Nothing = throw AccountProblem(issue)
+class PublicAccount(val userId: String, val email: String?, val appleLinked: Boolean)
+class AccountProfile(val userId: String, val name: String, val location: String, val bio: String, val onboarded: Boolean)
+enum class CodePurpose(val wire: String) { SIGNUP("signup"), RECOVERY("recovery") }
+enum class SocialProvider(val wire: String) { APPLE("apple"), GOOGLE("google") }
+object AccountRules {
+    val interests = listOf("Celulares","Carros & Motos","Moda","Itens de Casa","Imóveis","Videogames","Eletrônicos","Esportes","Livros","Instrumentos","Ferramentas","Outros")
+    fun email(value: String): String = value.trim().also { if (!Regex("""^[^\s@]+@[^\s@]+\.[^\s@]+$""").matches(it)) fail(AccountIssue.INVALID_EMAIL) }
+    fun password(value: String) { if (value.length < 12 || value.none { it in 'a'..'z' || it in 'A'..'Z' } || value.none { it in '0'..'9' }) fail(AccountIssue.INVALID_PASSWORD) }
+    fun code(value: String) { if (value.length != 6 || value.any { it !in '0'..'9' }) fail(AccountIssue.INVALID_CODE) }
+}
+private fun obj(vararg fields: Pair<String,String>) = buildJsonObject { fields.forEach { put(it.first,it.second) } }
+private fun JsonObject.str(k:String) = (get(k) as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content
+private fun parsed(s: String): JsonObject = runCatching { Json.parseToJsonElement(s).jsonObject }.getOrElse { fail(AccountIssue.UNCONFIRMED_WRITE) }
+private val userID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+private class Session(val wire: String, val account: PublicAccount, val access: String, val refresh: String, val expires: Long, val knownIdentities: Boolean)
+private fun decode(raw: String): Session {
+    val j = parsed(raw); val u = j["user"] as? JsonObject ?: fail(AccountIssue.UNCONFIRMED_WRITE)
+    val id = u.str("id")?.takeIf { userID.matches(it) } ?: fail(AccountIssue.UNCONFIRMED_WRITE)
+    val ids = u["identities"] as? JsonArray
+    return Session(raw,PublicAccount(id,u.str("email"),ids?.any { (it as? JsonObject)?.str("provider") == "apple" } == true),
+        j.str("access_token")?.takeIf(String::isNotEmpty) ?: fail(AccountIssue.UNCONFIRMED_WRITE),
+        j.str("refresh_token")?.takeIf(String::isNotEmpty) ?: fail(AccountIssue.UNCONFIRMED_WRITE),
+        j.str("expires_at")?.toLongOrNull() ?: fail(AccountIssue.UNCONFIRMED_WRITE), ids != null)
+}
+
+/** Serializes every identity operation, including slow network responses crossing logout or a change of account.
+ * A recovery OTP is never exposed to other features before a password change returns an owner-matching receipt. */
+class AccountService(private val wire: AccountWire, private val vault: AccountVault, private val life: AccountLifecycle) : AccessTokenProvider {
+    private val mutex = Mutex()
+    private var recovery: Session? = null
+    private suspend fun call(method: String, path: String, body: JsonObject? = null, token: String? = null, query: Map<String,String> = emptyMap(), prefer: String? = null): String {
+        val r = wire.send(AccountRequest(method,path,query,body?.toString(),token,prefer))
+        if (r.status in 200..299) return r.json
+        val e = runCatching { Json.parseToJsonElement(r.json).jsonObject }.getOrNull()
+        fail(when (e?.str("error_code") ?: e?.str("code")) {
+            "email_not_confirmed" -> AccountIssue.CONFIRM_EMAIL
+            "invalid_credentials", "otp_expired" -> AccountIssue.INVALID_CREDENTIALS
+            "same_password" -> AccountIssue.SAME_PASSWORD
+            "email_exists", "user_already_exists" -> AccountIssue.DUPLICATE
+            "refresh_token_not_found", "refresh_token_already_used", "session_not_found" -> AccountIssue.UNAUTHORIZED
+            else -> when (r.status) { 429 -> AccountIssue.RATE_LIMIT; 401,403 -> AccountIssue.UNAUTHORIZED; else -> AccountIssue.UNAVAILABLE }
+        })
+    }
+    private suspend fun install(old: String?, next: Session?) {
+        // Fail closed: never expose next credentials before clearing the prior identity's state.
+        if (next == null || old != next.account.userId) { vault.store(null); life.clearPrivateData(old) }
+        vault.store(next?.wire); recovery = null
+    }
+    private fun saved() = vault.load()?.let(::decode)
+    private fun fresh(raw:String): Session = decode(raw).also { if (it.expires <= life.nowEpochSeconds()) fail(AccountIssue.UNCONFIRMED_WRITE) }
+    private suspend fun active(): Session {
+        val old = saved() ?: fail(AccountIssue.UNAUTHORIZED)
+        if (old.expires > life.nowEpochSeconds() + 60) return old
+        return try {
+            val s = fresh(call("POST","auth/v1/token",obj("refresh_token" to old.refresh),query=mapOf("grant_type" to "refresh_token")))
+            if (s.account.userId != old.account.userId) fail(AccountIssue.UNAUTHORIZED)
+            install(old.account.userId,s); s
+        } catch (p: AccountProblem) { if (p.issue == AccountIssue.UNAUTHORIZED) install(old.account.userId,null); throw p }
+    }
+    override suspend fun accessToken(): String? = mutex.withLock { if (saved() == null) null else active().access }
+    suspend fun restore(): PublicAccount? = mutex.withLock { if (saved() == null) null else active().account }
+    suspend fun login(email:String,password:String): PublicAccount = mutex.withLock {
+        val s = fresh(call("POST","auth/v1/token",obj("email" to AccountRules.email(email),"password" to password),query=mapOf("grant_type" to "password")))
+        install(saved()?.account?.userId,s); s.account
+    }
+    /** nil = user still must verify signup code, not authenticated. */
+    suspend fun signup(email:String,password:String,terms:Boolean): PublicAccount? = mutex.withLock {
+        if (!terms) fail(AccountIssue.TERMS); AccountRules.password(password)
+        val j = buildJsonObject { put("email",AccountRules.email(email));put("password",password);put("data",buildJsonObject { put("display_name",""); put("terms_accepted",true) }) }
+        val raw = call("POST","auth/v1/signup",j,query=mapOf("redirect_to" to "hypou://auth-callback/onboarding"))
+        val r = parsed(raw)
+        if (r.containsKey("access_token")) { val s = fresh(raw); install(saved()?.account?.userId,s); s.account }
+        else { if (r.str("id")?.matches(userID) != true) fail(AccountIssue.UNCONFIRMED_WRITE); if ((r["identities"] as? JsonArray)?.isEmpty() == true) fail(AccountIssue.DUPLICATE); null }
+    }
+    suspend fun sendCode(email:String,purpose:CodePurpose) = mutex.withLock {
+        val e=AccountRules.email(email)
+        when(purpose) { CodePurpose.SIGNUP -> call("POST","auth/v1/resend",obj("email" to e,"type" to "signup"))
+            CodePurpose.RECOVERY -> { recovery=null; call("POST","auth/v1/recover",obj("email" to e),query=mapOf("redirect_to" to "hypou://auth-callback/reset-password")) } }; Unit
+    }
+    suspend fun verify(email:String,code:String,purpose:CodePurpose): PublicAccount? = mutex.withLock {
+        AccountRules.code(code)
+        val s=fresh(call("POST","auth/v1/verify",obj("email" to AccountRules.email(email),"token" to code,"type" to purpose.wire)))
+        if (purpose == CodePurpose.RECOVERY) { recovery=s; null } else { install(saved()?.account?.userId,s); s.account }
+    }
+    suspend fun discardRecovery() = mutex.withLock { recovery=null }
+    suspend fun updatePassword(password:String,fromRecovery:Boolean): PublicAccount = mutex.withLock {
+        AccountRules.password(password)
+        val s=if (fromRecovery) recovery?.takeIf { it.expires > life.nowEpochSeconds() } ?: fail(AccountIssue.UNAUTHORIZED) else active()
+        val r=parsed(call("PUT","auth/v1/user",obj("password" to password),s.access))
+        if (r.str("id") != s.account.userId) fail(AccountIssue.UNCONFIRMED_WRITE)
+        if (fromRecovery) install(saved()?.account?.userId,s)
+        s.account
+    }
+    suspend fun social(provider:SocialProvider,idToken:String,nonce:String?,providerAccess:String?): PublicAccount = mutex.withLock {
+        if(idToken.isBlank() || (provider==SocialProvider.APPLE && nonce.isNullOrBlank())) fail(AccountIssue.INVALID_CREDENTIALS)
+        val b=buildJsonObject { put("provider",provider.wire);put("id_token",idToken);nonce?.let { put("nonce",it) }; providerAccess?.let { put("access_token",it) } }
+        val s=fresh(call("POST","auth/v1/token",b,query=mapOf("grant_type" to "id_token")))
+        install(saved()?.account?.userId,s);s.account
+    }
+    suspend fun logout() = mutex.withLock {
+        val s=active()
+        life.devicePushToken()?.let {
+            call("POST","rest/v1/rpc/unregister_device_token",obj("p_token" to it),s.access)
+            life.forgetDevicePushToken()
+        }
+        call("POST","auth/v1/logout",token=s.access,query=mapOf("scope" to "global"))
+        install(s.account.userId,null)
+    }
+    suspend fun deleteAccount(appleCode:String?) = mutex.withLock {
+        val s=active()
+        if(!s.knownIdentities) fail(AccountIssue.UNCONFIRMED_WRITE)
+        if(s.account.appleLinked && appleCode.isNullOrBlank()) fail(AccountIssue.NEED_APPLE)
+        val b=if(s.account.appleLinked) obj("apple_authorization_code" to appleCode.orEmpty()) else obj()
+        if ((parsed(call("POST","functions/v1/delete-account",b,s.access))["success"] as? JsonPrimitive)?.booleanOrNull != true) fail(AccountIssue.UNCONFIRMED_WRITE)
+        life.forgetDevicePushToken(); install(s.account.userId,null)
+    }
+    private fun profiles(raw:String,id:String):List<AccountProfile> {
+        val rows=runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrElse { fail(AccountIssue.UNCONFIRMED_WRITE) }
+        return rows.map { val r=it as? JsonObject ?: fail(AccountIssue.UNCONFIRMED_WRITE)
+            if(r.str("user_id") != id) fail(AccountIssue.UNCONFIRMED_WRITE)
+            AccountProfile(id,r.str("display_name").orEmpty(),r.str("location").orEmpty(),r.str("bio").orEmpty(),(r["onboarding_completed"] as? JsonPrimitive)?.booleanOrNull == true) }
+    }
+    suspend fun profile(): AccountProfile? = mutex.withLock {
+        val s=active(); profiles(call("GET","rest/v1/profiles",token=s.access,query=mapOf("select" to "user_id,display_name,location,bio,onboarding_completed","user_id" to "eq."+s.account.userId,"limit" to "1")),s.account.userId).firstOrNull()
+    }
+    suspend fun saveProfile(name:String,bio:String,location:String): AccountProfile = mutex.withLock {
+        if(name.trim().isEmpty() || name.trim().length>80 || bio.length>500) fail(AccountIssue.INVALID_NAME)
+        val s=active()
+        val r=profiles(call("POST","rest/v1/profiles",obj("user_id" to s.account.userId,"display_name" to name.trim(),"bio" to bio,"location" to location),
+            s.access,mapOf("on_conflict" to "user_id"),"resolution=merge-duplicates,return=representation"),s.account.userId).singleOrNull()
+        if(r==null || r.name != name.trim() || r.bio != bio || r.location != location) fail(AccountIssue.UNCONFIRMED_WRITE); r
+    }
+    suspend fun onboard(categories:List<String>) = mutex.withLock {
+        val c=categories.distinct()
+        if(c.isEmpty() || !AccountRules.interests.containsAll(c)) fail(AccountIssue.INVALID_INTERESTS)
+        val s=active()
+        call("POST","rest/v1/rpc/replace_user_categories",buildJsonObject { put("p_user_id",s.account.userId);put("p_categories",buildJsonArray { c.sorted().forEach { add(it) } }) },s.access)
+        val r=profiles(call("PATCH","rest/v1/profiles",buildJsonObject { put("onboarding_completed",true) },s.access,mapOf("user_id" to "eq."+s.account.userId),"return=representation"),s.account.userId)
+        if(r.singleOrNull()?.onboarded != true) fail(AccountIssue.UNCONFIRMED_WRITE)
+    }
+}

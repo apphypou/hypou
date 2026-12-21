@@ -1,0 +1,60 @@
+import XCTest
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import HypouComms
+
+private final class ChatMockProtocol: URLProtocol, @unchecked Sendable {
+    static let mutex=NSLock()
+    static var handler: ((URLRequest) throws -> (Int,Data))?
+    override class func canInit(with request: URLRequest)->Bool { true }
+    override class func canonicalRequest(for request:URLRequest)->URLRequest { request }
+    override func startLoading() {
+        Self.mutex.lock();let run=Self.handler;Self.mutex.unlock()
+        do {
+            guard let run else {throw URLError(.unsupportedURL)}
+            let (status,data)=try run(request)
+            client?.urlProtocol(self,didReceive:HTTPURLResponse(url:request.url!,statusCode:status,httpVersion:nil,headerFields:nil)!,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:data);client?.urlProtocolDidFinishLoading(self)
+        } catch {client?.urlProtocol(self,didFailWithError:error)}
+    }
+    override func stopLoading(){}
+}
+final class TransportTests:XCTestCase {
+    let user=UUID(), other=UUID(), thread=UUID()
+    func make(_ auth:UUID,handler:@escaping (URLRequest)throws->(Int,Data)) throws -> SupabaseChatService {
+        ChatMockProtocol.mutex.lock();ChatMockProtocol.handler=handler;ChatMockProtocol.mutex.unlock()
+        let cfg=URLSessionConfiguration.ephemeral;cfg.protocolClasses=[ChatMockProtocol.self]
+        return try .init(baseURL:URL(string:"https://chat.example.invalid")!,publishableKey:"test-key",userID:user,session:URLSession(configuration:cfg),credentials:{.init(userID:auth,accessToken:"fixture-token")})
+    }
+    func testAnotherAccountNeverTouchesTransport() async throws {
+        let svc=try make(other){_ in XCTFail("must not contact backend");return (200,Data())}
+        do {_=try await svc.conversations(before:nil);XCTFail("scope")}catch{XCTAssertEqual(error as? CommsError,.unauthenticated)}
+    }
+    func testPageHasCompositeCursorAndAuthenticatedRequest() async throws {
+        let id=UUID(),tm="2026-04-02T11:13:00.000111+00:00"
+        let svc=try make(user){ [thread] r in
+            XCTAssertEqual(r.url?.path,"/rest/v1/messages");XCTAssertEqual(r.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-token")
+            let q=URLComponents(url:r.url!,resolvingAgainstBaseURL:false)!.queryItems!
+            XCTAssertEqual(q.first{$0.name=="order"}?.value,"created_at.desc,id.desc")
+            XCTAssertEqual(q.first{$0.name=="conversation_id"}?.value,"eq."+thread.uuidString)
+            XCTAssertTrue(q.first{$0.name=="or"}?.value?.contains("id.lt."+id.uuidString)==true)
+            XCTAssertTrue(q.first{$0.name=="or"}?.value?.contains(tm)==true);return(200,Data("[]".utf8))
+        }
+        let rows=try await svc.messages(in:thread,before:.init(timestamp:tm,id:id));XCTAssertTrue(rows.isEmpty)
+    }
+    func testUnacceptedTermsPreventSendRPC() async throws {
+        let svc=try make(user){r in XCTAssertEqual(r.url?.path,"/rest/v1/profiles");return(200,Data(#"[{"chat_terms_accepted_at":null}]"#.utf8))}
+        do{_=try await svc.send(ChatDraft(conversation:thread,text:"Oi"));XCTFail("terms")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+    }
+    func testReceiptForWrongUserIsNotAccepted() async throws {
+        let d=try ChatDraft(conversation:thread,text:"Oi");let svc=try make(user){[other,thread] r in
+            if r.url?.path=="/rest/v1/profiles" {return(200,Data(#"[{"chat_terms_accepted_at":"now"}]"#.utf8))}
+            XCTAssertEqual(r.url?.path,"/rest/v1/rpc/send_message");XCTAssertEqual(r.httpMethod,"POST")
+            let row:[String:Any]=["id":UUID().uuidString,"conversation_id":thread.uuidString,"sender_id":other.uuidString,"created_at":"2026-01-01T12:00:00Z","request_id":d.requestID.uuidString,"content":"Oi","message_type":"text"]
+            return(200,try JSONSerialization.data(withJSONObject:row))
+        }
+        do{_=try await svc.send(d);XCTFail("receipt")}catch{XCTAssertEqual(error as? CommsError,.invalidReceipt)}
+    }
+}

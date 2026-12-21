@@ -20,11 +20,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val colors = if (isSystemInDarkTheme()) darkColorScheme(primary=Color(0xFF0FE6DF)) else lightColorScheme(primary=Color(0xFF006461))
             MaterialTheme(colorScheme=colors) {
-                HypouHost { tab -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement=Arrangement.Center,
-                    horizontalAlignment=Alignment.CenterHorizontally) {
-                    Text(tab.label, style=MaterialTheme.typography.headlineMedium)
-                    Text("Integração pendente. Esta compilação não acessa a sua conta.")
-                } }
+                if (BuildConfig.DEBUG) DemoHost()
+                else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                    Text("Esta versão interna não está disponível para uso em produção.",modifier=Modifier.padding(24.dp))
+                }
             }
         }
     }
@@ -42,4 +41,26 @@ class MainActivity : ComponentActivity() {
             }, label={Text(tab.label)})
         } }
     }) { insets -> Box(Modifier.fillMaxSize().padding(insets)) { holder.SaveableStateProvider(selected.name) { render(selected) } } }
+}
+
+@Composable private fun DemoHost() {
+    var enabled by rememberSaveable { mutableStateOf(false) }
+    if (!enabled) {
+        Column(modifier=Modifier.fillMaxSize().padding(24.dp), verticalArrangement=Arrangement.Center) {
+            Text("Hypou • prévia nativa",style=MaterialTheme.typography.headlineMedium)
+            Text("Dados de exemplo. Nada é enviado à sua conta.",modifier=Modifier.padding(vertical=16.dp))
+            Button(onClick={enabled=true}) { Text("Abrir demonstração") }
+        }
+        return
+    }
+    HypouHost { tab -> when(tab) {
+        Tab.EXPLORE -> app.hypou.explore.ExploreScreen()
+        Tab.CHAT -> app.hypou.comms.CommsScreen()
+        Tab.PROFILE -> app.hypou.account.AccountScreen()
+        Tab.TRADES -> Column(Modifier.fillMaxSize()) {
+            Text("Prévia de anúncios e propostas. A lista de matches ainda não está integrada.",
+                modifier=Modifier.padding(12.dp),style=MaterialTheme.typography.bodySmall)
+            Box(Modifier.weight(1f)) { app.hypou.market.MarketScreen() }
+        }
+    } }
 }
