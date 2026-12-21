@@ -21,10 +21,6 @@ public enum HypouSupportContact:String,CaseIterable,Identifiable,Sendable {
 }
 public enum ChatReportReceipt:Equatable,Sendable {case matching,none,different}
 public enum ChatReportIssue:Error,Equatable,Sendable {case differentPending,uncertain}
-/// A receipt lookup is read-only, even for a POST whose response never reached the client.
-public protocol ChatReportReconciliation:ChatAdministrationTransport {
-    func checkReport(_ thread:UUID,reason:String,description:String) async throws ->ChatReportReceipt
-}
 /// One modal owns one explicit submission. Verification never transitions back to a write action.
 /// A new report always requires closing and deliberately starting a new form.
 public struct ChatReportProgress:Equatable,Sendable {

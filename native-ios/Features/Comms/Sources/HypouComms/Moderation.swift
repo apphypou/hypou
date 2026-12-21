@@ -6,6 +6,10 @@ public protocol ChatAdministrationTransport:ChatService {
     func report(_ thread:UUID,reason:String,description:String) async throws
     @discardableResult func block(_ thread:UUID) async throws -> UUID
 }
+/// A receipt lookup is read-only, even for a POST whose response never reached the client.
+public protocol ChatReportReconciliation:ChatAdministrationTransport {
+    func checkReport(_ thread:UUID,reason:String,description:String) async throws ->ChatReportReceipt
+}
 extension SupabaseChatService:ChatReportReconciliation {
     public func archive(_ thread:UUID,archived:Bool) async throws {
         let q=[URLQueryItem(name:"user_id",value:"eq."+userID.uuidString),.init(name:"conversation_id",value:"eq."+thread.uuidString)]

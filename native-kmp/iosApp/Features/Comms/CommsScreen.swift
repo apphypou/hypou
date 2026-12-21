@@ -123,7 +123,7 @@ import HypouShared
         }
         .sheet(isPresented:$showingHelp){HypouSupportPanel()}
         .sheet(item:$reportTarget) { target in
-            ChatReportForm(canCheck:state.service is any ChatReportReconciliation,
+            HypouChatReportForm(reasons:ChatSafetyRules().reasons,canCheck:state.service is any ChatReportReconciliation,
                            send:{reason,detail in try await state.report(target.id,reason,detail:detail)},
                            check:{reason,detail in try await state.checkReport(target.id,reason,detail:detail)})
         }
@@ -277,45 +277,6 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
             if accepted && view.thread==p.thread && IOSChatPresentation.resolvesComposer(request:p.request,pendingBeforeMerge:before,pendingAfterMerge:view.pending?.request){draft="";pendingText[p.thread]=nil;notice=""}
             else if view.thread==p.thread && view.pending?.request==p.request {notice="Envio não confirmado."}
         }catch{if view.thread==p.thread && view.pending?.request==p.request {notice="Envio não confirmado."}}
-    }
-}
-@MainActor private struct ChatReportForm:View {
-    @Environment(\.dismiss) var dismiss
-    @State private var reason="Golpe"
-    @State private var detail=""
-    @State private var progress=ChatReportProgress()
-    let canCheck:Bool
-    let send:(String,String)async throws->Void
-    let check:(String,String)async throws->ChatReportReceipt
-    init(canCheck:Bool,send:@escaping(String,String)async throws->Void,check:@escaping(String,String)async throws->ChatReportReceipt){
-        self.canCheck=canCheck;self.send=send;self.check=check
-    }
-    private var busy:Bool{progress.stage == .writing || progress.stage == .checking}
-    private func update(_ verify:Bool) async {
-        if verify{guard canCheck,progress.beginCheck() else{return}}else{guard progress.beginWrite() else{return}}
-        do{
-            if verify{let receipt=try await check(reason,detail);progress.resolve(receipt)}
-            else{try await send(reason,detail);progress.resolve(.matching)}
-            if progress.stage == .accepted{dismiss()}
-        }catch ChatReportIssue.differentPending{progress.resolve(.different)}
-        catch CommsError.forbidden{progress.deny()}
-        catch CommsError.unauthenticated{progress.deny()}
-        catch{progress.unknown()}
-    }
-    var body:some View {
-        Form {
-            Section("Denunciar usuário"){
-                Picker("Motivo",selection:$reason){ForEach(ChatSafetyRules().reasons,id:\.self){r in Text(r).tag(r)}}.disabled(progress.stage != .editing)
-                TextField("Detalhes (opcional)",text:$detail).disabled(progress.stage != .editing)
-                if !progress.feedback.isEmpty{Text(progress.feedback)}
-                if progress.stage == .editing {
-                    Button("Enviar denúncia"){Task{await update(false)}}
-                } else if canCheck && (progress.stage == .uncertain || progress.stage == .missing) {
-                    Button("Verificar envio"){Task{await update(true)}}
-                }
-                Button("Fechar",role:.cancel){dismiss()}.disabled(busy)
-            }
-        }.interactiveDismissDisabled(busy)
     }
 }
 

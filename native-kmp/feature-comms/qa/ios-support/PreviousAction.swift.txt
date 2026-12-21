@@ -1,0 +1,48 @@
+import XCTest
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import HypouComms
+
+private final class ChatMockProtocol: URLProtocol, @unchecked Sendable {
+    static let mutex=NSLock()
+    static var handler: ((URLRequest) throws -> (Int,Data))?
+    override class func canInit(with request: URLRequest)->Bool { true }
+    override class func canonicalRequest(for request:URLRequest)->URLRequest { request }
+    override func startLoading() {
+        Self.mutex.lock();let run=Self.handler;Self.mutex.unlock()
+        do {
+            guard let run else {throw URLError(.unsupportedURL)}
+            let (status,data)=try run(request)
+            client?.urlProtocol(self,didReceive:HTTPURLResponse(url:request.url!,statusCode:status,httpVersion:nil,headerFields:nil)!,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:data);client?.urlProtocolDidFinishLoading(self)
+        } catch {client?.urlProtocol(self,didFailWithError:error)}
+    }
+    override func stopLoading(){}
+}
+private final class TestChatLease: @unchecked Sendable {
+    private let lock=NSLock()
+    private var value:ChatCredentials
+    init(_ value: ChatCredentials){self.value=value}
+    func read()->ChatCredentials { lock.lock();defer{lock.unlock()};return value }
+    func change(_ value: ChatCredentials){lock.lock();defer{lock.unlock()};self.value=value}
+}
+final class TransportTests:XCTestCase {
+    let user=UUID(), other=UUID(), thread=UUID()
+    func make(_ auth:UUID,handler:@escaping (URLRequest)throws->(Int,Data)) throws -> SupabaseChatService {
+        ChatMockProtocol.mutex.lock();ChatMockProtocol.handler=handler;ChatMockProtocol.mutex.unlock()
+        let cfg=URLSessionConfiguration.ephemeral;cfg.protocolClasses=[ChatMockProtocol.self]
+        return try .init(baseURL:URL(string:"https://chat.example.invalid")!,publishableKey:"test-key",userID:user,session:URLSession(configuration:cfg),credentials:{.init(userID:auth,accessToken:"fixture-token")})
+    }
+    func testRetryAfterUnconfirmedReportDoesNotRepeatPost() async throws{
+        var writeCount=0
+        let svc=try make(user){[thread,user,other] r in
+            if r.url?.path=="/rest/v1/conversations"{return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))}
+            if r.httpMethod=="POST"{writeCount+=1;return(503,Data())};return(200,Data("[]".utf8))
+        }
+        // The previous form offered the same 'Enviar denúncia' action again after a failure.
+        for _ in 0..<2{do{try await svc.report(thread,reason:"Golpe",description:"local")}catch{}}
+        XCTAssertEqual(writeCount,1,"Repeated old form action posted again instead of checking only")
+    }
+}
