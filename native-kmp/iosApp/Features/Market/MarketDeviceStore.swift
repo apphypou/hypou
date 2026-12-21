@@ -46,9 +46,10 @@ final class MarketDeviceStore: NSObject, MarketJournalStorage, MarketPhotoVault 
         let bytes=Data((0..<Int(jpeg.size)).map{ UInt8(bitPattern:jpeg.get(index:Int32($0))) })
         try stageData(owner:owner,id:id,bytes:bytes)
     }
-    func stageData(owner:String,id:String,bytes:Data)throws {
+    func stageData(owner:String,id:String,bytes:Data,checkLease:()throws->Void={})throws {
         guard (1...10485760).contains(bytes.count) else {throw fail("Foto inválida.")}
-        try locked(owner){dir in let f=dir.appendingPathComponent(try uuid(id)+".jpg")
+        try checkLease()
+        try locked(owner){dir in try checkLease();let f=dir.appendingPathComponent(try uuid(id)+".jpg")
             if let old=try data(f){guard old==bytes else{throw fail("A foto salva é diferente.")};return}
             try bytes.write(to:f,options:[.atomic,.completeFileProtection])
         }
