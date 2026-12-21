@@ -11,6 +11,7 @@ fun interface MarketTransport {
      * For transport loss (except cancellation) return status=0; supply JPEG bytes by uploadPhotoID. */
     suspend fun send(request:MarketRequest):MarketReply
 }
+class DefinitiveOfferRejection(status:Int):Exception("A proposta foi recusada pelo serviço (HTTP "+status+").")
 data class MarketPriceReview(val warning:String?=null)
 data class MarketModeration(val state:String,val reason:String)
 interface MarketRepository {
@@ -25,7 +26,7 @@ interface MarketRepository {
 }
 
 /** Readback uses both stable IDs and owner filters. Session/RLS remains authoritative. */
-class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository {
+class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay {
     private val owner=MarketRules.uuid(owner)
     init { require(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(origin)) }
     private val repr=mapOf("Prefer" to "return=representation")
@@ -58,9 +59,39 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
         fun title(key:String)=(row[key] as? Map<*,*>)?.get("name") as? String ?: "Dinheiro"
         return MarketTrade(row.text("id"),title("item_a")+" ↔ "+title("item_b"),row.text("status"),sideA,row["confirmed_by_a"]==true,row["confirmed_by_b"]==true)
     }
-    private val tradeSelect="id,status,user_a_id,user_b_id,confirmed_by_a,confirmed_by_b,item_a:items!matches_item_a_id_fkey(name),item_b:items!matches_item_b_id_fkey(name)"
+    private val tradeSelect="id,created_at,status,user_a_id,user_b_id,confirmed_by_a,confirmed_by_b,item_a:items!matches_item_a_id_fkey(name),item_b:items!matches_item_b_id_fkey(name)"
+    override suspend fun tradePage(before:MarketCursor?,scope:MarketScope):MarketTradePage {
+        val member="or(user_a_id.eq."+owner+",user_b_id.eq."+owner+")"
+        val q=mutableMapOf("select" to tradeSelect,"order" to "created_at.desc,id.desc","limit" to "31")
+        if(before==null) q["or"]="(user_a_id.eq."+owner+",user_b_id.eq."+owner+")"
+        else {
+            val time="\""+before.timestamp+"\""
+            // Combining predicates under one and() avoids overwriting membership with a second 'or' key.
+            q["and"]="("+member+",or(created_at.lt."+time+",and(created_at.eq."+time+",id.lt."+MarketRules.uuid(before.id)+")))"
+        }
+        when(scope) {
+            MarketScope.SENT,MarketScope.RECEIVED -> {
+                q[if(scope==MarketScope.SENT) "user_a_id" else "user_b_id"]="eq."+owner
+                q["status"]="not.in.(rejected,completed,cancelled)"
+            }
+            MarketScope.CANCELLED -> q["status"]="in.(rejected,cancelled)"
+            MarketScope.COMPLETED -> q["status"]="eq.completed"
+            MarketScope.ALL -> Unit
+        }
+        val r=send("GET",matches,q);r.requireSuccess();check(r.rows.size<=31){"Página excedeu o tamanho solicitado."}
+        val visible=r.rows.take(30); val last=visible.lastOrNull()
+        val next=if(r.rows.size==31 && last!=null) MarketCursor(last.text("created_at"), MarketRules.uuid(last.text("id"))) else null
+        return MarketTradePage(visible.map(::trade),next)
+    }
     override suspend fun trades():List<MarketTrade> {
-        val r=send("GET",matches,mapOf("select" to tradeSelect,"or" to "(user_a_id.eq."+owner+",user_b_id.eq."+owner+")","order" to "created_at.desc,id.desc","limit" to "30")); r.requireSuccess(); return r.rows.map(::trade)
+        val seen=mutableSetOf<MarketCursor>();val trades=linkedMapOf<String,MarketTrade>();var cursor:MarketCursor?=null
+        do {
+            val page=tradePage(cursor,MarketScope.ALL)
+            page.trades.forEach { trades.getOrPut(MarketRules.uuid(it.id)) {it} }
+            cursor=page.next
+            check(cursor==null || seen.add(cursor)){"Paginação sem progresso. Atualize para tentar novamente."}
+        } while(cursor!=null)
+        return trades.values.toList()
     }
     override suspend fun price(listing:MarketListing):MarketPriceReview {
         listing.validate()
@@ -73,11 +104,30 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
             else -> MarketPriceReview()
         }
     }
-    override suspend fun save(listing:MarketListing):MarketModeration {
+    override suspend fun save(listing:MarketListing) = writeListing(listing,null,false)
+    override suspend fun writeListing(listing:MarketListing,journal:MarketProgress?,retry:Boolean):MarketModeration {
         listing.validate(); val id=MarketRules.uuid(listing.id)
         val q=ownerFilter(id)+mapOf("deleted_at" to "is.null","status" to "neq.deleted")
         val record=mapOf("name" to listing.name.trim(),"description" to listing.detailsText.trim(),"location" to listing.location.trim(),"category" to listing.category,
             "condition" to listing.condition,"stock_quantity" to listing.stock,"market_value" to listing.priceCents,"margin_up" to listing.marginUp,"margin_down" to listing.marginDown,"status" to "pending_moderation")
+        if(retry && journal?.phase()=="moderation") {
+            val check=send("POST","rest/v1/rpc/my_item_moderation_receipt",body=mapOf("p_item_id" to id))
+            check.requireSuccess()
+            val row=(check.value as? Map<*,*>) ?: check.rows.singleOrNull()
+            if(row?.get("status") in listOf("active","rejected")) return MarketModeration(if(row?.get("status")=="active") "approved" else "rejected",row?.get("moderation_reason") as? String ?: "")
+        }
+        val priorPhase=journal?.phase()
+        var known=priorPhase=="media" || priorPhase=="moderation"
+        if(retry && !known) {
+            val read=send("GET",items,q+("select" to "id,name,description,location,category,condition,stock_quantity,market_value,margin_up,margin_down"))
+            read.requireSuccess();val row=read.rows.singleOrNull()
+            if(row!=null) {
+                val same=eqUUID(row["id"],id) && record.filterKeys{it!="status"}.all{(k,v)->row[k]==v || row[k] is Number && v is Number && (row[k] as Number).toLong()==v.toLong()}
+                if(!listing.editing && !same) error("O anúncio mudou. Recarregue antes de continuar.")
+                known=same
+            }
+        }
+        if(!known) {
         if (listing.editing) {
             val r=send("PATCH",items,q,record,repr); r.requireSuccess(); check(r.rows.size==1) { "Anúncio indisponível." }
         } else {
@@ -89,7 +139,12 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
                 check(row!=null && eqUUID(row["id"],id) && record.filterKeys { it!="status" }.all { (k,v)->row[k]==v || row[k] is Number && v is Number && (row[k] as Number).toLong()==v.toLong() }) { "Não foi possível confirmar este anúncio; não o reenviamos." }
             }
         }
-        listing.photos.forEachIndexed { pos, photo -> if (!photo.existing) upload(id,photo,pos,listing.editing) }
+        }
+        if(priorPhase!="moderation") {
+            journal?.record("media")
+            listing.photos.forEachIndexed { pos, photo -> if (!photo.existing) upload(id,photo,pos,listing.editing,retry) }
+            journal?.record("moderation")
+        }
         val r=send("POST","functions/v1/moderate-item",body=mapOf("item_id" to id,"ai_consent_version" to "2026-09-27"))
         if(!r.ok() && (uncertain(r.status) || r.status==409)) {
             val check=send("POST","rest/v1/rpc/my_item_moderation_receipt",body=mapOf("p_item_id" to id))
@@ -102,15 +157,22 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
         val approved=value["approved"] as? Boolean ?: error("Retorno de moderação inválido.")
         return MarketModeration(if(value["queued"]==true) "queued" else if(approved) "approved" else "rejected",value["reason"] as? String ?: error("Motivo ausente."))
     }
-    private suspend fun upload(id:String,photo:MarketPhoto,pos:Int,editing:Boolean) {
+    private suspend fun upload(id:String,photo:MarketPhoto,pos:Int,editing:Boolean,retry:Boolean) {
         val key="item-images/"+owner+"/"+id+"/"+MarketRules.uuid(photo.id)+".jpg"
         val url=origin+"/functions/v1/item-media/"+key
         suspend fun registered():Boolean { val r=send("GET",images,mapOf("item_id" to "eq."+id,"image_url" to "eq."+url,"select" to "id"));r.requireSuccess();return r.rows.isNotEmpty() }
         if(registered()) return
+        val alreadyStored=if(retry) {
+            val probe=send("HEAD","storage/v1/object/"+key)
+            if(!probe.ok() && probe.status!=404) probe.requireSuccess()
+            probe.ok()
+        } else false
+        if(!alreadyStored) {
         val write=transport.send(MarketRequest("POST","storage/v1/object/"+key,headers=mapOf("x-upsert" to "false","Content-Type" to "image/jpeg"),uploadPhotoID=photo.id))
         if(!write.ok()) {
             if(!uncertain(write.status) && write.status!=409 && write.status!=400) write.requireSuccess()
             send("HEAD","storage/v1/object/"+key).requireSuccess()
+        }
         }
         val registration=if(editing) send("POST","rest/v1/rpc/append_item_image",body=mapOf("p_item_id" to id,"p_image_url" to url,"p_focal_x" to 50,"p_focal_y" to 50,"p_focal_scale" to 1))
             else send("POST",images,body=mapOf("item_id" to id,"position" to pos,"image_url" to url,"focal_x" to 50,"focal_y" to 50,"focal_scale" to 1))
@@ -125,10 +187,16 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
             check(latest.rows.singleOrNull()?.let { row -> payload.all { (k,v)->row[k]==v } }==true) { "Este desejo mudou. Recarregue antes de editar." }
         } else r.requireSuccess()
     }
+    override suspend fun priorOffer(requestId:String):String? {
+        val r=send("POST","rest/v1/rpc/get_proposal_submission_receipt",body=mapOf("p_request_id" to MarketRules.uuid(requestId)));r.requireSuccess()
+        if(r.value==null) return null
+        return MarketRules.uuid(r.value as? String ?: error("Comprovante de proposta inválido."))
+    }
     override suspend fun submit(offer:MarketOffer):String {
         offer.validate(); val req=MarketRules.uuid(offer.requestId)
         var r=send("POST","rest/v1/rpc/create_proposal_with_receipt",body=mapOf("p_request_id" to req,"p_my_item_ids" to offer.lines.map { MarketRules.uuid(it.id) },
             "p_their_item_id" to MarketRules.uuid(offer.target),"p_cash_amount_cents" to offer.cash,"p_quantities" to offer.lines.map { it.quantity }))
+        if(!r.ok() && !uncertain(r.status))throw DefinitiveOfferRejection(r.status)
         if(uncertain(r.status)) r=send("POST","rest/v1/rpc/get_proposal_submission_receipt",body=mapOf("p_request_id" to req))
         r.requireSuccess(); return MarketRules.uuid(r.value as? String ?: error("Sem comprovante da proposta."))
     }
