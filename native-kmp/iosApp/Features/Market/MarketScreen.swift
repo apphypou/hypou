@@ -29,7 +29,9 @@ private struct SelectedContract: Identifiable {let id:UUID}
 private struct MarketContractSheet:View {
     let id:UUID, source:any MarketTradeDetailsSource
     @Environment(\.dismiss) private var dismiss
-    @State private var detail:MarketTradeDetail?,message="Carregando negociação…",refresh=0
+    @State private var detail:MarketTradeDetail?
+    @State private var message="Carregando negociação…"
+    @State private var refresh=0
     var body:some View { NavigationView {List {
         if !message.isEmpty{Text(message)}
         if let d=detail {
@@ -59,7 +61,14 @@ private struct MarketContractSheet:View {
 private struct MarketRatingSection:View {
     let id:UUID,source:any MarketRatingSource
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var context:MarketRatingContext?,saved:MarketRating?,score=0,comment="",message="",editing=false,busy=false,revision=0
+    @State private var context:MarketRatingContext?
+    @State private var saved:MarketRating?
+    @State private var score=0
+    @State private var comment=""
+    @State private var message=""
+    @State private var editing=false
+    @State private var busy=false
+    @State private var revision=0
     var body:some View {Section("Avaliação da negociação") {
         if let saved {
             Label("Sua avaliação: "+String(saved.score)+" de 5 estrelas",systemImage:"star.fill").accessibilityIdentifier("market.rating.receipt")
@@ -108,7 +117,11 @@ private struct PendingMarketAttempts: View {
 private struct PendingMarketList: View {
     let outbox:DurableMarketplace
     @Environment(\.dismiss) var dismiss
-    @State private var rows:[MarketPendingAttempt]=[], selected:MarketPendingAttempt?, confirmation=false, busy=false, errorText:String?
+    @State private var rows:[MarketPendingAttempt]=[]
+    @State private var selected:MarketPendingAttempt?
+    @State private var confirmation=false
+    @State private var busy=false
+    @State private var errorText:String?
     var body: some View {
         NavigationView { List {
             if rows.isEmpty {Text("Nenhum envio salvo neste aparelho.")}
@@ -135,8 +148,15 @@ private struct PendingMarketList: View {
 public struct MarketProposalScreen: View {
     let target:UUID, source:(any MarketProposals)?, adapter:KmpMarketAdapter, expectedSeller:UUID?
     @Environment(\.dismiss) private var dismiss
-    @State private var review:MarketProposalContext?, quantities:[String:Int]=[:], cash="", attempt=UUID(), busy=false, sent=false, message:String?
-    @State private var creating=false, checkedSeller:String?
+    @State private var review:MarketProposalContext?
+    @State private var quantities:[String:Int]=[:]
+    @State private var cash=""
+    @State private var attempt=UUID()
+    @State private var busy=false
+    @State private var sent=false
+    @State private var message:String?
+    @State private var creating=false
+    @State private var checkedSeller:String?
     public init(target:UUID, expectedSeller:UUID?=nil, repository:any MarketRepository, stagePhoto:@escaping (String,Data)throws->Void) {
         self.target=target;self.expectedSeller=expectedSeller;self.source=repository as? any MarketProposals;self.adapter=KmpMarketAdapter(repository:repository,stage:stagePhoto)
     }
