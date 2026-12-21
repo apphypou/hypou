@@ -131,9 +131,9 @@ import HypouShared
             Button("Cancelar",role:.cancel){};Button("Bloquear",role:.destructive){Task{await state.block(onPeerBlocked)}}
         } message:{Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")}
         .onChange(of:state.view.thread){_ in play=nil;deletion=nil;reportTarget=nil;confirmingBlock=false}
-        .onChange(of:state.redacted){ids in
-            if let item=play,ids.contains(item.messageID){play=nil}
-            if let row=deletion,ids.contains(row.id.uuidString.lowercased()){deletion=nil}
+        .onChange(of:state.view.messages.filter{!$0.deleted}.map{$0.id}){available in
+            if let item=play,!available.contains(item.messageID){play=nil}
+            if let row=deletion,!available.contains(row.id.uuidString.lowercased()){deletion=nil}
         }
         .onChange(of:state.protectedViewID){_ in play=nil;deletion=nil;reportTarget=nil;confirmingBlock=false;calls.detach()}
         .sheet(item:$play) { item in ChatPlayback(url:item.url,kind:item.kind) }
@@ -197,11 +197,27 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
             if let thread,let id=UUID(uuidString:thread) {
                 if !older {let ok=try await service.acceptedTerms();guard !Task.isCancelled, view.thread==thread else{return};engine.setTerms(accepted:KotlinBoolean(value:ok))}
                 let rows = try await service.messages(in:id,before:cursor(req.cursor))
+                let ticket=presentation.ticket(for:id)
+                var checked=[UUID](),history=[ChatMessage]()
+                let visibilityIO=service as? any ChatVisibleMessageLookup
+                if !older,let io=visibilityIO {
+                    let head=Set(rows.map{$0.id})
+                    checked=engine.snapshot().messages.compactMap { row in
+                        guard !row.deleted,let old=UUID(uuidString:row.id),!head.contains(old) else{return nil}
+                        return old
+                    }
+                    for start in stride(from:0,to:checked.count,by:50) {
+                        guard !Task.isCancelled,let ticket,presentation.allows(ticket) else{return}
+                        history += try await io.visibleMessages(in:id,ids:Array(checked[start..<min(start+50,checked.count)]))
+                    }
+                }
                 let pendingBeforeMerge=engine.snapshot().pending?.request
-                guard !Task.isCancelled,engine.messageResult(r:req,page:rows.map(model)) else{return}
+                guard !Task.isCancelled else{return}
+                let applied = !older && visibilityIO != nil ? engine.messageRefresh(r:req,head:rows.map(model),requested:checked.map{$0.uuidString.lowercased()},history:history.map(model)) : engine.messageResult(r:req,page:rows.map(model))
+                guard applied else{return}
                 let visible=Set(engine.snapshot().messages.filter{!$0.deleted}.map{$0.id})
                 loaded=loaded.filter{visible.contains($0.key)}
-                for row in rows {let key=row.id.uuidString.lowercased();if visible.contains(key){loaded[key]=row}}
+                for row in rows+history {let key=row.id.uuidString.lowercased();if visible.contains(key){loaded[key]=row}}
                 sync()
                 if let reqID=pendingBeforeMerge,IOSChatPresentation.resolvesComposer(request:reqID,pendingBeforeMerge:pendingBeforeMerge,pendingAfterMerge:view.pending?.request){draft="";pendingText[thread]=nil}
                 if !older {try? await service.markRead(id)}

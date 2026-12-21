@@ -184,3 +184,22 @@ final class TransportTests:XCTestCase {
         XCTAssertEqual(reports,1)
     }
 }
+
+extension TransportTests {
+    func testVisibleHistoryChecksAreScopedAndForbiddenIsNotAnEmptyPage() async throws {
+        let wanted=UUID()
+        for status in [200,403,503] {
+            let svc=try make(user){[thread] req in
+                XCTAssertEqual(req.httpMethod,"GET")
+                let query=URLComponents(url:req.url!,resolvingAgainstBaseURL:false)!.queryItems!
+                XCTAssertEqual(query.first{$0.name=="conversation_id"}?.value,"eq."+thread.uuidString)
+                XCTAssertEqual(query.first{$0.name=="id"}?.value,"in.("+wanted.uuidString.lowercased()+")")
+                return(status,Data("[]".utf8))
+            }
+            do {
+                let rows=try await svc.visibleMessages(in:thread,ids:[wanted])
+                XCTAssertEqual(status,200);XCTAssertTrue(rows.isEmpty)
+            }catch{XCTAssertNotEqual(status,200);XCTAssertEqual(error as? CommsError,status==403 ? .forbidden:.unavailable)}
+        }
+    }
+}

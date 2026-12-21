@@ -89,3 +89,21 @@ public struct SupabaseChatService: ChatService, ChatInboxInvalidations {
     public func changes(in id: UUID) -> AsyncStream<Void> { RealtimeInvalidations.stream(service: self, scope: .conversation(id)) }
     public func inboxChanges() -> AsyncStream<Void> { RealtimeInvalidations.stream(service:self,scope:.inbox(userID)) }
 }
+
+public protocol ChatVisibleMessageLookup: ChatService {
+    func visibleMessages(in thread:UUID,ids:[UUID]) async throws ->[ChatMessage]
+}
+extension SupabaseChatService: ChatVisibleMessageLookup {
+    public func visibleMessages(in thread:UUID,ids:[UUID]) async throws ->[ChatMessage] {
+        let expected=Set(ids)
+        guard !ids.isEmpty,ids.count<=50,ids.count==expected.count else{throw CommsError.invalidDraft}
+        let q:[URLQueryItem]=[.init(name:"conversation_id",value:"eq."+thread.uuidString),
+            .init(name:"id",value:"in.("+ids.map{$0.uuidString.lowercased()}.joined(separator:",")+")"),
+            .init(name:"select",value:"id,conversation_id,sender_id,content,message_type,created_at,deleted_at,request_id,media_url,read_at"),
+            .init(name:"limit",value:String(ids.count))]
+        let rows=try JSONDecoder().decode([ChatMessage].self,from:await data("rest/v1/messages","GET",q))
+        guard rows.count<=ids.count,Set(rows.map{$0.id}).count==rows.count,
+              rows.allSatisfy({$0.conversation_id==thread && expected.contains($0.id)}) else{throw CommsError.invalidReceipt}
+        return rows
+    }
+}
