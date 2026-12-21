@@ -59,4 +59,25 @@ class CommsTest {
         val failed=engine.messagePage(false)!!;engine.fail(failed)
         assertEquals(1,engine.snapshot().messages.size);assertEquals(p,engine.retry())
     }
+    @Test fun staleHeadNeverResurrectsDeletedTextOrMediaOrUnreadsAReceipt(){
+        ready();val sent=row(17).copy(kind="image",text="privado",mediaRef="ref")
+        val other=row(18);val receipt="2026-12-01T10:00:02Z"
+        fun head(vararg rows:CommsMessage){assertTrue(engine.messageResult(engine.messagePage(false)!!,rows.toList()))}
+        head(sent,other);head(sent.copy(deleted=true,readAt=receipt),other.copy(readAt=receipt))
+        head(sent,other)
+        val state=engine.snapshot().messages.associateBy{it.id}
+        val deleted=state.getValue(sent.id);assertTrue(deleted.deleted);assertEquals("",deleted.text);assertNull(deleted.mediaRef)
+        assertEquals(receipt,deleted.readAt);assertEquals(receipt,state.getValue(other.id).readAt)
+    }
+    @Test fun liveInboxRefreshReplacesLoadedWindowWithoutDroppingSecondPageOrArchivedRows(){
+        fun tabs(first:Int,count:Int)=List(count){i->CommsThread(uuid(first-i),"Pessoa","2026-01-01T12:00:00Z",1)}
+        engine.inboxResult(engine.inboxPage(false)!!,tabs(100,30));engine.inboxResult(engine.inboxPage(true)!!,tabs(70,30))
+        val delayed=engine.inboxPage(true)!!;val fresh=engine.inboxPage(false)!!
+        val replacement=(tabs(101,60).filter{it.id!=uuid(55)}+tabs(41,1))
+        assertTrue(engine.inboxWindow(fresh,replacement,30));assertEquals(60,engine.snapshot().threads.size)
+        assertFalse(engine.snapshot().threads.any{it.id==uuid(55)});assertEquals(uuid(41),engine.inboxPage(true)!!.cursor?.id)
+        assertFalse(engine.inboxResult(delayed,tabs(40,30)))
+        assertTrue(engine.inboxWindow(engine.inboxPage(false)!!,tabs(44,43),13));assertFalse(engine.snapshot().mayLoadThreads)
+        assertTrue(engine.inboxWindow(engine.inboxPage(false)!!,emptyList(),0));assertTrue(engine.snapshot().threads.isEmpty())
+    }
 }

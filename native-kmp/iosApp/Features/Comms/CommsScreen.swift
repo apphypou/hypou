@@ -62,7 +62,7 @@ import HypouShared
                             if let file=m.mediaRef, let row=state.loaded[m.id],let io=state.service as? any ChatAttachmentTransport, ChatMediaRules().ownedObject(ref:file,thread:m.thread,sender:m.sender) != nil && !m.deleted {
                                 Button("Abrir mídia"){
                                     guard let ticket=state.presentation.ticket(for:row.conversation_id) else{return}
-                                    Task{do{let u=try await io.playbackURL(row);if state.presentation.allows(ticket){play=ChatPlayItem(url:u,kind:m.kind)}}
+                                    Task{do{let u=try await io.playbackURL(row);if state.presentation.allows(ticket),!state.redacted.contains(m.id),state.loaded[m.id] != nil {play=ChatPlayItem(messageID:m.id,url:u,kind:m.kind)}}
                                         catch{if state.presentation.allows(ticket){state.notice="Não foi possível abrir a mídia."}}}
                                 }
                             }
@@ -109,10 +109,15 @@ import HypouShared
         .task(id: (state.view.thread ?? "#") + (phase == .active ? "active" : "off")) {
             guard phase == .active else { return }
             state.resume(); await state.load(older:false)
-            if !Task.isCancelled, let id=state.view.thread.flatMap(UUID.init(uuidString:)) {
-                for await _ in state.service.changes(in:id) {
-                    guard !Task.isCancelled else { return }; await state.load(older:false)
-                }
+            guard !Task.isCancelled else{return}
+            let route=state.view.thread
+            let changes:AsyncStream<Void>
+            if let id=route.flatMap(UUID.init(uuidString:)){changes=state.service.changes(in:id)}
+            else if route==nil,let io=state.service as? any ChatInboxInvalidations {changes=io.inboxChanges()}
+            else{return}
+            for await _ in changes {
+                guard !Task.isCancelled,state.view.thread==route else{return}
+                await state.load(older:false)
             }
         }
         .sheet(isPresented:$showingReport) {
@@ -121,6 +126,11 @@ import HypouShared
         .alert("Bloquear este usuário?",isPresented:$confirmingBlock) {
             Button("Cancelar",role:.cancel){};Button("Bloquear",role:.destructive){Task{await state.block(onPeerBlocked)}}
         } message:{Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")}
+        .onChange(of:state.view.thread){_ in play=nil;deletion=nil;showingReport=false;confirmingBlock=false}
+        .onChange(of:state.redacted){ids in
+            if let item=play,ids.contains(item.messageID){play=nil}
+            if let row=deletion,ids.contains(row.id.uuidString.lowercased()){deletion=nil}
+        }
         .onChange(of:state.protectedViewID){_ in play=nil;deletion=nil;showingReport=false;confirmingBlock=false;calls.detach()}
         .sheet(item:$play) { item in ChatPlayback(url:item.url,kind:item.kind) }
         .confirmationDialog("Excluir sua mensagem?",isPresented:Binding(get:{deletion != nil},set:{if !$0{deletion=nil}}),presenting:deletion){row in
@@ -130,12 +140,13 @@ import HypouShared
         .accessibilityIdentifier("comms-screen")
     }
 }
-private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:String}
+private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let url:URL;let kind:String}
 @MainActor private final class KmpCommsState: ObservableObject {
     let presentation=IOSChatPresentation()
     let engine: CommsSession
     let service: any ChatService
     @Published var view: ChatSnapshot
+    @Published private(set) var redacted=Set<String>()
     @Published private(set) var protectedViewID=UUID()
     @Published var draft=""
     @Published var notice=""
@@ -148,7 +159,11 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
         self.service=service
         let e=CommsSession(account:service.userID.uuidString.lowercased());engine=e;view=e.snapshot()
     }
-    func sync() { view=engine.snapshot() }
+    func sync() {
+        view=engine.snapshot()
+        let next=Set(view.messages.filter{$0.deleted}.map{$0.id})
+        if redacted != next{redacted=next}
+    }
     func open(_ id:String) { if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {presentation.open(UUID(uuidString:id));loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
     func back() {presentation.open(nil);if let old=view.thread {pendingText[old]=draft};engine.back();loaded=[:];sync();draft="";notice=""}
     func resume(){engine.foreground();loaded=[:];sync()}
@@ -168,15 +183,29 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let url:URL;let kind:Str
                 let rows = try await service.messages(in:id,before:cursor(req.cursor))
                 let pendingBeforeMerge=engine.snapshot().pending?.request
                 guard !Task.isCancelled,engine.messageResult(r:req,page:rows.map(model)) else{return}
-                for row in rows { loaded[row.id.uuidString.lowercased()]=row }
+                let visible=Set(engine.snapshot().messages.filter{!$0.deleted}.map{$0.id})
+                loaded=loaded.filter{visible.contains($0.key)}
+                for row in rows {let key=row.id.uuidString.lowercased();if visible.contains(key){loaded[key]=row}}
                 sync()
                 if let reqID=pendingBeforeMerge,IOSChatPresentation.resolvesComposer(request:reqID,pendingBeforeMerge:pendingBeforeMerge,pendingAfterMerge:view.pending?.request){draft="";pendingText[thread]=nil}
                 if !older {try? await service.markRead(id)}
             } else {
-                let rows:[ChatSummary]
-                if let admin=service as? any ChatAdministrationTransport {rows=try await admin.conversations(before:cursor(req.cursor),archived:engine.archived)}
-                else {rows=try await service.conversations(before:cursor(req.cursor))}
-                guard !Task.isCancelled, engine.inboxResult(r:req,page:rows.map{.init(id:$0.id.uuidString.lowercased(),name:$0.name,lastStamp:$0.last_message_at,unread:Int32(clamping:$0.unread_count))}) else{return}
+                let archive=engine.archived
+                let pages=older ? 1:max(1,(view.threads.count+29)/30)
+                var next=cursor(req.cursor), all=[CommsThread](), tail=0
+                for _ in 0..<pages {
+                    guard !Task.isCancelled, view.thread==nil,engine.archived==archive else{return}
+                    let rows:[ChatSummary]
+                    if let admin=service as? any ChatAdministrationTransport {rows=try await admin.conversations(before:next,archived:archive)}
+                    else{rows=try await service.conversations(before:next)}
+                    guard rows.count<=30 else{throw CommsError.invalidReceipt}
+                    tail=rows.count;all += rows.map{.init(id:$0.id.uuidString.lowercased(),name:$0.name,lastStamp:$0.last_message_at,unread:Int32(clamping:$0.unread_count))}
+                    guard tail==30,let last=rows.last?.cursor else{break}
+                    guard last != next else{throw CommsError.invalidReceipt};next=last
+                }
+                guard !Task.isCancelled else{return}
+                let applied=older ? engine.inboxResult(r:req,page:all):engine.inboxWindow(r:req,page:all,lastPageSize:Int32(tail))
+                guard applied else{return}
             }
             sync();notice=""
         } catch {
