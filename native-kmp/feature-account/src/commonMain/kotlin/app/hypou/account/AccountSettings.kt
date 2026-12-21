@@ -14,7 +14,7 @@ class AccountSettingsState(val interests:List<String>, val blocked:List<BlockedA
 class AccountSettings(private val account:AccountService, private val wire:AccountWire,
                       private val preferences:AccountPreferences,private val avatar:AvatarPort?) {
     private suspend fun req(method:String,path:String,token:String,query:Map<String,String> = emptyMap(),body:JsonObject?=null,prefer:String?=null):String {
-        val r=wire.send(AccountRequest(method,path,query,body?.toString(),token,prefer))
+        val r=account.guardedRequest(token){wire.send(AccountRequest(method,path,query,body?.toString(),token,prefer))}
         if(r.status in 200..299)return r.json
         fail(when(r.status){401,403->AccountIssue.UNAUTHORIZED;429->AccountIssue.RATE_LIMIT;else->AccountIssue.UNAVAILABLE})
     }
@@ -53,7 +53,7 @@ class AccountSettings(private val account:AccountService, private val wire:Accou
     suspend fun saveAvatar(owner:String,objectId:String,jpeg:ByteArray):String=account.scoped(owner){token->
         require(userID.matches(objectId) && jpeg.size in 4..(10*1024*1024) &&
             jpeg[0]==0xff.toByte() && jpeg[1]==0xd8.toByte() && jpeg[jpeg.size-2]==0xff.toByte() && jpeg.last()==0xd9.toByte())
-        val url=(avatar ?: fail(AccountIssue.UNAVAILABLE)).upload(owner,objectId,jpeg,token)
+        val url=account.guardedRequest(token){(avatar ?: fail(AccountIssue.UNAVAILABLE)).upload(owner,objectId,jpeg,token)}
         val query=mapOf("user_id" to "eq."+owner,"select" to "user_id,avatar_url")
         suspend fun matches(raw:String):Boolean {
             val row=Json.parseToJsonElement(raw).jsonArray.singleOrNull()?.jsonObject ?: return false
@@ -61,7 +61,7 @@ class AccountSettings(private val account:AccountService, private val wire:Accou
         }
         try{if(!matches(req("PATCH","rest/v1/profiles",token,query,buildJsonObject{put("avatar_url",url)},"return=representation")))fail(AccountIssue.UNCONFIRMED_WRITE)}
         catch(e:CancellationException){throw e}
-        catch(e:Exception){if(!matches(req("GET","rest/v1/profiles",token,query)))throw e}
+        catch(e:Exception){if(e is AccountProblem && e.issue==AccountIssue.UNAUTHORIZED)throw e;if(!matches(req("GET","rest/v1/profiles",token,query)))throw e}
         url
     }
 }

@@ -69,8 +69,22 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     private var recovery: Session? = null
     private var recoveryOwner: String? = null
     private var links: AccountEmailLinks? = null
+    // Multiple services may share one secure vault. A result is usable only while
+    // the exact session that started its suspension is still installed.
+    private suspend fun <T> whileCurrent(snapshot:String?, work:suspend ()->T):T {
+        if(vault.load()!=snapshot)fail(AccountIssue.UNAUTHORIZED)
+        val result=try{work()} catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:Exception){if(vault.load()!=snapshot)fail(AccountIssue.UNAUTHORIZED);throw e}
+        if(vault.load()!=snapshot)fail(AccountIssue.UNAUTHORIZED)
+        return result
+    }
+    internal suspend fun <T> guardedRequest(token:String,work:suspend ()->T):T {
+        val snapshot=vault.load() ?:fail(AccountIssue.UNAUTHORIZED)
+        if(decode(snapshot).access!=token)fail(AccountIssue.UNAUTHORIZED)
+        return whileCurrent(snapshot,work)
+    }
     private suspend fun call(method: String, path: String, body: JsonObject? = null, token: String? = null, query: Map<String,String> = emptyMap(), prefer: String? = null): String {
-        val r = wire.send(AccountRequest(method,path,query,body?.toString(),token,prefer))
+        val r = whileCurrent(vault.load()){ wire.send(AccountRequest(method,path,query,body?.toString(),token,prefer)) }
         if (r.status in 200..299) return r.json
         val e = runCatching { Json.parseToJsonElement(r.json).jsonObject }.getOrNull()
         fail(when (e?.str("error_code") ?: e?.str("code")) {
@@ -84,13 +98,15 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     }
     private suspend fun install(old: String?, next: Session?) {
         // Fail closed: never expose next credentials before clearing the prior identity's state.
-        if (next == null || old != next.account.userId) { vault.store(null); life.clearPrivateData(old) }
+        if(saved()?.account?.userId!=old)fail(AccountIssue.UNAUTHORIZED)
+        if (next == null || old != next.account.userId) { vault.store(null); whileCurrent(null){life.clearPrivateData(old)} }
         vault.store(next?.wire); recovery = null;recoveryOwner=null;links?.forget()
     }
     private fun saved() = vault.load()?.let(::decode)
     private fun fresh(raw:String): Session = decode(raw).also { if (it.expires <= life.nowEpochSeconds()) fail(AccountIssue.UNCONFIRMED_WRITE) }
     private suspend fun active(expected:String?=null): Session {
-        val old = saved() ?: fail(AccountIssue.UNAUTHORIZED)
+        val snapshot=vault.load() ?: fail(AccountIssue.UNAUTHORIZED)
+        val old=decode(snapshot)
         if(expected!=null && expected!=old.account.userId)fail(AccountIssue.UNAUTHORIZED)
         if (old.expires > life.nowEpochSeconds() + 60) return old
         return try {
@@ -98,7 +114,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             if (s.account.userId != old.account.userId) fail(AccountIssue.UNAUTHORIZED)
             // A refresh is not an identity transition: preserve any pending recovery/PKCE flow.
             vault.store(s.wire); s
-        } catch (p: AccountProblem) { if (p.issue == AccountIssue.UNAUTHORIZED) install(old.account.userId,null); throw p }
+        } catch (p: AccountProblem) { if (p.issue == AccountIssue.UNAUTHORIZED && vault.load()==snapshot) install(old.account.userId,null); throw p }
     }
     /** Atomically bind a credential lookup to the expected feature owner. Do not combine restore() then accessToken(). */
     suspend fun tokenFor(expectedUserId:String):String? = mutex.withLock {
@@ -117,7 +133,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     internal suspend fun <T> scoped(expected:String,work:suspend (String)->T):T = mutex.withLock {
         if(saved()?.account?.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
         val s=active();if(s.account.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
-        work(s.access)
+        guardedRequest(s.access){work(s.access)}
     }
     suspend fun configureEmailLinks(links:AccountEmailLinks) = mutex.withLock { this.links=links }
     /** Host opens this URL in its system authentication session, not in a WebView. */
@@ -195,9 +211,9 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     suspend fun logout() = logoutFor(null)
     internal suspend fun logoutFor(expected:String?) = mutex.withLock {
         val s=active(expected)
-        life.devicePushToken()?.let {
+        guardedRequest(s.access){life.devicePushToken()}?.let {
             call("POST","rest/v1/rpc/unregister_device_token",obj("p_token" to it),s.access)
-            life.forgetDevicePushToken()
+            guardedRequest(s.access){life.forgetDevicePushToken()}
         }
         call("POST","auth/v1/logout",token=s.access,query=mapOf("scope" to "global"))
         install(s.account.userId,null)
@@ -209,7 +225,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         if(s.account.appleLinked && appleCode.isNullOrBlank()) fail(AccountIssue.NEED_APPLE)
         val b=if(s.account.appleLinked) obj("apple_authorization_code" to appleCode.orEmpty()) else obj()
         if (parsed(call("POST","functions/v1/delete-account",b,s.access))["success"] != JsonPrimitive(true)) fail(AccountIssue.UNCONFIRMED_WRITE)
-        life.forgetDevicePushToken(); install(s.account.userId,null)
+        guardedRequest(s.access){life.forgetDevicePushToken()}; install(s.account.userId,null)
     }
     private fun profiles(raw:String,id:String):List<AccountProfile> {
         val rows=runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrElse { fail(AccountIssue.UNCONFIRMED_WRITE) }

@@ -12,8 +12,9 @@ class SettingsLinksTest {
     private class Fixture:AccountWire,AccountLifecycle,AccountPreferences,AvatarPort,AccountAuthorizationURL {
         val stored=Vault();val pending=Vault();val svc=AccountService(this,stored,this);val settings=AccountSettings(svc,this,this,this)
         var now=1000L;var disabled=false;var pendingProposal=true;var uploadCount=0
+        var beforeReply:((AccountRequest)->Unit)?=null
         val q=ArrayDeque<AccountReply>();val requests=mutableListOf<AccountRequest>()
-        override suspend fun send(request:AccountRequest):AccountReply{requests+=request;return q.removeFirst()}
+        override suspend fun send(request:AccountRequest):AccountReply{requests+=request;beforeReply?.invoke(request);return q.removeFirst()}
         fun reply(raw:String="{}",status:Int=200){q+=AccountReply(status,raw)}
         override fun nowEpochSeconds()=now;override suspend fun clearPrivateData(previousUserId:String?){};override suspend fun devicePushToken():String?=null;override suspend fun forgetDevicePushToken(){}
         override fun reminderDisabled()=disabled;override fun setReminderDisabled(disabled:Boolean){this.disabled=disabled};override fun clearPendingProposal(){pendingProposal=false}
@@ -80,6 +81,42 @@ class SettingsLinksTest {
         f.stored.value=session(b);val m=f.requests.size
         for(who in listOf(a,b)){ val result=api.commitInterestDraft(who,uncertain);assertEquals("LOAD",result.phase);assertTrue(result.selected.isEmpty()) }
         assertEquals(m,f.requests.size);f.reply("[]");assertTrue(api.openInterestDraft(b).selected.isEmpty())
+    }
+    @Test fun ownerChangedDuringInterestReadDiscardsOldDraftEvenOnTransportFailure()=runTest {
+        for(status in listOf(200,503)){
+            val f=Fixture();f.stored.value=session(a);val bridge=SettingsBridge(f.settings)
+            f.reply("[]");val draft=bridge.openInterestDraft(a).toggle("Moda")
+            f.beforeReply={f.stored.value=session(b)}
+            f.reply("""[{"category":"Moda"}]""",status)
+            val result=bridge.commitInterestDraft(a,draft)
+            assertEquals("LOAD",result.phase);assertTrue(result.selected.isEmpty());assertEquals(session(b),f.stored.value)
+            assertEquals(listOf("GET","GET"),f.requests.map{it.method})
+        }
+    }
+    @Test fun staleProfileBlockedAndAvatarDoNotReturnOldDataOrReplay()=runTest {
+        val f=Fixture();f.stored.value=session();f.beforeReply={f.stored.value=session(b)}
+        f.reply("""[{"user_id":"$a","display_name":"A","onboarding_completed":true}]""")
+        assertFailsWith<AccountProblem>{f.svc.profileFor(a)};assertEquals(session(b),f.stored.value)
+        f.stored.value=session();f.reply("""[{"user_id":"$b","display_name":"Old private name"}]""")
+        val people=SettingsBridge(f.settings).blockedPeople(a);assertFalse(people.ready);assertTrue(people.blocked.isEmpty())
+        f.stored.value=session();f.reply(status=503)
+        val avatar=SettingsBridge(f.settings).updateAvatarOnly(a,b,byteArrayOf(-1,-40,-1,-39))
+        assertFalse(avatar.ready);assertEquals(3,f.requests.size);assertEquals(session(b),f.stored.value)
+    }
+    @Test fun refreshLogoutAndAccountDeletionDoNotOverwriteNewVaultOnLateReplies()=runTest {
+        for(status in listOf(200,401)){
+            val f=Fixture();f.stored.value=session();f.now=300010
+            f.beforeReply={f.stored.value=session(b)}
+            f.reply(session(a).replace("300000","600000"),status)
+            assertFailsWith<AccountProblem>{f.svc.tokenFor(a)}
+            assertEquals(session(b),f.stored.value);assertEquals(1,f.requests.size)
+        }
+        for(delete in listOf(false,true)){
+            val f=Fixture();f.stored.value=session();f.beforeReply={f.stored.value=session(b)}
+            f.reply("""{"success":true}""")
+            assertFailsWith<AccountProblem>{if(delete)f.svc.deleteAccount(null,a) else f.svc.logoutFor(a)}
+            assertEquals(session(b),f.stored.value);assertEquals(1,f.requests.size)
+        }
     }
     @Test fun allowsClearingSettingsInterestsButNotOnboarding()=runTest{
         val f=Fixture();f.stored.value=session();f.reply();f.settings.saveInterests(a,emptyList());assertTrue(Json.parseToJsonElement(f.requests.single().payload!!).jsonObject.getValue("p_categories").jsonArray.isEmpty())
