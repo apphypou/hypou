@@ -85,7 +85,7 @@ public struct ExploreScreen: View {
         let anchorTarget=controller.restoreViewport()
         return VStack(alignment: .leading,spacing: 8) {
             HStack { Text("Explorar").font(.largeTitle.bold()); Spacer()
-                Button { filters = true } label: { Image(systemName:"slider.horizontal.3").padding(10) }.accessibilityLabel("Filtros")
+                ExploreFilterButton { filters = true }
             }
             if demo { Text("Dados de demonstração").font(.caption) }
             HStack {
@@ -107,14 +107,20 @@ public struct ExploreScreen: View {
                                 controller.anchor(id: visibleAnchor?.0 ?? item.id,offset: visibleAnchor?.1 ?? 0)
                                 controller.openListing(id:item.id)
                             } label: {
-                                VStack(alignment:.leading) {
-                                    if let url = item.imageUrls.first { image(url) }
-                                    Text(item.name).font(.title3.bold()); Text(ExploreRules.shared.formatCents(cents:item.cents))
-                                    Text(item.category + " · " + item.location).font(.subheadline)
-                                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                                ExploreListingLabel(name:item.name,price:ExploreRules.shared.formatCents(cents:item.cents),
+                                    category:item.category,location:item.location) {
+                                    if let raw=item.imageUrls.first, let url=URL(string:raw),url.scheme=="https",url.host != nil {
+                                        AsyncImage(url:url) { phase in
+                                            if let img=phase.image { img.resizable().scaledToFill() }
+                                            else if phase.error != nil { Label("Foto indisponível",systemImage:"photo") }
+                                            else { ProgressView() }
+                                        }
+                                    } else { ExploreNoPhoto() }
+                                }
                             }.buttonStyle(.plain).accessibilityIdentifier("explore.item." + item.id)
-                            Button("Não tenho interesse") { controller.dismiss(id:item.id) }.padding(.vertical,4)
-                        }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))
+                            Button("Não tenho interesse") { controller.dismiss(id:item.id) }.frame(minHeight:44).padding(.horizontal,14)
+                        }.background(Color(uiColor:.secondarySystemBackground))
+                         .clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
                          .id(item.id)
                          .overlay(alignment:.topLeading) {
                              if let target=anchorTarget, target.id==item.id {
@@ -164,7 +170,7 @@ public struct ExploreScreen: View {
                             ForEach(Array(item.imageUrls.enumerated()),id: \.offset) { _, url in image(url) }
                             if let clip=item.video { NativeExploreVideo(clip:clip,visible:state.surface == .detail && scenePhase == .active) }
                             Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
-                            Text(item.bodyText)
+                            Text(item.bodyText).textSelection(.enabled)
                             Button("Ver perfil do anunciante") { controller.requestSeller(detailOffset:detailY) { ad in
                                 if let onGuestSeller {onGuestSeller(ad)} else {loginMessage="Entre na sua conta para ver o perfil do anunciante.";loginPrompt=true}
                             } }.accessibilityIdentifier("explore.seller.open")
@@ -191,6 +197,7 @@ public struct ExploreScreen: View {
     private var seller: some View {
         VStack(alignment:.leading, spacing:12) {
             Button("Voltar") { controller.back() }.accessibilityIdentifier("explore.back.seller")
+            ScrollView { VStack(alignment:.leading,spacing:12) {
             if let seller = state.seller, state.surfacePhase == .ready {
                 Text(seller.name).font(.largeTitle.bold()).accessibilityIdentifier("explore.seller." + seller.id); Text(seller.location); Text(seller.bio)
                 if let summary=state.reputation {
@@ -200,7 +207,8 @@ public struct ExploreScreen: View {
                 if state.reputationPhase == .failed { Button("Tentar carregar resumo das avaliações"){controller.retryReputation()} }
                 if state.reputationPhase == .loading { Text("Carregando resumo…") }
             } else { loadStatus("Perfil indisponível.") }
-            Spacer()
+            }.frame(maxWidth:.infinity,alignment:.leading) }
+            Spacer(minLength:0)
         }.padding().frame(maxWidth:.infinity,alignment:.leading).background(Color(uiColor:.systemBackground))
     }
     @ViewBuilder private func loadStatus(_ missing:String) -> some View {
