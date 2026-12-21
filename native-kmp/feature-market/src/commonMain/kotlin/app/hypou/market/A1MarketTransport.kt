@@ -17,10 +17,23 @@ fun interface MarketBinaryGateway { suspend fun upload(request:OwnedMarketUpload
 class A1MarketTransport(owner:String,private val api:ApiTransport,private val media:MarketBinaryGateway):MarketTransport {
     private val user=MarketRules.uuid(owner)
     private val tables=mapOf("items" to setOf("GET","POST","PATCH"),"item_images" to setOf("GET","POST","DELETE"),
-        "wishlist_items" to setOf("GET","POST","PATCH"),"matches" to setOf("GET"),"match_items" to setOf("GET"))
+        "wishlist_items" to setOf("GET","POST","PATCH","DELETE"),"ratings" to setOf("GET","POST"),"matches" to setOf("GET"),"match_items" to setOf("GET"))
     private val rpc=setOf("confirm_trade_delivery","cancel_match","accept_match","reject_match","append_item_image","get_proposal_submission_receipt","create_proposal_with_receipt","my_item_moderation_receipt")
     override suspend fun send(request:MarketRequest):MarketReply {
         val p=request.path.split('/');val m=request.method
+        if(p==listOf("rest","v1","ratings")){
+            if(m=="GET"){require(request.query.keys==setOf("select","match_id","rater_id") && request.query["select"]=="match_id,rater_id,rated_id,score,comment" && request.query["rater_id"]=="eq."+user && request.body.isEmpty())
+                MarketRules.uuid(request.query.getValue("match_id").also{require(it.startsWith("eq."))}.drop(3))}
+            else{require(m=="POST" && request.query.isEmpty() && request.body.keys==setOf("match_id","rater_id","rated_id","score","comment") && request.body["rater_id"]==user)
+                MarketRules.uuid(request.body["match_id"] as String);require(MarketRules.uuid(request.body["rated_id"] as String)!=user)
+                require(((request.body["score"] as? Int) ?: 0) in 1..5);val comment=request.body["comment"];require(comment==null || comment is String && comment.length<=300)}
+        }
+        if(m=="DELETE" && p==listOf("rest","v1","wishlist_items")){
+            require(request.query["user_id"]=="eq."+user && request.query["select"]=="id" && request.body.isEmpty())
+            val id=request.query["id"]?.takeIf{it.startsWith("eq.")}?.drop(3) ?:error("Desejo obrigatório.")
+            val version=request.query["updated_at"]?.takeIf{it.startsWith("eq.")}?.drop(3) ?:error("Versão obrigatória.")
+            MarketCursor(version,id)
+        }
         val storage=p.size==7 && p.take(4)==listOf("storage","v1","object","item-images") && p[4]==user && p[6].endsWith(".jpg")
         var upload:OwnedMarketUpload?=null
         if(storage) {
