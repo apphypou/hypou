@@ -69,6 +69,12 @@ private func parseCents(_ input: String) -> Int? {
     let value=whole*100+cents
     return value<=2147483647 ? value:nil
 }
+/// Native entry used by proposal → create listing → return-to-same-target navigation.
+public struct MarketNewListingView: View {
+    let service:any MarketplaceService
+    public init(service:any MarketplaceService){self.service=service}
+    public var body:some View {ListingEditor(initial:ListingDraft(),service:service)}
+}
 private struct ListingEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var photoURLs:[UUID:URL]=[:]
