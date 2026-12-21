@@ -10,20 +10,21 @@ public struct MarketScreen: View {
     @State private var selectedTrade: SelectedContract?
     @State private var managingWishes=false
     private var wishesRoute:(()->Void)?{adapter.repository is any MarketWishManagement ? {managingWishes=true}:nil}
+    private let onListingRemoved:((UUID)->Void)?
     private let fixture: Bool
     private let outbox: DurableMarketplace?
-    public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil }
-    public init(repository: any MarketRepository, stagePhoto: @escaping (String, Data) throws -> Void) {
-        self.adapter = KmpMarketAdapter(repository: repository, stage: stagePhoto); fixture=false; outbox=repository as? DurableMarketplace
+    public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil;onListingRemoved=nil }
+    public init(repository: any MarketRepository, stagePhoto: @escaping (String, Data) throws -> Void,onListingRemoved:((UUID)->Void)?=nil) {
+        self.adapter = KmpMarketAdapter(repository: repository, stage: stagePhoto); fixture=false; outbox=repository as? DurableMarketplace;self.onListingRemoved=onListingRemoved
     }
     public var body: some View {
         VStack(spacing:0) {
             if fixture { Text("Demonstração local · dados de exemplo").font(.caption).foregroundColor(.secondary) }
             if let outbox { PendingMarketAttempts(outbox:outbox) }
             if let source=adapter.repository as? any MarketTradeDetailsSource {
-                MarketRootView(service:adapter,showTradeDetail:{selectedTrade=SelectedContract(id:$0)},showWishes:wishesRoute)
+                MarketRootView(service:adapter,showTradeDetail:{selectedTrade=SelectedContract(id:$0)},showWishes:wishesRoute,onListingRemoved:onListingRemoved)
                   .sheet(item:$selectedTrade){ pick in MarketContractSheet(id:pick.id,source:source) }
-            } else { MarketRootView(service:adapter,showWishes:wishesRoute) }
+            } else { MarketRootView(service:adapter,showWishes:wishesRoute,onListingRemoved:onListingRemoved) }
         }.sheet(isPresented:$managingWishes){NavigationView{MarketWishesScreen(repository:adapter.repository).toolbar{Button("Fechar"){managingWishes=false}}}.navigationViewStyle(.stack)}
     }
 }
@@ -233,7 +234,17 @@ private struct MarketProposalSession: View {
         }catch{flow.failed(ticket.id);if !Task.isCancelled{message=error.localizedDescription}}
     }
 }
-private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarket.MarketPhotoPreviewProviding {
+private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarket.MarketPhotoPreviewProviding, HypouMarket.MarketOwnedListingService {
+    var supportsOwnedListingRemoval:Bool {repository is any MarketOwnedListingActions}
+    func removeOwnedListing(_ id:UUID,userConfirmed:Bool) async throws {
+        guard let actions=repository as? any MarketOwnedListingActions else{throw HypouMarket.MarketError("Remoção indisponível.")}
+        try await actions.removeOwnedListing(id:id.uuidString.lowercased(),userConfirmed:userConfirmed)
+    }
+    func isOwnedListingRemoved(_ id:UUID) async throws->Bool{
+        guard let actions=repository as? any MarketOwnedListingActions else{throw HypouMarket.MarketError("Verificação indisponível.")}
+        let value=try await actions.isOwnedListingRemoved(id:id.uuidString.lowercased())
+        return value.removed
+    }
     func previews(for item:UUID) async throws -> [UUID:URL] {
         guard let source=repository as? any MarketPreviewSource else {return [:]}
         let signed=try await source.previews(itemId:item.uuidString.lowercased())
@@ -249,6 +260,7 @@ private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarke
             var d=HypouMarket.ListingDraft();d.id=id;d.name=row.name;d.description=row.detailsText;d.category=row.category
             d.location=row.location;d.condition=HypouMarket.ListingCondition(rawValue:row.condition) ?? .used
             d.stock=Int(row.stock);d.priceCents=Int(row.priceCents);d.marginUp=Int(row.marginUp);d.marginDown=Int(row.marginDown);d.isEdit=true;d.editContext=row.editContext
+            d.displayedOwnerStatus=row.ownerStatus;d.displayedAvailable=row.ownerAvailable?.intValue;d.displayedReserved=row.ownerReserved?.intValue
             d.photos=try row.photos.map { p in
                 guard let id=UUID(uuidString:p.id) else {throw HypouMarket.MarketError("Foto inválida.")}
                 return HypouMarket.ListingPhoto(id:id,remoteURL:"photo:"+p.id)
