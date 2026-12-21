@@ -11,7 +11,8 @@ import HypouShared
     @Environment(\.scenePhase) private var phase
     @State private var play: ChatPlayItem?
     @State private var deletion: ChatMessage?
-    @State private var showingReport=false
+    @State private var reportTarget:ChatReportTarget?
+    @State private var showingHelp=false
     @State private var confirmingBlock=false
     private let onPeerBlocked:(UUID)->Void
     private let fixture: Bool
@@ -39,7 +40,7 @@ import HypouShared
                         }}
                     }
                     if state.view.mayLoadThreads { Button("Mais conversas") { Task { await state.load(older:true) } } }
-                    Link("Falar com o suporte", destination:URL(string:"mailto:hypouapp@gmail.com")!)
+                    Button("Ajuda e contato"){showingHelp=true}
                 }
             } else {
                 if calls.available, state.view.terms?.boolValue==true, let thread=state.view.thread.flatMap(UUID.init(uuidString:)) {
@@ -50,7 +51,7 @@ import HypouShared
                 }
                 HStack { Button("Voltar") { state.back() }; Spacer(); Text("Conversa").font(.headline); Spacer()
                     if state.service is any ChatAdministrationTransport {Menu("Opções"){
-                        Button("Denunciar usuário"){showingReport=true}
+                        Button("Denunciar usuário"){if let id=state.view.thread.flatMap(UUID.init(uuidString:)){reportTarget=ChatReportTarget(id:id)}}
                         Button("Bloquear usuário",role:.destructive){confirmingBlock=true}
                     }}
                 }.padding(.horizontal)
@@ -120,18 +121,21 @@ import HypouShared
                 await state.load(older:false)
             }
         }
-        .sheet(isPresented:$showingReport) {
-            ChatReportForm { reason,detail in try await state.report(reason,detail:detail) }
+        .sheet(isPresented:$showingHelp){HypouSupportPanel()}
+        .sheet(item:$reportTarget) { target in
+            ChatReportForm(canCheck:state.service is any ChatReportReconciliation,
+                           send:{reason,detail in try await state.report(target.id,reason,detail:detail)},
+                           check:{reason,detail in try await state.checkReport(target.id,reason,detail:detail)})
         }
         .alert("Bloquear este usuário?",isPresented:$confirmingBlock) {
             Button("Cancelar",role:.cancel){};Button("Bloquear",role:.destructive){Task{await state.block(onPeerBlocked)}}
         } message:{Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")}
-        .onChange(of:state.view.thread){_ in play=nil;deletion=nil;showingReport=false;confirmingBlock=false}
+        .onChange(of:state.view.thread){_ in play=nil;deletion=nil;reportTarget=nil;confirmingBlock=false}
         .onChange(of:state.redacted){ids in
             if let item=play,ids.contains(item.messageID){play=nil}
             if let row=deletion,ids.contains(row.id.uuidString.lowercased()){deletion=nil}
         }
-        .onChange(of:state.protectedViewID){_ in play=nil;deletion=nil;showingReport=false;confirmingBlock=false;calls.detach()}
+        .onChange(of:state.protectedViewID){_ in play=nil;deletion=nil;reportTarget=nil;confirmingBlock=false;calls.detach()}
         .sheet(item:$play) { item in ChatPlayback(url:item.url,kind:item.kind) }
         .confirmationDialog("Excluir sua mensagem?",isPresented:Binding(get:{deletion != nil},set:{if !$0{deletion=nil}}),presenting:deletion){row in
             Button("Excluir mensagem",role:.destructive){Task{do{try await (state.service as? any ChatAttachmentTransport)?.deleteMine(row);await state.load(older:false)}catch{state.notice="Não foi possível confirmar a exclusão."}}}
@@ -140,6 +144,7 @@ import HypouShared
         .accessibilityIdentifier("comms-screen")
     }
 }
+private struct ChatReportTarget:Identifiable{let id:UUID}
 private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let url:URL;let kind:String}
 @MainActor private final class KmpCommsState: ObservableObject {
     let presentation=IOSChatPresentation()
@@ -236,10 +241,19 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
         do{try await io.archive(id,archived:!engine.archived);await load(older:false)}
         catch{notice="Não foi possível confirmar a alteração no arquivo."}
     }
-    func report(_ reason:String,detail:String) async throws{
-        guard let id=view.thread.flatMap(UUID.init(uuidString:)),let io=service as? any ChatAdministrationTransport,
-              ChatSafetyRules().validReason(reason:reason) else{throw CommsError.invalidDraft}
-        try await io.report(id,reason:reason,description:detail);notice="Denúncia enviada para análise."
+    func report(_ id:UUID,_ reason:String,detail:String) async throws{
+        guard let ticket=presentation.ticket(for:id),let io=service as? any ChatAdministrationTransport,
+              ChatSafetyRules().validReason(reason:reason) else{throw CommsError.forbidden}
+        try await io.report(id,reason:reason,description:detail)
+        guard presentation.allows(ticket) else{throw CancellationError()}
+        notice="Denúncia enviada para análise."
+    }
+    func checkReport(_ id:UUID,_ reason:String,detail:String) async throws->ChatReportReceipt{
+        guard let ticket=presentation.ticket(for:id),let io=service as? any ChatReportReconciliation else{throw CommsError.forbidden}
+        let receipt=try await io.checkReport(id,reason:reason,description:detail)
+        guard presentation.allows(ticket) else{throw CancellationError()}
+        if receipt == .matching {notice="Denúncia enviada para análise."}
+        return receipt
     }
     func block(_ notify:(UUID)->Void) async{
         guard let id=view.thread.flatMap(UUID.init(uuidString:)),let io=service as? any ChatAdministrationTransport else{return}
@@ -267,21 +281,42 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
 }
 @MainActor private struct ChatReportForm:View {
     @Environment(\.dismiss) var dismiss
-    @State var reason="Golpe"
-    @State var detail=""
-    @State var busy=false
-    @State var failed=false
+    @State private var reason="Golpe"
+    @State private var detail=""
+    @State private var progress=ChatReportProgress()
+    let canCheck:Bool
     let send:(String,String)async throws->Void
+    let check:(String,String)async throws->ChatReportReceipt
+    init(canCheck:Bool,send:@escaping(String,String)async throws->Void,check:@escaping(String,String)async throws->ChatReportReceipt){
+        self.canCheck=canCheck;self.send=send;self.check=check
+    }
+    private var busy:Bool{progress.stage == .writing || progress.stage == .checking}
+    private func update(_ verify:Bool) async {
+        if verify{guard canCheck,progress.beginCheck() else{return}}else{guard progress.beginWrite() else{return}}
+        do{
+            if verify{let receipt=try await check(reason,detail);progress.resolve(receipt)}
+            else{try await send(reason,detail);progress.resolve(.matching)}
+            if progress.stage == .accepted{dismiss()}
+        }catch ChatReportIssue.differentPending{progress.resolve(.different)}
+        catch CommsError.forbidden{progress.deny()}
+        catch CommsError.unauthenticated{progress.deny()}
+        catch{progress.unknown()}
+    }
     var body:some View {
         Form {
             Section("Denunciar usuário"){
-                Picker("Motivo",selection:$reason){ForEach(ChatSafetyRules().reasons,id:\.self){r in Text(r).tag(r)}}
-                TextField("Detalhes (opcional)",text:$detail)
-                if failed{Text("Não foi possível confirmar a denúncia.")}
-                Button("Enviar denúncia"){Task{busy=true;defer{busy=false};do{try await send(reason,detail);dismiss()}catch{failed=true}}}.disabled(busy)
-                Button("Cancelar",role:.cancel){dismiss()}.disabled(busy)
+                Picker("Motivo",selection:$reason){ForEach(ChatSafetyRules().reasons,id:\.self){r in Text(r).tag(r)}}.disabled(progress.stage != .editing)
+                TextField("Detalhes (opcional)",text:$detail).disabled(progress.stage != .editing)
+                if !progress.feedback.isEmpty{Text(progress.feedback)}
+                if progress.stage == .editing {
+                    Button("Enviar denúncia"){Task{await update(false)}}
+                } else if canCheck && (progress.stage == .uncertain || progress.stage == .missing) {
+                    Button("Verificar envio"){Task{await update(true)}}
+                }
+                Button("Fechar",role:.cancel){dismiss()}.disabled(busy)
             }
-        }
+        }.interactiveDismissDisabled(busy)
     }
 }
+
 #endif

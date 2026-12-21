@@ -6,7 +6,7 @@ public protocol ChatAdministrationTransport:ChatService {
     func report(_ thread:UUID,reason:String,description:String) async throws
     @discardableResult func block(_ thread:UUID) async throws -> UUID
 }
-extension SupabaseChatService:ChatAdministrationTransport {
+extension SupabaseChatService:ChatReportReconciliation {
     public func archive(_ thread:UUID,archived:Bool) async throws {
         let q=[URLQueryItem(name:"user_id",value:"eq."+userID.uuidString),.init(name:"conversation_id",value:"eq."+thread.uuidString)]
         do {
@@ -33,13 +33,29 @@ extension SupabaseChatService:ChatAdministrationTransport {
         let id=try await peer(thread)
         var b:[String:Any]=["reporter_id":userID.uuidString,"reported_user_id":id.uuidString,"reason":reason]
         if !description.isEmpty{b["description"]=description}
-        do{_=try await data("rest/v1/reports","POST",body:b)}catch{
+        do{_=try await data("rest/v1/reports","POST",body:b)}
+        catch CommsError.unauthenticated{throw CommsError.unauthenticated}
+        catch CommsError.forbidden{throw CommsError.forbidden}
+        catch{
             try Task.checkCancellation()
-            struct Report:Decodable{let reason:String;let description:String?}
-            let q=[URLQueryItem(name:"reporter_id",value:"eq."+userID.uuidString),.init(name:"reported_user_id",value:"eq."+id.uuidString),.init(name:"status",value:"eq.pending"),.init(name:"select",value:"reason,description"),.init(name:"limit",value:"2")]
-            let rows=try JSONDecoder().decode([Report].self,from:await data("rest/v1/reports","GET",q))
-            guard rows.count==1,rows[0].reason==reason,(rows[0].description ?? "")==description else{throw CommsError.invalidReceipt}
+            switch try await reportReceipt(peer:id,reason:reason,description:description){
+            case .matching:return
+            case .different:throw ChatReportIssue.differentPending
+            case .none:throw ChatReportIssue.uncertain
+            }
         }
+    }
+    public func checkReport(_ thread:UUID,reason:String,description:String) async throws ->ChatReportReceipt{
+        let target=try await peer(thread)
+        return try await reportReceipt(peer:target,reason:reason,description:description)
+    }
+    private func reportReceipt(peer target:UUID,reason:String,description:String) async throws ->ChatReportReceipt{
+        struct Report:Decodable{let reason:String;let description:String?}
+        let q=[URLQueryItem(name:"reporter_id",value:"eq."+userID.uuidString),.init(name:"reported_user_id",value:"eq."+target.uuidString),.init(name:"status",value:"eq.pending"),.init(name:"select",value:"reason,description"),.init(name:"limit",value:"2")]
+        let rows=try JSONDecoder().decode([Report].self,from:await data("rest/v1/reports","GET",q))
+        if rows.isEmpty{return .none}
+        guard rows.count==1 else{throw ChatReportIssue.uncertain}
+        return rows[0].reason==reason && (rows[0].description ?? "")==description ? .matching:.different
     }
     @discardableResult public func block(_ thread:UUID) async throws -> UUID {
         let id=try await peer(thread)
