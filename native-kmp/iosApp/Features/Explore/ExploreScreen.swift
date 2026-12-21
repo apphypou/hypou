@@ -5,6 +5,9 @@ import HypouShared
 public struct ExploreScreen: View {
     private let controller: ExploreController
     private let demo: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var loginPrompt=false
+    private let onGuestOffer: ((ExploreAd)->Void)?
     private let onOffer: ((ExploreAd) -> Void)?
     @State private var state: ExploreState
     @State private var term = ""
@@ -16,13 +19,13 @@ public struct ExploreScreen: View {
     /// Smoke-only entry point. A live host uses init(controller:onOffer:) scoped to its signed-in identity.
     public init() {
         let c = ExploreController(port: ExploreFixturePort(pageSize: 2))
-        self.init(controller: c, demo: true, onOffer: nil)
+        self.init(controller: c, demo: true, onGuestOffer:nil, onOffer: nil)
     }
-    public init(controller: ExploreController, onOffer: ((ExploreAd) -> Void)? = nil) {
-        self.init(controller: controller, demo: false, onOffer: onOffer)
+    public init(controller: ExploreController, onGuestOffer: ((ExploreAd)->Void)? = nil, onOffer: ((ExploreAd) -> Void)? = nil) {
+        self.init(controller: controller, demo: false, onGuestOffer:onGuestOffer, onOffer: onOffer)
     }
-    private init(controller: ExploreController, demo: Bool, onOffer: ((ExploreAd) -> Void)?) {
-        self.controller = controller; self.demo = demo; self.onOffer = onOffer
+    private init(controller: ExploreController, demo: Bool, onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
+        self.controller = controller; self.demo = demo; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer
         _state = State(initialValue: controller.state)
     }
 
@@ -53,8 +56,20 @@ public struct ExploreScreen: View {
             controller.start()
         }
         .onDisappear { controller.detach() }
+        .task(id: watchKey) {
+            guard scenePhase == .active, let id=watchedItem else {return}
+            while !Task.isCancelled {
+                controller.revalidateVisible(id:id)
+                do {try await Task.sleep(nanoseconds:30_000_000_000)} catch { return }
+            }
+        }
+        .alert("Entre na sua conta para fazer uma proposta.",isPresented:$loginPrompt){ Button("Entendi"){} }
         .sheet(isPresented: $filters) { KMPExploreFilters(controller: controller, criteria: state.criteria) }
     }
+    private var watchedItem:String? {
+        state.surface == .feed ? (visibleAnchor?.0 ?? state.rows.first?.id) : state.active?.id
+    }
+    private var watchKey:String { (scenePhase == .active ? "active:" : "paused:") + (watchedItem ?? "") }
     private var feed: some View {
         let anchorTarget=controller.restoreViewport()
         return VStack(alignment: .leading,spacing: 8) {
@@ -139,7 +154,14 @@ public struct ExploreScreen: View {
                             Text(ExploreRules.shared.formatCents(cents:item.cents)); Text(item.category); Text(item.location)
                             Text(item.bodyText)
                             Button("Ver perfil do anunciante") { controller.showSeller(detailOffset:detailY) }
-                            if let onOffer { Button("Fazer proposta") { onOffer(item) } }
+                            if onOffer != nil || onGuestOffer != nil {
+                                Button(state.offerPhase == .loading ? "Verificando anúncio…" : "Fazer proposta") {
+                                    controller.requestOffer(ready:{ onOffer?($0) },guest:{ ad in
+                                        if let onGuestOffer { onGuestOffer(ad) } else { loginPrompt=true }
+                                    })
+                                }.disabled(state.offerPhase == .loading)
+                            }
+                            if state.offerPhase == .failed { Text("Não foi possível verificar o anúncio. Tente fazer a proposta novamente.") }
                         }.frame(maxWidth:.infinity,alignment:.leading)
                          .background(GeometryReader { proxy in
                              Color.clear.preference(key: DetailY.self, value: proxy.frame(in:.named("exploreDetail")).minY)
@@ -157,6 +179,12 @@ public struct ExploreScreen: View {
             Button("Voltar") { controller.back() }
             if let seller = state.seller, state.surfacePhase == .ready {
                 Text(seller.name).font(.largeTitle.bold()); Text(seller.location); Text(seller.bio)
+                if let summary=state.reputation {
+                    Text(summary.label())
+                    if let n=summary.completed?.intValue { Text(n==1 ? "1 troca" : "\(n) trocas") }
+                }
+                if state.reputationPhase == .failed { Button("Tentar carregar resumo das avaliações"){controller.retryReputation()} }
+                if state.reputationPhase == .loading { Text("Carregando resumo…") }
             } else { loadStatus("Perfil indisponível.") }
             Spacer()
         }.padding().frame(maxWidth:.infinity,alignment:.leading).background(Color(uiColor:.systemBackground))

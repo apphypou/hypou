@@ -46,6 +46,9 @@ class SessionGate {
         if (active?.owner != canonical) { revision=Any(); active=canonical?.let(::MemberLease) }
         active
     }
+    suspend fun invalidateIfUnchanged(check:Check) = lock.withLock {
+        if (check.revision===revision) { revision=Any();active=null;invalidations.value+=1 }
+    }
     suspend fun invalidate() = lock.withLock { revision=Any();active=null; invalidations.value+=1; Unit }
     suspend fun isCurrent(lease:MemberLease) = lock.withLock { active===lease }
     suspend fun requireCurrent(lease:MemberLease) { if (!isCurrent(lease)) throw InactiveSession() }

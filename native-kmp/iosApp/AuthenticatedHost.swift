@@ -82,6 +82,7 @@ private struct OfferTarget:Identifiable { let id:UUID }
     @StateObject private var state:SignedHostState
     @State private var selected=0
     @State private var offer:OfferTarget?
+    @State private var guest:GuestExplore?
     init(installation:InstalledHost) {
         self.installation=installation
         _state=StateObject(wrappedValue:SignedHostState(installation:installation))
@@ -90,9 +91,9 @@ private struct OfferTarget:Identifiable { let id:UUID }
         Group {
             if let current=state.current {
                 TabView(selection:$selected) {
-                    ExploreScreen(controller:current.member.explore) { ad in
+                    ExploreScreen(controller:current.member.explore, onOffer: { ad in
                         if let id=UUID(uuidString:ad.id) {offer=OfferTarget(id:id)}
-                    }.tabItem{Label("Explorar",systemImage:"safari")}.tag(0)
+                    }).tabItem{Label("Explorar",systemImage:"safari")}.tag(0)
                     MarketScreen(session:current.market).tabItem{Label("Trocas",systemImage:"arrow.left.arrow.right")}.tag(1)
                     CommsScreen(service:current.chat).tabItem{Label("Chat",systemImage:"bubble.left.and.bubble.right")}.tag(2)
                     AccountScreen(bridge:installation.graph.accountBridge,onIdentityChanged:state.refresh)
@@ -100,14 +101,20 @@ private struct OfferTarget:Identifiable { let id:UUID }
                 }.id(current.id).sheet(item:$offer) { target in
                     MarketProposalScreen(target:target.id,session:current.market)
                 }
+            } else if let visitor=guest {
+                VStack {
+                    Button("Voltar para entrar"){visitor.close();guest=nil}.padding()
+                    ExploreScreen(controller:visitor.controller,onGuestOffer:{ _ in visitor.close();guest=nil })
+                }
             } else {
                 VStack {
                     if let error=state.error {Text(error).foregroundStyle(.secondary)}
                     AccountScreen(bridge:installation.graph.accountBridge,onIdentityChanged:state.refresh)
                     Button("Continuar com a sessão atual"){state.refresh(nil)}.padding()
+                    Button("Explorar sem entrar"){guest=installation.graph.guest()}.padding()
                 }
             }
-        }.onAppear {state.start()}.onDisappear {state.stop();offer=nil}
-        .onChange(of:state.current?.id) { _ in selected=0;offer=nil }
+        }.onAppear {state.start()}.onDisappear {state.stop();guest?.close();guest=nil;offer=nil}
+        .onChange(of:state.current?.id) { _ in guest?.close();guest=nil;selected=0;offer=nil }
     }
 }

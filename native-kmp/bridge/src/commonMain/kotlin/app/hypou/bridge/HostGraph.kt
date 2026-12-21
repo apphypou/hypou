@@ -18,6 +18,17 @@ class HostGraph private constructor(
 ) {
     val accountController = AccountController(account)
     val accountBridge = AccountBridge(accountController)
+    /** Guest services never acquire an account credential. Includes only reads known to the feed. */
+    fun guest():GuestExplore {
+        val slot=reader(null)
+        val api=ApiTransport { request ->
+            val publicGet = request.method=="GET" && request.path.size==3 &&
+                request.path.take(2)==listOf("rest","v1") && request.path.last() in setOf("items","public_profiles","ratings")
+            require(!request.authenticated && request.headers.isEmpty() && publicGet)
+            slot.api.execute(request)
+        }
+        return GuestExplore(api,config.origin,slot.close)
+    }
     fun observeInvalidation(callback:()->Unit):HostObservation {
         val job=CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()).launch(start=CoroutineStart.UNDISPATCHED) { gate.changes.drop(1).collect { callback() } }
         return HostObservation { job.cancel() }
@@ -27,10 +38,10 @@ class HostGraph private constructor(
         val check=gate.beginCheck()
         val verified=account.restore()
         val owner=verified?.userId?.lowercase()
-        if (refreshHint != null && refreshHint.lowercase() != owner) { gate.invalidate(); return null }
-        if (owner == null) { gate.invalidate(); return null }
+        if (refreshHint != null && refreshHint.lowercase() != owner) { gate.invalidateIfUnchanged(check); return null }
+        if (owner == null) { gate.invalidateIfUnchanged(check); return null }
         val profile=account.profile()
-        if (profile?.onboarded!=true || profile.userId.lowercase()!=owner) { gate.invalidate(); return null }
+        if (profile?.onboarded!=true || profile.userId.lowercase()!=owner) { gate.invalidateIfUnchanged(check); return null }
         val lease=gate.bindIfCurrent(check,owner) ?: return null
         val provider=gate.tokenSource(lease,credentials)
         val slot=reader(provider)
@@ -62,16 +73,28 @@ class HostGraph private constructor(
             HostGraph(config,account,gate,credentials,reader,{})
     }
 }
+class GuestExplore internal constructor(api:ApiTransport,origin:String,private val release:()->Unit) {
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    val controller=ExploreController(ExploreReadPort(api,null,scope,listOf(origin)))
+    private val closed=kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun close(){ if(closed.compareAndSet(false,true)){controller.disposeSession();scope.cancel();release()} }
+}
 class HostObservation internal constructor(private val stop:() -> Unit) { fun cancel()=stop() }
 class ClientSlot(val api:ApiTransport,val close:()->Unit)
 class HostMember internal constructor(private val lease:MemberLease, private val credentials:AccessTokenProvider,
-    val api:ApiTransport, private val release:()->Unit, val config:StagingConfig) {
+    transport:ApiTransport, private val release:()->Unit, val config:StagingConfig) {
     val userID=lease.owner
     /** Private scope for the feed, killed on identity change or disappearing signed-in host. */
     private val scope=CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val explore=ExploreController(ExploreReadPort(api,userID,scope,listOf(config.origin)))
     private val closed=kotlinx.coroutines.flow.MutableStateFlow(false)
-    @Throws(InactiveSession::class,CancellationException::class)
+    val api=ApiTransport { request ->
+        if (closed.value) throw InactiveSession()
+        val response=transport.execute(request)
+        if (closed.value) throw InactiveSession()
+        response
+    }
+    val explore=ExploreController(ExploreReadPort(api,userID,scope,listOf(config.origin)))
+    @Throws(Exception::class)
     suspend fun accessToken():String {
         if (closed.value) throw InactiveSession()
         val t=credentials.accessToken() ?: throw InactiveSession()
@@ -81,6 +104,6 @@ class HostMember internal constructor(private val lease:MemberLease, private val
     /** Access only through verified services. Login screen never handles tokens. */
     fun scopedTokens():AccessTokenProvider = AccessTokenProvider { accessToken() }
     fun close() {
-        if (closed.compareAndSet(false,true)) { explore.detach(); scope.cancel(); release() }
+        if (closed.compareAndSet(false,true)) { explore.disposeSession(); scope.cancel(); release() }
     }
 }

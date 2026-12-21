@@ -20,9 +20,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
     var member by remember(graph) { mutableStateOf<HostMember?>(null) }
     var generation by remember(graph) { mutableStateOf(0L) }
     var tab by remember(graph) { mutableStateOf(Tab.PROFILE) }
+    var browseGuest by remember(graph) { mutableStateOf(false) }
     var offer by remember(graph) { mutableStateOf<String?>(null) }
     var error by remember(graph) { mutableStateOf<String?>(null) }
-    fun clear() { generation++; member?.close();member=null;offer=null;tab=Tab.PROFILE }
+    fun clear() { generation++; member?.close();member=null;offer=null;browseGuest=false;tab=Tab.PROFILE }
     fun sync(hint:String?) {
         val task=++generation
         jobs.launch {
@@ -30,17 +31,25 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 if(task!=generation) { next?.close();return@launch }
                 val old=member
                 if(old!=null && next!=null && old.userID==next.userID){next.close();return@launch}
-                old?.close();member=next;offer=null;error=null;tab=if(next==null) Tab.PROFILE else Tab.EXPLORE
+                old?.close();member=next;offer=null;browseGuest=false;error=null;tab=if(next==null) Tab.PROFILE else Tab.EXPLORE
             } catch(e:CancellationException){throw e}
               catch(_:Exception){if(task==generation){clear();error="Não foi possível restaurar a sessão."}}
         }
     }
     DisposableEffect(graph) { val obs=graph.observeInvalidation { clear() };onDispose {obs.cancel();member?.close()} }
     val current=member
-    if(current==null) {
+    if(current==null && browseGuest) {
+        val guest=remember(graph){graph.guest()}
+        DisposableEffect(guest){onDispose{guest.close()}}
+        Column {
+            TextButton(onClick={browseGuest=false}) { Text("Voltar para entrar") }
+            ExploreScreen(controller=guest.controller,onGuestOffer={browseGuest=false})
+        }
+    } else if(current==null) {
         Column { error?.let { Text(it,modifier=Modifier.padding(12.dp)) }
             Box(Modifier.weight(1f)) { AccountScreen(controller=graph.accountController,onIdentityChanged={ sync(it) }) }
             TextButton(onClick={sync(null)}) { Text("Continuar com a sessão atual") }
+            TextButton(onClick={browseGuest=true}) { Text("Explorar sem entrar") }
         }
     } else key(current) {
         val context=LocalContext.current

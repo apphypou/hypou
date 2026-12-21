@@ -11,7 +11,8 @@ import kotlinx.serialization.json.*
  * Never turns transport failure into absence; no signed URLs, privileged keys, analytics or writes are generated.
  */
 class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?, private val scope:CoroutineScope,
-                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort {
+                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort {
+    override val signedIn:Boolean get()=viewerId!=null
     private val origins=mediaOrigins.map{it.trimEnd('/')}.toSet()
     private val uuid=Regex("[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}")
     init {
@@ -104,6 +105,40 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         return read(listOf("public_profiles"),mapOf("select" to "user_id,display_name,location,bio","user_id" to "eq.$id","limit" to "1"))
             .jsonArray.singleOrNull()?.jsonObject?.let { Advertiser(it.getValue("user_id").jsonPrimitive.content,
                 it.text("display_name")?:"Anunciante",it.text("location").orEmpty(),it.text("bio").orEmpty()) }
+    }
+    override fun offerCandidate(id:String,success:(ExploreAd?)->Unit,failure:()->Unit) = dispatch(success,failure) {
+        val viewer=viewerId ?: error("Sessão necessária")
+        require(uuid.matches(id))
+        val fields=available().apply {put("id","eq.$id");put("deleted_at","is.null");put("user_id","neq.$viewer");put("limit","1")}
+        val item=read(listOf("items"),fields).jsonArray.singleOrNull()?.let { decode(it.jsonObject) }
+        if(item!=null && item.id.equals(id,true) && !item.sellerId.equals(viewer,true) && profile(item.sellerId)!=null) item else null
+    }
+    override fun availability(id:String,success:(Boolean)->Unit,failure:()->Unit)=dispatch(success,failure) {
+        require(uuid.matches(id))
+        val fields=available().apply {put("select","id,item_images!inner(id)");put("id","eq.$id");put("limit","1")}
+        val rows=read(listOf("items"),fields).jsonArray
+        if(rows.isEmpty()) false else { check(rows.size==1 && rows.single().jsonObject.getValue("id").jsonPrimitive.content.equals(id,true));true }
+    }
+    override fun reputation(sellerId:String,success:(SellerReputation)->Unit,failure:()->Unit)=dispatch(success,failure) {
+        require(uuid.matches(sellerId))
+        var after:String?=null;var count=0;var sum=0L
+        do {
+            val fields=mutableMapOf("select" to "id,score","rated_id" to "eq.$sellerId","order" to "id.asc","limit" to "1000")
+            after?.let{fields["id"]="gt.$it"}
+            val rows=read(listOf("ratings"),fields).jsonArray
+            require(rows.size<=1000)
+            for(row in rows){
+                val obj=row.jsonObject;val id=obj.getValue("id").jsonPrimitive.content.lowercase()
+                require(uuid.matches(id) && (after==null || id>after))
+                val score=obj.getValue("score").jsonPrimitive.int;require(score in 1..5)
+                sum+=score;count++;after=id
+            }
+        } while(rows.size==1000)
+        // Completed trades is an independent optional signal. Never erase a valid rating on a failed trade-count read.
+        val completed=if(viewerId==null) null else try {
+            read(listOf("rpc","get_profile_completed_trades"),emptyMap(),buildJsonObject{put("p_user_id",sellerId)}).jsonPrimitive.intOrNull?.takeIf{it>=0}
+        } catch(e:CancellationException){throw e} catch(_:Exception){null}
+        SellerReputation(count,if(count==0)null else ((sum*20+count)/(count.toLong()*2)).toInt(),completed)
     }
     override fun listing(id:String,success:(ExploreAd?)->Unit,failure:()->Unit) = dispatch(success,failure) {
         require(uuid.matches(id))

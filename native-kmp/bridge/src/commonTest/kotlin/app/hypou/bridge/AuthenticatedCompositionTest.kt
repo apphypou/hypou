@@ -2,10 +2,15 @@ package app.hypou.bridge
 
 import app.hypou.account.*
 import app.hypou.shared.*
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.*
 import kotlin.test.*
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AuthenticatedCompositionTest {
+    @BeforeTest fun prepareMain() { Dispatchers.setMain(StandardTestDispatcher()) }
+    @AfterTest fun releaseMain() { Dispatchers.resetMain() }
     private val a="00000000-0000-4000-8000-000000000001"
     private val b="00000000-0000-4000-8000-000000000002"
     private class Memory:AccountVault,AccountLifecycle,AccountWire {
@@ -39,6 +44,6 @@ class AuthenticatedCompositionTest {
         assertFailsWith<InactiveSession> {first.api.execute(request)}
         assertFailsWith<InactiveSession> {first.accessToken()}
         first.close();first.close();next.close();assertEquals(2,closes)
-        assertFailsWith<InactiveSession> {next.accessToken()}
+        assertFailsWith<InactiveSession> {next.accessToken()};assertFailsWith<InactiveSession> {next.api.execute(request)}
     }
 }

@@ -8,9 +8,9 @@ kotlin {
     }
     sourceSets {
         commonMain.dependencies { products.forEach { api(project(it)) }; implementation(libs.coroutines); implementation(libs.json) }
-        androidMain.dependencies { implementation(libs.ktor.okhttp) }
+        androidMain.dependencies { implementation(libs.ktor.okhttp); implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2") }
         iosMain.dependencies { implementation(libs.ktor.darwin) }
-        commonTest.dependencies { implementation(kotlin("test")); implementation(libs.coroutines.test) }
+        commonTest.dependencies { implementation(kotlin("test")); implementation(libs.coroutines.test); implementation(libs.ktor.mock) }
     }
 }
 android {
