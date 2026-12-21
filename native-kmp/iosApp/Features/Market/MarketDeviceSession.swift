@@ -35,6 +35,9 @@ public final class MarketDeviceSession {
 public extension MarketScreen {
     init(session:MarketDeviceSession) { self.init(repository:session.service,stagePhoto:session.stage) }
 }
+public extension MarketCreateListingScreen {
+    init(session:MarketDeviceSession){self.init(repository:session.service,stagePhoto:session.stage)}
+}
 public extension MarketProposalScreen {
     init(target:UUID,expectedSeller:UUID?=nil,session:MarketDeviceSession) { self.init(target:target,expectedSeller:expectedSeller,repository:session.service,stagePhoto:session.stage) }
 }
