@@ -26,6 +26,31 @@ class SettingsBridge(private val service:AccountSettings) {
         try { work() } catch(e:CancellationException){throw e}
         catch(e:Exception){SettingsResult(false,emptyList(),emptyList(),false,"Não foi possível confirmar. Tente novamente.")}
     }
+    private fun cleanDraft(owner:String,loaded:List<String>,notice:String=""):InterestDraft {
+        val normalized=loaded.distinct().sorted();return InterestDraft(owner,normalized,normalized,"CLEAN",notice)
+    }
+    suspend fun openInterestDraft(owner:String):InterestDraft = mutex.withLock {
+        try{cleanDraft(owner,service.interestSelection(owner))}
+        catch(e:CancellationException){throw e}
+        catch(e:Exception){InterestDraft(owner,emptyList(),emptyList(),"LOAD","Não foi possível carregar os interesses.")}
+    }
+    suspend fun commitInterestDraft(owner:String,draft:InterestDraft):InterestDraft = mutex.withLock {
+        if(draft.owner!=owner)return@withLock InterestDraft(owner,emptyList(),emptyList(),"LOAD","Reabra as preferências desta conta.")
+        if(draft.phase !in setOf("DIRTY","VERIFY"))return@withLock draft
+        fun pending()=InterestDraft(owner,draft.baseline,draft.selected,"VERIFY","Sua seleção está guardada nesta tela. Verifique antes de tentar salvar de novo.")
+        try {
+            val stored=service.interestSelection(owner).distinct().sorted()
+            if(stored==draft.selected)return@withLock cleanDraft(owner,stored,"Interesses confirmados.")
+            if(draft.phase=="VERIFY")return@withLock InterestDraft(owner,stored,draft.selected,"DIRTY","Sua seleção ainda não foi confirmada. Toque em salvar para tentar novamente.")
+            service.saveInterests(owner,draft.selected)
+            val confirmed=service.interestSelection(owner).distinct().sorted()
+            if(confirmed==draft.selected)cleanDraft(owner,confirmed,"Interesses confirmados.") else pending()
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){
+            if(e is AccountProblem && e.issue==AccountIssue.UNAUTHORIZED) InterestDraft(owner,emptyList(),emptyList(),"LOAD","Sessão alterada. Reabra as preferências.")
+            else pending()
+        }
+    }
     suspend fun interestSelection(owner:String)=section { SettingsResult(true,service.interestSelection(owner),emptyList(),false,"") }
     suspend fun updateInterestSelection(owner:String,selected:List<String>)=section {
         service.saveInterests(owner,selected);val stored=service.interestSelection(owner)

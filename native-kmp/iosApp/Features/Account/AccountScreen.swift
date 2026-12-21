@@ -448,8 +448,7 @@ private struct NativeAccountSettingsPanel: View {
     let bridge:SettingsBridge
     let owner:String
     @Environment(\.dismiss) private var dismiss
-    @State private var data:SettingsResult?
-    @State private var selected=Set<String>()
+    @State private var draft:InterestDraft?
     @State private var reminder:Bool?
     @State private var reminderBusy=false
     @State private var busy=false
@@ -466,11 +465,22 @@ private struct NativeAccountSettingsPanel: View {
                 }.disabled(reminderBusy)
                 if busy { ProgressView("Aguarde") }
                 if !message.isEmpty {Text(message)}
-                if let r=data, r.ready {
-                    Section("Interesses") { ForEach(bridge.choices(),id:\.self){item in
-                        Toggle(item,isOn:Binding(get:{selected.contains(item)},set:{if $0{selected.insert(item)}else{selected.remove(item)}}))
-                    };Button("Salvar interesses"){Task{await apply{try await bridge.updateInterestSelection(owner:owner,selected:Array(selected))}}} }
-                } else if !busy {Button("Atualizar interesses"){Task{await refresh()}}}
+                if let current=draft,current.phase != "LOAD" {
+                    Section("Interesses") {
+                        ForEach(bridge.choices(),id:\.self){item in
+                            Toggle(item,isOn:Binding(get:{draft?.selected.contains(item)==true},set:{v in
+                                if let active=draft,active.selected.contains(item) != v {draft=active.toggle(category:item)}
+                            })).disabled(current.phase=="VERIFY")
+                        }
+                        if !current.notice.isEmpty {Text(current.notice)}
+                        if current.phase=="DIRTY" || current.phase=="VERIFY" {
+                            Button(current.phase=="VERIFY" ? "Verificar salvamento" : "Salvar interesses"){Task{await persist()}}
+                        }
+                    }
+                } else if !busy {
+                    if let text=draft?.notice,!text.isEmpty {Text(text)}
+                    Button("Atualizar interesses"){Task{await refresh()}}
+                }
                 Section("Foto de perfil") {Button("Selecionar nova foto"){picker=true}}
                 NavigationLink(destination:AccountBlockedPeoplePanel(bridge:bridge,owner:owner).id(owner)) { Text("Pessoas bloqueadas") }
             }
@@ -499,11 +509,15 @@ private struct NativeAccountSettingsPanel: View {
             if !Task.isCancelled {message=r.ready ? "Foto atualizada." : r.status}
         } catch {if !Task.isCancelled {message="Não foi possível confirmar a foto."}}
     }
-    @MainActor private func refresh() async {await apply {try await bridge.interestSelection(owner:owner)}}
-    @MainActor private func apply(_ block:() async throws->SettingsResult) async {
+    @MainActor private func refresh() async {
         guard !busy else{return};busy=true;defer{busy=false}
-        do {let r=try await block();data=r;selected=Set(r.interests);message=r.status}
-        catch{data=nil;selected=[];message="Não foi possível confirmar as configurações."}
+        do{let r=try await bridge.openInterestDraft(owner:owner);if !Task.isCancelled {draft=r}}
+        catch{if !Task.isCancelled{message="Não foi possível carregar os interesses."}}
+    }
+    @MainActor private func persist() async {
+        guard !busy,let prior=draft else{return};busy=true;defer{busy=false}
+        do{let r=try await bridge.commitInterestDraft(owner:owner,draft:prior);if !Task.isCancelled{draft=r}}
+        catch{if !Task.isCancelled{message="Não foi possível confirmar o salvamento."}}
     }
 }
 private struct AccountBlockedPeoplePanel:View {

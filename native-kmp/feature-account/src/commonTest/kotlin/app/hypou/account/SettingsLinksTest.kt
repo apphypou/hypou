@@ -60,6 +60,27 @@ class SettingsLinksTest {
         assertFalse(bridge.blockedPeople(a).ready);assertFalse(bridge.confirmUnblock(a,b).ready)
         assertFalse(bridge.interestSelection(a).ready);assertEquals(n,f.requests.size)
     }
+    @Test fun interestDraftSurvivesLostReplyAndVerifiesBeforeExplicitRetry()=runTest {
+        val f=Fixture();f.stored.value=session();val api=SettingsBridge(f.settings)
+        val old="""[{"category":"Moda"}]""";val both="""[{"category":"Moda"},{"category":"Livros"}]"""
+        f.reply(old);val draft=api.openInterestDraft(a).toggle("Livros");assertEquals("DIRTY",draft.phase)
+        f.reply(old);f.reply(status=503);f.reply(status=503)
+        val awaiting=api.commitInterestDraft(a,draft);assertEquals("VERIFY",awaiting.phase);assertEquals(listOf("Livros","Moda"),awaiting.selected)
+        assertSame(awaiting,awaiting.toggle("Esportes"))
+        val writes={ f.requests.count{it.method=="POST"} };assertEquals(1,writes())
+        f.reply(status=503);val offline=api.commitInterestDraft(a,awaiting);assertEquals("VERIFY",offline.phase);assertEquals(draft.selected,offline.selected)
+        f.reply(old);val differs=api.commitInterestDraft(a,offline);assertEquals("DIRTY",differs.phase);assertEquals(draft.selected,differs.selected);assertEquals(1,writes())
+        f.reply(old);f.reply();f.reply(both);assertEquals("CLEAN",api.commitInterestDraft(a,differs).phase);assertEquals(2,writes())
+    }
+    @Test fun lostReceiptAlreadySavedUsesGetOnlyAndAccountSwitchDropsDraft()=runTest {
+        val f=Fixture();f.stored.value=session();val api=SettingsBridge(f.settings);val selected="""[{"category":"Moda"}]"""
+        f.reply("[]");val draft=api.openInterestDraft(a).toggle("Moda")
+        f.reply("[]");f.reply(status=503);f.reply(status=503);val uncertain=api.commitInterestDraft(a,draft);val n=f.requests.size
+        f.reply(selected);val ok=api.commitInterestDraft(a,uncertain);assertEquals("CLEAN",ok.phase);assertEquals(listOf("GET"),f.requests.drop(n).map{it.method})
+        f.stored.value=session(b);val m=f.requests.size
+        for(who in listOf(a,b)){ val result=api.commitInterestDraft(who,uncertain);assertEquals("LOAD",result.phase);assertTrue(result.selected.isEmpty()) }
+        assertEquals(m,f.requests.size);f.reply("[]");assertTrue(api.openInterestDraft(b).selected.isEmpty())
+    }
     @Test fun allowsClearingSettingsInterestsButNotOnboarding()=runTest{
         val f=Fixture();f.stored.value=session();f.reply();f.settings.saveInterests(a,emptyList());assertTrue(Json.parseToJsonElement(f.requests.single().payload!!).jsonObject.getValue("p_categories").jsonArray.isEmpty())
         assertFailsWith<AccountProblem>{f.svc.onboard(emptyList())};assertEquals(1,f.requests.size)
