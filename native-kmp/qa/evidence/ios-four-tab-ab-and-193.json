@@ -1,0 +1,142 @@
+{
+  "scope": "Manual iOS compatibility QA on Linux. No Actions or Apple/Android build.",
+  "shared": {
+    "ref": "5fc57c76e3279c31324609416230d3b693a9f949",
+    "common_source_blobs_verified": 65,
+    "classes": "K2 2.2.20 aggregate (independent of A1 per-module compilation), six separate JUnit invocations",
+    "results": {
+      "shared": 5,
+      "account": 56,
+      "explore": 52,
+      "market": 36,
+      "comms": 31,
+      "bridge": 13
+    },
+    "core_result_sha256": "81402c22f7e73273f945637f37b839e7b31464dfbae1f1a2e6df3911b4d1d755"
+  },
+  "pair_method": "Rebuilt two native isim fixture programs from 12 input blobs checked against each exact commit. Same iPhone 15 touch IDs; do not count labels inside hidden/zero-size ancestors. Verify all adjacent body frames change, and the returned guitar detail is pixel-identical to its original. Frame digests are calculated only on application content (exclude clock and bottom OS area); retained unmodified PNGs separately. No real Kotlin framework linked or network service contacted.",
+  "checkpoints": [
+    "Welcome CTA",
+    "Guitar detail",
+    "Market offer",
+    "Offer accepted fixture",
+    "Open chat",
+    "Fixture incoming call",
+    "Profile email form",
+    "Guitar restored",
+    "Explore feed restored"
+  ],
+  "pairs": [
+    {
+      "sha": "5fc57c76e3279c31324609416230d3b693a9f949",
+      "compat_ios": "18",
+      "all_sources": 12,
+      "visible_milestones": [
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true
+      ],
+      "all_adjacent_app_frames_changed": false,
+      "same_detail_restored": true,
+      "passed": false,
+      "frames": [
+        "2dd17a4e29e5ab3ee0c0a1f3fc5480729de30623263ff8ffa0fa6857d597dbd5",
+        "55ab40bdcc656d45e1e9391af488343cf9ae6971e444f24e23df8b64513c3b78",
+        "55ab40bdcc656d45e1e9391af488343cf9ae6971e444f24e23df8b64513c3b78",
+        "55ab40bdcc656d45e1e9391af488343cf9ae6971e444f24e23df8b64513c3b78",
+        "55ab40bdcc656d45e1e9391af488343cf9ae6971e444f24e23df8b64513c3b78",
+        "55ab40bdcc656d45e1e9391af488343cf9ae6971e444f24e23df8b64513c3b78",
+        "55ab40bdcc656d45e1e9391af488343cf9ae6971e444f24e23df8b64513c3b78",
+        "55ab40bdcc656d45e1e9391af488343cf9ae6971e444f24e23df8b64513c3b78",
+        "338ffbe0b68c79f6e7beb9e187e4eaa0e1afc7a9abec434e0040aede994ad57e"
+      ]
+    },
+    {
+      "sha": "cacae48ae18a0d7139055fd1af4632f9d5d37563",
+      "compat_ios": "18",
+      "all_sources": 12,
+      "visible_milestones": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_adjacent_app_frames_changed": true,
+      "same_detail_restored": true,
+      "passed": true,
+      "frames": [
+        "2dd17a4e29e5ab3ee0c0a1f3fc5480729de30623263ff8ffa0fa6857d597dbd5",
+        "55ab40bdcc656d45e1e9391af488343cf9ae6971e444f24e23df8b64513c3b78",
+        "5b19370217a231929fec6bf43b3b96bd8eb2d95795507ade577f5fd590ff71e0",
+        "04b9a25d3c4b10e5f0c7b6889269a74ee2410ff5bc0c9a49992a5908183c1325",
+        "f22be4fb3d90a780a04939361d4c7139c4e58f9a5fac5e1485ad00456f2ba1aa",
+        "c21aa100385259901cb144a47dc4378d7ea844777843d4d27c58a01b6b5dc62c",
+        "8251d81e237d07c69e9e2fa6b37c32d7ae0175033c81bf3d85b306551c22ab59",
+        "55ab40bdcc656d45e1e9391af488343cf9ae6971e444f24e23df8b64513c3b78",
+        "338ffbe0b68c79f6e7beb9e187e4eaa0e1afc7a9abec434e0040aede994ad57e"
+      ]
+    },
+    {
+      "sha": "cacae48ae18a0d7139055fd1af4632f9d5d37563",
+      "compat_ios": "26",
+      "all_sources": 12,
+      "visible_milestones": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_adjacent_app_frames_changed": true,
+      "same_detail_restored": true,
+      "passed": true,
+      "frames": [
+        "16c5e535b37940e6b5a5e238df4cc7262ff5c8014ab5ac471abc52b10a4e5ab9",
+        "66f0101ddcce0f0b1c6112998f1f34d801eb11839e15a7b630941680fa45c52c",
+        "70fd2fe03db96b3529d46e646bee72bb221bd3fadf930988e2d47b1fbd0d0e80",
+        "440b4423e758e3e31a6a5d76554616fed6270107849d14342c6bc8196817fe46",
+        "6e65fe8fcea1a0ab92ed9cce8502633ca6711d342756e94acf4d5942329a1455",
+        "ff85fb11c4eed6d9efca49fdab26d6a4848bea2506131bfd5915b525e24c2547",
+        "af85eade864b93d4cc10b8efcadd4a5e883c1b4e3c89f3e6e6853d254f664773",
+        "66f0101ddcce0f0b1c6112998f1f34d801eb11839e15a7b630941680fa45c52c",
+        "662196ac20b9758d34fc96168fd0f3465845e2522d446d26d9a009dc9041c7e1"
+      ]
+    }
+  ],
+  "xcui": {
+    "sha": "cacae48ae18a0d7139055fd1af4632f9d5d37563",
+    "test": "FourTabsUITests/testExploreTradeChatAccountAndReturn",
+    "passed": 1,
+    "failed": 0,
+    "seconds": 4.234
+  },
+  "other": [
+    {
+      "sha": "e07628763f728ecba28cb5564d25f7a79301e273",
+      "git_inputs": 11,
+      "swift_linux_xctest": 5,
+      "jvm_junit": 13,
+      "isim_ui_xctest": 2
+    },
+    {
+      "sha": "330e1cce5ba24599183e2ec9171e3597c82125a8",
+      "git_inputs": 7,
+      "scope": "Offline UI create/edit/reopen single fixture listing, explicit R$ 100.00 offer receipt 0->1, send button removed. Three independent launches, eight view dumps and five PNG frames."
+    }
+  ]
+}
