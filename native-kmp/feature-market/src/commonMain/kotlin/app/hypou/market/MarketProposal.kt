@@ -43,7 +43,7 @@ interface MarketProposals {
 }
 /** The member session owns this boundary. Its underlying RPC remains the authority on races after preflight. */
 class ScopedProposalMarket(owner:String,private val remote:RemoteMarketplace,private val wire:MarketTransport)
-    :MarketRepository by remote, MarketPreviewSource by remote, MarketReplay by remote, MarketPages by remote, MarketTradeDetailsSource by remote, MarketRatingSource by remote {
+    :MarketRepository by remote, MarketPreviewSource by remote, MarketReplay by remote, MarketPages by remote, MarketTradeDetailsSource by remote, MarketRatingSource by remote, MarketWishManagement by remote {
     private val member=MarketRules.uuid(owner);private val active=MutableStateFlow(true)
     fun invalidate(){active.value=false}
     internal fun checkMember(){check(active.value){"Sua sessão mudou. Abra o anúncio novamente."}}
