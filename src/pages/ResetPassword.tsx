@@ -155,16 +155,6 @@ const ResetPassword = ({ admin = false }: { admin?: boolean }) => {
     }
   };
 
-  if (admin && !verifiedSession) {
-    return (
-      <main className="dark flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-background p-6 text-center text-foreground">
-        <h1 className="text-2xl font-bold">Redefinir senha</h1>
-        <p className="text-muted-foreground" role="status">Abra o link recebido por e-mail neste mesmo navegador.</p>
-        <Link to="/admin/recuperar-senha" className="font-semibold text-primary hover:underline">Solicitar um novo link</Link>
-      </main>
-    );
-  }
-
   if (step === "code" && !verifiedSession) {
     return (
       <div className="dark relative flex min-h-[100dvh] flex-col items-center overflow-y-auto bg-background px-6 py-10 font-display text-foreground antialiased">
@@ -188,6 +178,7 @@ const ResetPassword = ({ admin = false }: { admin?: boolean }) => {
           {!emailParam && (
             <input
               type="email"
+              aria-label="E-mail da conta"
               placeholder="Seu e-mail"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -197,6 +188,7 @@ const ResetPassword = ({ admin = false }: { admin?: boolean }) => {
           )}
 
           <InputOTP
+            aria-label="Código de recuperação"
             maxLength={6}
             value={code}
             onChange={(val) => {

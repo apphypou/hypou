@@ -31,7 +31,7 @@ const RecuperarSenha = ({ admin = false }: { admin?: boolean }) => {
     } else {
       setSent(true);
       toast({ title: "Confira seu e-mail", description: "Se houver uma conta com esse endereço, você receberá as instruções." });
-      if (!admin) setTimeout(() => navigate(`${resetPath}?email=${encodeURIComponent(email)}`), 600);
+      setTimeout(() => navigate(`${resetPath}?email=${encodeURIComponent(email)}`), 600);
     }
   };
 
@@ -45,7 +45,7 @@ const RecuperarSenha = ({ admin = false }: { admin?: boolean }) => {
         <p className="text-muted-foreground text-sm mt-2 text-center">
           {sent
             ? "Se houver uma conta com esse endereço, enviaremos as instruções. Confira também o spam."
-            : "Digite seu e-mail e enviaremos um link para redefinir sua senha."}
+            : "Digite seu e-mail para receber as instruções e redefinir sua senha."}
         </p>
       </div>
 
@@ -75,6 +75,9 @@ const RecuperarSenha = ({ admin = false }: { admin?: boolean }) => {
       )}
 
       <div className="pt-8 text-center">
+        {admin && <Link to="/admin/reset-password" className="mb-4 block text-primary text-sm font-semibold hover:underline">
+          Já tenho um código
+        </Link>}
         <Link to={admin ? "/admin/login" : "/login"} className="text-primary text-sm font-semibold hover:underline flex items-center gap-1 justify-center">
           <ArrowLeft className="h-4 w-4" /> Voltar ao login
         </Link>

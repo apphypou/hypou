@@ -5,7 +5,7 @@ import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
 import AuthRedirectHandler from "@/components/AuthRedirectHandler";
 import ResetPassword from "@/pages/ResetPassword";
 
-const native = vi.hoisted(() => ({ launch: vi.fn(), listen: vi.fn(), exchange: vi.fn(), resend: vi.fn(), update: vi.fn(), toast: vi.fn() }));
+const native = vi.hoisted(() => ({ launch: vi.fn(), listen: vi.fn(), exchange: vi.fn(), resend: vi.fn(), update: vi.fn(), verify: vi.fn(), toast: vi.fn() }));
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => true } }));
 vi.mock("@capacitor/app", () => ({ App: { getLaunchUrl: native.launch, addListener: native.listen } }));
 vi.mock("@capacitor/browser", () => ({ Browser: { close: vi.fn(async () => {}) } }));
@@ -15,6 +15,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {
   exchangeCodeForSession: native.exchange,
   resetPasswordForEmail: native.resend,
   updateUser: native.update,
+  verifyOtp: native.verify,
   onAuthStateChange: () => ({ data: { subscription: { unsubscribe: vi.fn() } } }),
 } } }));
 const url = "hypou://auth-callback/reset-password?code=local-pkce-code";
@@ -22,6 +23,7 @@ function mount(path: string) {
   render(<MemoryRouter initialEntries={[path]}><AuthRedirectHandler /><Routes>
     <Route path="/login" element={<h1>Login</h1>} />
     <Route path="/reset-password" element={<ResetPassword />} />
+    <Route path="/admin/reset-password" element={<ResetPassword admin />} />
   </Routes></MemoryRouter>);
 }
 beforeEach(() => {
@@ -120,4 +122,13 @@ it("keeps the submitted password fields stable until saving finishes", async () 
   await act(async () => finish({ error: new AuthRetryableFetchError("Signal timed out", 0) }));
   expect(password).toBeEnabled();
   expect(confirmation).toBeEnabled();
+});
+
+it("accepts an emailed recovery code on the admin reset page", async () => {
+  native.verify.mockResolvedValue({ error: null });
+  mount("/admin/reset-password");
+  fireEvent.change(screen.getByRole("textbox", { name: "E-mail da conta" }), { target: { value: "admin@hypou.local" } });
+  fireEvent.change(screen.getByLabelText("Código de recuperação"), { target: { value: "123456" } });
+  expect(await screen.findByRole("button", { name: "Salvar nova senha" })).toBeInTheDocument();
+  expect(native.verify).toHaveBeenCalledWith({ email: "admin@hypou.local", token: "123456", type: "recovery" });
 });
