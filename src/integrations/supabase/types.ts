@@ -903,6 +903,12 @@ export type Database = {
         }
         Relationships: []
       }
+      app_store_downloads: {
+        Row: { platform: string; report_date: string; first_time_downloads: number }
+        Insert: { platform: string; report_date: string; first_time_downloads: number }
+        Update: { platform?: string; report_date?: string; first_time_downloads?: number }
+        Relationships: []
+      }
       product_events: {
         Row: {
           anonymous_id: string | null
@@ -1708,6 +1714,17 @@ export type Database = {
       get_profile_completed_trades: {
         Args: { p_user_id: string }
         Returns: number
+      }
+      admin_mobile_acquisition: {
+        Args: { p_days?: number }
+        Returns: {
+          platform: string
+          active_accounts: number
+          new_accounts: number
+          signups: number
+          downloads: number | null
+          download_days: number
+        }[]
       }
       get_wish_matches: {
         Args: { p_offset?: number }
