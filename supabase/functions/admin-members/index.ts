@@ -1,4 +1,3 @@
-import { hasAal2 } from "../_shared/mfa.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { z } from "npm:zod@4.6.7";
 
@@ -29,7 +28,6 @@ Deno.serve(async (req) => {
     if (!caller) throw new Error("Unauthorized");
 
     const admin = createClient(url, serviceKey);
-    if (!hasAal2(authHeader)) return Response.json({ error: "Autenticação em duas etapas necessária" }, { status: 403, headers: corsHeaders });
     const { data: role } = await admin.from("user_roles").select("role").eq("user_id", caller.id).eq("role", "admin").maybeSingle();
     if (!role) return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 

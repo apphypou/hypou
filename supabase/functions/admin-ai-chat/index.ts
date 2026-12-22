@@ -1,4 +1,3 @@
-import { hasAal2 } from "../_shared/mfa.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
@@ -107,7 +106,6 @@ serve(async (req) => {
 
     const userId = user.id;
 
-    if (!hasAal2(authHeader)) return Response.json({ error: "Autenticação em duas etapas necessária" }, { status: 403, headers: corsHeaders });
     // Check admin role
     const { data: roleData } = await supabase
       .from("user_roles")

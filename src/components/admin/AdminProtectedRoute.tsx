@@ -1,4 +1,3 @@
-import AdminMfaGate from "@/components/admin/AdminMfaGate";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { Loader2 } from "lucide-react";
@@ -45,7 +44,7 @@ const AdminProtectedRoute = ({ children, allowedRoles = ["admin", "moderator"] }
     );
   }
 
-  return <AdminMfaGate>{children}</AdminMfaGate>;
+  return <>{children}</>;
 };
 
 export default AdminProtectedRoute;
