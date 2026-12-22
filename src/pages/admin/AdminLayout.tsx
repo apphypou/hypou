@@ -1,66 +1,53 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useNavigate } from "react-router-dom";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
+import { adminNavigationGroups } from "@/components/admin/adminNavigation";
 import { useAuth } from "@/hooks/useAuth";
+import { useAdminRole } from "@/hooks/useAdminRole";
 import { useProfile } from "@/hooks/useProfile";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Bell, CalendarDays, ChevronDown, CircleHelp, Command, Search } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Bell, Command, Search } from "lucide-react";
 
-const routeLabels: Record<string, string> = {
-  "/admin": "Dashboard",
-  "/admin/metricas": "Métricas",
-  "/admin/usuarios": "Usuários",
-  "/admin/itens": "Itens",
-  "/admin/matches": "Trocas",
-  "/admin/reports": "Relatos",
-  "/admin/waitlist": "Waitlist",
-  "/admin/testadores-beta": "Testadores beta",
-  "/admin/membros": "Membros",
-  "/admin/status": "Status",
-  "/admin/assistente": "Assistente IA",
-  "/admin/lancamento": "Lançamento",
-};
+const normalize = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
 const AdminLayout = () => {
-  const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { profile } = useProfile();
+  const { data: roles = [] } = useAdminRole(user?.id);
   const [search, setSearch] = useState("");
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  const currentLabel = routeLabels[location.pathname] || "Admin";
-  const today = useMemo(
-    () => new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long", year: "numeric" }).format(new Date()),
-    [],
+  const [searchOpen, setSearchOpen] = useState(false);
+  const isAdmin = roles.includes("admin");
+  const term = normalize(search.trim());
+  const results = adminNavigationGroups.flatMap(({ items }) => items).filter((item) =>
+    (!item.adminOnly || isAdmin) && normalize(item.title).includes(term)
   );
 
-  const navigateFromSearch = () => {
-    const term = search.trim().toLocaleLowerCase("pt-BR");
-    if (!term) return;
-    const destination = Object.entries(routeLabels).find(([, label]) => label.toLocaleLowerCase("pt-BR").includes(term));
-    if (destination) {
-      navigate(destination[0]);
-      setSearch("");
-    }
+  const changeSearchOpen = (open: boolean) => {
+    setSearchOpen(open);
+    if (!open) setSearch("");
   };
 
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    navigateFromSearch();
+    if (!term || !results[0]) return;
+    changeSearchOpen(false);
+    navigate(results[0].url);
   };
 
   useEffect(() => {
-    const focusSearch = (event: KeyboardEvent) => {
+    const openSearch = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        searchInputRef.current?.focus();
+        setSearchOpen(true);
       }
     };
-    window.addEventListener("keydown", focusSearch);
-    return () => window.removeEventListener("keydown", focusSearch);
+    window.addEventListener("keydown", openSearch);
+    return () => window.removeEventListener("keydown", openSearch);
   }, []);
 
   return (
@@ -70,26 +57,38 @@ const AdminLayout = () => {
         <div className="flex-1 flex flex-col min-w-0 bg-background">
           <header className="admin-topbar sticky top-0 z-10">
             <div className="admin-topbar__left">
-              <SidebarTrigger className="admin-topbar__menu" />
-              <div className="admin-date-control hidden lg:flex">
-                <CalendarDays className="h-4 w-4" />
-                <span>{today}</span>
-              </div>
-              <button type="button" className="admin-date-control hidden xl:flex" aria-label="Comparar com o período anterior">
-                <span>Comparar com: período anterior</span>
-                <ChevronDown className="h-4 w-4" />
-              </button>
+              <SidebarTrigger aria-label="Menu do painel" className="admin-topbar__menu" />
             </div>
-
             <div className="admin-topbar__right">
-              <form className="admin-global-search hidden md:flex" onSubmit={submitSearch}>
-                <Search className="h-4 w-4" />
-                <input ref={searchInputRef} aria-label="Buscar páginas do painel" placeholder="Buscar usuários, itens, trocas..." value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); navigateFromSearch(); } }} />
-                <kbd><Command className="h-3 w-3" />K</kbd>
-              </form>
-              <button type="button" className="admin-icon-button md:hidden" aria-label="Buscar no painel"><Search className="h-4 w-4" /></button>
-              <button type="button" className="admin-icon-button" aria-label="Notificações"><Bell className="h-4 w-4" /></button>
-              <button type="button" className="admin-icon-button hidden sm:inline-flex" aria-label="Ajuda"><CircleHelp className="h-4 w-4" /></button>
+              <Dialog open={searchOpen} onOpenChange={changeSearchOpen}>
+                <DialogTrigger asChild>
+                  <button type="button" aria-label="Buscar no painel" className="admin-export-button min-h-10 gap-2 px-3">
+                    <Search className="h-4 w-4" />
+                    <span className="hidden sm:inline">Buscar no painel</span>
+                    <kbd className="hidden items-center gap-0.5 text-muted-foreground md:flex"><Command className="h-3 w-3" />K</kbd>
+                  </button>
+                </DialogTrigger>
+                <DialogContent className="max-w-md">
+                  <DialogHeader>
+                    <DialogTitle>Buscar no painel</DialogTitle>
+                    <DialogDescription>Digite o nome de uma página para abrir.</DialogDescription>
+                  </DialogHeader>
+                  <form onSubmit={submitSearch}>
+                    <Input aria-label="Buscar páginas do painel" placeholder="Usuários, itens, trocas…" value={search} onChange={(event) => setSearch(event.target.value)} />
+                  </form>
+                  {results.length > 0 ? (
+                    <nav aria-label="Resultados da busca" className="grid max-h-[45dvh] gap-1 overflow-y-auto">
+                      {results.map(({ title, url, icon: Icon }) => (
+                        <Link key={url} to={url} onClick={() => changeSearchOpen(false)} className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+                          <Icon aria-hidden="true" className="h-4 w-4 text-primary" />
+                          {title}
+                        </Link>
+                      ))}
+                    </nav>
+                  ) : <p role="status" className="px-2 text-sm text-muted-foreground">Nenhuma página encontrada.</p>}
+                </DialogContent>
+              </Dialog>
+              <Link to="/admin/reports?status=pending" className="admin-icon-button shrink-0" aria-label="Relatos pendentes" title="Relatos pendentes"><Bell className="h-4 w-4" /></Link>
               <div className="flex items-center gap-2.5 pl-1">
                 <Avatar className="h-8 w-8">
                   <AvatarImage src={profile?.avatar_url || ""} />
@@ -98,13 +97,11 @@ const AdminLayout = () => {
                   </AvatarFallback>
                 </Avatar>
                 <span className="text-xs font-medium text-foreground hidden lg:block max-w-[104px] truncate">
-                  {profile?.display_name || user?.email || currentLabel}
+                  {profile?.display_name || user?.email || "Equipe Hypou"}
                 </span>
-                <ChevronDown className="hidden lg:block h-3.5 w-3.5 text-muted-foreground" />
               </div>
             </div>
           </header>
-
           <main className="admin-content flex-1 overflow-auto p-4 md:p-6 xl:p-7">
             <div className="mx-auto max-w-[1536px]">
               <Outlet />

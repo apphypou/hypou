@@ -1731,6 +1731,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      admin_active_platforms: {
+        Args: { p_days?: number; p_start?: string; p_end?: string }
+        Returns: { platform: string; accounts: number }[]
+      }
       admin_mobile_acquisition: {
         Args: { p_days?: number }
         Returns: {

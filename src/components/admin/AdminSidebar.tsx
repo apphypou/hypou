@@ -1,18 +1,5 @@
-import {
-  LayoutDashboard,
-  BarChart3,
-  Users,
-  Package,
-  Handshake,
-  ShieldAlert,
-  ListOrdered,
-  Activity,
-  LogOut,
-  Bot,
-  Rocket,
-  FlaskConical,
-  Crown,
-} from "lucide-react";
+import { useState } from "react";
+import { LogOut } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -34,17 +21,14 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { HYPOU_LOGO } from "@/config/brand";
 import { useAdminRole } from "@/hooks/useAdminRole";
 
-const groups = [
-  { title: "Visão geral", items: [{ title: "Dashboard", url: "/admin", icon: LayoutDashboard }, { title: "Métricas", url: "/admin/metricas", icon: BarChart3 }] },
-  { title: "Plataforma", items: [{ title: "Usuários", url: "/admin/usuarios", icon: Users }, { title: "Itens", url: "/admin/itens", icon: Package }, { title: "Trocas", url: "/admin/matches", icon: Handshake }] },
-  { title: "Suporte e risco", items: [{ title: "Relatos", url: "/admin/reports", icon: ShieldAlert }, { title: "Status", url: "/admin/status", icon: Activity }] },
-  { title: "Crescimento", items: [{ title: "Waitlist", url: "/admin/waitlist", icon: ListOrdered }, { title: "Testadores beta", url: "/admin/testadores-beta", icon: FlaskConical }, { title: "Lançamento", url: "/admin/lancamento", icon: Rocket, adminOnly: true }] },
-  { title: "Configurações", items: [{ title: "Membros", url: "/admin/membros", icon: Crown, adminOnly: true }, { title: "Assistente IA", url: "/admin/assistente", icon: Bot }] },
-];
+import { adminNavigationGroups } from "./adminNavigation";
+import { useToast } from "@/hooks/use-toast";
 
 export function AdminSidebar() {
-  const { state } = useSidebar();
-  const collapsed = state === "collapsed";
+  const { state, isMobile, setOpenMobile } = useSidebar();
+  const collapsed = !isMobile && state === "collapsed";
+  const [signingOut, setSigningOut] = useState(false);
+  const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
   const { signOut, user } = useAuth();
@@ -66,7 +50,7 @@ export function AdminSidebar() {
       </SidebarHeader>
 
       <SidebarContent className="admin-sidebar__content">
-        {groups.map((group) => {
+        {adminNavigationGroups.map((group) => {
           const items = group.items.filter((item) => !item.adminOnly || isAdmin);
           if (!items.length) return null;
           return <SidebarGroup key={group.title} className="admin-nav-section">
@@ -77,10 +61,12 @@ export function AdminSidebar() {
                 const active = isActive(item.url);
                 return (
                   <SidebarMenuItem key={item.title}>
-                    <SidebarMenuButton asChild>
+                    <SidebarMenuButton asChild tooltip={item.title}>
                       <NavLink
                         to={item.url}
                         end={item.url === "/admin"}
+                        aria-label={item.title}
+                        onClick={() => { if (isMobile) setOpenMobile(false); }}
                         className={`admin-sidebar-link ${active ? "is-active" : ""}`}
                         activeClassName=""
                       >
@@ -122,9 +108,18 @@ export function AdminSidebar() {
           variant="ghost"
           size="sm"
           className="admin-signout"
+          aria-label="Sair"
+          disabled={signingOut}
           onClick={async () => {
-            await signOut();
-            navigate("/admin/login");
+            setSigningOut(true);
+            try {
+              await signOut();
+              navigate("/admin/login", { replace: true });
+            } catch {
+              toast({ title: "Não foi possível sair", description: "Tente novamente.", variant: "destructive" });
+            } finally {
+              setSigningOut(false);
+            }
           }}
         >
           <LogOut className="h-4 w-4 mr-2" />

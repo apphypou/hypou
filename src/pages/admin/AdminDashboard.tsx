@@ -1,11 +1,13 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { useAdminActivePlatforms } from "@/hooks/useAdminActivePlatforms";
 import { useAdminStats } from "@/hooks/useAdminStats";
 import { AdminMetricCard } from "@/components/admin/AdminMetricCard";
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Area, AreaChart, Cell, Funnel, FunnelChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Activity, ArrowRight, CheckCircle2, Download, Handshake, Info, Loader2, Search, Star, Users } from "lucide-react";
+import { Activity, Apple, ArrowRight, CheckCircle2, Download, Handshake, Info, Loader2, Play, Search, Star, Users } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const format = (value: number) => value.toLocaleString("pt-BR");
@@ -19,18 +21,32 @@ function PanelHeader({ title, description, filter }: { title: string; descriptio
 
 const AdminDashboard = () => {
   const [periodDays, setPeriodDays] = useState(30);
+  const [showComparison, setShowComparison] = useState(false);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const isCustom = periodDays === 0;
   const validDates = !!customStart && !!customEnd && customStart <= customEnd
     && Date.parse(customEnd) - Date.parse(customStart) < 365 * 86_400_000;
-  const { data: stats, isLoading, error, refetch } = useAdminStats(isCustom ? 30 : periodDays, isCustom && validDates ? customStart : undefined, isCustom && validDates ? customEnd : undefined);
+  const days = isCustom ? 30 : periodDays;
+  const start = isCustom && validDates ? customStart : undefined;
+  const end = isCustom && validDates ? customEnd : undefined;
+  const { data: stats, isLoading, error, refetch } = useAdminStats(days, start, end);
+
+  const platformQuery = useAdminActivePlatforms(days, start, end);
+  const mobilePlatforms = [
+    { id: "ios", name: "iOS", store: "App Store", icon: Apple },
+    { id: "android", name: "Android", store: "Google Play", icon: Play },
+  ].map((platform) => ({
+    ...platform,
+    accounts: platformQuery.isError ? undefined : platformQuery.data?.find((entry) => entry.platform === platform.id)?.accounts,
+  }));
 
   const exportReport = () => {
     if (!stats) return;
     const rows = [
       ["Métrica", "Valor"],
       ["Usuários ativos mensais", stats.validation.engagement.mau],
+      ...mobilePlatforms.map(({ name, accounts }) => [`Contas ativas no período · ${name}`, accounts ?? "Indisponível"]),
       ["Ativação por item", `${stats.kpis.activationRate}%`],
       ["Trocas em andamento", stats.validation.liquidity.tradesOpen],
       ["Trocas concluídas", stats.validation.liquidity.completedTrades],
@@ -67,9 +83,38 @@ const AdminDashboard = () => {
         <Select value={String(periodDays)} onValueChange={(value) => setPeriodDays(Number(value))}><SelectTrigger aria-label="Período das métricas" className="admin-dashboard-filter w-[118px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="7">7 dias</SelectItem><SelectItem value="30">30 dias</SelectItem><SelectItem value="90">90 dias</SelectItem><SelectItem value="0">Personalizado</SelectItem></SelectContent></Select>
         {isCustom && <><input aria-label="Início do período" type="date" value={customStart} max={customEnd || undefined} onChange={(event) => setCustomStart(event.target.value)} className="admin-dashboard-filter" /><input aria-label="Fim do período" type="date" value={customEnd} min={customStart || undefined} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setCustomEnd(event.target.value)} className="admin-dashboard-filter" /></>}
         {isCustom && !validDates && <span role="status" className="text-xs text-muted-foreground">Selecione até 365 dias. Exibindo os últimos 30 dias por enquanto.</span>}
+        <button type="button" aria-expanded={showComparison} aria-controls="admin-period-comparison" onClick={() => setShowComparison((value) => !value)} className="admin-export-button">Comparar períodos</button>
         <button type="button" onClick={exportReport} className="admin-export-button"><Download className="h-3.5 w-3.5" />Exportar relatório</button>
       </div>
     </div>
+
+    {showComparison && (
+      <Card id="admin-period-comparison" className="admin-panel">
+        <PanelHeader title="Comparação de períodos" description="Cadastros e negociações comparados com o período anterior." />
+        <CardContent className="grid grid-cols-2 gap-3 p-4 text-sm">
+          <div>Cadastros <strong className="block text-lg text-primary">{new Intl.NumberFormat("pt-BR", { signDisplay: "exceptZero" }).format(stats.meta.comparison.signupsDelta)}</strong></div>
+          <div>Negociações <strong className="block text-lg text-primary">{new Intl.NumberFormat("pt-BR", { signDisplay: "exceptZero" }).format(stats.meta.comparison.matchesDelta)}</strong></div>
+        </CardContent>
+      </Card>
+    )}
+
+    <Card role="region" aria-label="Usuários ativos por plataforma" className="admin-panel overflow-hidden">
+      <PanelHeader title="Usuários ativos por plataforma" description="Contas únicas que abriram o app no período. Quem usou os dois sistemas aparece nos dois cartões." filter={<span className="admin-dashboard-filter inline-flex shrink-0 items-center">{rangeLabel}</span>} />
+      <CardContent className="grid grid-cols-2 gap-2 p-3 sm:gap-3 sm:p-4">
+        {mobilePlatforms.map(({ id, name, store, accounts, icon: Icon }) => (
+          <div key={id} className="rounded-lg border border-border bg-background/35 p-3 sm:p-4">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <Icon aria-hidden="true" className="h-4 w-4 text-primary" />
+              {name}
+            </div>
+            <strong className="mt-2 block text-2xl font-semibold tabular-nums text-foreground">{accounts === undefined ? "—" : format(accounts)}</strong>
+            <span className="mt-1 block text-xs text-muted-foreground">{store}</span>
+          </div>
+        ))}
+        {platformQuery.isPending && <p role="status" className="col-span-2 text-xs text-muted-foreground">Carregando atividade por plataforma…</p>}
+        {platformQuery.isError && <p role="alert" className="col-span-2 text-xs text-muted-foreground">Não foi possível carregar a atividade por plataforma. <Button type="button" variant="link" className="h-auto px-1 text-xs" onClick={() => void platformQuery.refetch()}>Tentar novamente</Button></p>}
+      </CardContent>
+    </Card>
 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
       <AdminMetricCard label="Usuários ativos em 30 dias" value={format(validation.engagement.mau)} description="Contas com abertura ou sessão nos 30 dias até o fim do período." icon={Users} tone="cyan" />
@@ -103,7 +148,7 @@ const AdminDashboard = () => {
     <Card className="admin-panel overflow-hidden">
       <PanelHeader title="Alertas operacionais" description="Sinais que precisam de acompanhamento da equipe." />
       <CardContent className="p-0">{kpis.pendingReports > 0 ? <table className="w-full text-xs"><thead><tr><th className="px-4 text-left">Severidade</th><th className="px-4 text-left">Alerta</th><th className="px-4 text-left">Descrição</th><th className="px-4 text-right">Ocorrências</th><th className="px-4 text-right">Status</th></tr></thead><tbody><tr><td className="px-4 py-3"><span className="font-semibold text-pink">Alta</span></td><td className="px-4 py-3 font-semibold">Relatos aguardando análise</td><td className="px-4 py-3 text-muted-foreground">Existem relatos enviados por usuários que aguardam uma decisão da moderação.</td><td className="px-4 py-3 text-right">{format(kpis.pendingReports)}</td><td className="px-4 py-3 text-right"><span className="rounded border border-pink/50 px-2 py-1 text-[10px] font-semibold text-pink">Novo</span></td></tr></tbody></table> : <div className="flex items-center justify-between gap-4 px-4 py-5 text-xs"><span className="text-muted-foreground">Nenhum alerta operacional aberto no momento.</span><Link to="/admin/reports" className="font-semibold text-primary hover:underline">Abrir moderação</Link></div>}</CardContent>
-      <div className="flex justify-between border-t border-border px-4 py-3 text-xs"><Link to="/admin/reports" className="font-semibold text-primary hover:underline">Ver todos os alertas</Link><Link to="/admin/status" className="font-semibold text-primary hover:underline">Ver status da plataforma</Link></div>
+      <div className="flex justify-between border-t border-border px-4 py-3 text-xs"><Link to="/admin/reports?status=pending" className="font-semibold text-primary hover:underline">Ver relatos pendentes</Link><Link to="/admin/status" className="font-semibold text-primary hover:underline">Ver status da plataforma</Link></div>
     </Card>
   </div>;
 };

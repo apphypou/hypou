@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/helpers/renderWithProviders";
 import type { AdminStats } from "@/hooks/useAdminStats";
 import AdminDashboard from "@/pages/admin/AdminDashboard";
@@ -36,6 +36,10 @@ const stats: AdminStats = {
   activity: [],
 };
 
+vi.mock("@/hooks/useAdminActivePlatforms", () => ({
+  useAdminActivePlatforms: () => ({ data: [{ platform: "ios", accounts: 19 }, { platform: "android", accounts: 20 }] }),
+}));
+
 vi.mock("@/hooks/useAdminStats", () => ({
   useAdminStats: () => ({ data: stats, isLoading: false, error: null }),
 }));
@@ -49,5 +53,12 @@ describe("AdminDashboard", () => {
     expect(screen.getByText("Trocas em andamento")).toBeInTheDocument();
     expect(screen.getByText("Liquidez por cidade")).toBeInTheDocument();
     expect(screen.getByText("Relatos aguardando análise")).toBeInTheDocument();
+
+    const platforms = within(screen.getByRole("region", { name: "Usuários ativos por plataforma" }));
+    expect(platforms.getByText("iOS").closest("div.rounded-lg")).toHaveTextContent("19");
+    expect(platforms.getByText("Android").closest("div.rounded-lg")).toHaveTextContent("20");
+
+    fireEvent.click(screen.getByRole("button", { name: "Comparar períodos" }));
+    expect(screen.getByText("Cadastros e negociações comparados com o período anterior.")).toBeInTheDocument();
   });
 });
