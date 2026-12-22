@@ -1,0 +1,102 @@
+name: Hypou J16 Apple QA once
+on:
+  push:
+    branches: [kmp-native/j16-apple-qa]
+    paths: ['.github/workflows/hypou-j16-apple-qa.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-j16-apple-qa-once
+  cancel-in-progress: false
+jobs:
+  apple-qa:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j16-apple-qa' && github.event.before == '562da84dc1b62560fcb38c509e56cf330e6632b8' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+      HYPOU_STAGING_ENABLED: 'NO'
+      HYPOU_STAGING_HOST: ''
+      HYPOU_STAGING_PUBLIC_KEY: ''
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify sources and select iPhone 17
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/hypou-j16-evidence"
+          mkdir -p "$evidence"
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.0.1'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '26.0'
+          java_home="$(/usr/libexec/java_home -v 21 -a arm64)"
+          printf 'JAVA_HOME=%s\n' "$java_home" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$java_home" >> "$GITHUB_PATH"
+          "$java_home/bin/java" -version
+          test -x native-kmp/gradlew
+          grep -Fx 'kotlin = "2.2.21"' native-kmp/gradle/libs.versions.toml
+          test ! -e native-kmp/iosApp/HypouConfig.local.xcconfig
+          test ! -e native-kmp/local.properties
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          while read -r hash file; do test "$(git hash-object "$file")" = "$hash"; done <<'PINS'
+          6f75e6f671115e427d0c6558f179411c28ee2a79 native-kmp/iosApp/check-on-mac.sh
+          d6ac4b10310273f1b096b6397ffb4b63a0f29c62 native-kmp/iosApp/HypouTabShell.swift
+          06f448efea34be5457c8f20290af7f2c701c0307 native-kmp/iosApp/Features/Account/AccountScreen.swift
+          069c9e90d5df3fc1a359d481e8763cccf3b70029 native-kmp/iosApp/Features/Explore/ExploreScreen.swift
+          a3e703daf79625afc955b7899a15348b2d8ae519 native-kmp/iosApp/Features/Comms/CallPanel.swift
+          fd4e9147aacec425690ba798c67fe659105482ba native-kmp/iosApp/Features/Comms/CommsScreen.swift
+          3c8e793dd95c3f8658e9196cacd5166af4f54837 native-ios/Features/Market/Sources/HypouMarket/MarketProposalListView.swift
+          9e01fd0439257ce2f59a24519a9830d834a71f40 native-ios/Features/Market/Sources/HypouMarket/MarketLegacyComposers.swift
+          PINS
+          xcrun simctl list devices available --json > "$evidence/available.json"
+          sim="$(python3 -c 'import json,sys; ds=json.load(open(sys.argv[1]))["devices"].get("com.apple.CoreSimulator.SimRuntime.iOS-26-0",[]); ids=[d["udid"] for d in ds if d["name"]=="iPhone 17" and d.get("isAvailable") is True]; assert len(ids)==1,ids; print(ids[0])' "$evidence/available.json")"
+          xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -F "$sim"
+          xcrun simctl bootstatus "$sim" -b
+          printf 'HYPOU_QA_SIM=%s\n' "$sim" >> "$GITHUB_ENV"
+      - name: Compile HypouShared and run official iOS simulator smoke
+        timeout-minutes: 21
+        shell: bash
+        working-directory: native-kmp
+        run: |
+          set -euo pipefail
+          unset XCODE_XCCONFIG_FILE
+          evidence="$RUNNER_TEMP/hypou-j16-evidence"
+          mkdir -p "$RUNNER_TEMP/hypou-j16-build"
+          export TMPDIR="$RUNNER_TEMP/hypou-j16-build"
+          bash iosApp/check-on-mac.sh "$HYPOU_QA_SIM" 2>&1 | tee "$evidence/check-on-mac.log"
+      - name: Collect synthetic fixture reports and screenshots
+        if: always()
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/hypou-j16-evidence"
+          mkdir -p "$evidence"
+          shopt -s nullglob
+          for p in "$RUNNER_TEMP"/hypou-j16-build/hypou-xcode.*; do
+            for f in receipt.json test-summary.json source.txt xcode.txt sdk.txt runtime.txt; do
+              if test -f "$p/$f"; then cp "$p/$f" "$evidence/"; fi
+            done
+            if test -d "$p/Result.xcresult"; then
+              xcrun xcresulttool export attachments --path "$p/Result.xcresult" --output-path "$evidence/test-screenshots" || true
+            fi
+          done
+          rm -f "$evidence/available.json" "$evidence/check-on-mac.log"
+      - name: Upload limited offline QA evidence
+        if: always()
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-j16-apple-qa-evidence
+          path: ${{ runner.temp }}/hypou-j16-evidence
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Additional shared JVM regressions if time permits
+        timeout-minutes: 3
+        continue-on-error: true
+        working-directory: native-kmp
+        run: ./gradlew -PjvmOnly=true :shared:jvmTest :feature-account:jvmTest :feature-explore:jvmTest :feature-market:jvmTest :feature-comms:jvmTest :bridge:jvmTest --console=plain
