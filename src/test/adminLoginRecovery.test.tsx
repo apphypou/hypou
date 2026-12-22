@@ -26,3 +26,9 @@ it('does not sign out an account when identity verification itself fails',async(
  state.getUser.mockResolvedValue({data:{user:null},error:new Error('QA identity unavailable')});mount();submit();
  expect(await screen.findByRole('alert')).toBeInTheDocument();expect(state.signOut).not.toHaveBeenCalled();expect(screen.queryByText('Panel reached')).not.toBeInTheDocument();
 });
+
+it('shows a password recovery link without rendering the Hypou logo', () => {
+  mount();
+  expect(screen.getByRole('link', { name: 'Esqueci minha senha' })).toHaveAttribute('href', '/admin/recuperar-senha');
+  expect(screen.queryByRole('img', { name: 'Hypou' })).not.toBeInTheDocument();
+});

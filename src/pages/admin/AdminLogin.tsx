@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LockKeyhole, Mail, ShieldCheck } from "lucide-react";
-import { HYPOU_LOGO as logoHypou } from "@/config/brand";
 import authBackground from "@/assets/auth-marketplace-bg.webp";
 import NeonButton from "@/components/NeonButton";
 import { useAuth } from "@/hooks/useAuth";
@@ -54,8 +53,7 @@ const AdminLogin = () => {
       <img src={authBackground} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center" />
       <div className="pointer-events-none absolute inset-0 bg-[#020711]/85" />
       <section className="relative w-full max-w-md rounded-[28px] border border-white/15 bg-[rgba(11,17,29,0.88)] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl sm:p-8">
-        <img src={logoHypou} alt="Hypou" className="mx-auto w-40 drop-shadow-[0_0_24px_rgba(13,214,224,0.18)]" />
-        <div className="mt-8 text-center">
+        <div className="text-center">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-primary/30 bg-primary/10"><ShieldCheck className="h-5 w-5 text-primary" /></div>
           <p className="mt-4 text-xs font-bold uppercase tracking-[0.18em] text-primary">Acesso restrito</p>
           <h1 className="mt-2 text-2xl font-extrabold">Painel administrativo</h1>
@@ -78,6 +76,9 @@ const AdminLogin = () => {
             {isSubmitting ? "Verificando..." : "Entrar no painel"}
           </NeonButton>
         </form>
+        <Link to="/admin/recuperar-senha" className="mt-5 block text-center text-sm font-semibold text-primary hover:underline">
+          Esqueci minha senha
+        </Link>
       </section>
     </main>
   );

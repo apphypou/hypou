@@ -17,8 +17,13 @@ const AdminAssistente = __HYPOU_MOBILE_BUILD__ ? null : lazy(() => import("@/pag
 const AdminLancamento = __HYPOU_MOBILE_BUILD__ ? null : lazy(() => import("@/pages/admin/AdminLancamento"));
 const AdminLogin = __HYPOU_MOBILE_BUILD__ ? null : lazy(() => import("@/pages/admin/AdminLogin"));
 
+const RecoverPassword = __HYPOU_MOBILE_BUILD__ ? null : lazy(() => import("@/pages/RecuperarSenha"));
+const ResetPassword = __HYPOU_MOBILE_BUILD__ ? null : lazy(() => import("@/pages/ResetPassword"));
+
 export const adminRoutes = !__HYPOU_MOBILE_BUILD__ && AdminLayout ? (
   <>
+    <Route path="/admin/recuperar-senha" element={RecoverPassword && <RecoverPassword admin />} />
+    <Route path="/admin/reset-password" element={ResetPassword && <ResetPassword admin />} />
     <Route path="/admin/login" element={AdminLogin && <AdminLogin />} />
     <Route
       path="/admin"

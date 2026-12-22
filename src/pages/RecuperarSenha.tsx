@@ -9,7 +9,8 @@ import { getAuthRedirectUrl, markOAuthPending } from "@/lib/authRedirect";
 import { Capacitor } from "@capacitor/core";
 import { getErrorMessage } from "@/lib/utils";
 
-const RecuperarSenha = () => {
+const RecuperarSenha = ({ admin = false }: { admin?: boolean }) => {
+  const resetPath = admin ? "/admin/reset-password" : "/reset-password";
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -21,7 +22,7 @@ const RecuperarSenha = () => {
     setLoading(true);
     if (Capacitor.isNativePlatform()) markOAuthPending();
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: getAuthRedirectUrl("/reset-password"),
+      redirectTo: getAuthRedirectUrl(resetPath),
     });
     setLoading(false);
 
@@ -30,14 +31,14 @@ const RecuperarSenha = () => {
     } else {
       setSent(true);
       toast({ title: "Confira seu e-mail", description: "Se houver uma conta com esse endereço, você receberá as instruções." });
-      setTimeout(() => navigate(`/reset-password?email=${encodeURIComponent(email)}`), 600);
+      if (!admin) setTimeout(() => navigate(`${resetPath}?email=${encodeURIComponent(email)}`), 600);
     }
   };
 
   return (
     <div className="dark relative flex min-h-[100dvh] flex-col items-center justify-center overflow-y-auto bg-background px-6 py-10 font-display text-foreground antialiased">
       <div className="flex flex-col items-center pb-8 w-full max-w-sm">
-        <img src={logoHypou} alt="Hypou" className="h-20 w-auto object-contain mb-6" />
+        {!admin && <img src={logoHypou} alt="Hypou" className="h-20 w-auto object-contain mb-6" />}
         <h1 className="text-3xl font-bold tracking-tight">
           Recuperar <span className="gradient-text">Senha</span>
         </h1>
@@ -74,7 +75,7 @@ const RecuperarSenha = () => {
       )}
 
       <div className="pt-8 text-center">
-        <Link to="/login" className="text-primary text-sm font-semibold hover:underline flex items-center gap-1 justify-center">
+        <Link to={admin ? "/admin/login" : "/login"} className="text-primary text-sm font-semibold hover:underline flex items-center gap-1 justify-center">
           <ArrowLeft className="h-4 w-4" /> Voltar ao login
         </Link>
       </div>
