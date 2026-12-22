@@ -34,3 +34,18 @@
   decisões permanentes em `docs/`; use issues/tarefas para trabalho futuro.
 
 Leia o `AGENTS.md` do diretório que estiver alterando para regras locais.
+
+## Validação em nuvem
+
+- Vale para sessões do Codex Cloud e do Claude Code na web, só para a parte web
+  e TypeScript. O ambiente roda `scripts/cloud-setup.sh` (Node 22, `npm ci`,
+  como `.github/workflows/verify.yml`) e não cria `.env` nem segredos.
+- Rede do ambiente: "trusted" / somente gerenciadores de pacotes.
+- Checks: `npm run repo:check`, `npm run typecheck`, `npm run lint`, `npm test`,
+  `npm run build:web`. iOS/Android ficam no Mac.
+- Variáveis (nomes; valores nunca no Git): `VITE_SUPABASE_URL`,
+  `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID`,
+  `VITE_GOOGLE_WEB_CLIENT_ID`, `VITE_GOOGLE_IOS_CLIENT_ID`,
+  `VITE_GOOGLE_IOS_REVERSED_CLIENT_ID`.
+- Supabase e banco usados pela nuvem são sempre de staging/teste, nunca o
+  projeto de produção.
