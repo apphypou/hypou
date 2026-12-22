@@ -2,6 +2,7 @@
 import Foundation
 import SwiftUI
 import HypouShared
+import HypouMarket
 
 /// The signed-in composition owns the transport and its token. The feature only supplies local JPEG data for explicit upload requests.
 public final class MarketDeviceSession {
@@ -33,9 +34,17 @@ public final class MarketDeviceSession {
     }
 }
 public extension MarketScreen {
-    init(session:MarketDeviceSession) { self.init(repository:session.service,stagePhoto:session.stage) }
+    init(session:MarketDeviceSession,visual:MarketVisualTheme?=nil,onExplore:(()->Void)?=nil) {
+        self.init(repository:session.service,stagePhoto:session.stage,visual:visual,onExplore:onExplore)
+    }
 }
 public extension MarketProposalScreen {
-    init(target:UUID,expectedSeller:UUID?=nil,session:MarketDeviceSession) { self.init(target:target,expectedSeller:expectedSeller,repository:session.service,stagePhoto:session.stage) }
+    init(target:UUID,expectedSeller:UUID?=nil,session:MarketDeviceSession,visual:MarketVisualTheme?=nil) {
+        self.init(target:target,expectedSeller:expectedSeller,repository:session.service,stagePhoto:session.stage,visual:visual)
+    }
+}
+
+public extension MarketCreateListingScreen {
+    init(session:MarketDeviceSession,visual:MarketVisualTheme?=nil){self.init(repository:session.service,stagePhoto:session.stage,visual:visual)}
 }
 #endif

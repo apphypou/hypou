@@ -3,6 +3,16 @@ import SwiftUI
 import HypouComms
 import HypouShared
 
+/// Holds a read-only route and a live presentation check, not a write command.
+@MainActor public struct CommsTradeReadPresentation:Identifiable {
+    public nonisolated let id:UUID
+    public let receipt:ChatTradeReadRoute
+    public let isCurrent: @MainActor ()->Bool
+    init(id:UUID,receipt:ChatTradeReadRoute,isCurrent:@escaping @MainActor ()->Bool){
+        self.id=id;self.receipt=receipt;self.isCurrent=isCurrent
+    }
+}
+
 /// SwiftUI renders; KMP owns inbox/thread cursors, retry IDs, receipts and stale-response rejection.
 @MainActor public struct CommsScreen: View {
     @StateObject private var state: KmpCommsState
@@ -11,101 +21,57 @@ import HypouShared
     @Environment(\.scenePhase) private var phase
     @State private var play: ChatPlayItem?
     @State private var deletion: ChatMessage?
-    @State private var showingReport=false
+    @State private var reportTarget:ChatReportTarget?
+    @State private var showingHelp=false
     @State private var confirmingBlock=false
     private let onPeerBlocked:(UUID)->Void
     private let fixture: Bool
     private let deepLink: UUID?
-    public init() { _calls=StateObject(wrappedValue:IOSCallScreenModel(nil));incoming=nil; _state = StateObject(wrappedValue: KmpCommsState(FixtureChatService())); fixture=true; deepLink=nil; onPeerBlocked={_ in} }
-    public init(service: any ChatService, conversation: UUID? = nil, onPeerBlocked:@escaping(UUID)->Void = {_ in},calls:CommsCallConfiguration?=nil,incomingCall:UUID?=nil) {
+    private let onExplore:(()->Void)?
+    private let onMissedCalls:(()->Void)?
+    private let tradeHostCurrent:(()->Bool)?
+    private let buildTradeReview:((CommsTradeReadPresentation)->AnyView)?
+    @State private var tradeReview:CommsTradeReadPresentation?
+    @State private var tradeReadRevision=UUID()
+    @State private var tradeReadTask:Task<Void,Never>?
+    @State private var tradeReadNotice:String?
+    public init() { _calls=StateObject(wrappedValue:IOSCallScreenModel(nil));incoming=nil; _state = StateObject(wrappedValue: KmpCommsState(FixtureChatService())); fixture=true; deepLink=nil; onPeerBlocked={_ in};onExplore=nil;onMissedCalls=nil;tradeHostCurrent=nil;buildTradeReview=nil }
+    public init(service: any ChatService, conversation: UUID? = nil, onPeerBlocked:@escaping(UUID)->Void = {_ in},calls:CommsCallConfiguration?=nil,incomingCall:UUID?=nil,onExplore:(()->Void)?=nil,onMissedCalls:(()->Void)?=nil,tradeHostCurrent:(()->Bool)?=nil,buildTradeReview:((CommsTradeReadPresentation)->AnyView)?=nil) {
         let allowed=calls?.account==service.userID ? calls:nil
         _calls=StateObject(wrappedValue:IOSCallScreenModel(allowed));incoming=incomingCall
-        self.onPeerBlocked=onPeerBlocked
+        self.onPeerBlocked=onPeerBlocked;self.onExplore=onExplore;self.onMissedCalls=onMissedCalls;self.tradeHostCurrent=tradeHostCurrent;self.buildTradeReview=buildTradeReview
         _state = StateObject(wrappedValue:KmpCommsState(service)); fixture=false; deepLink=conversation
     }
     public var body: some View {
-        VStack {
-            if fixture { Text("Demonstração local").font(.caption) }
-            if state.view.thread == nil {
-                List {
-                    if state.service is any ChatAdministrationTransport {
-                        Button(state.engine.archived ? "Voltar para conversas" : "Ver arquivadas") {state.toggleArchive();Task{await state.load(older:false)}}
-                    }
-                    ForEach(state.view.threads, id: \.id) { r in
-                        Button { state.open(r.id) } label: {
-                            HStack { Text(r.name); Spacer(); if r.unread > 0 { Text("\(r.unread) não lidas").font(.caption) } }
-                        }.contextMenu{if state.service is any ChatAdministrationTransport {
-                            Button(state.engine.archived ? "Desarquivar" : "Arquivar"){Task{await state.toggleRow(r.id)}}
-                        }}
-                    }
-                    if state.view.mayLoadThreads { Button("Mais conversas") { Task { await state.load(older:true) } } }
-                    Link("Falar com o suporte", destination:URL(string:"mailto:hypouapp@gmail.com")!)
-                }
-            } else {
-                if calls.available, state.view.terms?.boolValue==true, let thread=state.view.thread.flatMap(UUID.init(uuidString:)) {
-                    HStack {
-                        Button {Task{await calls.begin(thread:thread,video:false)}} label:{Label("Ligar",systemImage:"phone")}
-                        Button {Task{await calls.begin(thread:thread,video:true)}} label:{Label("Vídeo",systemImage:"video")}
-                    }.disabled(calls.showing)
-                }
-                HStack { Button("Voltar") { state.back() }; Spacer(); Text("Conversa").font(.headline); Spacer()
-                    if state.service is any ChatAdministrationTransport {Menu("Opções"){
-                        Button("Denunciar usuário"){showingReport=true}
-                        Button("Bloquear usuário",role:.destructive){confirmingBlock=true}
-                    }}
-                }.padding(.horizontal)
-                List {
-                    if state.view.mayLoadMessages { Button("Mensagens anteriores") { Task { await state.load(older:true) } } }
-                    ForEach(state.view.messages,id:\.id) { m in
-                        VStack(alignment:.leading) { Text(m.sender.caseInsensitiveCompare(state.service.userID.uuidString) == .orderedSame ? "Você" : "Mensagem").font(.caption);Text(m.caption()).textSelection(.enabled)
-                            if m.readAt != nil && m.sender.caseInsensitiveCompare(state.service.userID.uuidString) == .orderedSame {Text("Lida").font(.caption2)}
-                            if let file=m.mediaRef, let row=state.loaded[m.id],let io=state.service as? any ChatAttachmentTransport, ChatMediaRules().ownedObject(ref:file,thread:m.thread,sender:m.sender) != nil && !m.deleted {
-                                Button("Abrir mídia"){
-                                    guard let ticket=state.presentation.ticket(for:row.conversation_id) else{return}
-                                    Task{do{let u=try await io.playbackURL(row);if state.presentation.allows(ticket),!state.redacted.contains(m.id),state.loaded[m.id] != nil {play=ChatPlayItem(messageID:m.id,url:u,kind:m.kind)}}
-                                        catch{if state.presentation.allows(ticket){state.notice="Não foi possível abrir a mídia."}}}
-                                }
-                            }
-                            if ChatMediaRules().canDelete(message:m,account:state.service.userID.uuidString),let row=state.loaded[m.id],state.service is any ChatAttachmentTransport {
-                                Button("Excluir",role:.destructive){deletion=row}.font(.caption)
-                            }
-                        }
-                    }
-                    if state.view.terms?.boolValue == false {
-                        Section("Termos de uso do chat") {
-                            Text(ChatTermsCopy.shared.text)
-                            Button("Li e aceito os termos do chat") { Task { await state.accept() } }.disabled(state.accepting)
-                        }
-                    }
-                }
-                if let svc=state.service as? any ChatAttachmentTransport,let thread=state.view.thread.flatMap(UUID.init(uuidString:)) {
-                    ChatMediaControls(thread:thread,service:svc,presentation:state.presentation,accepted:state.view.terms?.boolValue==true,changed:{await state.load(older:false)}).id(thread.uuidString+state.protectedViewID.uuidString)
-                }
-                CommsChatComposer(draft:$state.draft,accepted:state.view.terms?.boolValue==true,pending:state.view.pending != nil,
-                                  sending:state.sending,send:{Task{await state.send()}})
+        VStack(spacing:0) {
+            if fixture { Text("Demonstração local").font(LegacyChatStyle.f(11)).foregroundStyle(.white.opacity(0.65)) }
+            if state.view.thread == nil {inbox}else{thread}
+            if !state.notice.isEmpty && !showInboxLoadBanner {
+                Button(state.notice+" Atualizar.",action:retryCurrentView)
+                    .font(LegacyChatStyle.f(12,.semibold)).foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal,16).frame(minHeight:44)
             }
-            if !state.notice.isEmpty {
-                Button(state.notice+" Atualizar.") { Task { await state.load(older:false) } }.font(.footnote)
-            }
-        }
+        }.foregroundStyle(.white).background {LegacyChatStyle.canvas.ignoresSafeArea()}.preferredColorScheme(.dark)
+        #if HYPOU_BRAND_VISUAL
+        .hypouHidesChrome(state.view.thread != nil)
+        #endif
         .sheet(isPresented:$calls.showing,onDismiss:{calls.detach()}) {
-            VStack {
-                if let video=calls.videoView{video.frame(minHeight:140,maxHeight:260)}
-                CallPanel(state:calls.panel,accept:{Task{await calls.accept()}},decline:{Task{await calls.decline()}},
-                          end:{Task{await calls.end()}},verify:{Task{await calls.refresh()}},close:{calls.detach()},
-                          toggleMic:{Task{await calls.toggle(false)}},toggleCamera:{Task{await calls.toggle(true)}})
-            }.interactiveDismissDisabled(!calls.panel.allowClose)
+            CallPanel(state:calls.panel,accept:{Task{await calls.accept()}},decline:{Task{await calls.decline()}},
+                      end:{Task{await calls.end()}},verify:{Task{await calls.refresh()}},close:{calls.detach()},
+                      toggleMic:{Task{await calls.toggle(false)}},toggleCamera:{Task{await calls.toggle(true)}},remote:calls.videoView)
+                .interactiveDismissDisabled(!calls.panel.allowClose)
         }
         .task(id:incoming){if let incoming{await calls.incoming(id:incoming)}}
         .onAppear{state.presentation.setVisible(phase == .active)}
-        .onDisappear{state.presentation.setVisible(false);play=nil;deletion=nil;calls.detach()}
+        .onDisappear{invalidateTradeRead();state.cancelExternal();state.presentation.setVisible(false);play=nil;deletion=nil;calls.detach()}
         .onChange(of:phase){newPhase in
+            if newPhase != .active {invalidateTradeRead()}
             if newPhase == .background {
-                state.presentation.setVisible(false);play=nil;deletion=nil;calls.background()
+                state.cancelExternal();state.presentation.setVisible(false);play=nil;deletion=nil;calls.background()
             } else if newPhase == .active {state.presentation.setVisible(true)}
             if newPhase == .active && calls.showing {Task{await calls.refresh()}}
         }
-        .task(id: deepLink) { if let deepLink { state.open(deepLink.uuidString) } }
+        .task(id: deepLink) { if let deepLink { await state.external(deepLink) } }
         .task(id: (state.view.thread ?? "#") + (phase == .active ? "active" : "off")) {
             guard phase == .active else { return }
             state.resume(); await state.load(older:false)
@@ -120,18 +86,24 @@ import HypouShared
                 await state.load(older:false)
             }
         }
-        .sheet(isPresented:$showingReport) {
-            ChatReportForm { reason,detail in try await state.report(reason,detail:detail) }
+        .sheet(isPresented:$showingHelp){HypouSupportPanel()}
+        .sheet(item:$reportTarget) { target in
+            HypouChatReportForm(reasons:ChatSafetyRules().reasons,canCheck:state.service is any ChatReportReconciliation,
+                           send:{reason,detail in try await state.report(target.id,reason,detail:detail)},
+                           check:{reason,detail in try await state.checkReport(target.id,reason,detail:detail)})
         }
         .alert("Bloquear este usuário?",isPresented:$confirmingBlock) {
             Button("Cancelar",role:.cancel){};Button("Bloquear",role:.destructive){Task{await state.block(onPeerBlocked)}}
         } message:{Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")}
-        .onChange(of:state.view.thread){_ in play=nil;deletion=nil;showingReport=false;confirmingBlock=false}
-        .onChange(of:state.redacted){ids in
-            if let item=play,ids.contains(item.messageID){play=nil}
-            if let row=deletion,ids.contains(row.id.uuidString.lowercased()){deletion=nil}
+        .onChange(of:state.view.thread){_ in invalidateTradeRead();play=nil;deletion=nil;reportTarget=nil;confirmingBlock=false}
+        .onChange(of:state.view.messages.filter{!$0.deleted}.map{$0.id}){available in
+            if let item=play,!available.contains(item.messageID){play=nil}
+            if let row=deletion,!available.contains(row.id.uuidString.lowercased()){deletion=nil}
         }
-        .onChange(of:state.protectedViewID){_ in play=nil;deletion=nil;showingReport=false;confirmingBlock=false;calls.detach()}
+        .onChange(of:state.protectedViewID){_ in invalidateTradeRead();play=nil;deletion=nil;reportTarget=nil;confirmingBlock=false;calls.detach()}
+        .sheet(item:$tradeReview,onDismiss:invalidateTradeRead) { route in
+            if route.isCurrent(),let buildTradeReview {buildTradeReview(route)}
+        }
         .sheet(item:$play) { item in ChatPlayback(url:item.url,kind:item.kind) }
         .confirmationDialog("Excluir sua mensagem?",isPresented:Binding(get:{deletion != nil},set:{if !$0{deletion=nil}}),presenting:deletion){row in
             Button("Excluir mensagem",role:.destructive){Task{do{try await (state.service as? any ChatAttachmentTransport)?.deleteMine(row);await state.load(older:false)}catch{state.notice="Não foi possível confirmar a exclusão."}}}
@@ -139,10 +111,329 @@ import HypouShared
         }
         .accessibilityIdentifier("comms-screen")
     }
+    private var showInboxLoadBanner:Bool {
+        state.view.thread == nil && state.notice == "Não foi possível atualizar."
+    }
+    private func retryCurrentView(){Task{await state.load(older:false)}}
+    private var inbox:some View {
+        VStack(spacing:0){
+            inboxHeader.padding(.horizontal,20).padding(.vertical,16)
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:8) {
+                    if showInboxLoadBanner {inboxLoadBanner}
+                    if !state.didLoadInbox && state.notice.isEmpty && state.view.threads.isEmpty {inboxLoading}
+                    else if state.view.threads.isEmpty && state.notice.isEmpty {emptyInbox}
+                    else if !state.view.threads.isEmpty {
+                        HStack {
+                            Text(state.engine.archived ? "ARQUIVADAS":"CONVERSAS")
+                                .font(LegacyChatStyle.f(12,.bold)).tracking(1.92).accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            Text("\(state.view.threads.count)").font(LegacyChatStyle.f(12,.semibold)).monospacedDigit()
+                        }.foregroundStyle(.white.opacity(0.65)).padding(.horizontal,4).padding(.bottom,4)
+                        ForEach(state.view.threads,id:\.id){r in
+                            LegacyChatCard(name:r.name,subtitle:state.inboxPreviews[r.id] ?? "Conversa ativa",
+                                           timestamp:LegacyChatStyle.stamp(r.lastStamp,relative:true),caption:state.inboxTrades[r.id].map{$0.myItem+" ↔ "+$0.otherItem},unread:Int(r.unread),
+                                           archived:state.engine.archived,open:{state.open(r.id)},
+                                           restore:state.engine.archived ? {Task{await state.toggleRow(r.id)}}:nil)
+                                .contextMenu{
+                                    if state.service is any ChatAdministrationTransport {
+                                        Button(state.engine.archived ? "Desarquivar":"Arquivar"){Task{await state.toggleRow(r.id)}}
+                                    }
+                                }
+                        }
+                    }
+                    if state.view.mayLoadThreads{LegacyChatPillButton(title:"Mais conversas"){Task{await state.load(older:true)}}}
+                    Button(action:{showingHelp=true}){
+                        Text("Ajuda e contato").font(LegacyChatStyle.f(12,.semibold)).foregroundStyle(.white.opacity(0.65))
+                            .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }.padding(.horizontal,20).padding(.bottom,16)
+            }
+        }
+    }
+    @ViewBuilder private var inboxHeader:some View {
+        if #available(iOS 16.0,*) {
+            ViewThatFits(in:.horizontal) {
+                HStack(alignment:.top,spacing:12){
+                    inboxHeading.fixedSize(horizontal:true,vertical:false)
+                    Spacer(minLength:0)
+                    inboxActions.fixedSize(horizontal:true,vertical:false)
+                }
+                stackedInboxHeader
+            }
+        }else {
+            stackedInboxHeader
+        }
+    }
+    private var stackedInboxHeader:some View {
+        VStack(alignment:.leading,spacing:12){ inboxHeading; inboxActions }
+            .frame(maxWidth:.infinity,alignment:.leading)
+    }
+    private var inboxHeading:some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text("Chat").font(LegacyChatStyle.f(28,.bold)).tracking(-0.7).accessibilityAddTraits(.isHeader)
+            let unread=state.view.threads.filter{$0.unread>0}.count
+            Text(state.engine.archived ? "Conversas guardadas" : unread == 0 ? "Suas negociações" :
+                unread == 1 ? "1 conversa não lida" : "\(unread) conversas não lidas")
+                .font(LegacyChatStyle.f(14)).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal:false,vertical:true)
+        }
+    }
+    private var inboxActions:some View {
+        HStack(spacing:8){
+            if let onMissedCalls{LegacyChatIcon(symbol:"phone.arrow.down.left",title:"Chamadas perdidas",action:onMissedCalls)}
+            if state.service is any ChatAdministrationTransport {
+                Button{
+                    state.toggleArchive();Task{await state.load(older:false)}
+                } label:{
+                    Label(state.engine.archived ? "Mensagens":"Arquivadas",systemImage:state.engine.archived ? "message":"archivebox")
+                        .font(LegacyChatStyle.f(12,.bold)).foregroundStyle(.white.opacity(0.75)).padding(.horizontal,12)
+                        .padding(.vertical,4).frame(minHeight:44).background(LegacyChatStyle.card.opacity(0.5),in:Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
+                }.buttonStyle(.plain)
+            }
+        }
+
+    }
+    private var inboxLoadBanner:some View {
+        VStack(alignment:.leading,spacing:10) {
+            Label(state.view.threads.isEmpty ? "Não foi possível carregar suas conversas.":"Não foi possível atualizar suas conversas.",
+                  systemImage:"exclamationmark.circle")
+                .font(LegacyChatStyle.f(14,.semibold)).fixedSize(horizontal:false,vertical:true)
+            LegacyChatPillButton(title:"Tentar novamente",action:retryCurrentView)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
+            .background(LegacyChatStyle.card.opacity(0.45),in:RoundedRectangle(cornerRadius:12))
+            .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(LegacyChatStyle.danger.opacity(0.3)))
+            .accessibilityElement(children:.contain).accessibilityIdentifier("comms.inbox.error")
+    }
+    private var inboxLoading:some View {
+        VStack(spacing:8) {
+            ForEach(0..<3){_ in
+                HStack(spacing:16){
+                    Circle().fill(.white.opacity(0.08)).frame(width:56,height:56)
+                    VStack(alignment:.leading,spacing:8){
+                        HStack{loadingBar(112,16);Spacer();loadingBar(40,12)}
+                        loadingBar(132,12);loadingBar(88,8)
+                    }
+                }.padding(16).frame(maxWidth:.infinity)
+                    .background(LegacyChatStyle.card.opacity(0.3),in:RoundedRectangle(cornerRadius:16))
+                    .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(.white.opacity(0.05)))
+            }
+        }.padding(.vertical,8).accessibilityElement(children:.ignore).accessibilityLabel("Carregando conversas")
+    }
+    private func loadingBar(_ w:CGFloat,_ h:CGFloat)->some View{Capsule().fill(.white.opacity(0.08)).frame(width:w,height:h)}
+    private var emptyInbox:some View {
+        VStack(spacing:0) {
+            Image(systemName:"message").font(.system(size:28,weight:.medium)).foregroundStyle(LegacyChatStyle.primary.opacity(0.6))
+                .frame(width:64,height:64).background(LegacyChatStyle.primary.opacity(0.08),in:RoundedRectangle(cornerRadius:16))
+                .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(LegacyChatStyle.primary.opacity(0.1))).padding(.bottom,20)
+            Text(state.engine.archived ? "Nenhuma conversa arquivada":"Comece uma conversa por uma troca")
+                .font(LegacyChatStyle.f(20,.bold)).accessibilityAddTraits(.isHeader)
+            Text(state.engine.archived ? "As conversas que você arquivar aparecerão aqui.":"Quando uma proposta for aceita, o chat abre aqui para combinar detalhes com segurança.")
+                .font(LegacyChatStyle.f(14)).foregroundStyle(.white.opacity(0.6)).lineSpacing(4)
+                .frame(maxWidth:280).padding(.top,8).padding(.bottom,24)
+            if state.engine.archived{
+                LegacyChatPillButton(title:"Voltar para mensagens",primary:true){state.toggleArchive();Task{await state.load(older:false)}}
+            }else if let onExplore {
+                LegacyChatPillButton(title:"Explorar itens",primary:true,action:onExplore)
+            }
+        }.multilineTextAlignment(.center).frame(maxWidth:.infinity).padding(.horizontal,24).padding(.vertical,64)
+    }
+    /// Only display details from the signed member's current inbox AFTER a current
+    /// authorized conversation read. Deep links not present in the loaded inbox omit it.
+    private var scopedTrade:LegacyTradeDisplay? {
+        guard let thread=state.view.thread,thread==state.visualThreadAdmission,
+              state.view.terms?.boolValue==true,
+              state.view.threads.contains(where:{$0.id==thread}),
+              let details=state.inboxTrades[thread] else{return nil}
+        return details
+    }
+    private var thread:some View {
+        VStack(spacing:0){
+            threadHeader
+            if let display=scopedTrade{LegacyTradeStrip(display:display)}
+            if buildTradeReview != nil,tradeHostCurrent?()==true,phase == .active,
+               state.service is any ChatTradeReadRouting,
+               let id=state.view.thread.flatMap(UUID.init(uuidString:)),tradeThreadCurrent(id) {
+                LegacyChatPillButton(title:"Ver negociação",glass:true){openTradeReview(id)}
+                    .disabled(tradeReadTask != nil || tradeReview != nil)
+                    .accessibilityIdentifier("comms.trade.read")
+                    .padding(.vertical,4)
+                if let tradeReadNotice {Text(tradeReadNotice).font(LegacyChatStyle.f(12)).foregroundStyle(.white.opacity(0.65))}
+            }
+            GeometryReader{geometry in
+                ScrollView{
+                    LazyVStack(spacing:12){
+                        if state.view.mayLoadMessages{LegacyChatPillButton(title:"Mensagens anteriores"){Task{await state.load(older:true)}}}
+                        if state.view.messages.isEmpty && state.notice.isEmpty {
+                            if state.view.terms == nil{ProgressView().tint(LegacyChatStyle.primary).padding(.vertical,80).accessibilityLabel("Carregando mensagens")}
+                            else if state.view.terms?.boolValue == true {
+                                VStack(spacing:12){Text("🤝").font(.system(size:36)).accessibilityHidden(true);Text("Vocês deram match! Comece a negociar.").font(LegacyChatStyle.f(14)).foregroundStyle(.white.opacity(0.6))}.padding(.vertical,64)
+                            }
+                        }
+                        ForEach(state.view.messages,id:\.id){m in message(m,contentWidth:max(0,geometry.size.width-32))}
+                        if state.view.terms?.boolValue == false{
+                            VStack(alignment:.leading,spacing:12){
+                                Text("Termos de uso do chat").font(LegacyChatStyle.f(16,.bold))
+                                Text(ChatTermsCopy.shared.text).font(LegacyChatStyle.f(14)).foregroundStyle(.white.opacity(0.65))
+                                LegacyChatPillButton(title:"Li e aceito os termos do chat",primary:true){Task{await state.accept()}}.disabled(state.accepting)
+                            }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
+                             .background(LegacyChatStyle.card,in:RoundedRectangle(cornerRadius:16))
+                        }
+                    }.padding(16)
+                }.safeAreaInset(edge:.bottom,spacing:0) {
+                    // The system already reserves its inset and keyboard. Apply only the
+                    // unmet part of the legacy composer's 16pt minimum, never a device offset.
+                    threadComposer
+                        .padding(.bottom,max(0,16-geometry.safeAreaInsets.bottom))
+                        .background {LegacyChatStyle.bg.ignoresSafeArea(.container,edges:.bottom)}
+                }
+            }
+        }
+    }
+    @ViewBuilder private var threadHeader:some View {
+        #if compiler(>=6.2) && !HYPOU_ISIM && os(iOS)
+        HypouNativeGlassCluster(spacing:4){threadHeaderContent}
+        #else
+        threadHeaderContent
+        #endif
+    }
+    private var threadHeaderContent:some View {
+    HStack(spacing:12){
+        LegacyChatIcon(symbol:"arrow.left",title:"Voltar",glyph:20,fill:.clear,border:0,glass:.regular,action:state.back)
+        let peer=state.view.threads.first{$0.id==state.view.thread}?.name
+        if let peer {
+            Text(peer.prefix(1).uppercased()).font(LegacyChatStyle.f(14,.bold)).foregroundStyle(.white.opacity(0.3))
+                .frame(width:40,height:40).background(LegacyChatStyle.card,in:Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.1))).accessibilityHidden(true)
+        }
+        VStack(alignment:.leading,spacing:3){
+            Text(peer ?? "Conversa").font(LegacyChatStyle.f(14,.bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+            let fallback=state.view.terms == nil ?
+                (state.notice.isEmpty ? "Carregando conversa…" : "Não foi possível carregar os dados") : "Conversa ativa"
+            Text(scopedTrade.map{ $0.myItem+" ↔ "+$0.otherItem } ?? fallback)
+                .font(LegacyChatStyle.f(12)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+        HStack(spacing:4){
+            if calls.available,state.view.terms?.boolValue==true,let thread=state.view.thread.flatMap(UUID.init(uuidString:)){
+                LegacyChatIcon(symbol:"phone",title:"Ligar",fill:.clear,border:0){Task{await calls.begin(thread:thread,video:false)}}.disabled(calls.showing)
+                LegacyChatIcon(symbol:"video",title:"Vídeo",fill:.clear,border:0){Task{await calls.begin(thread:thread,video:true)}}.disabled(calls.showing)
+            }
+            if state.service is any ChatAdministrationTransport{
+                Menu{
+                    Button{if let id=state.view.thread.flatMap(UUID.init(uuidString:)){reportTarget=ChatReportTarget(id:id)}}label:{Label("Denunciar usuário",systemImage:"flag")}
+                    Button("Bloquear usuário",role:.destructive){confirmingBlock=true}
+                }label:{threadOptionsLabel}
+                    .foregroundStyle(.white.opacity(0.65)).accessibilityLabel("Opções da conversa")
+            }
+        }
+    }.padding(.horizontal,16).padding(.bottom,12).background(LegacyChatStyle.bg)
+     .overlay(alignment:.bottom){Rectangle().fill(.white.opacity(0.05)).frame(height:1)}
+    }
+    private var threadOptionsLabel:some View {
+        Image(systemName:"ellipsis").rotationEffect(.degrees(90)).font(.system(size:16))
+            .frame(width:44,height:44).threadOptionsSurface().contentShape(Rectangle())
+    }
+    @ViewBuilder private var threadComposer:some View {
+        if let svc=state.service as? any ChatAttachmentTransport,let id=state.view.thread.flatMap(UUID.init(uuidString:)){
+            ChatMediaControls(thread:id,service:svc,presentation:state.presentation,accepted:state.view.terms?.boolValue==true,
+                              changed:{await state.load(older:false)},draft:$state.draft,pending:state.view.pending != nil,
+                              sending:state.sending,send:{Task{await state.send()}}).id(id.uuidString+state.protectedViewID.uuidString)
+        } else {
+            CommsChatComposer(draft:$state.draft,accepted:state.view.terms?.boolValue==true,pending:state.view.pending != nil,sending:state.sending,send:{Task{await state.send()}})
+        }
+    }
+    private func tradeThreadCurrent(_ id:UUID)->Bool {
+        let key=id.uuidString.lowercased()
+        return state.view.thread==key && state.visualThreadAdmission==key && state.view.terms?.boolValue==true
+    }
+    private func invalidateTradeRead() {
+        tradeReadRevision=UUID();tradeReadTask?.cancel();tradeReadTask=nil;tradeReview=nil;tradeReadNotice=nil
+    }
+    private func openTradeReview(_ id:UUID) {
+        guard tradeReadTask==nil,tradeReview==nil,phase == .active,buildTradeReview != nil,
+              tradeHostCurrent?()==true,tradeThreadCurrent(id),
+              let io=state.service as? any ChatTradeReadRouting,
+              let ticket=state.presentation.ticket(for:id) else{return}
+        let version=UUID(),owner=state.service.userID
+        tradeReadRevision=version;tradeReadNotice=nil
+        @MainActor func current()->Bool {
+            tradeReadRevision==version && tradeHostCurrent?()==true &&
+            state.service.userID==owner && state.presentation.allows(ticket) && tradeThreadCurrent(id)
+        }
+        tradeReadTask=Task{ @MainActor in
+            defer{if tradeReadRevision==version{tradeReadTask=nil}}
+            guard current(),!Task.isCancelled else{return}
+            do{
+                let route=try await io.readTradeRoute(conversation:id)
+                guard current(),!Task.isCancelled else{return}
+                guard let route,route.owner==owner,route.conversation==id else {
+                    tradeReadNotice="Negociação indisponível para esta conversa.";return
+                }
+                tradeReview=CommsTradeReadPresentation(id:version,receipt:route,isCurrent:current)
+            }catch{
+                if current(),!Task.isCancelled {tradeReadNotice="Não foi possível abrir a negociação."}
+            }
+        }
+    }
+    private func message(_ m:CommsMessage,contentWidth:CGFloat)->some View {
+        let own=m.sender.caseInsensitiveCompare(state.service.userID.uuidString) == .orderedSame
+        let edge:Alignment=own ? .trailing:.leading
+        return Group {
+            if m.kind=="system" && !m.deleted {
+                Text(m.caption()).font(LegacyChatStyle.f(12)).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
+                    .padding(.horizontal,16).padding(.vertical,8).background(.white.opacity(0.05),in:Capsule()).frame(maxWidth:contentWidth*0.85)
+            }else{
+                LegacyChatBubble(own:own,stamp:LegacyChatStyle.stamp(m.stamp),read:m.readAt != nil) {
+                    (m.deleted ? Text("Mensagem apagada").italic():Text(m.caption()))
+                        .opacity(m.deleted ? 0.6:1).textSelection(.enabled)
+                    if let file=m.mediaRef,let row=state.loaded[m.id],let io=state.service as? any ChatAttachmentTransport,
+                       ChatMediaRules().ownedObject(ref:file,thread:m.thread,sender:m.sender) != nil,!m.deleted{
+                        Button{
+                            guard let ticket=state.presentation.ticket(for:row.conversation_id) else{return}
+                            Task{do{let u=try await io.playbackURL(row);if state.presentation.allows(ticket),!state.redacted.contains(m.id),state.loaded[m.id] != nil {play=ChatPlayItem(messageID:m.id,url:u,kind:m.kind)}}
+                                catch{if state.presentation.allows(ticket){state.notice="Não foi possível abrir a mídia."}}}
+                        }label:{
+                            Label("Abrir mídia",systemImage:m.kind=="video" ? "play.fill" : (m.kind=="audio" ? "waveform":"photo"))
+                                .font(LegacyChatStyle.f(13,.semibold)).frame(minHeight:44)
+                                .padding(.horizontal,12)
+                                .background((own ? Color.black:Color.white).opacity(0.08),in:Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }.frame(maxWidth:contentWidth*0.82,alignment:edge)
+                 .frame(width:contentWidth,alignment:edge)
+                 .contextMenu{
+                    if ChatMediaRules().canDelete(message:m,account:state.service.userID.uuidString),let row=state.loaded[m.id],state.service is any ChatAttachmentTransport{
+                        Button("Apagar esta mensagem?",role:.destructive){deletion=row}
+                    }
+                 }
+            }
+        }
+    }
+
 }
+private extension View {
+    @MainActor @ViewBuilder func threadOptionsSurface()->some View {
+        #if compiler(>=6.2) && !HYPOU_ISIM && os(iOS)
+        self.hypouNativeGlass(in:Circle(),interactive:true){Color.clear}
+        #else
+        self
+        #endif
+    }
+}
+private struct ChatReportTarget:Identifiable{let id:UUID}
 private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let url:URL;let kind:String}
 @MainActor private final class KmpCommsState: ObservableObject {
     let presentation=IOSChatPresentation()
+    private let ingress:IOSChatIngress?
+    func cancelExternal(){ingress?.cancelPending()}
+    func external(_ id:UUID) async {
+        guard let ingress else{notice="Não foi possível abrir essa conversa.";return}
+        switch await ingress.resolve(.conversation(id)) {
+        case .destination(.conversation(let verified)):open(verified.uuidString)
+        case .unavailable:notice="Não foi possível confirmar o acesso à conversa."
+        default:break
+        }
+    }
     let engine: CommsSession
     let service: any ChatService
     @Published var view: ChatSnapshot
@@ -150,6 +441,10 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
     @Published private(set) var protectedViewID=UUID()
     @Published var draft=""
     @Published var notice=""
+    @Published private(set) var didLoadInbox=false
+    @Published private(set) var inboxPreviews=[String:String]()
+    @Published private(set) var inboxTrades=[String:LegacyTradeDisplay]()
+    @Published private(set) var visualThreadAdmission:String?
     @Published private var sendingThreads=Set<String>()
     var sending:Bool { view.thread.map {sendingThreads.contains($0)} ?? false }
     @Published var accepting=false
@@ -157,6 +452,7 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
     private(set) var loaded=[String:ChatMessage]()
     init(_ service:any ChatService) {
         self.service=service
+        ingress=(service as? any IOSChatIngressAuthority).map{IOSChatIngress(authority:$0)}
         let e=CommsSession(account:service.userID.uuidString.lowercased());engine=e;view=e.snapshot()
     }
     func sync() {
@@ -164,9 +460,9 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
         let next=Set(view.messages.filter{$0.deleted}.map{$0.id})
         if redacted != next{redacted=next}
     }
-    func open(_ id:String) { if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {presentation.open(UUID(uuidString:id));loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
-    func back() {presentation.open(nil);if let old=view.thread {pendingText[old]=draft};engine.back();loaded=[:];sync();draft="";notice=""}
-    func resume(){engine.foreground();loaded=[:];sync()}
+    func open(_ id:String) { cancelExternal();if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {visualThreadAdmission=nil;presentation.open(UUID(uuidString:id));loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
+    func back() {visualThreadAdmission=nil;cancelExternal();presentation.open(nil);if let old=view.thread {pendingText[old]=draft};engine.back();loaded=[:];sync();draft="";notice=""}
+    func resume(){visualThreadAdmission=nil;engine.foreground();loaded=[:];sync()}
     func cursor(_ c:ChatPageKey?) -> ChatCursor? {
         guard let c,let id=UUID(uuidString:c.id) else{return nil};return .init(timestamp:c.stamp,id:id)
     }
@@ -181,24 +477,42 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
             if let thread,let id=UUID(uuidString:thread) {
                 if !older {let ok=try await service.acceptedTerms();guard !Task.isCancelled, view.thread==thread else{return};engine.setTerms(accepted:KotlinBoolean(value:ok))}
                 let rows = try await service.messages(in:id,before:cursor(req.cursor))
+                let ticket=presentation.ticket(for:id)
+                var checked=[UUID](),history=[ChatMessage]()
+                let visibilityIO=service as? any ChatVisibleMessageLookup
+                if !older,let io=visibilityIO {
+                    let head=Set(rows.map{$0.id})
+                    checked=engine.snapshot().messages.compactMap { row in
+                        guard !row.deleted,let old=UUID(uuidString:row.id),!head.contains(old) else{return nil}
+                        return old
+                    }
+                    for start in stride(from:0,to:checked.count,by:50) {
+                        guard !Task.isCancelled,let ticket,presentation.allows(ticket) else{return}
+                        history += try await io.visibleMessages(in:id,ids:Array(checked[start..<min(start+50,checked.count)]))
+                    }
+                }
                 let pendingBeforeMerge=engine.snapshot().pending?.request
-                guard !Task.isCancelled,engine.messageResult(r:req,page:rows.map(model)) else{return}
+                guard !Task.isCancelled else{return}
+                let applied = !older && visibilityIO != nil ? engine.messageRefresh(r:req,head:rows.map(model),requested:checked.map{$0.uuidString.lowercased()},history:history.map(model)) : engine.messageResult(r:req,page:rows.map(model))
+                guard applied else{return}
+                if !older {visualThreadAdmission=thread}
                 let visible=Set(engine.snapshot().messages.filter{!$0.deleted}.map{$0.id})
                 loaded=loaded.filter{visible.contains($0.key)}
-                for row in rows {let key=row.id.uuidString.lowercased();if visible.contains(key){loaded[key]=row}}
+                for row in rows+history {let key=row.id.uuidString.lowercased();if visible.contains(key){loaded[key]=row}}
                 sync()
                 if let reqID=pendingBeforeMerge,IOSChatPresentation.resolvesComposer(request:reqID,pendingBeforeMerge:pendingBeforeMerge,pendingAfterMerge:view.pending?.request){draft="";pendingText[thread]=nil}
                 if !older {try? await service.markRead(id)}
             } else {
                 let archive=engine.archived
                 let pages=older ? 1:max(1,(view.threads.count+29)/30)
-                var next=cursor(req.cursor), all=[CommsThread](), tail=0
+                var next=cursor(req.cursor), all=[CommsThread](), summaries=[ChatSummary](), tail=0
                 for _ in 0..<pages {
                     guard !Task.isCancelled, view.thread==nil,engine.archived==archive else{return}
                     let rows:[ChatSummary]
                     if let admin=service as? any ChatAdministrationTransport {rows=try await admin.conversations(before:next,archived:archive)}
                     else{rows=try await service.conversations(before:next)}
                     guard rows.count<=30 else{throw CommsError.invalidReceipt}
+                    summaries += rows
                     tail=rows.count;all += rows.map{.init(id:$0.id.uuidString.lowercased(),name:$0.name,lastStamp:$0.last_message_at,unread:Int32(clamping:$0.unread_count))}
                     guard tail==30,let last=rows.last?.cursor else{break}
                     guard last != next else{throw CommsError.invalidReceipt};next=last
@@ -206,29 +520,51 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
                 guard !Task.isCancelled else{return}
                 let applied=older ? engine.inboxResult(r:req,page:all):engine.inboxWindow(r:req,page:all,lastPageSize:Int32(tail))
                 guard applied else{return}
+                var previews=older ? inboxPreviews:[:], trades=older ? inboxTrades:[:]
+                for row in summaries {
+                    let key=row.id.uuidString.lowercased()
+                    if let visual=row.tradeVisual {
+                        trades[key]=LegacyTradeDisplay(conversation:row.id,myItem:visual.myItem,otherItem:visual.otherItem,status:row.match_status)
+                    }else{trades.removeValue(forKey:key)}
+                    guard let last=row.last_message,last.conversation_id==row.id else{previews.removeValue(forKey:key);continue}
+                    let prefix=last.sender_id==service.userID && last.deleted_at==nil ? "Você: ":""
+                    previews[row.id.uuidString.lowercased()]=prefix+last.displayText
+                }
+                let visible=Set(engine.snapshot().threads.map{$0.id.lowercased()})
+                inboxPreviews=previews.filter{visible.contains($0.key)}
+                inboxTrades=trades.filter{visible.contains($0.key)};didLoadInbox=true
             }
             sync();notice=""
         } catch {
             guard !Task.isCancelled else {engine.fail(r:req);return}
             if let e=error as? CommsError,(e == .unauthenticated || e == .forbidden){
                 guard engine.denyRead(r:req) else{return}
-                presentation.open(thread.flatMap(UUID.init(uuidString:)));loaded.removeAll();pendingText.removeAll();draft=""
+                presentation.open(thread.flatMap(UUID.init(uuidString:)));loaded.removeAll();inboxPreviews.removeAll();inboxTrades.removeAll();visualThreadAdmission=nil;pendingText.removeAll();draft=""
                 protectedViewID=UUID();sync();notice="Acesso à conversa indisponível."
             }else{
                 engine.fail(r:req);sync();if view.thread==thread {notice="Não foi possível atualizar."}
             }
         }
     }
-    func toggleArchive(){if engine.showArchive(value:!engine.archived){sync()}}
+    func toggleArchive(){if engine.showArchive(value:!engine.archived){inboxPreviews.removeAll();inboxTrades.removeAll();didLoadInbox=false;sync()}}
     func toggleRow(_ row:String) async{
         guard let id=UUID(uuidString:row),let io=service as? any ChatAdministrationTransport else{return}
         do{try await io.archive(id,archived:!engine.archived);await load(older:false)}
         catch{notice="Não foi possível confirmar a alteração no arquivo."}
     }
-    func report(_ reason:String,detail:String) async throws{
-        guard let id=view.thread.flatMap(UUID.init(uuidString:)),let io=service as? any ChatAdministrationTransport,
-              ChatSafetyRules().validReason(reason:reason) else{throw CommsError.invalidDraft}
-        try await io.report(id,reason:reason,description:detail);notice="Denúncia enviada para análise."
+    func report(_ id:UUID,_ reason:String,detail:String) async throws{
+        guard let ticket=presentation.ticket(for:id),let io=service as? any ChatAdministrationTransport,
+              ChatSafetyRules().validReason(reason:reason) else{throw CommsError.forbidden}
+        try await io.report(id,reason:reason,description:detail)
+        guard presentation.allows(ticket) else{throw CancellationError()}
+        notice="Denúncia enviada para análise."
+    }
+    func checkReport(_ id:UUID,_ reason:String,detail:String) async throws->ChatReportReceipt{
+        guard let ticket=presentation.ticket(for:id),let io=service as? any ChatReportReconciliation else{throw CommsError.forbidden}
+        let receipt=try await io.checkReport(id,reason:reason,description:detail)
+        guard presentation.allows(ticket) else{throw CancellationError()}
+        if receipt == .matching {notice="Denúncia enviada para análise."}
+        return receipt
     }
     func block(_ notify:(UUID)->Void) async{
         guard let id=view.thread.flatMap(UUID.init(uuidString:)),let io=service as? any ChatAdministrationTransport else{return}
@@ -254,23 +590,5 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
         }catch{if view.thread==p.thread && view.pending?.request==p.request {notice="Envio não confirmado."}}
     }
 }
-@MainActor private struct ChatReportForm:View {
-    @Environment(\.dismiss) var dismiss
-    @State var reason="Golpe"
-    @State var detail=""
-    @State var busy=false
-    @State var failed=false
-    let send:(String,String)async throws->Void
-    var body:some View {
-        Form {
-            Section("Denunciar usuário"){
-                Picker("Motivo",selection:$reason){ForEach(ChatSafetyRules().reasons,id:\.self){r in Text(r).tag(r)}}
-                TextField("Detalhes (opcional)",text:$detail)
-                if failed{Text("Não foi possível confirmar a denúncia.")}
-                Button("Enviar denúncia"){Task{busy=true;defer{busy=false};do{try await send(reason,detail);dismiss()}catch{failed=true}}}.disabled(busy)
-                Button("Cancelar",role:.cancel){dismiss()}.disabled(busy)
-            }
-        }
-    }
-}
+
 #endif

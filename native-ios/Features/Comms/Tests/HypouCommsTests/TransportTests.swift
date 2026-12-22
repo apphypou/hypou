@@ -153,8 +153,53 @@ final class TransportTests:XCTestCase {
                 XCTAssertEqual(r.url?.path,"/rest/v1/reports");return(200,try JSONSerialization.data(withJSONObject:[["reason":"Golpe","description":found]]))
             }
             if found=="my details"{try await svc.report(thread,reason:"Golpe",description:"my details")}else{
-                do{try await svc.report(thread,reason:"Golpe",description:"my details");XCTFail("wrong receipt")}catch{XCTAssertEqual(error as? CommsError,.invalidReceipt)}
+                do{try await svc.report(thread,reason:"Golpe",description:"my details");XCTFail("wrong receipt")}catch{XCTAssertEqual(error as? ChatReportIssue,.differentPending)}
             }
+        }
+    }
+    func testAmbiguousReportThenExplicitReceiptCheckPostsOnlyOnce() async throws{
+        var writes=0,reads=0
+        let svc=try make(user){[thread,user,other] r in
+            if r.url?.path=="/rest/v1/conversations"{return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))}
+            XCTAssertEqual(r.url?.path,"/rest/v1/reports")
+            if r.httpMethod=="POST"{writes+=1;return(503,Data())}
+            XCTAssertEqual(r.httpMethod,"GET");reads+=1
+            let q=URLComponents(url:r.url!,resolvingAgainstBaseURL:false)?.queryItems ?? []
+            XCTAssertTrue(q.contains(.init(name:"reporter_id",value:"eq."+user.uuidString)))
+            XCTAssertTrue(q.contains(.init(name:"reported_user_id",value:"eq."+other.uuidString)))
+            XCTAssertTrue(q.contains(.init(name:"status",value:"eq.pending")))
+            return(200,Data((reads==1 ? "[]" : #"[{"reason":"Golpe","description":"teste"}]"#).utf8))
+        }
+        do{try await svc.report(thread,reason:"Golpe",description:"teste");XCTFail("uncertain")}catch{XCTAssertEqual(error as? ChatReportIssue,.uncertain)}
+        let receipt=try await svc.checkReport(thread,reason:"Golpe",description:"teste")
+        XCTAssertEqual(receipt,.matching);XCTAssertEqual(writes,1);XCTAssertEqual(reads,2)
+    }
+    func testReportDeniedDoesNotConsultPendingNorSendAgain() async throws {
+        var reports=0
+        let svc=try make(user){[thread,user,other] r in
+            if r.url?.path=="/rest/v1/conversations"{return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))}
+            reports+=1;XCTAssertEqual(r.httpMethod,"POST");return(403,Data())
+        }
+        do{try await svc.report(thread,reason:"Golpe",description:"");XCTFail("denied")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+        XCTAssertEqual(reports,1)
+    }
+}
+
+extension TransportTests {
+    func testVisibleHistoryChecksAreScopedAndForbiddenIsNotAnEmptyPage() async throws {
+        let wanted=UUID()
+        for status in [200,403,503] {
+            let svc=try make(user){[thread] req in
+                XCTAssertEqual(req.httpMethod,"GET")
+                let query=URLComponents(url:req.url!,resolvingAgainstBaseURL:false)!.queryItems!
+                XCTAssertEqual(query.first{$0.name=="conversation_id"}?.value,"eq."+thread.uuidString)
+                XCTAssertEqual(query.first{$0.name=="id"}?.value,"in.("+wanted.uuidString.lowercased()+")")
+                return(status,Data("[]".utf8))
+            }
+            do {
+                let rows=try await svc.visibleMessages(in:thread,ids:[wanted])
+                XCTAssertEqual(status,200);XCTAssertTrue(rows.isEmpty)
+            }catch{XCTAssertNotEqual(status,200);XCTAssertEqual(error as? CommsError,status==403 ? .forbidden:.unavailable)}
         }
     }
 }

@@ -58,13 +58,25 @@ private fun offerKey(o:MarketOffer)="o-"+MarketRules.uuid(o.target)+"-"+o.cash+o
 
 /** Only save/submit/resume send requests. Constructing this object, listing attempts, stage or acknowledge never does. */
 class DurableMarketplace(owner:String,private val api:MarketRepository,private val replay:MarketReplay,
-    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals, MarketTradeDetailsSource, MarketRatingSource {
+    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions {
     /** No fallback to challenge data when a host did not supply an authenticated account. */
     private val lifetime=kotlinx.coroutines.flow.MutableStateFlow(true)
     private fun checkLease(){check(lifetime.value){"Sua sessão mudou. Reabra o Mercado."}}
     /** Also prevents an app-supplied staging closure from being bound to another owner's folder. */
     @Throws(Exception::class) fun requireActiveOwner(expectedOwner:String){checkLease();check(owner==MarketRules.uuid(expectedOwner)){"A conta selecionada mudou."}}
     private suspend fun <T> whileOpen(action:suspend ()->T):T {checkLease();val value=action();checkLease();return value}
+    private fun listingActions()=api as? MarketOwnedListingActions ?:error("Remoção de anúncio indisponível.")
+    override suspend fun isOwnedListingRemoved(id:String)=whileOpen{listingActions().isOwnedListingRemoved(id)}
+    override suspend fun removeOwnedListing(id:String,userConfirmed:Boolean)=writes.withLock{whileOpen{listingActions().removeOwnedListing(id,userConfirmed)}}
+    private fun managed()=api as? MarketWishManagement ?:error("Gestão de desejos indisponível.")
+    override suspend fun wishPage(before:MarketCursor?)=whileOpen{managed().wishPage(before)}
+    override suspend fun setWishActive(id:String,version:String,active:Boolean)=writes.withLock{whileOpen{managed().setWishActive(id,version,active)}}
+    override suspend fun deleteWish(id:String,version:String)=writes.withLock{whileOpen{managed().deleteWish(id,version)}}
+    override suspend fun saveManagedWish(wish:MarketWish)=writes.withLock{whileOpen{
+        if(wish.version!=null)managed().saveManagedWish(wish)
+        else {val attempts=WishAttempts(owner,store);val id=attempts.begin(wish);checkLease()
+            managed().saveManagedWish(wish.copy(id=id));checkLease();attempts.acknowledge(id)}
+    }}
     private fun ratings()=api as? MarketRatingSource ?:error("Avaliações indisponíveis.")
     override suspend fun ratingContext(id:String)=whileOpen{ratings().ratingContext(id)}
     override suspend fun sendRating(review:MarketRatingContext,score:Int,comment:String)=writes.withLock { whileOpen{ratings().sendRating(review,score,comment)} }
@@ -87,7 +99,7 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     fun closeProposalSession(){lifetime.value=false;(api as? ScopedProposalMarket)?.invalidate()}
     override suspend fun previews(itemId:String):Map<String,String> = whileOpen{(api as? MarketPreviewSource)?.previews(itemId) ?: emptyMap()}
     private val owner=MarketRules.uuid(owner);private val writes=Mutex()
-    private fun record(key:String)=store.read(owner,key)?.let(Record::decode)
+    private fun record(key:String)=if(key==WishAttempts.KEY)null else store.read(owner,key)?.let(Record::decode)
     private fun update(key:String,previous:Record?,next:Record?) {
         check(store.replace(owner,key,previous?.encode(),next?.encode())) { "A tentativa mudou. Atualize antes de continuar." }
     }

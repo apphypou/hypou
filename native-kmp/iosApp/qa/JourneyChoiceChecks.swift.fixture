@@ -1,0 +1,19 @@
+import Foundation
+@main struct Check {static func main(){
+let a="A0000000-0000-4000-8000-000000000001",b="A0000000-0000-4000-8000-000000000002"
+precondition(HostJourneyChoice(owner:"",create:true)==nil)
+precondition(HostJourneyChoice(owner:"invalid",create:false)==nil)
+let c=HostJourneyChoice(owner:a,create:true)!
+precondition(c.verified(for:b)==nil);precondition(c.verified(for:"invalid")==nil)
+precondition(c.verified(for:a.lowercased())?.create==true)
+precondition(HostJourneyChoice(owner:b,create:false)?.verified(for:b)?.create==false)
+var r=HostJourneyRetry();r.remember(c,now:100);precondition(r.consume(for:a,explicit:true,now:101)?.create==true)
+precondition(r.consume(for:a,explicit:true,now:102)==nil)
+r.remember(c,now:100);precondition(r.consume(for:b,explicit:true,now:101)==nil)
+r.remember(c,now:100);r.identityChanged(nil);precondition(r.consume(for:a,explicit:true,now:101)==nil)
+r.remember(c,now:100);precondition(r.consume(for:a,explicit:false,now:101)==nil)
+r.remember(c,now:100);precondition(r.consume(for:a,explicit:true,now:281)==nil)
+let link="https://app.hypou.app/item/"+a
+precondition(HostPublicItemLink.id(URL(string:link)!)==a.lowercased())
+for malformed in [link+"?x=1",link+"#x",link+"/",link.replacingOccurrences(of:"app.hypou.app",with:"wrong.example"),link.replacingOccurrences(of:"/item/",with:"/item/%2F")] {precondition(HostPublicItemLink.id(URL(string:malformed)!)==nil)}
+print("18/18 navigation assertions")}}

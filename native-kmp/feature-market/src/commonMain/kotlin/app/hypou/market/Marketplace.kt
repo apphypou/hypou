@@ -26,7 +26,7 @@ interface MarketRepository {
 }
 
 /** Readback uses both stable IDs and owner filters. Session/RLS remains authoritative. */
-class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource, MarketRatingSource {
+class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions {
     private val owner=MarketRules.uuid(owner)
     init { require(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(origin)) }
     private val repr=mapOf("Prefer" to "return=representation")
@@ -39,6 +39,14 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     private fun Map<String,Any?>.text(key:String)=this[key] as? String ?: error("Campo ausente: "+key)
     private fun Map<String,Any?>.int(key:String,default:Int?=null)=(this[key] as? Number)?.toInt() ?: default ?: error("Campo ausente: "+key)
     private fun uncertain(status:Int) = status==0 || status>=500
+    private val listingRemoval=OwnedListingRemoval(owner,transport)
+    override suspend fun removeOwnedListing(id:String,userConfirmed:Boolean)=listingRemoval.remove(id,userConfirmed)
+    override suspend fun isOwnedListingRemoved(id:String)=MarketRemovalState(listingRemoval.removed(id))
+    private val wishManagement=OwnedWishes(owner,transport)
+    override suspend fun wishPage(before:MarketCursor?)=wishManagement.page(before)
+    override suspend fun saveManagedWish(wish:MarketWish)=saveWish(wish)
+    override suspend fun setWishActive(id:String,version:String,active:Boolean)=wishManagement.change(id,version,active)
+    override suspend fun deleteWish(id:String,version:String)=wishManagement.change(id,version,null)
     private val rating=MarketRatings(owner,transport)
     override suspend fun ratingContext(id:String)=rating.context(id)
     override suspend fun sendRating(review:MarketRatingContext,score:Int,comment:String)=rating.send(review,score,comment)
@@ -137,8 +145,7 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
         if(retry && journal?.phase()=="moderation") {
             val check=send("POST","rest/v1/rpc/my_item_moderation_receipt",body=mapOf("p_item_id" to id))
             check.requireSuccess()
-            val row=(check.value as? Map<*,*>) ?: check.rows.singleOrNull()
-            if(row?.get("status") in listOf("active","rejected")) return MarketModeration(if(row?.get("status")=="active") "approved" else "rejected",row?.get("moderation_reason") as? String ?: "")
+            readModerationReceipt(check)?.let { return it }
         }
         val priorPhase=journal?.phase()
         var known=priorPhase=="media" || priorPhase=="moderation"
@@ -171,14 +178,22 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
         }
         return moderate(id)
     }
+    /** An explicit queue receipt is terminal for local submission, not approval of the item. */
+    private fun readModerationReceipt(reply:MarketReply):MarketModeration? {
+        val row=(reply.value as? Map<*,*>) ?: reply.rows.singleOrNull() ?: return null
+        if(row["queued"]==true) return MarketModeration("queued","Anúncio recebido e aguardando análise")
+        val reason=row["moderation_reason"] as? String ?: ""
+        return when(row["status"]) {
+            "active" -> MarketModeration("approved",reason)
+            "rejected" -> MarketModeration("rejected",reason)
+            else -> null
+        }
+    }
     private suspend fun moderate(id:String):MarketModeration {
         val r=send("POST","functions/v1/moderate-item",body=mapOf("item_id" to id,"ai_consent_version" to "2026-09-27"))
         if(!r.ok() && (uncertain(r.status) || r.status==409)) {
             val check=send("POST","rest/v1/rpc/my_item_moderation_receipt",body=mapOf("p_item_id" to id))
-            if(check.ok()) {
-                val row=(check.value as? Map<*,*>) ?: check.rows.singleOrNull()
-                if(row?.get("status") in listOf("active","rejected")) return MarketModeration(if(row?.get("status")=="active") "approved" else "rejected",row?.get("moderation_reason") as? String ?: "")
-            }
+            if(check.ok()) readModerationReceipt(check)?.let { return it }
         }
         r.requireSuccess(); val value=r.value as? Map<*,*> ?: error("Retorno de moderação inválido.")
         val approved=value["approved"] as? Boolean ?: error("Retorno de moderação inválido.")
@@ -199,8 +214,7 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
         val saved=live();val phase=journal?.phase()
         if(retry && phase=="moderation") {
             val r=send("POST","rest/v1/rpc/my_item_moderation_receipt",body=mapOf("p_item_id" to id));r.requireSuccess()
-            val receipt=(r.value as? Map<*,*>) ?: r.rows.singleOrNull()
-            if(receipt?.get("status") in listOf("active","rejected"))return MarketModeration(if(receipt?.get("status")=="active")"approved" else "rejected",receipt?.get("moderation_reason") as? String ?: "")
+            readModerationReceipt(r)?.let { return it }
         }
         if (phase!="media" && phase!="moderation") {
             check("stock_quantity" !in changes || d.stock >= saved.int("reserved_quantity",0)){"O estoque reservado mudou. Recarregue o anúncio."}

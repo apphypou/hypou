@@ -114,6 +114,22 @@ class CommsSession(val account:String) {
         if(priorEmpty || r.older || gap) messageOlder=page.lastOrNull()?.takeIf{page.size==50}?.let{ChatPageKey(it.stamp,it.id)}
         return true
     }
+    /** Reconcile only IDs that were already visible in this thread outside the latest page.
+     * Absence after an authorized scoped lookup evicts that row. Keep the history cursor:
+     * the separately checked rows are not a pagination result. */
+    fun messageRefresh(r:PageRequest,head:List<CommsMessage>,requested:List<String>,history:List<CommsMessage>):Boolean {
+        if(r.older || r.thread==null || !current(r) || head.size>50)return false
+        val ids=requested.map{it.lowercase()}.toSet();val fresh=head.map{it.id.lowercase()}.toSet()
+        val seen=rows.map{it.id.lowercase()}.toSet()
+        if(ids.size!=requested.size || fresh.size!=head.size || ids.any{!validId(it)||it !in seen||it in fresh} ||
+            history.any{!it.thread.equals(r.thread,true)||it.id.lowercase() !in ids} || history.distinctBy{it.id.lowercase()}.size!=history.size)return false
+        if(!messageResult(r,head))return false
+        val live=history.map{it.id.lowercase()}.toSet()
+        rows=rows.filter{it.id.lowercase() !in ids || it.id.lowercase() in live}
+        val retained=rows.map{it.id.lowercase()}.toSet()
+        merge(history.filter{it.id.lowercase() in retained})
+        return true
+    }
     private fun merge(page:List<CommsMessage>) {
         val known=rows.associateByTo(mutableMapOf()){it.id.lowercase()}
         for(item in page){

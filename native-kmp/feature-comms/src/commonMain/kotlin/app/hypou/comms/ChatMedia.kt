@@ -33,8 +33,17 @@ class ChatMediaAttempt(val file:SelectedChatFile) {
     fun startUpload():Boolean{if(stage!=MediaStage.SELECTED)return false;stage=MediaStage.UPLOADING;return true}
     fun uploadConfirmed(){if(stage==MediaStage.UPLOADING)stage=MediaStage.READY_TO_SEND}
     fun uploadFailed(){if(stage==MediaStage.UPLOADING)stage=MediaStage.SELECTED}
-    fun mayWrite():Boolean = stage==MediaStage.READY_TO_SEND || (stage==MediaStage.AWAITING_RECEIPT && file.usesRpcRequestId)
+    // Once cleanup has been requested, an uncertain result must never re-publish that object.
+    var discardRequested:Boolean=false
+        private set
+    fun offersAudioDiscard():Boolean = stage==MediaStage.AWAITING_RECEIPT && file.usesRpcRequestId && file.extension in setOf("m4a","ogg","webm")
+    fun beginDiscard():Boolean { if(!offersAudioDiscard())return false;discardRequested=true;return true }
+    fun mayWrite():Boolean = !discardRequested && (stage==MediaStage.READY_TO_SEND || (stage==MediaStage.AWAITING_RECEIPT && file.usesRpcRequestId))
+    fun beginExplicitAudioRetry():Boolean = stage==MediaStage.AWAITING_RECEIPT && file.usesRpcRequestId && beginWrite()
     fun beginWrite():Boolean{if(!mayWrite())return false;stage=MediaStage.AWAITING_RECEIPT;return true}
+    /** A receipt from a superseded native presentation cannot consume the pending media attempt. */
+    fun confirmVisibleReceipt(message:CommsMessage,currentPresentation:Boolean):Boolean =
+        currentPresentation && confirm(message)
     fun confirm(message:CommsMessage):Boolean {
         if(stage!=MediaStage.AWAITING_RECEIPT || !ChatMediaRules().validMessageId(message.id) || message.deleted || !message.thread.equals(file.thread,true) || !message.sender.equals(file.owner,true) || message.kind!=file.kind || message.mediaRef!=file.reference || (file.usesRpcRequestId && !message.request.equals(file.id,true)))return false
         stage=MediaStage.DELIVERED;return true

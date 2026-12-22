@@ -40,28 +40,38 @@ private enum NativeMediaPicker {
 }
 @MainActor struct ChatMediaControls:View {
     let thread:UUID, service:any ChatAttachmentTransport, presentation:IOSChatPresentation, accepted:Bool, changed:()async->Void
+    @Binding var draft:String
+    var pending:Bool,sending:Bool,send:()->Void
     @State private var showing=false
     @State private var working=false
     @State private var bytes:Data?
     @State private var attempt:ChatMediaAttempt?
     @State private var note=""
     var body:some View {
-        VStack {
-            HStack {
-                if attempt==nil {
-                    Button("Anexar mídia") {showing=true}
-                    VoiceCaptureButton { content in
-                        guard let f=ChatMediaRules().select(thread:thread.uuidString,user:service.userID.uuidString,id:UUID().uuidString,mimeType:"audio/mp4",size:Int64(content.count)) else{note="Áudio inválido.";return}
-                        bytes=content;attempt=ChatMediaAttempt(file:f);note="Áudio gravado. Toque em enviar para compartilhar."
-                    }
-                }else if let a=attempt {
+        VStack(spacing:4) {
+            HStack(spacing:8) {
+                if let a=attempt {
                     Text(a.file.kind=="image" ? "Foto selecionada" : (a.file.kind=="audio" ? "Áudio selecionado":"Vídeo selecionado")).font(.caption)
-                    Button(a.stage == .awaitingReceipt ? "Verificar envio":"Enviar anexo") {Task{await submit(a)}}
+                    if a.stage == .awaitingReceipt {
+                        VStack {
+                            Button("Verificar envio"){Task{await submit(a)}}
+                            if a.file.kind=="audio",!a.discardRequested {Button("Tentar enviar áudio novamente"){Task{await submit(a,retryAudio:true)}}}
+                            if a.offersAudioDiscard(),service is any ChatPendingAudioDisposal {
+                                Button(a.discardRequested ? "Confirmar descarte":"Descartar áudio",role:.destructive){Task{await discard(a)}}
+                            }
+                        }
+                    }else{Button("Enviar anexo"){Task{await submit(a)}}}
                     if a.stage == .selected {Button("Remover"){attempt=nil;bytes=nil;note=""}}
                 }
             }.disabled(!accepted || working)
-            if !note.isEmpty {Text(note).font(.caption)}
-        }
+            if !note.isEmpty {Text(note).font(LegacyChatStyle.f(12)).foregroundStyle(.white.opacity(0.65))}
+            CommsChatComposer(draft:$draft,accepted:accepted,pending:pending,sending:sending,send:send,
+                              attach:attempt == nil ? {showing=true}:nil,
+                              voice:attempt == nil ? AnyView(VoiceCaptureButton { content in
+                guard let f=ChatMediaRules().select(thread:thread.uuidString,user:service.userID.uuidString,id:UUID().uuidString,mimeType:"audio/mp4",size:Int64(content.count)) else{note="Áudio inválido.";return}
+                bytes=content;attempt=ChatMediaAttempt(file:f);note="Áudio gravado. Toque em enviar para compartilhar."
+            }):nil)
+        }.background(LegacyChatStyle.bg)
         .fileImporter(isPresented:$showing,allowedContentTypes:[.image,.movie,.audio]) { result in
             guard case .success(let url)=result,let ticket=presentation.ticket(for:thread) else{return}
             Task {
@@ -73,8 +83,21 @@ private enum NativeMediaPicker {
             }
         }
     }
-    func submit(_ a:ChatMediaAttempt) async{
-        guard !working,accepted,let ticket=presentation.ticket(for:thread),let bytes,let id=UUID(uuidString:a.file.id) else{return}
+    private func discard(_ a:ChatMediaAttempt) async {
+        guard attempt === a,!working,accepted,let ticket=presentation.ticket(for:thread),let id=UUID(uuidString:a.file.id),
+              let io=service as? any ChatPendingAudioDisposal,a.beginDiscard() else{return}
+        working=true;defer{working=false}
+        do{
+            let f=try NativeChatFile(thread:thread,id:id,mime:a.file.mime)
+            let receipt=try await io.discardPendingAudio(f)
+            guard presentation.allows(ticket),attempt === a else{return}
+            bytes=nil;attempt=nil
+            note=receipt == .sent ? "O áudio já tinha sido enviado.":"Áudio descartado."
+            if receipt == .sent {await changed()}
+        }catch{if presentation.allows(ticket){note="Descarte não confirmado. Verifique o envio ou confirme o descarte."}}
+    }
+    func submit(_ a:ChatMediaAttempt,retryAudio:Bool=false) async{
+        guard attempt === a,!working,accepted,let ticket=presentation.ticket(for:thread),let bytes,let id=UUID(uuidString:a.file.id) else{return}
         working=true;defer{working=false}
         do {
             let f=try NativeChatFile(thread:thread,id:id,mime:a.file.mime)
@@ -83,12 +106,16 @@ private enum NativeMediaPicker {
             guard presentation.allows(ticket) else {note="Anexo preparado. Toque em enviar para continuar.";return}
             let row:ChatMessage
             if a.stage == .awaitingReceipt,let found=try await service.receipt(f){row=found}
-            else if presentation.allows(ticket),a.beginWrite(){row=try await service.sendUploaded(f)}
+            else if presentation.allows(ticket),attempt === a,
+                    (a.stage == .readyToSend ? a.beginWrite() : (retryAudio && a.beginExplicitAudioRetry())){row=try await service.sendUploaded(f)}
             else{note="Envio ainda sem confirmação. Verifique novamente; não será reenviado.";return}
             let m=CommsMessage(id:row.id.uuidString.lowercased(),thread:row.conversation_id.uuidString.lowercased(),sender:row.sender_id.uuidString.lowercased(),stamp:row.created_at,text:row.content,kind:row.message_type,deleted:row.deleted_at != nil,request:row.request_id?.uuidString.lowercased(),mediaRef:row.media_url,readAt:row.read_at)
-            guard a.confirm(message:m) else{throw CommsError.invalidReceipt}
-            self.bytes=nil;attempt=nil;guard presentation.allows(ticket) else{return};note="Anexo enviado.";await changed()
-        }catch{note="Não foi possível confirmar o anexo. Tente verificar o envio."}
+            let current=presentation.allows(ticket) && attempt === a
+            guard a.confirmVisibleReceipt(message:m,currentPresentation:current) else{
+                if current{throw CommsError.invalidReceipt};return
+            }
+            self.bytes=nil;attempt=nil;note="Anexo enviado.";await changed()
+        }catch{if presentation.allows(ticket),attempt === a{note="Não foi possível confirmar o anexo. Tente verificar o envio."}}
     }
 }
 

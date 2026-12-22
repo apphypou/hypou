@@ -31,6 +31,10 @@ class NativeCallFlow(val owner:String,initial:NativeCallRow,nowMs:Long) {
     /** Tapping Accept does not join a room until accepted is confirmed by the backend. */
     fun accept():CallMutation?=if(!isCaller && phase==CallPhase.RINGING)emit(CallStatus.ACCEPTED) else null
     fun decline():CallMutation?=if(!isCaller && phase==CallPhase.RINGING)emit(CallStatus.DECLINED) else null
+    /** Queued native SDK callbacks must not implicitly select a replacement room, even if
+     * the account and call IDs match after detach/re-entry. */
+    fun hangUpFor(source:NativeCallFlow):CallMutation? = if(this===source)hangUp() else null
+    fun ownsPending(command:CallMutation):Boolean = waiting===command && phase!=CallPhase.DETACHED && phase!=CallPhase.FINISHED
     fun hangUp():CallMutation?=when {
         phase==CallPhase.RINGING -> if(isCaller) emit(CallStatus.MISSED) else decline()
         phase in setOf(CallPhase.ACCEPTED,CallPhase.CONNECTED,CallPhase.RECONNECTING) -> emit(CallStatus.ENDED)
@@ -67,3 +71,4 @@ class NativeCallFlow(val owner:String,initial:NativeCallRow,nowMs:Long) {
     /** Host must close signal subscription + SDK room and discard tickets when this is called. */
     fun logout(){phase=CallPhase.DETACHED;deadline=null;waiting=null;seq++}
 }
+

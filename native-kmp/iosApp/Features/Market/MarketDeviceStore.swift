@@ -13,7 +13,7 @@ final class MarketDeviceStore: NSObject, MarketJournalStorage, MarketPhotoVault 
     }
     private func fail(_ message:String)->NSError {NSError(domain:"Hypou.MarketStorage",code:1,userInfo:[NSLocalizedDescriptionKey:message])}
     private func uuid(_ value:String)throws->String {guard let u=UUID(uuidString:value),u.uuidString.lowercased()==value.lowercased() else{throw fail("Identificador inválido.")};return u.uuidString.lowercased()}
-    private func validate(_ key:String)throws {guard (3...210).contains(key.utf8.count),(key.hasPrefix("l-") || key.hasPrefix("o-")),key.utf8.allSatisfy({(48...57).contains($0)||(97...122).contains($0)||$0==45}) else{throw fail("Chave local inválida.")}}
+    private func validate(_ key:String)throws {guard (3...210).contains(key.utf8.count),(key=="w-pending" || key.hasPrefix("l-") || key.hasPrefix("o-")),key.utf8.allSatisfy({(48...57).contains($0)||(97...122).contains($0)||$0==45}) else{throw fail("Chave local inválida.")}}
     private func locked<T>(_ owner:String,_ action:(URL)throws->T)throws->T {
         Self.gate.lock();defer{Self.gate.unlock()}
         var dir=root.appendingPathComponent(try uuid(owner),isDirectory:true)

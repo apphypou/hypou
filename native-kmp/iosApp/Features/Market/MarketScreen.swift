@@ -8,39 +8,89 @@ import HypouMarket
 public struct MarketScreen: View {
     private let adapter: KmpMarketAdapter
     @State private var selectedTrade: SelectedContract?
+    @State private var managingWishes=false
+    private var wishesRoute:(()->Void)?{adapter.repository is any MarketWishManagement ? {managingWishes=true}:nil}
+    private let onListingRemoved:((UUID)->Void)?
     private let fixture: Bool
     private let outbox: DurableMarketplace?
-    public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil }
-    public init(repository: any MarketRepository, stagePhoto: @escaping (String, Data) throws -> Void) {
-        self.adapter = KmpMarketAdapter(repository: repository, stage: stagePhoto); fixture=false; outbox=repository as? DurableMarketplace
+    private let visual:MarketVisualTheme?
+    private let onExplore:(()->Void)?
+    @State private var visualReload=0
+    public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil;onListingRemoved=nil;visual=nil;onExplore=nil }
+    public init(repository: any MarketRepository, stagePhoto: @escaping (String, Data) throws -> Void,onListingRemoved:((UUID)->Void)?=nil,
+                visual:MarketVisualTheme?=nil,onExplore:(()->Void)?=nil) {
+        self.adapter = KmpMarketAdapter(repository: repository, stage: stagePhoto); fixture=false; outbox=repository as? DurableMarketplace;self.onListingRemoved=onListingRemoved
+        self.visual=visual;self.onExplore=onExplore
     }
     public var body: some View {
         VStack(spacing:0) {
             if fixture { Text("Demonstração local · dados de exemplo").font(.caption).foregroundColor(.secondary) }
             if let outbox { PendingMarketAttempts(outbox:outbox) }
             if let source=adapter.repository as? any MarketTradeDetailsSource {
-                MarketRootView(service:adapter,showTradeDetail:{selectedTrade=SelectedContract(id:$0)})
-                  .sheet(item:$selectedTrade){ pick in MarketContractSheet(id:pick.id,source:source) }
-            } else { MarketRootView(service:adapter) }
-        }
+                MarketRootView(service:adapter,showTradeDetail:{selectedTrade=SelectedContract(id:$0)},showWishes:wishesRoute,onListingRemoved:onListingRemoved,
+                               visual:visual,onVisualTrade:{selectedTrade=SelectedContract(id:$0.id,trade:$0)},onExplore:onExplore,reloadVersion:visualReload)
+                  .sheet(item:$selectedTrade,onDismiss:{if visual != nil{visualReload+=1}}){ pick in
+                      MarketContractSheet(id:pick.id,source:source,trade:pick.trade,
+                                          perform:{action,trade in try await adapter.act(action,on:trade)})
+                  }
+            } else { MarketRootView(service:adapter,showWishes:wishesRoute,onListingRemoved:onListingRemoved) }
+        }.sheet(isPresented:$managingWishes){NavigationView{MarketWishesScreen(repository:adapter.repository).toolbar{Button("Fechar"){managingWishes=false}}}.navigationViewStyle(.stack)}
     }
 }
-private struct SelectedContract: Identifiable {let id:UUID}
+/// Reuses the signed Market detail. Chat has no write performer and cannot show ratings.
+@MainActor func marketTradeReadReview(session:MarketDeviceSession,owner:UUID,match:UUID,
+                                      isCurrent:@escaping @MainActor ()->Bool)->some View {
+    let member=owner.uuidString.lowercased()
+    let live: @MainActor ()->Bool = {
+        guard isCurrent() else{return false}
+        do{try session.service.requireActiveOwner(expectedOwner:member);return true}
+        catch{return false}
+    }
+    return MarketContractSheet(id:match,source:session.service,trade:nil,perform:nil,readReviewCurrent:live)
+}
+
+private struct SelectedContract: Identifiable {let id:UUID;var trade:HypouMarket.Trade?=nil}
+private struct VisualTradeAction:Identifiable { let id:HypouMarket.TradeAction }
 private struct MarketContractSheet:View {
     let id:UUID, source:any MarketTradeDetailsSource
+    let trade:HypouMarket.Trade?
+    let perform:((HypouMarket.TradeAction,HypouMarket.Trade) async throws -> Void)?
+    var readReviewCurrent:(@MainActor ()->Bool)?=nil
+    @MainActor private var canPresent:Bool {readReviewCurrent?() ?? true}
+    @State private var requested:VisualTradeAction?
+    @State private var actionInFlight=false
+    @State private var didAttempt=false
+    @State private var actionMessage:String?
     @Environment(\.dismiss) private var dismiss
     @State private var detail:MarketTradeDetail?
     @State private var message="Carregando negociação…"
     @State private var refresh=0
     var body:some View { NavigationView {List {
         if !message.isEmpty{Text(message)}
-        if let d=detail {
+        if canPresent,let d=detail {
             MarketReviewContent(content:presentation(d))
-            if d.status=="completed", let ratings=source as? any MarketRatingSource { MarketRatingSection(id:id,source:ratings).id(id) }
+            if readReviewCurrent==nil,d.status=="completed", let ratings=source as? any MarketRatingSource { MarketRatingSection(id:id,source:ratings).id(id) }
+            if readReviewCurrent==nil,perform != nil,let trade,trade.status==d.status,!didAttempt{
+                ForEach(trade.actions){action in
+                    Button(action.label){requested=VisualTradeAction(id:action)}.disabled(actionInFlight)
+                }
+            }
         }
-        Button("Recarregar detalhes"){refresh+=1}
+        if let actionMessage {Text(actionMessage)}
+        Button("Recarregar detalhes"){refresh+=1}.disabled(actionInFlight || !canPresent)
     }.navigationTitle("Detalhes da negociação").toolbar{ToolbarItem(placement:.cancellationAction){Button("Voltar"){dismiss()}}} }
-    .navigationViewStyle(.stack).task(id:refresh){await load()} }
+    .navigationViewStyle(.stack).task(id:refresh){await load()}
+    .interactiveDismissDisabled(actionInFlight)
+    .alert(item:$requested){intent in
+        Alert(title:Text(intent.id.label+"?"),message:Text(trade?.title ?? ""),
+              primaryButton:.default(Text("Confirmar")){Task{await applyExplicitly(intent.id)}},secondaryButton:.cancel(Text("Voltar")))
+    } }
+    @MainActor private func applyExplicitly(_ action:HypouMarket.TradeAction)async {
+        guard readReviewCurrent==nil,let perform,!actionInFlight,!didAttempt,let trade,detail?.status==trade.status,trade.actions.contains(action) else{return}
+        actionInFlight=true;didAttempt=true;defer{actionInFlight=false}
+        do{try await perform(action,trade);try Task.checkCancellation();actionMessage="Mudança confirmada. Volte à lista para atualizar.";await load()}
+        catch{if !Task.isCancelled{actionMessage="Não foi possível confirmar a mudança. Volte à lista e confira o estado antes de repetir.";await load()}}
+    }
     private func presentation(_ d:MarketTradeDetail)->MarketReviewPresentation {
         func side(_ lines:[MarketContractLine],_ cash:Int32,_ mine:Bool)->[String]{
             var rows=lines.map{d.describe(line:$0)}
@@ -53,8 +103,17 @@ private struct MarketContractSheet:View {
         return MarketReviewPresentation(status:d.statusText,mine:side(d.mine,d.myCash,true),theirs:side(d.theirs,d.theirCash,false),notices:notices)
     }
     @MainActor private func load()async {detail=nil;message="Carregando negociação…"
-        do {let d=try await source.tradeDetail(id:id.uuidString.lowercased());try Task.checkCancellation();detail=d;message=d==nil ? "Negociação não encontrada." : ""}
-        catch{if !Task.isCancelled{message="Não foi possível carregar a negociação."}}
+        guard canPresent else{message="Negociação indisponível.";return}
+        do {
+            let d=try await source.tradeDetail(id:id.uuidString.lowercased())
+            try Task.checkCancellation()
+            guard canPresent else{message="Negociação indisponível.";return}
+            if readReviewCurrent != nil,let d,UUID(uuidString:d.id) != id {
+                message="Negociação indisponível.";return
+            }
+            detail=d;message=d==nil ? "Negociação não encontrada." : ""
+        }catch{if !Task.isCancelled{message="Não foi possível carregar a negociação."}}
+
     }
 }
 /// Reads an existing receipt first; never posts on appearance, selection, dismissal or retry.
@@ -148,11 +207,12 @@ private struct PendingMarketList: View {
 private struct MarketProposalViewKey: Hashable {let target:UUID, seller:UUID?, source:ObjectIdentifier}
 public struct MarketProposalScreen: View {
     private let target:UUID, expectedSeller:UUID?, repository:any MarketRepository, stagePhoto:(String,Data)throws->Void
-    public init(target:UUID,expectedSeller:UUID?=nil,repository:any MarketRepository,stagePhoto:@escaping(String,Data)throws->Void){
-        self.target=target;self.expectedSeller=expectedSeller;self.repository=repository;self.stagePhoto=stagePhoto
+    private let visual:MarketVisualTheme?
+    public init(target:UUID,expectedSeller:UUID?=nil,repository:any MarketRepository,stagePhoto:@escaping(String,Data)throws->Void,visual:MarketVisualTheme?=nil){
+        self.target=target;self.expectedSeller=expectedSeller;self.repository=repository;self.stagePhoto=stagePhoto;self.visual=visual
     }
     public var body:some View {
-        MarketProposalSession(target:target,expectedSeller:expectedSeller,repository:repository,stagePhoto:stagePhoto)
+        MarketProposalSession(target:target,expectedSeller:expectedSeller,repository:repository,stagePhoto:stagePhoto,visual:visual)
             .id(MarketProposalViewKey(target:target,seller:expectedSeller,source:ObjectIdentifier(repository as AnyObject)))
     }
 }
@@ -169,13 +229,24 @@ private struct MarketProposalSession: View {
     @State private var message:String?
     @State private var creating=false
     @State private var checkedSeller:String?
-    init(target:UUID, expectedSeller:UUID?=nil, repository:any MarketRepository, stagePhoto:@escaping (String,Data)throws->Void) {
-        self.target=target;self.expectedSeller=expectedSeller;self.source=repository as? any MarketProposals;self.adapter=KmpMarketAdapter(repository:repository,stage:stagePhoto)
+    @State private var cashEnabled=false
+    @State private var selectedOrder:[String]=[]
+    private let visual:MarketVisualTheme?
+    init(target:UUID, expectedSeller:UUID?=nil, repository:any MarketRepository, stagePhoto:@escaping (String,Data)throws->Void,visual:MarketVisualTheme?=nil) {
+        self.target=target;self.expectedSeller=expectedSeller;self.source=repository as? any MarketProposals;self.adapter=KmpMarketAdapter(repository:repository,stage:stagePhoto);self.visual=visual
     }
     private func money(_ cents:Int64)->String { String(format:"R$ %lld,%02lld",cents/100,cents%100) }
     private var lines:[HypouShared.MarketOfferLine] {quantities.sorted{$0.key<$1.key}.map{HypouShared.MarketOfferLine(id:$0.key,quantity:Int32($0.value))}}
     private var cents:Int32 {if cash.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return 0};return MarketRules.shared.cents(text:cash)?.int32Value ?? -1}
-    var body: some View {Form {
+    var body:some View {
+        Group {
+            if let style=visual?.composers,flow.phase == .draft,let review {brandedDraft(review,style)}
+            else {nativeForm}
+        }.navigationTitle("Fazer proposta").task(id:target){await load()}
+        .interactiveDismissDisabled(busy)
+        .sheet(isPresented:$creating,onDismiss:{Task{await load()}}){MarketNewListingView(service:adapter,visual:visual?.composers)}
+    }
+    private var nativeForm: some View {Form {
         if flow.phase != .draft { MarketProposalReviewContent(flow:flow,send:{Task{await confirm()}},edit:{flow.edit()}) }
         else if let review {
             Section("Anúncio selecionado") { Text(review.target.name).bold().accessibilityIdentifier("market.proposal.target");Text(money(Int64(review.target.priceCents)))
@@ -203,8 +274,52 @@ private struct MarketProposalSession: View {
         if busy {ProgressView("Conferindo proposta")};if let message{Text(message)}
         if flow.phase == .draft {Button("Recarregar anúncio"){Task{await load()}}.disabled(busy)}
         Button(sent ? "Concluir":"Voltar"){dismiss()}.disabled(busy)
-    }.navigationTitle("Fazer proposta").task(id:target){await load()}
-      .sheet(isPresented:$creating,onDismiss:{Task{await load()}}){MarketNewListingView(service:adapter)} }
+    } }
+    private func brandedDraft(_ context:MarketProposalContext,_ style:MarketComposerVisualStyle)->some View {
+        let sum=context.assess(lines:lines,cashCents:cents)
+        let data:MarketOfferVisualInventory = !context.inventoryAvailable ? .failure :
+            context.inventory.isEmpty ? .empty(firstTime:true) : .rows(context.inventory.compactMap{ item in
+                guard let id=UUID(uuidString:item.id) else{return nil}
+                let idx=selectedOrder.firstIndex(of:item.id).map{$0+1}
+                return MarketOfferVisualItem(id:id,name:item.name,pricePerUnit:money(Int64(item.unitCents))+" por unidade",
+                                             metadata:String(item.available)+(item.available==1 ? " disponível":" disponíveis"),
+                                             selectedOrder:idx,quantity:quantities[item.id,default:1],available:Int(item.available))
+            })
+        let n=quantities.values.reduce(0,+)
+        let tone:MarketOfferVisualTotal.State = sum.enabled ? .eligible :
+            sum.totalCents < context.target.minCents ? .below :
+            sum.totalCents > context.target.maxCents ? .above : .unknown
+        let total:MarketOfferVisualTotal?=sum.totalCents>0 ? MarketOfferVisualTotal(
+            caption:n==0 ? "Sua oferta em dinheiro" : "Sua oferta ("+String(n)+(n==1 ? " unidade)":" unidades)"),
+            amount:money(sum.totalCents),note:n>0 && cents>0 ? "Itens "+money(sum.itemCents)+" + dinheiro "+money(Int64(cents)) : nil,
+            statusLabel:sum.notice,state:tone):nil
+        return MarketLegacyOfferPanel(style:style,targetTitle:context.target.name,targetPrice:money(Int64(context.target.priceCents)),
+            inventory:data,total:total,selectedCount:quantities.count,canSelectMore:quantities.count<3,busy:busy,primaryEnabled:sum.enabled,
+            cashEnabled:Binding(get:{cashEnabled},set:{new in
+                guard !busy,flow.phase == .draft else{return}
+                cashEnabled=new;if !new {cash="";attempt=UUID()}
+            }),cash:Binding(get:{cash},set:{new in
+                guard !busy,flow.phase == .draft else{return}
+                cash=new;attempt=UUID()
+            }),cashRequired:!context.inventoryAvailable || context.inventory.isEmpty,
+            onToggle:{uuid in
+                guard !busy,flow.phase == .draft else{return}
+                let key=uuid.uuidString.lowercased()
+                if quantities.removeValue(forKey:key) != nil {selectedOrder.removeAll{$0==key};attempt=UUID()}
+                else if quantities.count<3,context.inventory.contains(where:{$0.id==key && $0.available>0}) {
+                    quantities[key]=1;selectedOrder.append(key);attempt=UUID()
+                }
+            },onQuantity:{uuid,value in
+                let key=uuid.uuidString.lowercased()
+                guard !busy,flow.phase == .draft,quantities[key] != nil,
+                      let item=context.inventory.first(where:{$0.id==key}),value>0,value<=Int(item.available) else{return}
+                quantities[key]=value;attempt=UUID()
+            },onCreate:{creating=true},onReload:{Task{await load()}},
+            onPrimary:{openReview(context)},onCancel:{dismiss()},onClear:{
+                guard !busy,flow.phase == .draft else{return}
+                quantities.removeAll();selectedOrder.removeAll();attempt=UUID()
+            })
+    }
     private func openReview(_ context:MarketProposalContext){
         let summary=context.assess(lines:lines,cashCents:cents)
         guard !busy,flow.phase == .draft,summary.enabled else{return}
@@ -231,7 +346,17 @@ private struct MarketProposalSession: View {
         }catch{flow.failed(ticket.id);if !Task.isCancelled{message=error.localizedDescription}}
     }
 }
-private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarket.MarketPhotoPreviewProviding {
+private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarket.MarketPhotoPreviewProviding, HypouMarket.MarketOwnedListingService {
+    var supportsOwnedListingRemoval:Bool {repository is any MarketOwnedListingActions}
+    func removeOwnedListing(_ id:UUID,userConfirmed:Bool) async throws {
+        guard let actions=repository as? any MarketOwnedListingActions else{throw HypouMarket.MarketError("Remoção indisponível.")}
+        try await actions.removeOwnedListing(id:id.uuidString.lowercased(),userConfirmed:userConfirmed)
+    }
+    func isOwnedListingRemoved(_ id:UUID) async throws->Bool{
+        guard let actions=repository as? any MarketOwnedListingActions else{throw HypouMarket.MarketError("Verificação indisponível.")}
+        let value=try await actions.isOwnedListingRemoved(id:id.uuidString.lowercased())
+        return value.removed
+    }
     func previews(for item:UUID) async throws -> [UUID:URL] {
         guard let source=repository as? any MarketPreviewSource else {return [:]}
         let signed=try await source.previews(itemId:item.uuidString.lowercased())
@@ -247,6 +372,7 @@ private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarke
             var d=HypouMarket.ListingDraft();d.id=id;d.name=row.name;d.description=row.detailsText;d.category=row.category
             d.location=row.location;d.condition=HypouMarket.ListingCondition(rawValue:row.condition) ?? .used
             d.stock=Int(row.stock);d.priceCents=Int(row.priceCents);d.marginUp=Int(row.marginUp);d.marginDown=Int(row.marginDown);d.isEdit=true;d.editContext=row.editContext
+            d.displayedOwnerStatus=row.ownerStatus;d.displayedAvailable=row.ownerAvailable?.intValue;d.displayedReserved=row.ownerReserved?.intValue
             d.photos=try row.photos.map { p in
                 guard let id=UUID(uuidString:p.id) else {throw HypouMarket.MarketError("Foto inválida.")}
                 return HypouMarket.ListingPhoto(id:id,remoteURL:"photo:"+p.id)
@@ -294,6 +420,17 @@ private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarke
         let a:HypouShared.MarketAction
         switch action {case .accept:a = .accept;case .reject:a = .reject;case .cancel:a = .cancel;case .confirm:a = .confirm}
         _=try await repository.act(action:a,trade:HypouShared.MarketTrade(id:t.id.uuidString.lowercased(),title:t.title,status:t.status,sideA:t.sideA,confirmedA:t.confirmedA,confirmedB:t.confirmedB))
+    }
+}
+
+public struct MarketCreateListingScreen:View {
+    private let adapter:KmpMarketAdapter
+    private let visual:MarketVisualTheme?
+    init(repository:any MarketRepository,stagePhoto:@escaping (String,Data)throws->Void,visual:MarketVisualTheme?=nil){
+        adapter=KmpMarketAdapter(repository:repository,stage:stagePhoto);self.visual=visual
+    }
+    public var body:some View {
+        MarketNewListingView(service:adapter,visual:visual?.composers).id(ObjectIdentifier(adapter.repository as AnyObject))
     }
 }
 #endif

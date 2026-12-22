@@ -11,7 +11,7 @@ import kotlinx.serialization.json.*
  * Never turns transport failure into absence; no signed URLs, privileged keys or analytics. Only explicit authenticated bookmarks can write.
  */
 class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?, private val scope:CoroutineScope,
-                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort, ExploreAccessSignal, ExploreSavedPort {
+                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort, ExploreAccessSignal, ExploreSavedPort, ExploreWishMatchesPort {
     private var deniedListener:(()->Unit)?=null
     override fun onAccessDenied(listener:(()->Unit)?) {deniedListener=listener}
     override val signedIn:Boolean get()=viewerId!=null
@@ -37,7 +37,7 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
             Json.parseToJsonElement(r.body)
         } catch(e:ApiHttpException) {
             if(viewerId!=null && (e.status==401 || e.status==403) &&
-                path.last() in setOf("items","public_profiles","blocked_users","adaptive_feed","favorites")) deniedListener?.invoke()
+                path.last() in setOf("items","public_profiles","blocked_users","adaptive_feed","favorites","get_wish_matches")) deniedListener?.invoke()
             throw e
         }
     }
@@ -225,9 +225,37 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         check(proof.isNotEmpty()==wanted)
     }
 
+    override val supportsWishMatches:Boolean get()=signedIn
+    override fun wishMatches(offset:Int,ok:(ExploreWishMatchPage)->Unit,fail:()->Unit)=dispatch(ok,fail){
+        check(viewerId!=null);require(offset>=0)
+        // HTTP POST is the PostgREST RPC envelope. The existing STABLE SQL function is read-only,
+        // binds ownership through auth.uid() and does not accept a viewer id or raw wish contents.
+        val rows=read(listOf("rpc","get_wish_matches"),emptyMap(),buildJsonObject{put("p_offset",offset)}).jsonArray
+        require(rows.size<=30)
+        val total=rows.firstOrNull()?.jsonObject?.getValue("total")?.jsonPrimitive?.long ?: 0L
+        require(total>=0)
+        val data=rows.map { entry ->
+            val r=entry.jsonObject
+            require(r.getValue("total").jsonPrimitive.long==total)
+            val id=r.getValue("item_id").jsonPrimitive.content.lowercase()
+            val name=r.getValue("name").jsonPrimitive.content
+            val cents=r.getValue("market_value").jsonPrimitive.long
+            require(uuid.matches(id) && name.isNotBlank() && cents>=0)
+            val thumb=r.text("image_url")?.takeIf { v->origins.any { v.startsWith(it+"/") } && v.none{it.isISOControl()} }
+            ExploreWishMatch(id,name,r.text("location"),cents,thumb)
+        }
+        ExploreWishMatchPage(data,total)
+    }
+
     override fun listing(id:String,success:(ExploreAd?)->Unit,failure:()->Unit) = dispatch(success,failure) {
         require(uuid.matches(id))
-        val item=read(listOf("items"),available().apply{put("id","eq.$id");put("limit","1")}).jsonArray.singleOrNull()?.let {decode(it.jsonObject)}
+        val cards=read(listOf("items"),available().apply{
+            put("id","eq.$id");put("limit","1")
+            if(viewerId!=null)put("deleted_at","is.null")
+        }).jsonArray
+        require(cards.size<=1)
+        val item=cards.singleOrNull()?.let{decode(it.jsonObject)}
+        if(item!=null) require(item.id.equals(id,true))
         if(item!=null && hasVisibleAdvertiser(item.sellerId)) item else null
     }
     override fun advertiser(id:String,success:(Advertiser?)->Unit,failure:()->Unit)=dispatch(success,failure){profile(id)}

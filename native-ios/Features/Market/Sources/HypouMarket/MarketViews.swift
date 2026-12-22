@@ -8,27 +8,65 @@ public struct MarketRootView: View {
     let service: any MarketplaceService
     let demo: Bool
     let showTradeDetail: ((UUID)->Void)?
+    let onListingRemoved:((UUID)->Void)?
+    let showWishes:(()->Void)?
+    let visual:MarketVisualTheme?
+    let onVisualTrade:((Trade)->Void)?
+    let onExplore:(()->Void)?
+    let reloadVersion:Int
+    @State private var proposalFilter=MarketProposalFilter.received
+    @State private var proposalLoad:MarketProposalListState = .loading
+    @State private var proposalLoadID=UUID()
+    @State private var showOldTools=false
     @State private var listings: [ListingDraft] = []
     @State private var trades: [Trade] = []
     @State private var wishes: [TradeWish] = []
+    @State private var removalTarget:ListingDraft?
+    @State private var unconfirmed:ListingDraft?
+    @State private var removalFeedback=""
+    private var removalService:(any MarketOwnedListingService)?{
+        guard let api=service as? any MarketOwnedListingService,api.supportsOwnedListingRemoval else{return nil};return api
+    }
     @State private var edit: ListingDraft?
     @State private var wish: TradeWish?
     @State private var alert: String?
     @State private var pending: TradeIntent?
     @State private var loading = false
-    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil }
-    public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil) { self.service=service; demo=false;self.showTradeDetail=showTradeDetail }
+    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil;showWishes=nil;onListingRemoved=nil;visual=nil;onVisualTrade=nil;onExplore=nil;reloadVersion=0 }
+    public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil,showWishes:(()->Void)?=nil,onListingRemoved:((UUID)->Void)?=nil,
+                visual:MarketVisualTheme?=nil,onVisualTrade:((Trade)->Void)?=nil,onExplore:(()->Void)?=nil,reloadVersion:Int=0) {
+        self.service=service;demo=false;self.showTradeDetail=showTradeDetail;self.showWishes=showWishes;self.onListingRemoved=onListingRemoved
+        self.visual=visual;self.onVisualTrade=onVisualTrade;self.onExplore=onExplore;self.reloadVersion=reloadVersion
+    }
     public var body: some View {
+        if let visual, let onVisualTrade, let onExplore {
+            VStack(spacing:0) {
+                MarketProposalListView(state:proposalLoad,palette:visual.proposals,selection:$proposalFilter,onOpen:{id in
+                    if let trade=trades.first(where:{$0.id==id}){onVisualTrade(trade)}
+                },onExplore:onExplore,onRetry:{Task{await reloadProposals()}})
+                Button("Meus anúncios e opções"){showOldTools=true}.foregroundColor(visual.proposals.primary)
+                    .frame(minHeight:44).accessibilityIdentifier("market.proposals.tools")
+            }.task(id:reloadVersion){await reloadProposals()}
+                .sheet(isPresented:$showOldTools,onDismiss:{Task{await reloadProposals()}}) {
+                    NavigationView { legacy.toolbar{Button("Voltar"){showOldTools=false}} }.marketStackNavigation()
+                }
+        } else {legacy}
+    }
+    private var legacy:some View {
         List {
             if demo { Text("Demonstração local · sem conexão com sua conta").font(.footnote).foregroundColor(.secondary) }
             if loading { ProgressView("Atualizando mercado") }
             Section("Meus anúncios") {
                 Button { edit=ListingDraft() } label: { Label("Criar anúncio",systemImage:"plus.circle") }.accessibilityIdentifier("market.listing.create")
-                ForEach(listings) { d in Button { edit=d } label: { VStack(alignment:.leading) { Text(d.name); Text(currency(d.priceCents)+" por unidade").font(.caption) } }.accessibilityIdentifier("market.listing.edit."+d.id.uuidString.lowercased()) }
+                ForEach(listings){d in listingRow(d)}
+                if let unconfirmed {Button("Verificar remoção de "+unconfirmed.name){Task{await remove(unconfirmed,verifyOnly:true)}}.disabled(loading).accessibilityIdentifier("market.listing.verify")}
+                if !removalFeedback.isEmpty{Text(removalFeedback).accessibilityIdentifier("market.listing.removal.status")}
             }
             Section("Quero na troca") {
+                if let showWishes {Button("Meus desejos",action:showWishes).accessibilityIdentifier("market.wishes.open")} else {
                 Button { wish=TradeWish() } label: { Label("Adicionar desejo",systemImage:"heart") }
                 ForEach(wishes) { w in Button(w.name) { wish=w } }
+                }
             }
             Section("Propostas e trocas") {
                 if trades.isEmpty && !loading { Text("Nenhuma negociação").foregroundColor(.secondary) }
@@ -43,19 +81,75 @@ public struct MarketRootView: View {
             if let alert { Text(alert).foregroundColor(.secondary) }
             Button("Atualizar") { Task { await reload() } }.disabled(loading)
         }
+        .sheet(item:$removalTarget){item in NavigationView{List{
+            Section {Text(item.name).bold()
+                Text("O anúncio sai da vitrine. Propostas e trocas em andamento ligadas a ele podem ser encerradas e a outra pessoa, avisada. O histórico é preservado.")
+                    .accessibilityIdentifier("market.listing.remove.warning")
+            } header:{Text("Remover anúncio?")}
+            Button("Voltar sem remover"){removalTarget=nil}.accessibilityIdentifier("market.listing.remove.cancel")
+            Button("Confirmar remoção",role:.destructive){Task{await remove(item,verifyOnly:false)}}.accessibilityIdentifier("market.listing.remove.confirm")
+        }.navigationTitle("Remover anúncio")}.marketStackNavigation()}
         .navigationTitle("Mercado")
         .task { await reload() }
         .refreshable { await reload() }
-        .sheet(item:$edit,onDismiss:{ Task { await reload() } }) { ListingEditor(initial:$0, service:service) }
+        .sheet(item:$edit,onDismiss:{ Task { await reload() } }) { ListingEditor(initial:$0, service:service,visual:visual?.composers) }
         .sheet(item:$wish,onDismiss:{ Task { await reload() } }) { WishEditor(initial:$0,service:service) }
         .alert(item:$pending) { intent in
             Alert(title:Text(intent.action.label+"?"),message:Text(intent.trade.title),
                   primaryButton:.default(Text("Confirmar")) { Task { await perform(intent) } }, secondaryButton:.cancel(Text("Voltar")))
         }
     }
+    @MainActor private func reloadProposals()async {
+        let request=UUID();proposalLoadID=request;proposalLoad = .loading
+        do {
+            let records=try await service.trades();try Task.checkCancellation()
+            guard request==proposalLoadID else{return}
+            trades=records
+            let rows=records.map{t->MarketProposalVisualRow in
+                let filter:MarketProposalFilter;let tone:MarketProposalBadgeTone;let badge:String
+                switch t.status {
+                case "completed":filter = .completed;tone = .completed;badge = "Concluída"
+                case "cancelled","rejected":filter = .cancelled;tone = .cancelled;badge = t.statusLabel
+                case "accepted":filter = t.sideA ? .sent:.received;tone = .negotiating;badge = "Em negociação"
+                case "proposal":filter = t.sideA ? .sent:.received;tone = t.sideA ? .sent:.pending;badge = t.sideA ? "Enviada":"Pendente"
+                default:filter = .all;tone = .pending;badge = "Status indisponível"
+                }
+                return MarketProposalVisualRow(id:t.id,filter:filter,person:nil,item:t.title,value:nil,offer:nil,
+                    sentByMe:t.sideA,badge:badge,tone:tone,needsConfirmation:t.status=="accepted" && !t.confirmed && (t.sideA ? t.confirmedB:t.confirmedA))
+            }
+            // service.trades() traverses the complete owner-scoped keyset; no per-row GETs.
+            var counts:[MarketProposalFilter:Int]=[.all:rows.count,.received:0,.sent:0,.cancelled:0,.completed:0]
+            for row in rows where row.filter != .all{counts[row.filter,default:0]+=1}
+            proposalLoad = .loaded(rows:rows,counts:counts,hasMore:false)
+        }catch{if !Task.isCancelled && request==proposalLoadID{trades=[];proposalLoad = .failed}}
+    }
+    @ViewBuilder private func listingRow(_ d:ListingDraft)->some View {
+        VStack(alignment:.leading,spacing:6){
+            Button{edit=d} label:{VStack(alignment:.leading){Text(d.name);Text(currency(d.priceCents)+" por unidade").font(.caption)}}
+                .buttonStyle(.borderless).accessibilityIdentifier("market.listing.edit."+d.id.uuidString.lowercased())
+            if let status=d.displayedOwnerStatus{
+                Text(["active":"Ativo","inactive":"Inativo","rejected":"Não aprovado","pending_moderation":"Em análise"][status] ?? "Status indisponível")
+                    .accessibilityIdentifier("market.listing.status."+d.id.uuidString.lowercased())
+            }
+            if let free=d.displayedAvailable,let held=d.displayedReserved{Text("Disponíveis: "+String(free)+" · Reservadas: "+String(held)).font(.caption)}
+            if removalService != nil {Button("Remover anúncio",role:.destructive){removalTarget=d}
+                .buttonStyle(.borderless).disabled(loading || unconfirmed != nil).accessibilityIdentifier("market.listing.remove."+d.id.uuidString.lowercased())}
+        }
+    }
+    @MainActor private func remove(_ item:ListingDraft,verifyOnly:Bool)async{
+        guard !loading,let api=removalService else{return};loading=true;defer{loading=false};removalTarget=nil
+        do{if verifyOnly {
+                let isRemoved=try await api.isOwnedListingRemoved(item.id);try Task.checkCancellation()
+                guard isRemoved else{unconfirmed=nil;removalFeedback="O anúncio continua na vitrine. Para removê-lo, confirme novamente.";return}
+            }else{try await api.removeOwnedListing(item.id,userConfirmed:true);try Task.checkCancellation()}
+            listings.removeAll{$0.id==item.id};unconfirmed=nil;removalFeedback="Anúncio removido.";onListingRemoved?(item.id)
+            do{let updated=try await service.trades();try Task.checkCancellation();trades=updated}
+            catch{if !Task.isCancelled{trades=[];removalFeedback="Anúncio removido. Atualize para ver o estado das negociações."}}
+        }catch{if !Task.isCancelled{unconfirmed=item;removalFeedback="Não foi possível confirmar a remoção. Verifique antes de tentar novamente."}}
+    }
     @MainActor private func reload() async {
         guard !loading else { return }; loading=true; defer { loading=false }
-        do { let l=try await service.listings(); let t=try await service.trades(); let w=try await service.wishes()
+        do { let l=try await service.listings(); let t=try await service.trades(); let w:[TradeWish];if showWishes==nil{w=try await service.wishes()}else{w=[]}
             listings=l; trades=t; wishes=w; alert=nil
         } catch { alert="Não foi possível atualizar. "+error.localizedDescription }
     }
@@ -89,9 +183,11 @@ private func parseCents(_ input: String) -> Int? {
 /// Native entry used by proposal → create listing → return-to-same-target navigation.
 public struct MarketNewListingView: View {
     let service:any MarketplaceService
-    public init(service:any MarketplaceService){self.service=service}
-    public var body:some View {ListingEditor(initial:ListingDraft(),service:service)}
+    let visual:MarketComposerVisualStyle?
+    public init(service:any MarketplaceService,visual:MarketComposerVisualStyle?=nil){self.service=service;self.visual=visual}
+    public var body:some View {ListingEditor(initial:ListingDraft(),service:service,visual:visual)}
 }
+private struct LocalListingPhotoPreview:Identifiable { let id:UUID }
 private struct ListingEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var importID:UUID?
@@ -101,17 +197,96 @@ private struct ListingEditor: View {
     @State private var price: String
     @State private var message: String?
     @State private var warning: String?
+    /// An acknowledgement is for this exact prepared input, never a mutable draft or price.
+    @State private var pricedDraft: ListingDraft?
     @State private var busy=false
     @State private var picker=false
     @State private var reading=false
     @State private var completed=false
     @State private var locked=false
     let service: any MarketplaceService
-    init(initial: ListingDraft, service: any MarketplaceService) {
-        self.service=service; _d=State(initialValue:initial)
-        _price=State(initialValue:initial.priceCents>0 ? String(format:"%d,%02d", initial.priceCents/100,initial.priceCents%100):"")
+    let visual:MarketComposerVisualStyle?
+    private let baseline:ListingDraft
+    private let initialPrice:String
+    @State private var confirmDiscard=false
+    @State private var localPreview:LocalListingPhotoPreview?
+    private var hasUnsavedBrandEdits:Bool{!completed && (d != baseline || price != initialPrice)}
+    init(initial: ListingDraft, service: any MarketplaceService,visual:MarketComposerVisualStyle?=nil) {
+        let initialDraft=initial.preparedForEditor()
+        let formatted=initial.priceCents>0 ? String(format:"%d,%02d", initial.priceCents/100,initial.priceCents%100):""
+        self.service=service;self.visual=visual;baseline=initialDraft;initialPrice=formatted
+        _d=State(initialValue:initialDraft);_price=State(initialValue:formatted)
     }
     var body: some View {
+        if let visual {brandedEditor(visual)} else {nativeForm}
+    }
+    private func brandedEditor(_ style:MarketComposerVisualStyle)->some View {
+        let photos=d.photos.map{ p in
+            let decoded=p.jpeg.flatMap{UIImage(data:$0)}
+            // Branded gallery only displays local bytes already in this draft.
+            return MarketListingVisualPhoto(id:p.id,image:decoded.map{Image(uiImage:$0)},canAdjust:false,canPreview:decoded != nil)
+        }
+        let extras=VStack(alignment:.leading,spacing:12) {
+            Group {
+                if d.isRestockingEmptyListing {
+                    Text("O anúncio está sem estoque. Salvar a reposição exige nova análise; voltar não altera a vitrine.").font(.caption)
+                }
+                marginFields
+                Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent)
+                    .accessibilityIdentifier("market.listing.consent")
+            }.disabled(busy || locked || completed || reading)
+            if let message{Text(message).foregroundColor(style.foreground)}
+            if reading {Button("Cancelar preparação de fotos"){cancelImport()}.accessibilityIdentifier("market.listing.photo.cancel")}
+            if let warning,!locked{
+                Text(warning).foregroundColor(style.foreground)
+                Button("Confirmo o preço informado"){Task{await submit(check:false)}}.disabled(busy || reading)
+                Button("Revisar preço"){self.warning=nil}
+            }
+        }.font(style.font(14,.regular)).foregroundColor(style.foreground).tint(style.primary)
+        return MarketLegacyListingEditor(style:style,photos:photos,categories:ListingDraft.categories.map{.init($0,$0)},
+            conditions:ListingCondition.allCases.map{.init($0.rawValue,$0.label)},name:$d.name,category:$d.category,
+            condition:Binding(get:{d.condition.rawValue},set:{v in if let c=ListingCondition(rawValue:v){d.condition=c}}),
+            details:$d.description,location:$d.location,stock:$d.stock,price:$price,busy:busy || reading,
+            canSubmit:warning==nil && !completed,
+            buttonTitle:completed ? "Concluído" : locked ? "Tentar novamente" : d.isEdit ? "Salvar Alterações" : "Cadastrar Item",
+            onBack:{if hasUnsavedBrandEdits {confirmDiscard=true}else{dismiss()}},onAddPhotos:{if !locked && !reading && d.photos.count<10{picker=true}},onAdjust:{_ in},
+            onRemove:{id in if !locked && !reading && !completed{d.photos.removeAll{$0.id==id}}},
+            onSubmit:{Task{await submit(check:!locked)}},
+            fieldsLocked:locked || completed,minimumStock:d.minimumEditableStock,extraFields:AnyView(extras),onPreview:{id in
+                guard !busy,!reading,let _=localPhoto(id) else{return}
+                localPreview=LocalListingPhotoPreview(id:id)
+            },isEditing:d.isEdit)
+            .interactiveDismissDisabled(busy || reading || hasUnsavedBrandEdits).sheet(isPresented:$picker){pickerSheet}
+            .alert("Sair do anúncio?",isPresented:$confirmDiscard){
+                Button("Continuar editando",role:.cancel){}
+                Button("Sair sem editar",role:.destructive){dismiss()}
+            } message:{Text(locked ? "Um envio não confirmado pode permanecer em Envios neste aparelho." : "Se sair agora, as alterações deste formulário não serão salvas.")}
+            .sheet(item:$localPreview){selected in localPreviewSheet(id:selected.id,style:style)}
+            .onDisappear{localPreview=nil;cancelImport()}.onChange(of:d){_ in warning=nil}.onChange(of:price){_ in warning=nil}
+    }
+    private func localPhoto(_ id:UUID)->UIImage? {
+        // Resolve within the current draft, never from a stored URL or another session.
+        guard let bytes=d.photos.first(where:{$0.id==id})?.jpeg else{return nil}
+        return UIImage(data:bytes)
+    }
+    private func localPreviewSheet(id:UUID,style:MarketComposerVisualStyle)->some View {
+        VStack(spacing:12){
+            HStack {
+                Text(d.photos.first?.id==id ? "Foto da capa" : "Foto do item")
+                    .font(style.font(20,.semibold)).foregroundColor(style.foreground).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Voltar"){localPreview=nil}.font(style.font(14,.semibold)).foregroundColor(style.primary).frame(minHeight:44)
+            }.padding(.horizontal,20)
+            if let image=localPhoto(id) {
+                Image(uiImage:image).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .accessibilityLabel("Prévia local da foto").accessibilityIdentifier("market.editor.photo.localPreview")
+            }else{
+                Text("Esta foto não está mais disponível no rascunho.")
+                    .foregroundColor(style.muted).frame(maxWidth:.infinity,maxHeight:.infinity).padding(.horizontal,20)
+            }
+        }.padding(.vertical,12).background(style.background)
+    }
+    private var nativeForm:some View {
         NavigationView {
             Form {
                 Group { listingFields; marginFields; photoFields
@@ -135,7 +310,8 @@ private struct ListingEditor: View {
             Picker("Condição",selection:$d.condition) { ForEach(ListingCondition.allCases,id:\.self) { Text($0.label).tag($0) } }
             TextField("Localização",text:$d.location)
             TextField("Valor por unidade em reais",text:$price).accessibilityIdentifier("market.listing.price").keyboardType(.decimalPad)
-            Stepper("Estoque: "+String(d.stock), value:$d.stock,in:1...9999)
+            Stepper("Estoque: "+String(d.stock), value:$d.stock,in:d.minimumEditableStock...9999)
+            if d.isRestockingEmptyListing{Text("O anúncio está sem estoque. Salvar a reposição exige nova análise; voltar não altera a vitrine.").font(.caption)}
         }
     }
     private var marginFields:some View {
@@ -198,19 +374,37 @@ private struct ListingEditor: View {
     }
     private func cancelImport(){let stop=abortImport;importID=nil;abortImport=nil;reading=false;stop?()}
     @MainActor private func submit(check: Bool) async {
-        guard !busy, !completed else { return }; busy=true; defer { busy=false }
+        guard !busy, !completed, !Task.isCancelled else { return }; busy=true; defer { busy=false }
         do {
             guard let cents=parseCents(price) else { throw MarketError("Informe um valor válido, por exemplo 125,90.") }
             var candidate=d;candidate.priceCents=cents;try candidate.validate(requireConsent: !(candidate.isEdit && candidate.editContext != nil))
-            if check {
+            if locked {
+                guard !check,pricedDraft==candidate else { throw MarketError("Retome somente o mesmo anúncio em Envios neste aparelho.") }
+            } else if !check {
+                guard warning != nil,pricedDraft==candidate else {
+                    warning=nil;pricedDraft=nil
+                    throw MarketError("O anúncio mudou. Revise o preço antes de continuar.")
+                }
+            } else {
                 let r: PriceReview
-                do { r=try await service.review(candidate) } catch { r = .init(warning:"Preço não verificado. Confirma que ele reflete o mercado?") }
-                if let text=r.warning { warning=text; return }
+                do { r=try await service.review(candidate) }
+                catch is CancellationError { return }
+                catch { r = .init(warning:"Preço não verificado. Confirma que ele reflete o mercado?") }
+                try Task.checkCancellation()
+                var current=d;current.priceCents=parseCents(price) ?? -1
+                guard current==candidate else {
+                    warning=nil;pricedDraft=nil
+                    throw MarketError("O anúncio mudou. Revise o preço antes de continuar.")
+                }
+                if let text=r.warning { pricedDraft=candidate;warning=text;return }
             }
-            locked=true; warning=nil
-            switch try await service.save(candidate) { case .approved: message="Anúncio aprovado."; case .saved: message="Alterações salvas."; case .queued: message="Anúncio enviado para análise."; case .rejected(let reason): message="Anúncio não aprovado: "+reason }
+            try Task.checkCancellation()
+            locked=true;pricedDraft=candidate;warning=nil
+            let result=try await service.save(candidate)
+            try Task.checkCancellation()
+            switch result { case .approved: message="Anúncio aprovado."; case .saved: message="Alterações salvas."; case .queued: message="Anúncio enviado para análise."; case .rejected(let reason): message="Anúncio não aprovado: "+reason }
             completed=true
-        } catch { message=error.localizedDescription }
+        } catch is CancellationError { return } catch { message=error.localizedDescription }
     }
 }
 private struct WishEditor: View {

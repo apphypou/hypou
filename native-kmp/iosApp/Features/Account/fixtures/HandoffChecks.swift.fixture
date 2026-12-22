@@ -1,0 +1,32 @@
+// Executed with the exact production AccountOnboardingHandoff (no SwiftUI copy, mock framework or network).
+var checks=0
+func expect(_ value: @autoclosure () -> Bool, _ label:String){checks += 1;precondition(value(),label)}
+let a="fixture-owner-a",b="fixture-owner-b"
+for choice in [AccountNextDestination.explore, .createItem] {
+    var f=AccountOnboardingHandoff()
+    expect(f.receive(previousPage:"LOGIN",previousOwner:nil,page:"EDIT_PROFILE",owner:a,status:"",hasDestinations:true),"new authenticated identity hinted")
+    expect(f.pendingOwner==nil,"incomplete profile no destination")
+    expect(!f.receive(previousPage:"EDIT_PROFILE",previousOwner:a,page:"INTERESTS",owner:a,status:"",hasDestinations:true),"no premature completion")
+    expect(!f.receive(previousPage:"INTERESTS",previousOwner:a,page:"INTERESTS",owner:a,status:"offline",hasDestinations:true),"failed write no refresh")
+    expect(f.take(choice:choice,owner:a)==nil,"failed write no destination")
+    expect(!f.receive(previousPage:"INTERESTS",previousOwner:a,page:"HOME",owner:a,status:"",hasDestinations:true),"choice visible before refresh")
+    expect(f.pendingOwner==a,"successful pending owner")
+    expect(!f.receive(previousPage:"HOME",previousOwner:a,page:"HOME",owner:a,status:"",hasDestinations:true),"same HOME preserves choice")
+    let selected=f.take(choice:choice,owner:a)
+    expect(selected?.0==a && selected?.1==choice,"bind owner and selected destination")
+    expect(f.take(choice:choice,owner:a)==nil,"second tap cannot emit")
+}
+var f=AccountOnboardingHandoff()
+expect(f.receive(previousPage:"INTERESTS",previousOwner:a,page:"HOME",owner:a,status:"",hasDestinations:false),"no picker triggers automatic same-owner refresh")
+expect(f.pendingOwner==nil,"no destination UI without handler")
+expect(!f.receive(previousPage:"HOME",previousOwner:a,page:"HOME",owner:a,status:"",hasDestinations:false),"no refresh loop")
+_ = f.receive(previousPage:"INTERESTS",previousOwner:a,page:"HOME",owner:a,status:"",hasDestinations:true)
+expect(f.take(choice:.explore,owner:b)==nil,"stale tap cannot navigate for new owner")
+_ = f.receive(previousPage:"INTERESTS",previousOwner:a,page:"HOME",owner:a,status:"",hasDestinations:true)
+expect(f.receive(previousPage:"HOME",previousOwner:a,page:"LOGIN",owner:nil,status:"",hasDestinations:true),"logout notifies host")
+expect(f.take(choice:.createItem,owner:a)==nil,"logout discards pending choice")
+expect(f.receive(previousPage:"INTERESTS",previousOwner:a,page:"HOME",owner:b,status:"",hasDestinations:true),"identity change wins")
+expect(f.pendingOwner==nil,"B does not receive A completion")
+expect(!f.receive(previousPage:"INTERESTS",previousOwner:a,page:"HOME",owner:a,status:"erro",hasDestinations:true),"unconfirmed HOME rejected")
+expect(f.pendingOwner==nil,"no picker after error")
+print("onboarding handoff: \(checks) checks passed")

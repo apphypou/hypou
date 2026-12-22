@@ -1,0 +1,19 @@
+import XCTest
+
+/// Run in a UI test target of the isolated fixture app only. No private account or backend required.
+final class AccountFixtureUITests: XCTestCase {
+    func testLocalLoginRendersNativeFieldsAndNeverClaimsASession() {
+        let app=XCUIApplication();app.launch()
+        XCTAssertTrue(app.textFields["account.email"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.secureTextFields["account.password"].exists)
+        XCTAssertFalse(app.staticTexts["Minha conta"].exists)
+        let submit=app.buttons["account.submit"]
+        XCTAssertTrue(submit.exists); XCTAssertEqual(submit.label,"Entrar")
+        XCTAssertFalse(submit.isEnabled)
+        app.textFields["account.email"].tap();app.textFields["account.email"].typeText("fixture@example.invalid")
+        app.secureTextFields["account.password"].tap();app.secureTextFields["account.password"].typeText("fixtureOnly123")
+        XCTAssertTrue(submit.isEnabled);submit.tap()
+        XCTAssertTrue(app.staticTexts["Prévia local: nenhum dado foi enviado."].waitForExistence(timeout:3))
+        XCTAssertFalse(app.staticTexts["Minha conta"].exists)
+    }
+}

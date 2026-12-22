@@ -87,10 +87,18 @@ import HypouComms
         case .peerArrived(let id): _=f.peerJoined(session:f.call.id,peer:id)
         case .videoChanged:break
         case .reconnecting:f.reconnecting()
-        case .peerLeft(let id):if id.caseInsensitiveCompare(f.isCaller ? f.call.callee:f.call.caller) == .orderedSame {Task{await end()}}
-        case .disconnected:if f.phase != .finished && f.phase != .detached {notice="Conexão de mídia encerrada.";Task{await end()}}
+        case .peerLeft(let id):if id.caseInsensitiveCompare(f.isCaller ? f.call.callee:f.call.caller) == .orderedSame {queueEnd(f)}
+        case .disconnected:if f.phase != .finished && f.phase != .detached {notice="Conexão de mídia encerrada.";queueEnd(f)}
         }
         paint()
+    }
+    private func queueEnd(_ source:NativeCallFlow) {
+        let stamp=epoch
+        Task{[weak self] in
+            guard let self,self.epoch==stamp,let active=self.flow,
+                  let command=active.hangUpFor(source:source) else{return}
+            await self.write(command)
+        }
     }
     func accept() async {
         guard !busy,let r=room,let f=flow else{return};let stamp=epoch
@@ -104,11 +112,14 @@ import HypouComms
     func decline() async {guard !busy,let m=flow?.decline() else{return};await write(m)}
     func end() async {guard let m=flow?.hangUp() else{return};await write(m)}
     private func write(_ m:CallMutation) async {
-        guard let c=config,let f=flow else{return};let stamp=epoch;busy=true;pending=m;paint()
+        guard let c=config,let f=flow,f.ownsPending(command:m) else{return};let stamp=epoch;busy=true;pending=m;paint()
         // Immediately stop local capture on an explicit end; HTTP uncertainty never keeps a mic open.
         if m.desired != .accepted {await room?.close()}
         do {
-            try await valid(stamp);let r=try await c.signal.apply(command:m);try await valid(stamp)
+            try await valid(stamp)
+            guard self.flow === f, f.ownsPending(command:m) else{throw CancellationError()}
+            let r=try await c.signal.apply(command:m);try await valid(stamp)
+            guard self.flow === f else{return}
             _=f.reconcile(command:m,row:r,nowMs:now);pending=nil;notice=""
             await applyState(r,stamp:stamp)
         }catch{if epoch==stamp && f.phase != .finished{notice="Estado ainda não confirmado. Verifique antes de repetir."}}

@@ -1,10 +1,10 @@
 package app.hypou.account
 
 /** Deliberately small Objective-C export: strings, lists, primitives, never raw session credentials. */
-class NativeAccountState(val page:String,val email:String,val name:String,val bio:String,val location:String,val status:String,val userId:String?,val needsApple:Boolean=false)
+class NativeAccountState(val page:String,val email:String,val name:String,val bio:String,val location:String,val status:String,val userId:String?,val needsApple:Boolean=false,val resendConfirmed:Boolean=false)
 class AccountBridge(private val controller:AccountController) {
     fun categories():List<String> = AccountRules.interests
-    private fun export(r:AccountSnapshot)=NativeAccountState(r.page.name,r.email,r.profile?.name.orEmpty(),r.profile?.bio.orEmpty(),r.profile?.location.orEmpty(),r.status,r.userId,r.needsApple)
+    private fun export(r:AccountSnapshot)=NativeAccountState(r.page.name,r.email,r.profile?.name.orEmpty(),r.profile?.bio.orEmpty(),r.profile?.location.orEmpty(),r.status,r.userId,r.needsApple,r.resendConfirmed)
     fun acceptsCallback(url:String):Boolean = NativePreviewRedirect.accepts(url)
     suspend fun callback(url:String):NativeAccountState = export(controller.callback(url))
     suspend fun social(provider:String,idToken:String,nonce:String?,providerAccess:String?):NativeAccountState {

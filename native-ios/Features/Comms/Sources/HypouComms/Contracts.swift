@@ -13,8 +13,46 @@ public struct ChatSummary: Identifiable, Decodable, Equatable, Sendable {
     public let unread_count: Int
     public let last_message: ChatMessage?
     public let match_status: String
+    /// Names already present in the authorized conversation_page result. No raw item/avatar URLs.
+    public private(set) var tradeVisual: ChatTradeVisual? = nil
     public var name: String { other_user.display_name ?? "Pessoa da troca" }
     public var cursor: ChatCursor { .init(timestamp: last_message_at, id: id) }
+    // Keep the package's existing FixtureChatService constructor spelling and default.
+    init(id:UUID,other_user:Member,last_message_at:String,unread_count:Int,last_message:ChatMessage?,match_status:String) {
+        self.id=id;self.other_user=other_user;self.last_message_at=last_message_at
+        self.unread_count=unread_count;self.last_message=last_message;self.match_status=match_status
+    }
+}
+public struct ChatTradeVisual: Equatable, Sendable {
+    public let myItem: String
+    public let otherItem: String
+}
+extension ChatSummary {
+    private enum ChatKeys: String, CodingKey {
+        case id, other_user, last_message_at, unread_count, last_message, match_status, my_item, other_item, cash_only
+    }
+    private struct ItemName:Decodable { let name:String }
+    private static func label(_ value:String) -> String? {
+        let trimmed=value.trimmingCharacters(in:.whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : String(trimmed.prefix(120))
+    }
+    public init(from decoder:any Decoder)throws {
+        let keys=try decoder.container(keyedBy:ChatKeys.self)
+        id=try keys.decode(UUID.self,forKey:.id)
+        other_user=try keys.decode(Member.self,forKey:.other_user)
+        last_message_at=try keys.decode(String.self,forKey:.last_message_at)
+        unread_count=try keys.decode(Int.self,forKey:.unread_count)
+        last_message=try keys.decodeIfPresent(ChatMessage.self,forKey:.last_message)
+        match_status=try keys.decode(String.self,forKey:.match_status)
+        // Optional render metadata may be absent or inconsistent on older deployments; it may
+        // never break an otherwise valid Inbox row. Cash roles/amounts require canonical details.
+        if let cash=try? keys.decode(Bool.self,forKey:.cash_only),!cash,
+           let mine=try? keys.decode(ItemName.self,forKey:.my_item),
+           let theirs=try? keys.decode(ItemName.self,forKey:.other_item),
+           let left=Self.label(mine.name),let right=Self.label(theirs.name) {
+            tradeVisual=ChatTradeVisual(myItem:left,otherItem:right)
+        }
+    }
 }
 public struct ChatMessage: Identifiable, Decodable, Equatable, Sendable {
     public let id: UUID

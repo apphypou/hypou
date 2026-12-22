@@ -80,4 +80,40 @@ class CommsTest {
         assertTrue(engine.inboxWindow(engine.inboxPage(false)!!,tabs(44,43),13));assertFalse(engine.snapshot().mayLoadThreads)
         assertTrue(engine.inboxWindow(engine.inboxPage(false)!!,emptyList(),0));assertTrue(engine.snapshot().threads.isEmpty())
     }
+
+    @Test fun refreshedSecondPageRedactsMediaWhileKeepingAnchorCursorAndNewMessage(){
+        ready()
+        val first=(100 downTo 51).map{row(it)}
+        val older=(50 downTo 1).map{row(it).let{m->if(it==22)m.copy(text="foto privada",kind="image",mediaRef="private-ref") else m}}
+        engine.messageResult(engine.messagePage(false)!!,first);engine.messageResult(engine.messagePage(true)!!,older)
+        val firstAnchor=engine.snapshot().messages.first().id
+        val fresh=engine.messagePage(false)!!;val head=(101 downTo 52).map{row(it)}
+        val requested=(older+first.last()).map{it.id}
+        val tombstones=(older+first.last()).map{if(it.id==uuid(22))it.copy(deleted=true) else it}.filter{it.id!=uuid(23)}
+        assertTrue(engine.messageRefresh(fresh,head,requested,tombstones))
+        val after=engine.snapshot().messages
+        val dead=after.single{it.id==uuid(22)}
+        assertTrue(dead.deleted);assertNull(dead.mediaRef);assertEquals("",dead.text)
+        assertFalse(after.any{it.id==uuid(23)});assertTrue(after.any{it.id==uuid(101)})
+        assertEquals(firstAnchor,after.first().id);assertEquals(uuid(1),engine.messagePage(true)!!.cursor?.id)
+    }
+    @Test fun staleOrForeignHistoricalBatchCannotMutateTheActiveConversation(){
+        ready();val first=(100 downTo 51).map{row(it)}
+        engine.messageResult(engine.messagePage(false)!!,first);val attached=engine.messagePage(false)!!
+        assertFalse(engine.messageRefresh(attached,first,listOf(uuid(30)),listOf(row(30).copy(thread=uuid(44)))))
+        assertEquals(50,engine.snapshot().messages.size);engine.back();engine.open(id)
+        assertFalse(engine.messageRefresh(attached,first,listOf(uuid(30)),listOf(row(30))))
+        assertTrue(engine.snapshot().messages.isEmpty());engine.logout()
+        assertFalse(engine.messageRefresh(attached,first,emptyList(),emptyList()))
+    }
+
+    @Test fun failedHistoryReadKeepsRowsButAuthDenialEvictsWithoutFabricatingDeletion(){
+        ready();val first=(100 downTo 51).map{row(it)};val second=(50 downTo 1).map{row(it)}
+        engine.messageResult(engine.messagePage(false)!!,first);engine.messageResult(engine.messagePage(true)!!,second)
+        val original=engine.snapshot();engine.fail(engine.messagePage(false)!!)
+        assertEquals(original,engine.snapshot());assertFalse(engine.snapshot().messages.any{it.deleted})
+        val old=engine.messagePage(false)!!;val denied=engine.messagePage(false)!!
+        assertTrue(engine.denyRead(denied));assertTrue(engine.snapshot().messages.isEmpty())
+        assertFalse(engine.messageRefresh(old,first,second.map{it.id},second));assertNull(engine.snapshot().terms)
+    }
 }

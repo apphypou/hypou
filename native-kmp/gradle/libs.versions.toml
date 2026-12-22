@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.2.20"
+kotlin = "2.2.21"
 agp = "8.7.3"
 ktor = "3.2.3"
 coroutines = "1.10.2"

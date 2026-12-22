@@ -6,7 +6,7 @@ import kotlinx.serialization.json.*
 
 class AccountTest {
     private val a="00000000-0000-4000-8000-000000000001";private val b="00000000-0000-4000-8000-000000000002"
-    private val email="pessoa@example.invalid";private val pw="fixture_password123"
+    private val email="pessoa@example.com";private val pw="fixture_password123"
     private fun session(id:String=a,expiry:Long=9000,provider:String="email")="""{"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_at":$expiry,"user":{"id":"$id","email":"$email","identities":[{"provider":"$provider"}]}}"""
     private fun profile(id:String=a,done:Boolean=true) = """[{"user_id":"$id","display_name":"Lia","location":"MG","bio":"Teste","onboarding_completed":$done}]"""
     private class Fixture:AccountVault,AccountWire,AccountLifecycle {
@@ -26,6 +26,14 @@ class AccountTest {
         assertTrue(completed,"Fixture failed to complete");failure?.let{throw it}
     }
     @Test fun passwordRulesAndOtpMatchSource() { assertFailsWith<AccountProblem>{AccountRules.password("letterswithoutdigits")};AccountRules.password("abcdefghijk1");assertFailsWith<AccountProblem>{AccountRules.code("１２３４５６")};AccountRules.code("012345") }
+    @Test fun signupReservedDomainsMatchLegacyAndNeverTouchTransport()=testNow {val f=Fixture();for(domain in listOf("test","EXAMPLE","invalid","localhost")){assertEquals(AccountIssue.INVALID_EMAIL,assertFailsWith<AccountProblem>{f.svc.signup("fixture@sub."+domain,pw,true)}.issue)};assertTrue(f.calls.isEmpty())}
+    @Test fun resendAcknowledgementIsNotSetOnFailureOrUnrelatedActions()=testNow {
+        val f=Fixture();val c=AccountController(f.svc);assertFalse(c.perform(AccountAction.RECOVER,AccountFields()).resendConfirmed)
+        f.reply("{}");assertEquals(AccountPage.RECOVERY_CODE,c.perform(AccountAction.SUBMIT,AccountFields(email=email)).page)
+        f.reply("{}",503);assertFalse(c.perform(AccountAction.RESEND,AccountFields()).resendConfirmed)
+        f.reply("{}");assertTrue(c.perform(AccountAction.RESEND,AccountFields()).resendConfirmed)
+        assertFalse(c.perform(AccountAction.BACK,AccountFields()).resendConfirmed)
+    }
     @Test fun badSignupMakesNoRequests()=testNow{val f=Fixture();assertEquals(AccountIssue.TERMS,assertFailsWith<AccountProblem>{f.svc.signup(email,pw,false)}.issue);assertTrue(f.calls.isEmpty())}
     @Test fun duplicateSignupHasNoSessionOrResend()=testNow{val f=Fixture();f.reply("""{"id":"$a","identities":[]}""");assertEquals(AccountIssue.DUPLICATE,assertFailsWith<AccountProblem>{f.svc.signup(email,pw,true)}.issue);assertNull(f.raw);assertEquals(1,f.calls.size)}
     @Test fun signupReceiptRequiresCode()=testNow{val f=Fixture();f.reply("""{"id":"$a","identities":[{"provider":"email"}]}""");assertNull(f.svc.signup(email,pw,true));assertNull(f.raw);val req=f.calls.single();assertNull(req.query["redirect_to"]);assertEquals(true,Json.parseToJsonElement(req.payload!!).jsonObject.getValue("data").jsonObject.getValue("terms_accepted").jsonPrimitive.boolean)}

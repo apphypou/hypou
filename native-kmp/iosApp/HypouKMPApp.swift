@@ -3,22 +3,29 @@ import HypouShared
 
 @main struct HypouKMPApp: App {
     @StateObject private var live = LiveHostState()
-    @State private var pendingURL:URL?
-    var body: some Scene { WindowGroup {
+    var body: some Scene { WindowGroup { HypouHostScene(live:live) } }
+}
+
+// The accepted callback fences admissions synchronously at the point of delivery.
+// SwiftUI may coalesce a URL received and consumed in the same render pass.
+@MainActor private struct HypouHostScene:View {
+    @ObservedObject var live:LiveHostState
+    @StateObject private var callbacks=HostSceneCallbacks()
+    var body: some View {
         if let installation=live.installation {
             Group {
                 if live.ready {
                     VStack(spacing:0) {
                         if live.linkIssue {Text("Link de acesso indisponível. Use o código por e-mail.").font(.footnote)}
                         AuthenticatedHostView(installation:installation,settings:live.settings,
-                            acceptsLinks:live.linksRequested && !live.linkIssue,pendingURL:$pendingURL)
+                            acceptsLinks:live.linksRequested && !live.linkIssue,callbacks:callbacks)
                     }
                 } else {ProgressView("Preparando acesso").task {await live.prepare()} }
-            }.onChange(of:live.linkIssue) { failed in if failed {pendingURL=nil} }
+            }.onChange(of:live.linkIssue) { failed in if failed {callbacks.url=nil} }
             .onOpenURL { url in
-                guard live.linksRequested,!live.linkIssue,pendingURL == nil,
+                guard live.linksRequested,!live.linkIssue,callbacks.url == nil,
                       installation.graph.accountBridge.acceptsCallback(url:url.absoluteString) else{return}
-                pendingURL=url
+                callbacks.receive(url)
             }
         } else if let issue=live.issue { Text(issue).padding() } else {
         #if DEBUG
@@ -27,7 +34,7 @@ import HypouShared
         Text("Esta versão interna não está disponível para uso em produção.").padding()
         #endif
         }
-    } }
+    }
 }
 
 #if DEBUG

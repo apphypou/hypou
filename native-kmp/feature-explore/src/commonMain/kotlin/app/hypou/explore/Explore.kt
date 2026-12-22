@@ -79,6 +79,10 @@ object ExploreRules {
 class ExploreController(private val port: ExplorePort) {
     var state = ExploreState(); private set
     val savedItems=ExploreSavedStore(port as? ExploreSavedPort)
+    val wishMatches=ExploreWishMatchesStore(port as? ExploreWishMatchesPort)
+    /** An authenticated preview becomes a detail only after the existing scoped listing read. */
+    fun openWishMatch(id:String):Boolean =
+        !ended && !state.accessDenied && wishMatches.contains(id) && openSharedListing(id)
     fun toggleSaved(id:String) {
         if (ended || state.accessDenied) return
         val visible=when(state.surface){
@@ -98,10 +102,12 @@ class ExploreController(private val port: ExplorePort) {
     private var availabilityEpoch=0L; private var offerEpoch=0L; private var reputationEpoch=0L
     private var checkingId:String?=null
     private var ended=false
+    private var requestedDetailID:String?=null
+    private val listingUUID=Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     init { (port as? ExploreAccessSignal)?.onAccessDenied { revokeReadAccess() } }
     private fun revokeReadAccess() {
         if(ended)return
-        savedItems.reset()
+        requestedDetailID=null; savedItems.reset(); wishMatches.reset()
         ++feedEpoch; ++surfaceEpoch; resetSurfaceRequests(); anchorOrder=emptyList()
         retryReplace=true; revisitPass=false; hasAdaptiveFeed=false
         apply(ExploreState(criteria=state.criteria,feedPhase=ExplorePhase.FAILED,accessDenied=true))
@@ -114,7 +120,7 @@ class ExploreController(private val port: ExplorePort) {
         subscription=source.subscribe { id -> if(!ended && eventEpoch==generation)revalidateVisible(id) }
     }
     fun disposeSession() {
-        ended=true; savedItems.reset(terminal=true); (port as? ExploreAccessSignal)?.onAccessDenied(null); ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
+        ended=true;requestedDetailID=null; savedItems.reset(terminal=true);wishMatches.reset(terminal=true); (port as? ExploreAccessSignal)?.onAccessDenied(null); ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
         checkingId=null; anchorOrder=emptyList();++eventEpoch;subscription?.close();subscription=null
         val previous=observe;observe=null;state=ExploreState();previous?.invoke(state)
     }
@@ -142,6 +148,7 @@ class ExploreController(private val port: ExplorePort) {
             surfacePhase=if(missing) ExplorePhase.MISSING else state.surfacePhase,seller=if(missing)null else state.seller,
             reputation=if(missing)null else state.reputation,reputationPhase=if(missing) ExplorePhase.IDLE else state.reputationPhase,
             offerPhase=if(missing) ExplorePhase.IDLE else state.offerPhase))
+        wishMatches.confirmedUnavailable(id)
     }
     /** Navigates to a draft for this exact item, never creates/sends a proposal. */
     fun requestOffer(ready:(ExploreAd)->Unit,guest:(ExploreAd)->Unit) {
@@ -186,22 +193,29 @@ class ExploreController(private val port: ExplorePort) {
     }
     /** Used by the platform storage before the first page only. Search text is never restored. */
     fun restorePreferences(categories:List<String>,minimum:String,maximum:String,condition:String,order:String) {
-        if(state.feedPhase==ExplorePhase.IDLE) filters("",categories.filter { it in ExploreRules.categories },
-            minimum,maximum,condition,order)
+        if(!ended && !state.accessDenied && state.feedPhase==ExplorePhase.IDLE) setFilters("",categories.filter { it in ExploreRules.categories },
+            minimum,maximum,condition,order,preservingInitialSurface=true)
     }
     fun attach(observer: (ExploreState) -> Unit) { if(!ended) observe = observer; observer(state) }
     fun detach() { observe = null }
-    private fun apply(s: ExploreState) { state = s; observe?.invoke(s); if(!s.accessDenied && s.feedPhase==ExplorePhase.READY)savedItems.allowAfterRead() }
+    private fun apply(s: ExploreState) { state = s; observe?.invoke(s); if(!s.accessDenied && s.feedPhase==ExplorePhase.READY){savedItems.allowAfterRead();wishMatches.allowAfterRead()} }
     fun start() { if (state.feedPhase == ExplorePhase.IDLE) refresh() }
-    fun filters(term: String, categories: List<String>, minimum: String, maximum: String, condition: String, order: String): Boolean {
+    fun filters(term: String, categories: List<String>, minimum: String, maximum: String, condition: String, order: String): Boolean = setFilters(term,categories,minimum,maximum,condition,order,false)
+    private fun setFilters(term:String,categories:List<String>,minimum:String,maximum:String,condition:String,order:String,preservingInitialSurface:Boolean):Boolean {
+        if(ended)return false
         val lo = if (minimum.isBlank()) 0 else ExploreRules.parseCents(minimum) ?: return false
         val hi = if (maximum.isBlank()) -1 else ExploreRules.parseCents(maximum) ?: return false
         if (hi >= 0 && lo > hi || condition.isNotEmpty() && condition !in ExploreRules.conditions ||
             order !in listOf("recent","price_asc","price_desc") || !ExploreRules.categories.containsAll(categories)) return false
         val next = ExploreCriteria(term.trim(), categories.toSet(),lo,hi,condition,order)
         if (state.criteria != next) {
+            // A host may admit a shared listing before its tab mounts. Initial preferences are
+            // for the feed only: never cancel the in-flight detail or change its navigation.
+            if(preservingInitialSurface && state.surface!=ExploreSurface.FEED){
+                apply(state.copy(criteria=next));refresh();return true
+            }
             ++feedEpoch; ++surfaceEpoch;resetSurfaceRequests()
-            anchorOrder=emptyList(); revisitPass=false; hasAdaptiveFeed=false
+            requestedDetailID=null;anchorOrder=emptyList(); revisitPass=false; hasAdaptiveFeed=false
             apply(ExploreState(criteria=next)); refresh()
         }
         return true
@@ -216,7 +230,7 @@ class ExploreController(private val port: ExplorePort) {
     fun retry() {
         when(state.surface) {
             ExploreSurface.FEED -> if (state.feedPhase == ExplorePhase.FAILED) fetch(retryReplace)
-            ExploreSurface.DETAIL -> state.active?.let { showDetail(it) }
+            ExploreSurface.DETAIL -> requestedDetailID?.let { readDetail(it,state.active) }
             ExploreSurface.SELLER -> showSeller(state.detailScrollOffset)
         }
     }
@@ -234,7 +248,10 @@ class ExploreController(private val port: ExplorePort) {
                 val merged=linkedMapOf<String,ExploreAd>()
                 if(!replace) state.rows.filterNot { it.id in page.unavailable }.forEach { merged[it.id]=it }
                 page.items.forEach { merged[it.id]=it }
-                val rows=merged.values.filterNot { it.id in state.dismissed }
+                // RPC ranking and hydration are separate reads. The hydrated value/category
+                // is authoritative; filter the final snapshot, never the selected detail.
+                val rows=merged.values.filter { it.id !in state.dismissed &&
+                    (!page.adaptive || ExploreRules.accepts(it,state.criteria)) }
                 apply(state.copy(rows=rows, cursor=page.next?.takeIf { it != cursor },feedPhase=ExplorePhase.READY,accessDenied=false))
                 if(token+1==feedEpoch && rows.isEmpty() && state.cursor==null && !revisitPass && page.adaptive) restartPass()
             }
@@ -251,15 +268,27 @@ class ExploreController(private val port: ExplorePort) {
         fetch(true)
     }
     fun openListing(id: String) { state.rows.firstOrNull { it.id == id }?.let { showDetail(it) } }
-    private fun showDetail(item: ExploreAd) {
-        val token=++surfaceEpoch;resetSurfaceRequests()
-        apply(state.copy(surface=ExploreSurface.DETAIL,active=item,seller=null,surfacePhase=ExplorePhase.LOADING,offerPhase=ExplorePhase.IDLE,reputation=null,reputationPhase=ExplorePhase.IDLE,detailScrollOffset=0))
-        port.listing(item.id,{ row ->
-            if (token==surfaceEpoch) {
+    /** Host parses the canonical public item URL; only the UUID enters the feature. A true return
+     * means a scoped read started, not that the ad is visible, available or owned by the caller. */
+    fun openSharedListing(id:String):Boolean {
+        if(ended || state.accessDenied || !listingUUID.matches(id)) return false
+        readDetail(id.lowercase(),null);return true
+    }
+    private fun showDetail(item:ExploreAd) = readDetail(item.id,item)
+    private fun readDetail(id:String,known:ExploreAd?) {
+        if(ended || state.accessDenied)return
+        val token=++surfaceEpoch;resetSurfaceRequests();requestedDetailID=id
+        apply(state.copy(surface=ExploreSurface.DETAIL,active=known,seller=null,surfacePhase=ExplorePhase.LOADING,offerPhase=ExplorePhase.IDLE,reputation=null,reputationPhase=ExplorePhase.IDLE,detailScrollOffset=0))
+        port.listing(id,{ row ->
+            if(!ended && token==surfaceEpoch && requestedDetailID==id){
                 ++surfaceEpoch
-                apply(state.copy(active=row ?: item,surfacePhase=if(row==null) ExplorePhase.MISSING else ExplorePhase.READY))
+                when {
+                    row==null->{ apply(state.copy(active=known,surfacePhase=ExplorePhase.MISSING)); wishMatches.confirmedUnavailable(id) }
+                    !row.id.equals(id,true)->apply(state.copy(active=null,surfacePhase=ExplorePhase.FAILED))
+                    else->apply(state.copy(active=row,surfacePhase=ExplorePhase.READY))
+                }
             }
-        }, { if(token==surfaceEpoch) { ++surfaceEpoch; apply(state.copy(surfacePhase=ExplorePhase.FAILED)) } })
+        }, { if(!ended && token==surfaceEpoch && requestedDetailID==id){++surfaceEpoch; apply(state.copy(surfacePhase=ExplorePhase.FAILED))} })
     }
     fun requestSeller(detailOffset:Int,guest:(ExploreAd)->Unit) {
         val item=state.active ?: return
@@ -287,7 +316,8 @@ class ExploreController(private val port: ExplorePort) {
             ExploreSurface.FEED -> Unit
             ExploreSurface.SELLER -> apply(state.copy(surface=ExploreSurface.DETAIL,seller=null,reputation=null,reputationPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.READY))
             ExploreSurface.DETAIL -> {
-                val absent = if (state.surfacePhase == ExplorePhase.MISSING) state.active?.id else null
+                val absent = if (state.surfacePhase == ExplorePhase.MISSING) requestedDetailID else null
+                requestedDetailID=null
                 if(absent!=null) apply(state.copy(rows=state.rows.filterNot { it.id==absent }))
                 apply(state.copy(surface=ExploreSurface.FEED,active=null,seller=null,reputation=null,reputationPhase=ExplorePhase.IDLE,offerPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.IDLE))
             }

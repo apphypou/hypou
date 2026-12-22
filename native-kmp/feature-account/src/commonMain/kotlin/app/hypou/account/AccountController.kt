@@ -8,14 +8,14 @@ enum class AccountPage { LOGIN, REGISTER, SIGNUP_CODE, RECOVER, RECOVERY_CODE, R
 enum class AccountAction { RESTORE, BACK, REGISTER, RECOVER, EDIT, CHANGE_PASSWORD, REQUEST_DELETE, SUBMIT, RESEND, LOGOUT }
 class AccountFields(val email:String="", val password:String="", val confirm:String="", val code:String="", val accepted:Boolean=false,
                     val name:String="", val location:String="", val bio:String="", val interests:List<String> = emptyList(), val appleCode:String?=null)
-class AccountSnapshot(val page:AccountPage, val email:String, val profile:AccountProfile?, val status:String, val userId:String?, val needsApple:Boolean=false)
+class AccountSnapshot(val page:AccountPage, val email:String, val profile:AccountProfile?, val status:String, val userId:String?, val needsApple:Boolean=false,val resendConfirmed:Boolean=false)
 class AccountController(private val service:AccountService) {
     private val guard=Mutex()
     private var page=AccountPage.LOGIN
     private var email=""
     private var owner:PublicAccount?=null
     private var profile:AccountProfile?=null
-    private fun snapshot(status:String="")=AccountSnapshot(page,email,profile,status,owner?.userId,owner?.appleLinked==true)
+    private fun snapshot(status:String="",resendConfirmed:Boolean=false)=AccountSnapshot(page,email,profile,status,owner?.userId,owner?.appleLinked==true,resendConfirmed)
     private suspend fun loadProfile() {
         page=AccountPage.LOAD_PROFILE
         profile=service.profileFor(owner?.userId ?: fail(AccountIssue.UNAUTHORIZED))
@@ -79,7 +79,7 @@ class AccountController(private val service:AccountService) {
                 AccountAction.LOGOUT -> { service.logoutFor(owner?.userId ?: fail(AccountIssue.UNAUTHORIZED));cleared() }
                 AccountAction.RESEND -> {
                     val purpose=when(page) { AccountPage.SIGNUP_CODE -> CodePurpose.SIGNUP; AccountPage.RECOVERY_CODE -> CodePurpose.RECOVERY; else -> return snapshot() }
-                    service.sendCode(email,purpose);return snapshot("Confira sua caixa de entrada.")
+                    service.sendCode(email,purpose);return snapshot("Confira sua caixa de entrada.",resendConfirmed=true)
                 }
                 AccountAction.SUBMIT -> when(page) {
                     AccountPage.LOGIN -> {email=AccountRules.email(fields.email);entered(service.login(email,fields.password))}
