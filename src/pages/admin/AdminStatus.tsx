@@ -8,10 +8,10 @@ import {
   ChevronDown, ChevronUp,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { format, formatDistanceToNow, subDays } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
-  useIncidents, useUptimeHistory,
+  useIncidents, useIncidentUpdates, useUptimeSummary,
   type SystemIncident,
 } from "@/hooks/useSystemStatus";
 import CreateIncidentDialog from "@/components/admin/CreateIncidentDialog";
@@ -51,58 +51,19 @@ const componentDefs = [
 
 const AdminStatus = () => {
   const [expandedIncident, setExpandedIncident] = useState<string | null>(null);
-  const { data: incidents = [] } = useIncidents();
-  const { data: uptimeChecks = [] } = useUptimeHistory();
-
-  function latestCheck(componentKey: string) {
-    return uptimeChecks.find((check) => check.component === componentKey) || null;
-  }
-
-  function getComponentStatus(componentKey: string): ServiceStatus {
-    const check = latestCheck(componentKey);
-    if (!check || Date.now() - new Date(check.checked_at).getTime() > 15 * 60 * 1000) return "unknown";
-    return ["operational", "degraded", "partial_outage", "major_outage"].includes(check.status)
-      ? check.status as ServiceStatus
-      : "unknown";
-  }
-
-  // Compute real uptime from stored checks (last 30 days)
-  const computeUptime = (componentKey: string) => {
-    const checks = uptimeChecks.filter(
-      (c) => c.component === componentKey && new Date(c.checked_at) >= subDays(new Date(), 30)
-    );
-    if (checks.length === 0) return { pct: null, bars: [] as string[] };
-    const operational = checks.filter((c) => c.status === "operational").length;
-    const pct = parseFloat(((operational / checks.length) * 100).toFixed(2));
-
-    // Build 90-day bars from real data
-    const bars: string[] = [];
-    for (let i = 89; i >= 0; i--) {
-      const day = subDays(new Date(), i);
-      const dayStr = format(day, "yyyy-MM-dd");
-      const dayChecks = uptimeChecks.filter(
-        (c) => c.component === componentKey && c.checked_at.startsWith(dayStr)
-      );
-      if (dayChecks.length === 0) {
-        bars.push("unknown");
-      } else {
-        const allOk = dayChecks.every((c) => c.status === "operational");
-        bars.push(allOk ? "operational" : "degraded");
-      }
-    }
-    return { pct, bars };
-  };
-
+  const incidentsQuery = useIncidents();
+  const uptimeQuery = useUptimeSummary();
+  const incidents = incidentsQuery.data?.incidents ?? [];
   const components = componentDefs.map((def) => {
-    const { pct, bars } = computeUptime(def.key);
-    const latest = latestCheck(def.key);
+    const latest = uptimeQuery.data?.find((record) => record.component === def.key);
+    const current = latest && Date.now() - new Date(latest.checkedAt).getTime() <= 15 * 60 * 1000;
     return {
       ...def,
-      status: getComponentStatus(def.key),
-      uptime: pct,
-      uptimeBars: bars,
-      latency: latest?.latency_ms,
-      checkedAt: latest?.checked_at || null,
+      status: current && Object.prototype.hasOwnProperty.call(statusConfig, latest.status) ? latest.status as ServiceStatus : "unknown" as const,
+      uptime: latest?.checks30d ? Number((100 * latest.operational30d / latest.checks30d).toFixed(2)) : null,
+      uptimeBars: latest?.days ?? [],
+      latency: latest?.latencyMs,
+      checkedAt: latest?.checkedAt ?? null,
     };
   });
 
@@ -117,16 +78,19 @@ const AdminStatus = () => {
 
   const overall = statusConfig[overallStatus];
 
-  // Real incident stats
-  const last30 = incidents.filter((i) => new Date(i.created_at) >= subDays(new Date(), 30));
-  const unresolvedCount = last30.filter((i) => i.status !== "resolved").length;
-
   const componentsWithUptime = components.filter((component) => component.uptime !== null);
   const avgUptime = componentsWithUptime.length
     ? (componentsWithUptime.reduce((sum, component) => sum + (component.uptime || 0), 0) / componentsWithUptime.length).toFixed(2)
     : "—";
   const lastCheckAt = components.map((component) => component.checkedAt).filter(Boolean).sort().slice(-1)[0] || null;
   const databaseLatency = components.find((component) => component.key === "database")?.latency;
+
+  if (incidentsQuery.isPending || uptimeQuery.isPending) {
+    return <p role="status" className="py-8 text-center text-muted-foreground">Carregando status da plataforma…</p>;
+  }
+  if (incidentsQuery.isError || uptimeQuery.isError) {
+    return <div role="alert" className="py-8 text-center text-muted-foreground">Não foi possível consultar o monitoramento. <button type="button" className="text-primary underline" onClick={() => { void incidentsQuery.refetch(); void uptimeQuery.refetch(); }}>Tentar novamente</button></div>;
+  }
 
   return (
     <div className="space-y-8">
@@ -145,7 +109,7 @@ const AdminStatus = () => {
                     {overallStatus === "operational"
                       ? "Todos os serviços monitorados estão funcionando normalmente"
                       : overallStatus === "unknown"
-                        ? "Nenhum check automático recente para todos os serviços"
+                        ? "Nenhum serviço tem uma verificação automática recente"
                         : "Alguns serviços monitorados estão com problemas"}
                   </p>
                 </div>
@@ -240,7 +204,7 @@ const AdminStatus = () => {
         {[
           { label: "Uptime (30 dias)", value: avgUptime === "—" ? "—" : `${avgUptime}%`, sub: "média dos componentes monitorados" },
           { label: "Última latência do banco", value: databaseLatency === null || databaseLatency === undefined ? "—" : `${databaseLatency}ms`, sub: "medida por check automático" },
-          { label: "Incidentes (30 dias)", value: String(last30.length), sub: `${unresolvedCount} não resolvido(s)` },
+          { label: "Incidentes (30 dias)", value: String(incidentsQuery.data?.last30 ?? 0), sub: `${incidentsQuery.data?.unresolved ?? 0} não resolvido(s)` },
         ].map((metric, i) => (
           <motion.div key={metric.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 + i * 0.1 }}>
             <Card className="border border-border/50">
@@ -260,7 +224,7 @@ const AdminStatus = () => {
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-muted-foreground" />
             <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
-              Incidentes
+              Incidentes recentes
             </h3>
           </div>
           <CreateIncidentDialog />
@@ -300,13 +264,13 @@ const AdminStatus = () => {
 function IncidentCard({ incident, isExpanded, onToggle }: { incident: SystemIncident; isExpanded: boolean; onToggle: () => void }) {
   const incStatus = incidentStatusConfig[incident.status] || incidentStatusConfig.investigating;
   const sev = severityConfig[incident.severity] || severityConfig.minor;
+  const history = useIncidentUpdates(incident.id, isExpanded);
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       <Card className="border border-border/50 overflow-hidden">
-        <button onClick={onToggle} className="w-full text-left px-4 sm:px-5 py-4 hover:bg-muted/20 transition-colors">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0">
+        <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-4">
+            <button type="button" aria-expanded={isExpanded} onClick={onToggle} className="flex flex-1 items-start gap-3 min-w-0 text-left">
               <div className="mt-0.5 flex-shrink-0">
                 {incident.status === "resolved" ? (
                   <CheckCircle2 className="h-4 w-4 text-emerald-500" />
@@ -328,20 +292,15 @@ function IncidentCard({ incident, isExpanded, onToggle }: { incident: SystemInci
                   </span>
                 </div>
               </div>
-            </div>
-            <div className="flex items-center gap-2 flex-shrink-0 mt-1">
-              {incident.status !== "resolved" && (
-                <div onClick={(e) => e.stopPropagation()}>
-                  <UpdateIncidentDialog incidentId={incident.id} currentStatus={incident.status} />
-                </div>
-              )}
-              {isExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
-            </div>
-          </div>
-        </button>
+              {isExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" /> : <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />}
+            </button>
+            {incident.status !== "resolved" && (
+              <UpdateIncidentDialog incidentId={incident.id} currentStatus={incident.status} />
+            )}
+        </div>
 
         <AnimatePresence>
-          {isExpanded && incident.updates && incident.updates.length > 0 && (
+          {isExpanded && (
             <motion.div
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
@@ -352,8 +311,11 @@ function IncidentCard({ incident, isExpanded, onToggle }: { incident: SystemInci
               <Separator />
               <div className="px-4 sm:px-5 py-4">
                 <div className="relative pl-6">
-                  <div className="absolute left-[7px] top-2 bottom-2 w-px bg-border" />
-                  {incident.updates.map((update) => {
+                  {history.isPending && <p role="status" className="text-sm text-muted-foreground">Carregando histórico…</p>}
+                  {history.isError && <p role="alert" className="text-sm text-muted-foreground">Histórico indisponível. <button type="button" className="text-primary underline" onClick={() => void history.refetch()}>Tentar novamente</button></p>}
+                  {history.data?.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma atualização registrada.</p>}
+                  {!!history.data?.length && <div className="absolute left-[7px] top-2 bottom-2 w-px bg-border" />}
+                  {history.data?.map((update) => {
                     const updateConfig = incidentStatusConfig[update.status] || incidentStatusConfig.investigating;
                     return (
                       <div key={update.id} className="relative pb-5 last:pb-0">

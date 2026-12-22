@@ -1,3 +1,5 @@
+import type { Tables } from "@/integrations/supabase/types";
+import AdminDataError from "@/components/admin/AdminDataError";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FlaskConical, Loader2, RotateCcw, Search, Send } from "lucide-react";
@@ -17,15 +19,19 @@ const AdminBetaTesters = () => {
   const [platform, setPlatform] = useState<PlatformFilter>("all");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const { toast } = useToast();
-  const { data: testers = [], isLoading, refetch } = useQuery({
+  const { data: testers = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-beta-testers"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("beta_testers")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data;
+      const rows: Tables<"beta_testers">[] = [];
+      const pageSize = 250;
+      for (let offset = 0;; offset += pageSize) {
+        const { data, error } = await supabase.from("beta_testers").select("*")
+          .order("created_at", { ascending: false }).order("id")
+          .range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < pageSize) return rows;
+      }
     },
   });
 
@@ -89,6 +95,7 @@ const AdminBetaTesters = () => {
     setSelectedIds(allSelected ? (current) => current.filter((id) => !ids.includes(id)) : (current) => [...new Set([...current, ...ids])]);
   };
 
+  if (isError) return <AdminDataError message="Não foi possível carregar testadores." onRetry={() => void refetch()} />;
   if (isLoading) {
     return <div className="flex h-64 items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
   }

@@ -1715,6 +1715,22 @@ export type Database = {
         Args: { p_user_id: string }
         Returns: number
       }
+      admin_set_listing_visibility: {
+        Args: { p_item_id: string; p_visible: boolean }
+        Returns: string
+      }
+      admin_metrics_snapshot: {
+        Args: { p_days?: number; p_start?: string; p_end?: string }
+        Returns: Json
+      }
+      admin_save_incident: {
+        Args: { p_incident_id: string | null; p_status: string; p_message: string; p_title?: string; p_severity?: string }
+        Returns: string
+      }
+      admin_uptime_summary: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       admin_mobile_acquisition: {
         Args: { p_days?: number }
         Returns: {

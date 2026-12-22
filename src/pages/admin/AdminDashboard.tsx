@@ -22,7 +22,9 @@ const AdminDashboard = () => {
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const isCustom = periodDays === 0;
-  const { data: stats, isLoading, error } = useAdminStats(isCustom ? 30 : periodDays, isCustom && customStart && customEnd ? customStart : undefined, isCustom && customStart && customEnd ? customEnd : undefined);
+  const validDates = !!customStart && !!customEnd && customStart <= customEnd
+    && Date.parse(customEnd) - Date.parse(customStart) < 365 * 86_400_000;
+  const { data: stats, isLoading, error, refetch } = useAdminStats(isCustom ? 30 : periodDays, isCustom && validDates ? customStart : undefined, isCustom && validDates ? customEnd : undefined);
 
   const exportReport = () => {
     if (!stats) return;
@@ -45,43 +47,44 @@ const AdminDashboard = () => {
   };
 
   if (isLoading) return <div className="flex h-64 items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
-  if (error || !stats) return <div className="py-16 text-center text-sm text-muted-foreground">Não foi possível carregar as métricas. Atualize a página ou confirme sua permissão de administrador.</div>;
+  if (error || !stats) return <div className="py-16 text-center text-sm text-muted-foreground">Não foi possível carregar as métricas. <button type="button" className="text-primary underline" onClick={() => void refetch()}>Tentar novamente</button></div>;
 
-  const { kpis, validation, charts } = stats;
+  const { kpis, validation, charts, funnel: cohort } = stats;
   const funnel = [
-    { name: "Criou conta", value: validation.acquisition.signups },
-    { name: "Publicou item", value: validation.activation.firstItem },
-    { name: "Iniciou troca", value: validation.activation.firstTrade },
-    { name: "Concluiu troca", value: validation.liquidity.completedTrades },
+    { name: "Criou conta", value: cohort.signups },
+    { name: "Cadastrou item", value: cohort.items },
+    { name: "Iniciou troca", value: cohort.started },
+    { name: "Concluiu troca", value: cohort.completed },
   ];
-  const funnelMaximum = Math.max(validation.acquisition.signups, 1);
-  const rangeLabel = isCustom ? "Período personalizado" : `Últimos ${periodDays} dias`;
+  const funnelMaximum = Math.max(cohort.signups, 1);
+  const rangeLabel = isCustom && validDates ? "Período personalizado" : `Últimos ${stats.meta.periodDays} dias`;
   const cityRows = charts.liquidityByCity.slice(0, 5);
 
   return <div className="space-y-3.5">
     <div className="admin-page-header flex flex-wrap items-end justify-between gap-3">
-      <div><h1>Olá, equipe Hypou</h1><p className="mt-1">Aqui está o desempenho da plataforma no período selecionado.</p></div>
+      <div><h1>Olá, equipe Hypou</h1><p className="mt-1">Indicadores por período e visão atual da plataforma.</p></div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Select value={String(periodDays)} onValueChange={(value) => setPeriodDays(Number(value))}><SelectTrigger aria-label="Período das métricas" className="admin-dashboard-filter w-[118px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="7">7 dias</SelectItem><SelectItem value="30">30 dias</SelectItem><SelectItem value="90">90 dias</SelectItem><SelectItem value="0">Personalizado</SelectItem></SelectContent></Select>
-        {isCustom && <><input aria-label="Início do período" type="date" value={customStart} max={customEnd || undefined} onChange={(event) => setCustomStart(event.target.value)} className="admin-dashboard-filter" /><input aria-label="Fim do período" type="date" value={customEnd} min={customStart || undefined} onChange={(event) => setCustomEnd(event.target.value)} className="admin-dashboard-filter" /></>}
+        {isCustom && <><input aria-label="Início do período" type="date" value={customStart} max={customEnd || undefined} onChange={(event) => setCustomStart(event.target.value)} className="admin-dashboard-filter" /><input aria-label="Fim do período" type="date" value={customEnd} min={customStart || undefined} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setCustomEnd(event.target.value)} className="admin-dashboard-filter" /></>}
+        {isCustom && !validDates && <span role="status" className="text-xs text-muted-foreground">Selecione até 365 dias. Exibindo os últimos 30 dias por enquanto.</span>}
         <button type="button" onClick={exportReport} className="admin-export-button"><Download className="h-3.5 w-3.5" />Exportar relatório</button>
       </div>
     </div>
 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
-      <AdminMetricCard label="Usuários ativos" value={format(validation.engagement.mau)} description="Usuários ativos mensais, medidos por eventos de produto." icon={Users} tone="cyan" data={charts.usersByDay} />
-      <AdminMetricCard label="Ativação" value={percent(kpis.activationRate)} description="Usuários que publicaram ao menos um item." icon={Activity} tone="neutral" data={charts.usersByDay} />
-      <AdminMetricCard label="Trocas em andamento" value={format(validation.liquidity.tradesOpen)} description="Negociações abertas que ainda não foram concluídas ou canceladas." icon={Handshake} tone="violet" data={charts.matchesByDay} />
-      <AdminMetricCard label="Trocas concluídas" value={format(validation.liquidity.completedTrades)} description="Permutas marcadas como concluídas." icon={CheckCircle2} tone="cyan" data={charts.matchesByDay} />
+      <AdminMetricCard label="Usuários ativos em 30 dias" value={format(validation.engagement.mau)} description="Contas com abertura ou sessão nos 30 dias até o fim do período." icon={Users} tone="cyan" />
+      <AdminMetricCard label="Ativação" value={percent(kpis.activationRate)} description="Proporção histórica de perfis que cadastraram pelo menos um item." icon={Activity} tone="neutral" />
+      <AdminMetricCard label="Trocas em andamento" value={format(validation.liquidity.tradesOpen)} description="Propostas do período que estão abertas ou aceitas." icon={Handshake} tone="violet" />
+      <AdminMetricCard label="Trocas concluídas" value={format(validation.liquidity.completedTrades)} description="Propostas criadas no período que já foram concluídas." icon={CheckCircle2} tone="cyan" />
       <AdminMetricCard label="Retenção D30" value={validation.retention.d30 === null ? "—" : percent(validation.retention.d30)} description={validation.retention.configured ? "Coorte de retorno após 30 dias." : "Aguardando eventos de abertura do app."} icon={Activity} tone="pink" />
       <AdminMetricCard label="NPS" value={validation.satisfaction.nps === null ? "—" : String(validation.satisfaction.nps)} description={validation.satisfaction.npsResponses ? `${format(validation.satisfaction.npsResponses)} respostas recebidas.` : "Ainda não há respostas de NPS."} icon={Star} tone="violet" />
     </div>
 
     <div className="grid gap-3 xl:grid-cols-[1.03fr_1fr_1.06fr]">
       <Card className="admin-panel overflow-hidden">
-        <PanelHeader title="Funil de ativação" description="Da criação de conta à troca concluída." filter={<span className="admin-dashboard-filter">{rangeLabel}</span>} />
+        <PanelHeader title="Funil de ativação" description="Contas criadas no período e que atingiram cada etapa até o fim dele. A conclusão exige um evento registrado." filter={<span className="admin-dashboard-filter">{rangeLabel}</span>} />
         <CardContent className="grid min-h-[284px] grid-cols-[.9fr_1.1fr] gap-2 p-4"><ResponsiveContainer width="100%" height="100%"><FunnelChart><Tooltip contentStyle={chartTooltipStyle} /><Funnel dataKey="value" data={funnel} isAnimationActive={false}>{funnel.map((step, index) => <Cell key={step.name} fill={funnelColors[index]} />)}</Funnel></FunnelChart></ResponsiveContainer><div className="space-y-2.5 py-2">{funnel.map((step) => <div key={step.name} className="border-b border-dashed border-border pb-2 last:border-0"><div className="flex justify-between gap-2 text-[11px]"><span className="text-foreground">{step.name}</span><strong className="text-right text-foreground">{format(step.value)}</strong></div><p className="mt-0.5 text-[10px] text-muted-foreground">{percent(Math.round(step.value / funnelMaximum * 100))}</p></div>)}</div></CardContent>
-        <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs"><span className="text-muted-foreground">Conversão total</span><span className="font-semibold text-foreground">{percent(Math.round(validation.liquidity.completedTrades / funnelMaximum * 100))}</span></div>
+        <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs"><span className="text-muted-foreground">Conversão total</span><span className="font-semibold text-foreground">{percent(Math.round(cohort.completed / funnelMaximum * 100))}</span></div>
       </Card>
 
       <Card className="admin-panel overflow-hidden">
@@ -91,7 +94,7 @@ const AdminDashboard = () => {
       </Card>
 
       <Card className="admin-panel overflow-hidden">
-        <PanelHeader title="Liquidez por cidade" description="Itens ativos nas cidades com maior oferta." filter={<span className="admin-dashboard-filter">{rangeLabel}</span>} />
+        <PanelHeader title="Liquidez por cidade" description="Estoque disponível no momento, por cidade." />
         <CardContent className="p-0">{cityRows.length ? <table className="w-full text-xs"><thead><tr><th className="px-4 text-left">Cidade</th><th className="px-4 text-right">Itens ativos</th></tr></thead><tbody>{cityRows.map((city) => <tr key={city.name}><td className="px-4 py-3">{city.name}</td><td className="px-4 py-3 text-right font-semibold text-primary">{format(city.value)}</td></tr>)}</tbody></table> : <div className="flex h-[230px] flex-col items-center justify-center gap-2 px-6 text-center"><Search className="h-5 w-5 text-muted-foreground" /><p className="text-xs text-muted-foreground">Ainda não há cidades suficientes para comparação.</p></div>}</CardContent>
         <Link to="/admin/metricas" className="flex items-center justify-between border-t border-border px-4 py-3 text-xs font-semibold text-primary hover:bg-primary/5"><span>Ver métricas detalhadas</span><ArrowRight className="h-3.5 w-3.5" /></Link>
       </Card>

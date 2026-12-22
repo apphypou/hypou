@@ -22,8 +22,9 @@ const stats: AdminStats = {
     liquidity: { itemsPublished: 59, tradesOpen: 18, tradesProgressed: 8, completedTrades: 7, progressRate: 44 },
     retention: { d7: null, d30: null, d90: null, configured: false },
     satisfaction: { averageRating: 4.3, ratingsCount: 12, nps: null, npsResponses: 0, npsPromoters: 0 },
-    monetization: { configured: false, paidUsers: 0, arpuCents: null, mrrCents: null, ltvCents: null },
+    monetization: { configured: false, paidUsers: null, arpuCents: null, mrrCents: null, ltvCents: null },
   },
+  funnel: { signups: 49, items: 22, started: 12, completed: 7 },
   charts: {
     usersByDay: [{ date: "2026-08-19", count: 2 }, { date: "2026-08-20", count: 3 }],
     matchesByDay: [{ date: "2026-08-19", count: 1 }, { date: "2026-08-20", count: 2 }],
@@ -44,7 +45,7 @@ describe("AdminDashboard", () => {
     renderWithProviders(<AdminDashboard />);
 
     expect(screen.getByRole("heading", { name: "Olá, equipe Hypou" })).toBeInTheDocument();
-    expect(screen.getByText("Usuários ativos")).toBeInTheDocument();
+    expect(screen.getByText("Usuários ativos em 30 dias")).toBeInTheDocument();
     expect(screen.getByText("Trocas em andamento")).toBeInTheDocument();
     expect(screen.getByText("Liquidez por cidade")).toBeInTheDocument();
     expect(screen.getByText("Relatos aguardando análise")).toBeInTheDocument();

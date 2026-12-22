@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 
 export interface AdminStats {
@@ -22,8 +23,9 @@ export interface AdminStats {
     liquidity: { itemsPublished: number; tradesOpen: number; tradesProgressed: number; completedTrades: number; progressRate: number };
     retention: { d7: number | null; d30: number | null; d90: number | null; configured: boolean };
     satisfaction: { averageRating: number | null; ratingsCount: number; nps: number | null; npsResponses: number; npsPromoters: number };
-    monetization: { configured: boolean; paidUsers: number; arpuCents: number | null; mrrCents: number | null; ltvCents: number | null };
+    monetization: { configured: boolean; paidUsers: number | null; arpuCents: number | null; mrrCents: number | null; ltvCents: number | null };
   };
+  funnel: { signups: number; items: number; started: number; completed: number };
   charts: {
     usersByDay: { date: string; count: number }[];
     matchesByDay: { date: string; count: number }[];
@@ -36,22 +38,18 @@ export interface AdminStats {
 }
 
 export function useAdminStats(periodDays = 30, startDate?: string, endDate?: string) {
+  const { user } = useAuth();
   return useQuery<AdminStats>({
-    queryKey: ["admin-stats", periodDays, startDate, endDate],
-    queryFn: async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) throw new Error("Not authenticated");
-
-      const { data, error } = await supabase.functions.invoke("admin-stats", {
-        body: { periodDays, startDate, endDate },
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-        },
-      });
-
+    queryKey: ["admin-stats", user?.id, periodDays, startDate, endDate],
+    enabled: !!user?.id,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase.rpc("admin_metrics_snapshot", {
+        p_days: periodDays, p_start: startDate, p_end: endDate,
+      }).abortSignal(signal);
       if (error) throw error;
-      return data as AdminStats;
+      if (!data) throw new Error("Métricas indisponíveis");
+      return data as unknown as AdminStats;
     },
-    refetchInterval: 30000, // Poll every 30s
+    refetchInterval: 30000,
   });
 }

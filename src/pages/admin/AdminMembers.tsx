@@ -1,3 +1,4 @@
+import AdminDataError from "@/components/admin/AdminDataError";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -38,7 +39,7 @@ const AdminMembers = () => {
   const [role, setRole] = useState<Role>("moderator");
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const { data: members = [], isLoading } = useQuery({
+  const { data: members = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-members"],
     queryFn: async () => (await invoke("list")).members as Member[],
   });
@@ -100,6 +101,7 @@ const AdminMembers = () => {
     }
   };
 
+  if (isError) return <AdminDataError message="Não foi possível carregar membros." onRetry={() => void refetch()} />;
   if (isLoading) return <div className="flex h-64 items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
 
   return <div className="space-y-6">

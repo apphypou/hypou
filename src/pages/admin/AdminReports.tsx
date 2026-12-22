@@ -1,3 +1,5 @@
+import type { Tables } from "@/integrations/supabase/types";
+import AdminDataError from "@/components/admin/AdminDataError";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -28,15 +30,19 @@ const AdminReports = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: reports, isLoading } = useQuery({
+  const { data: reports, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin-reports"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("reports")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data;
+      const rows: Tables<"reports">[] = [];
+      const pageSize = 250;
+      for (let offset = 0;; offset += pageSize) {
+        const { data, error } = await supabase.from("reports").select("*")
+          .order("created_at", { ascending: false }).order("id")
+          .range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < pageSize) return rows;
+      }
     },
   });
 
@@ -50,9 +56,9 @@ const AdminReports = () => {
           resolved_at: new Date().toISOString(),
           resolution_notes: resolutionNotes || null,
         })
-        .eq("id", reportId);
+        .eq("id", reportId).select("id").single();
       if (error) throw error;
-      await queryClient.invalidateQueries({ queryKey: ["admin-reports"] });
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["admin-reports"] }), queryClient.invalidateQueries({ queryKey: ["admin-stats"] })]);
       toast({ title: newStatus === "resolved" ? "Report resolvido ✅" : "Report descartado" });
       setSelectedReport(null);
       setResolutionNotes("");
@@ -75,6 +81,7 @@ const AdminReports = () => {
     }
   };
 
+  if (isError) return <AdminDataError message="Não foi possível carregar relatos." onRetry={() => void refetch()} />;
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">

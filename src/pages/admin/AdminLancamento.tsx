@@ -1,3 +1,4 @@
+import AdminDataError from "@/components/admin/AdminDataError";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -58,7 +59,7 @@ const AdminLancamento = () => {
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [hasChanges, setHasChanges] = useState(false);
 
-  const { data: settings, isLoading } = useQuery({
+  const { data: settings, isLoading, isError: settingsError, refetch: refetchSettings } = useQuery({
     queryKey: ["admin-launch-settings"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -70,7 +71,7 @@ const AdminLancamento = () => {
     },
   });
 
-  const { data: waitlistCount } = useQuery({
+  const { data: waitlistCount, isError: waitlistError } = useQuery({
     queryKey: ["admin-waitlist-count"],
     queryFn: async () => {
       const { count, error } = await supabase
@@ -94,12 +95,10 @@ const AdminLancamento = () => {
 
   const saveMutation = useMutation({
     mutationFn: async (entries: { key: string; value: string }[]) => {
-      for (const entry of entries) {
-        const { error } = await supabase
-          .from("site_settings")
-          .upsert({ key: entry.key, value: entry.value, updated_at: new Date().toISOString() }, { onConflict: "key" });
-        if (error) throw error;
-      }
+      const timestamp = new Date().toISOString();
+      const { error } = await supabase.from("site_settings")
+        .upsert(entries.map(entry => ({ ...entry, updated_at: timestamp })), { onConflict: "key" });
+      if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-launch-settings"] });
@@ -137,10 +136,12 @@ const AdminLancamento = () => {
       }
     }
     const entries = LAUNCH_SETTINGS_KEYS
-      .filter((key) => formValues[key] !== undefined && formValues[key] !== "")
-      .map((key) => ({ key, value: formValues[key] }));
+      .filter((key) => (formValues[key] ?? "") !== (settings?.find(entry => entry.key === key)?.value ?? ""))
+      .map((key) => ({ key, value: formValues[key] ?? "" }));
     saveMutation.mutate(entries);
   };
+
+  if (settingsError) return <AdminDataError message="Não foi possível carregar as configurações de lançamento." onRetry={() => void refetchSettings()} />;
 
   return (
     <div className="space-y-6">
@@ -172,7 +173,7 @@ const AdminLancamento = () => {
               <Users className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{waitlistCount ?? "—"}</p>
+              <p className="text-2xl font-bold">{waitlistError ? "Indisponível" : waitlistCount ?? "—"}</p>
               <p className="text-xs text-muted-foreground">Inscritos na waitlist</p>
             </div>
           </CardContent>
