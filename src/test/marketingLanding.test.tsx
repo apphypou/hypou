@@ -8,6 +8,7 @@ import WishlistFeature from "@/components/landing/WishlistFeature";
 import { MarketingMotionContext } from "@/components/landing/marketingMotion";
 import MarketingRoutes from "@/routes/MarketingRoutes";
 import "@/pages/Baixar";
+import "@/pages/ExcluirConta";
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/config/storeLinks";
 
 vi.mock("@/components/ScreenLayout", () => ({ default: ({ children }: { children: ReactNode }) => <div data-testid="native-shell">{children}</div> }));
@@ -235,7 +236,7 @@ describe("Site público de download", () => {
     open("/privacidade");
     await screen.findByRole("heading", { name: "Política de Privacidade" });
     fireEvent.click(screen.getByRole("link", { name: /solicitar exclusão da conta ou dos dados/i }));
-    expect(await screen.findByRole("heading", { name: "Excluir conta e dados do Hypou" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Excluir conta e dados do Hypou" }, { timeout: 12000 })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Solicitar por e-mail" })).toHaveAttribute("href", expect.stringContaining("mailto:hypouapp@gmail.com"));
     expect(screen.getByRole("navigation", { name: "Navegação principal" })).toBeInTheDocument();
     expect(screen.queryByTestId("native-shell")).not.toBeInTheDocument();

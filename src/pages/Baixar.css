@@ -152,9 +152,24 @@
 .download-inner .store-links { justify-content: center; margin-top: 2.5rem; }
 .download-note { margin-top: 1.25rem !important; font-size: .75rem; color: var(--mk-muted); }
 .store-links { display: flex; align-items: stretch; flex-wrap: wrap; gap: .75rem; }
-.store-badge { display: inline-flex; align-items: center; gap: .75rem; padding: .75rem 1.125rem; min-height: 3.875rem; border: .0625rem solid #ffffff6b; border-radius: .875rem; background: var(--mk-text); color: var(--mk-bg) !important; transition: background 160ms ease, border-color 160ms ease; }
+.store-badge {
+  width: var(--store-badge-width, 11.25rem);
+  aspect-ratio: 119.66407 / 40;
+  box-sizing: border-box;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  padding: 0 .875rem;
+  border: .0625rem solid #101010;
+  border-radius: .625rem;
+  background: var(--mk-text);
+  color: var(--mk-bg) !important;
+  transition: background 160ms ease, border-color 160ms ease;
+}
 /* Official Apple artwork: preserve its lettering, colors and aspect ratio. */
-.store-badge.store-badge--apple { width: 11.25rem; min-height: 0; padding: 0; border: 0; border-radius: .625rem; background: transparent; flex-shrink: 0; }
+.store-badge.store-badge--apple { padding: 0; border: 0; background: transparent; }
 .store-badge__artwork { display: block; width: 100%; height: auto; }
 .store-badge__icon { width: 1.625rem; height: 1.875rem; flex-shrink: 0; }
 .store-badge__label { display: block; font-size: .625rem; line-height: 1.6; font-weight: 500; white-space: nowrap; }
@@ -348,7 +363,7 @@
   .hero-bottom > p { font-size: 1rem; line-height: 1.7; max-width: 24rem; }
   .desktop-break { display: none; }
   .hero-download { display: flex; margin-top: 1.25rem; gap: .625rem; }
-  .hero-download .store-badge--apple { width: 10rem; }
+  .hero-download { --store-badge-width: 10rem; }
   .hero-art { width: 23rem; max-width: 100%; height: 28rem; margin: 1rem auto 0; }
   .hero-handset { width: 12rem; top: .5rem; margin-left: -5.5rem; }
   .hero-disc { inset: 3rem .75rem 3rem; }
@@ -407,7 +422,7 @@
   .download-inner h2 { font-size: clamp(2.5rem, 9vw, 4rem); }
   .download-mark { width: 3.5rem; height: 3.5rem; }
   .download-inner .store-links { gap: .625rem; margin-top: 2rem; }
-  .store-badge { padding: .625rem .875rem; gap: .625rem; }
+  .store-badge { gap: .625rem; }
   .store-badge__icon { width: 1.375rem; height: 1.625rem; }
   .store-badge__name { font-size: 1.125rem; }
   .store-badge__label { font-size: .5625rem; }
@@ -439,7 +454,7 @@
   .marketing-nav > .marketing-button { padding-inline: .625rem; }
   .hero-item { width: 8rem; }
   .download-inner .store-links { flex-direction: column; align-items: center; }
-  .download-inner .store-badge { width: 12rem; }
+  .download-inner .store-links { --store-badge-width: 12rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hypou-marketing *, .hypou-marketing *::before, .hypou-marketing *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
