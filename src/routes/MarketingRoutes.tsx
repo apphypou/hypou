@@ -4,7 +4,7 @@ import MarketingLayout from "@/components/landing/MarketingLayout";
 
 const LinkCompartilhado = lazy(() => import("@/pages/LinkCompartilhado"));
 const Baixar = lazy(() => import("@/pages/Baixar"));
-const Teste = lazy(() => import("@/pages/Teste"));
+
 const Termos = lazy(() => import("@/pages/Termos"));
 const Privacidade = lazy(() => import("@/pages/Privacidade"));
 const ExcluirConta = lazy(() => import("@/pages/ExcluirConta"));
@@ -14,7 +14,7 @@ export default function MarketingRoutes() {
   return <Suspense fallback={<RouteFallback />}><Routes><Route element={<MarketingLayout />}>
     <Route path="/" element={<Baixar />} />
     <Route path="/baixar" element={<Baixar />} />
-    <Route path="/teste" element={<Teste />} />
+    <Route path="/teste" element={<Navigate replace to="/baixar#baixar" />} />
     <Route path="/termos" element={<Termos />} />
     <Route path="/privacidade" element={<Privacidade />} />
     <Route path="/usuario/:id" element={<LinkCompartilhado resource="usuario" />} />
