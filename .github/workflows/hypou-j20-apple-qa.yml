@@ -1,4 +1,4 @@
-name: Hypou J22 Apple interop QA
+name: Hypou J22 Apple QA - network recovery
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'fbc391a00339cb28162b8578bb451accfaebdc38' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '343f22bfd20a3a81710534e8666016c572530d50' && github.run_attempt == 1
     runs-on: macos-15-intel
     timeout-minutes: 70
     env:
@@ -64,6 +64,29 @@ jobs:
           xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -F "$sim"
           xcrun simctl bootstatus "$sim" -b
           printf 'HYPOU_QA_SIM=%s\n' "$sim" >> "$GITHUB_ENV"
+      - name: Prepare pinned Gradle distribution with bounded network retries
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_home="$RUNNER_TEMP/hypou-j22-gradle"
+          printf 'GRADLE_USER_HOME=%s\n' "$gradle_home" >> "$GITHUB_ENV"
+          zip_path="$(python3 - "$gradle_home" <<'PY'
+          import hashlib, pathlib, sys
+          url="https://services.gradle.org/distributions/gradle-8.11.1-bin.zip"
+          n=int.from_bytes(hashlib.md5(url.encode()).digest(),"big")
+          digits="0123456789abcdefghijklmnopqrstuvwxyz"
+          key=""
+          while n:
+              n,remainder=divmod(n,36)
+              key=digits[remainder]+key
+          print(pathlib.Path(sys.argv[1])/"wrapper/dists/gradle-8.11.1-bin"/key/"gradle-8.11.1-bin.zip")
+          PY
+          )"
+          mkdir -p "$(dirname "$zip_path")"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 85 --retry 2 --retry-all-errors --retry-delay 3 --retry-max-time 270 --output "$zip_path.part" https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip
+          printf '%s  %s\n' 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' "$zip_path.part" | shasum -a 256 -c -
+          mv "$zip_path.part" "$zip_path"
       - name: Build and test J22 on real iOS Simulator
         timeout-minutes: 55
         shell: bash
