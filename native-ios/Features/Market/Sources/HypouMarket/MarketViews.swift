@@ -14,6 +14,7 @@ public struct MarketRootView: View {
     let onVisualTrade:((Trade)->Void)?
     let onExplore:(()->Void)?
     let reloadVersion:Int
+    let leaseIsCurrent:@MainActor ()->Bool
     @State private var proposalFilter=MarketProposalFilter.received
     @State private var proposalLoad:MarketProposalListState = .loading
     @State private var proposalLoadID=UUID()
@@ -32,11 +33,11 @@ public struct MarketRootView: View {
     @State private var alert: String?
     @State private var pending: TradeIntent?
     @State private var loading = false
-    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil;showWishes=nil;onListingRemoved=nil;visual=nil;onVisualTrade=nil;onExplore=nil;reloadVersion=0 }
+    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil;showWishes=nil;onListingRemoved=nil;visual=nil;onVisualTrade=nil;onExplore=nil;reloadVersion=0;leaseIsCurrent={true} }
     public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil,showWishes:(()->Void)?=nil,onListingRemoved:((UUID)->Void)?=nil,
-                visual:MarketVisualTheme?=nil,onVisualTrade:((Trade)->Void)?=nil,onExplore:(()->Void)?=nil,reloadVersion:Int=0) {
+                visual:MarketVisualTheme?=nil,onVisualTrade:((Trade)->Void)?=nil,onExplore:(()->Void)?=nil,reloadVersion:Int=0,leaseIsCurrent:@escaping @MainActor ()->Bool={true}) {
         self.service=service;demo=false;self.showTradeDetail=showTradeDetail;self.showWishes=showWishes;self.onListingRemoved=onListingRemoved
-        self.visual=visual;self.onVisualTrade=onVisualTrade;self.onExplore=onExplore;self.reloadVersion=reloadVersion
+        self.visual=visual;self.onVisualTrade=onVisualTrade;self.onExplore=onExplore;self.reloadVersion=reloadVersion;self.leaseIsCurrent=leaseIsCurrent
     }
     public var body: some View {
         if let visual, let onVisualTrade, let onExplore {
@@ -72,6 +73,7 @@ public struct MarketRootView: View {
                 if trades.isEmpty && !loading { Text("Nenhuma negociação").foregroundColor(.secondary) }
                 ForEach(trades) { trade in
                     VStack(alignment:.leading,spacing:8) {
+                        if let partner=trade.otherDisplayName {Text(partner).font(.subheadline)}
                         Text(trade.title).bold(); Text(trade.statusLabel).font(.subheadline)
                         if let showTradeDetail { Button("Ver detalhes da negociação"){showTradeDetail(trade.id)}.accessibilityIdentifier("market.trade.detail."+trade.id.uuidString.lowercased()).buttonStyle(.borderless) }
                         ForEach(trade.actions) { a in Button(a.label) { pending=TradeIntent(trade:trade,action:a) }.buttonStyle(.borderless) }
@@ -99,11 +101,26 @@ public struct MarketRootView: View {
                   primaryButton:.default(Text("Confirmar")) { Task { await perform(intent) } }, secondaryButton:.cancel(Text("Voltar")))
         }
     }
+    @MainActor private func beginProposalRead()->UUID {
+        let request=UUID();proposalLoadID=request;trades=[];proposalLoad = .loading;return request
+    }
+    @MainActor private func clearProposalRead(_ request:UUID) {
+        if request==proposalLoadID {trades=[];proposalLoad = .failed}
+    }
+    @MainActor private func mayPresent(_ request:UUID)->Bool {
+        // A retired owner cannot clear another generation, and a stale async read cannot publish its names.
+        guard request==proposalLoadID else{return false}
+        guard MarketProposalReadGate.accepts(captured:request,current:proposalLoadID,leaseActive:leaseIsCurrent(),cancelled:Task.isCancelled) else {
+            clearProposalRead(request);return false
+        }
+        return true
+    }
     @MainActor private func reloadProposals()async {
-        let request=UUID();proposalLoadID=request;proposalLoad = .loading
+        let request=beginProposalRead()
+        guard mayPresent(request) else{return}
         do {
             let records=try await service.trades();try Task.checkCancellation()
-            guard request==proposalLoadID else{return}
+            guard mayPresent(request) else{return}
             trades=records
             let rows=records.map{t->MarketProposalVisualRow in
                 let filter:MarketProposalFilter;let tone:MarketProposalBadgeTone;let badge:String
@@ -114,14 +131,14 @@ public struct MarketRootView: View {
                 case "proposal":filter = t.sideA ? .sent:.received;tone = t.sideA ? .sent:.pending;badge = t.sideA ? "Enviada":"Pendente"
                 default:filter = .all;tone = .pending;badge = "Status indisponível"
                 }
-                return MarketProposalVisualRow(id:t.id,filter:filter,person:nil,item:t.title,value:nil,offer:nil,
+                return MarketProposalVisualRow(id:t.id,filter:filter,person:t.otherDisplayName,item:t.title,value:nil,offer:nil,
                     sentByMe:t.sideA,badge:badge,tone:tone,needsConfirmation:t.status=="accepted" && !t.confirmed && (t.sideA ? t.confirmedB:t.confirmedA))
             }
             // service.trades() traverses the complete owner-scoped keyset; no per-row GETs.
             var counts:[MarketProposalFilter:Int]=[.all:rows.count,.received:0,.sent:0,.cancelled:0,.completed:0]
             for row in rows where row.filter != .all{counts[row.filter,default:0]+=1}
             proposalLoad = .loaded(rows:rows,counts:counts,hasMore:false)
-        }catch{if !Task.isCancelled && request==proposalLoadID{trades=[];proposalLoad = .failed}}
+        }catch{clearProposalRead(request)}
     }
     @ViewBuilder private func listingRow(_ d:ListingDraft)->some View {
         VStack(alignment:.leading,spacing:6){
@@ -137,21 +154,38 @@ public struct MarketRootView: View {
         }
     }
     @MainActor private func remove(_ item:ListingDraft,verifyOnly:Bool)async{
-        guard !loading,let api=removalService else{return};loading=true;defer{loading=false};removalTarget=nil
+        guard !loading,let api=removalService,leaseIsCurrent(),!Task.isCancelled else{return};loading=true;defer{loading=false};removalTarget=nil
+        let actionRead=beginProposalRead()
         do{if verifyOnly {
                 let isRemoved=try await api.isOwnedListingRemoved(item.id);try Task.checkCancellation()
-                guard isRemoved else{unconfirmed=nil;removalFeedback="O anúncio continua na vitrine. Para removê-lo, confirme novamente.";return}
+                guard leaseIsCurrent() else{clearProposalRead(actionRead);return}
+                guard isRemoved else{clearProposalRead(actionRead);unconfirmed=nil;removalFeedback="O anúncio continua na vitrine. Para removê-lo, confirme novamente.";return}
             }else{try await api.removeOwnedListing(item.id,userConfirmed:true);try Task.checkCancellation()}
+            guard leaseIsCurrent() else{clearProposalRead(actionRead);return}
             listings.removeAll{$0.id==item.id};unconfirmed=nil;removalFeedback="Anúncio removido.";onListingRemoved?(item.id)
-            do{let updated=try await service.trades();try Task.checkCancellation();trades=updated}
-            catch{if !Task.isCancelled{trades=[];removalFeedback="Anúncio removido. Atualize para ver o estado das negociações."}}
-        }catch{if !Task.isCancelled{unconfirmed=item;removalFeedback="Não foi possível confirmar a remoção. Verifique antes de tentar novamente."}}
+            // A confirmed removal creates a fresh read generation. Any GET begun before the receipt may show obsolete proposals.
+            let postRemovalRead=beginProposalRead()
+            guard mayPresent(postRemovalRead) else{return}
+            do{let updated=try await service.trades();try Task.checkCancellation()
+                guard mayPresent(postRemovalRead) else{return};trades=updated
+            }catch{clearProposalRead(postRemovalRead)
+                if !Task.isCancelled && leaseIsCurrent() && postRemovalRead==proposalLoadID{removalFeedback="Anúncio removido. Atualize para ver o estado das negociações."}}
+        }catch{clearProposalRead(actionRead);if !Task.isCancelled && leaseIsCurrent(){unconfirmed=item;removalFeedback="Não foi possível confirmar a remoção. Verifique antes de tentar novamente."}}
     }
     @MainActor private func reload() async {
         guard !loading else { return }; loading=true; defer { loading=false }
-        do { let l=try await service.listings(); let t=try await service.trades(); let w:[TradeWish];if showWishes==nil{w=try await service.wishes()}else{w=[]}
-            listings=l; trades=t; wishes=w; alert=nil
-        } catch { alert="Não foi possível atualizar. "+error.localizedDescription }
+        let request=beginProposalRead()
+        guard mayPresent(request) else{return}
+        do { let l=try await service.listings();try Task.checkCancellation();guard leaseIsCurrent() else{clearProposalRead(request);return}
+            let t=try await service.trades();try Task.checkCancellation();guard leaseIsCurrent() else{clearProposalRead(request);return}
+            let w:[TradeWish];if showWishes==nil{w=try await service.wishes()}else{w=[]}
+            try Task.checkCancellation();guard leaseIsCurrent() else{clearProposalRead(request);return}
+            listings=l; wishes=w; alert=nil
+            if mayPresent(request) {trades=t}
+        } catch {
+            clearProposalRead(request)
+            if !Task.isCancelled && leaseIsCurrent(){alert="Não foi possível atualizar. "+error.localizedDescription}
+        }
     }
     @MainActor private func perform(_ intent: TradeIntent) async {
         guard !loading else { return }; loading=true

@@ -281,7 +281,7 @@ public struct MarketProposalListView: View {
                 HStack(spacing:12) {
                     thumbnail(row)
                     VStack(alignment:.leading,spacing:4) {
-                        Text(row.person == nil && row.value == nil && row.offer == nil ? "Resumo da negociação" : (row.sentByMe ? "Você recebe" : "Seu produto"))
+                        Text(row.value == nil && row.offer == nil ? "Resumo da negociação" : (row.sentByMe ? "Você recebe" : "Seu produto"))
                             .font(palette.font(12,.medium)).foregroundColor(palette.foreground.opacity(0.65))
                         Text(row.item).font(palette.font(15,.semibold)).foregroundColor(palette.foreground).lineLimit(1)
                         if let v=row.value { Text(v).font(palette.font(14,.regular)).foregroundColor(palette.foreground.opacity(0.8)) }

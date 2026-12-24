@@ -41,7 +41,9 @@ class KtorApiTransport(origin: String, private val publicKey: String?,
             request.body?.let { contentType(ContentType.Application.Json); setBody(it) }
         }
         if (response.status.value !in 200..299) throw ApiHttpException(response.status.value)
-        return ApiResponse(response.status.value,response.bodyAsText())
+        val count=if(isOwnMatchExactCount(request) && request.headers.entries.singleOrNull()?.let{it.key.equals("Prefer",true)&&it.value=="count=exact"}==true)
+            exactContentRange(response.headers.getAll("Content-Range")) else null
+        return ApiResponse(response.status.value,response.bodyAsText(),count)
     }
     fun close() = client.close()
 }

@@ -1,0 +1,99 @@
+name: Hypou J20 Apple QA once
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-j20-apple-qa.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-j20-apple-qa-once
+  cancel-in-progress: false
+jobs:
+  apple-qa:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '402a6b4e969e7f48f162158444a786a28fff8591' && github.run_attempt == 1
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+      HYPOU_STAGING_ENABLED: 'NO'
+      HYPOU_STAGING_HOST: ''
+      HYPOU_STAGING_PUBLIC_KEY: ''
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate and select iPhone 17
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.0.1'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '26.0'
+          java_home="$(/usr/libexec/java_home -v 21 -a x86_64)"
+          printf 'JAVA_HOME=%s\n' "$java_home" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$java_home" >> "$GITHUB_PATH"
+          "$java_home/bin/java" -version
+          test ! -e native-kmp/iosApp/HypouConfig.local.xcconfig
+          test ! -e native-kmp/local.properties
+          python3 - <<'PY'
+          import json, hashlib, pathlib
+          m=json.load(open('.github/hypou-j20-apple-manifest.json'))
+          assert len(m)==307
+          expected={x['path'] for x in m}
+          actual={p.as_posix() for root in ('native-ios','native-kmp') for p in pathlib.Path(root).rglob('*') if p.is_file()}
+          assert actual==expected, (actual-expected,expected-actual)
+          for x in m:
+              p=pathlib.Path(x['path'])
+              assert not p.is_symlink()
+              assert hashlib.sha256(p.read_bytes()).hexdigest()==x['sha256'],x['path']
+              assert p.stat().st_size==x['size'],x['path']
+              assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
+          print('Verified all 307 J20 source files')
+          PY
+          evidence="$RUNNER_TEMP/hypou-j20-evidence"
+          mkdir -p "$evidence"
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          xcrun simctl list devices available --json > "$evidence/available.json"
+          sim="$(python3 -c 'import json,sys; ds=json.load(open(sys.argv[1]))["devices"].get("com.apple.CoreSimulator.SimRuntime.iOS-26-0",[]); ids=[d["udid"] for d in ds if d["name"]=="iPhone 17" and d.get("isAvailable") is True]; assert len(ids)==1,ids; print(ids[0])' "$evidence/available.json")"
+          xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -F "$sim"
+          xcrun simctl bootstatus "$sim" -b
+          printf 'HYPOU_QA_SIM=%s\n' "$sim" >> "$GITHUB_ENV"
+      - name: Build and test J20 on real iOS Simulator
+        timeout-minutes: 32
+        shell: bash
+        working-directory: native-kmp
+        run: |
+          set -euo pipefail
+          unset XCODE_XCCONFIG_FILE
+          mkdir -p "$RUNNER_TEMP/hypou-j20-build"
+          export TMPDIR="$RUNNER_TEMP/hypou-j20-build"
+          bash iosApp/check-on-mac.sh "$HYPOU_QA_SIM"
+      - name: Collect offline QA receipts and fixture screenshots
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/hypou-j20-evidence"
+          mkdir -p "$evidence"
+          shopt -s nullglob
+          for p in "$RUNNER_TEMP"/hypou-j20-build/hypou-xcode.*; do
+            for f in receipt.json test-summary.json source.txt xcode.txt sdk.txt runtime.txt; do
+              if test -f "$p/$f"; then cp "$p/$f" "$evidence/"; fi
+            done
+            if test -d "$p/Result.xcresult"; then
+              xcrun xcresulttool export attachments --path "$p/Result.xcresult" --output-path "$evidence/test-screenshots" || true
+            fi
+          done
+          rm -f "$evidence/available.json"
+      - name: Upload offline QA evidence only
+        if: always()
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-j20-apple-qa-evidence
+          path: ${{ runner.temp }}/hypou-j20-evidence
+          retention-days: 1
+          if-no-files-found: warn

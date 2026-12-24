@@ -59,7 +59,7 @@ data class MarketOffer(val requestId:String,val target:String,val lines:List<Mar
 enum class MarketAction(val rpc:String,val label:String) {
     ACCEPT("accept_match","Aceitar proposta"), REJECT("reject_match","Recusar proposta"), CANCEL("cancel_match","Cancelar negociação"), CONFIRM("confirm_trade_delivery","Confirmar entrega")
 }
-data class MarketTrade(val id:String,val title:String,val status:String,val sideA:Boolean,val confirmedA:Boolean=false,val confirmedB:Boolean=false) {
+data class MarketTrade(val id:String,val title:String,val status:String,val sideA:Boolean,val confirmedA:Boolean=false,val confirmedB:Boolean=false,val otherDisplayName:String?=null) {
     val mineConfirmed get() = if (sideA) confirmedA else confirmedB
     val otherConfirmed get() = if (sideA) confirmedB else confirmedA
     fun actions():List<MarketAction> = when(status) {

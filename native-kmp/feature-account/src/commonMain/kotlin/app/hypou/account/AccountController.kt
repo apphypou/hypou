@@ -61,9 +61,19 @@ class AccountController(private val service:AccountService) {
           catch(e:Exception){return snapshot("Não foi possível entrar com o provedor.")}
         finally{guard.unlock()}
     }
-    suspend fun perform(action:AccountAction,fields:AccountFields):AccountSnapshot {
+    suspend fun perform(action:AccountAction,fields:AccountFields):AccountSnapshot = performInternal(action,fields,null)
+    /** Security settings actions are scoped to the account that opened the settings sheet. */
+    suspend fun performSettings(action:AccountAction,expectedOwner:String):AccountSnapshot =
+        performInternal(action,AccountFields(),expectedOwner)
+    private suspend fun performInternal(action:AccountAction,fields:AccountFields,expectedSettingsOwner:String?):AccountSnapshot {
         if(!guard.tryLock()) return snapshot("Aguarde a operação em andamento.")
         try {
+            if(expectedSettingsOwner!=null) {
+                if(action !in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.LOGOUT,AccountAction.REQUEST_DELETE) ||
+                   page!=AccountPage.HOME || owner?.userId!=expectedSettingsOwner)
+                    return snapshot("A conta ou tela mudou. Abra Configurações novamente.")
+                if(service.currentOwner()!=expectedSettingsOwner) fail(AccountIssue.UNAUTHORIZED)
+            }
             when(action) {
                 AccountAction.RESTORE -> { if(page==AccountPage.RESET_PASSWORD)return snapshot();val u=service.restore();if(u!=null) entered(u) else cleared() }
                 AccountAction.BACK -> {

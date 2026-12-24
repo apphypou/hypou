@@ -193,6 +193,9 @@ private struct AccountLookCTA:ButtonStyle {
 }
 
 /// Native, accessible SwiftUI forms. No WebView and no credentials, fake success or network calls in the smoke constructor.
+private enum AccountSettingsAction: String { case password="CHANGE_PASSWORD", logout="LOGOUT", deleteRequest="REQUEST_DELETE" }
+private struct AccountSettingsTicket: Identifiable, Equatable {let owner:String;let id:UUID}
+
 public struct AccountScreen: View {
     #if canImport(HypouShared)
     private let bridge: AccountBridge?
@@ -201,15 +204,17 @@ public struct AccountScreen: View {
     private let incomingURL: Binding<URL?>?
     private let onOnboardingDestination: ((String, AccountNextDestination)->Void)?
     private let onOpenWishes: (() -> Void)?
+    private let onCreateListing: ((String) -> Void)?
+    private let portfolioRefreshID:UUID?
     private let portfolio: AccountProfilePortfolio?
-    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, incomingURL: Binding<URL?>? = nil, onOnboardingDestination: ((String, AccountNextDestination)->Void)? = nil, onOpenWishes: (() -> Void)? = nil, portfolio:AccountProfilePortfolio?=nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
-        self.bridge = bridge; self.social = social; self.settings = settings; self.incomingURL = incomingURL; self.onOnboardingDestination=onOnboardingDestination; self.onOpenWishes=onOpenWishes;self.portfolio=portfolio; self.onIdentityChanged = onIdentityChanged
+    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, incomingURL: Binding<URL?>? = nil, onOnboardingDestination: ((String, AccountNextDestination)->Void)? = nil, onOpenWishes: (() -> Void)? = nil, onCreateListing: ((String) -> Void)? = nil, portfolioRefreshID:UUID?=nil, portfolio:AccountProfilePortfolio?=nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
+        self.bridge = bridge; self.social = social; self.settings = settings; self.incomingURL = incomingURL; self.onOnboardingDestination=onOnboardingDestination; self.onOpenWishes=onOpenWishes;self.onCreateListing=onCreateListing;self.portfolioRefreshID=portfolioRefreshID;self.portfolio=portfolio; self.onIdentityChanged = onIdentityChanged
     }
     #endif
     private let onIdentityChanged: (String?) -> Void
     public init() {
         #if canImport(HypouShared)
-        bridge = nil; social = nil; settings = nil; incomingURL = nil; onOnboardingDestination=nil; onOpenWishes=nil; portfolio=nil
+        bridge = nil; social = nil; settings = nil; incomingURL = nil; onOnboardingDestination=nil; onOpenWishes=nil; onCreateListing=nil; portfolioRefreshID=nil; portfolio=nil
         #endif
         onIdentityChanged = { _ in }
     }
@@ -231,7 +236,8 @@ public struct AccountScreen: View {
     @State private var interests = Set<String>()
     @State private var owner: String?
     @State private var needsApple = false
-    @State private var settingsOpen = false
+    @State private var settingsTicket:AccountSettingsTicket?
+    @State private var securityEpoch=UUID()
     public var body: some View {
         #if canImport(HypouShared)
         if let bridge = bridge {
@@ -244,7 +250,10 @@ public struct AccountScreen: View {
                         Text("Perfil").font(HypouBrand.font(size:28,weight:.bold))
                             .tracking(-0.7).accessibilityAddTraits(.isHeader)
                         Spacer(minLength:0)
-                        if settings != nil { AccountSettingsNavigationButton { settingsOpen=true } }
+                        if let owner,settings != nil {AccountSettingsNavigationButton {
+                            guard self.owner==owner,page=="HOME",handoff.pendingOwner==nil,restored,!busy else{return}
+                            settingsTicket=AccountSettingsTicket(owner:owner,id:UUID())
+                        }}
                     }.frame(minHeight:56)
                 } else if page != "INTERESTS" && page != "EDIT_PROFILE" && page != "HOME" {
                     Text(title).font(HypouBrand.font(size:26,weight:.bold)).accessibilityAddTraits(.isHeader)
@@ -265,7 +274,16 @@ public struct AccountScreen: View {
                                 AccountEditProfileButton {Task{await run("EDIT",bridge)}}
                             }.padding(.bottom,10)
                             if let owner,let portfolio,portfolio.permits(owner) {
-                                AccountPortfolioView(source:portfolio,owner:owner).id(portfolio.scope)
+                                if portfolio.hasStats {
+                                    AccountProfileStatsView(source:portfolio,owner:owner).id(portfolio.scope)
+                                }
+                                if let onCreateListing {
+                                    AccountCreateListingButton {
+                                        guard self.owner==owner,page=="HOME",handoff.pendingOwner==nil,!busy,portfolio.permits(owner) else{return}
+                                        onCreateListing(owner)
+                                    }
+                                }
+                                AccountPortfolioView(source:portfolio,owner:owner).id(portfolioRefreshID).id(portfolio.scope)
                             }
                             if owner != nil,let onOpenWishes {
                                 Button(portfolio == nil ? "Meus desejos" : "Gerenciar meus desejos",action:onOpenWishes)
@@ -297,9 +315,10 @@ public struct AccountScreen: View {
                     HStack(spacing:4){Text("Já tem conta?").foregroundStyle(AccountLook.muted);command("Entrar","BACK",bridge).tint(AccountLook.pink)}
                         .font(HypouBrand.font(size:14,weight:.semibold)).frame(maxWidth:.infinity)
                 } else if page == "HOME" {
-                    if handoff.pendingOwner == nil {
-                        command("Alterar senha","CHANGE_PASSWORD",bridge).buttonStyle(AccountLookRowStyle())
-                        AccountSessionControls(logout:{Task {await run("LOGOUT",bridge)}},requestDeletion:{Task {await run("REQUEST_DELETE",bridge)}})
+                    if handoff.pendingOwner == nil,settings==nil,let owner {
+                        let ticket=AccountSettingsTicket(owner:owner,id:securityEpoch)
+                        Button("Alterar senha"){Task{await runSecurity(.password,ticket:ticket,fromSheet:false,bridge:bridge)}}.buttonStyle(AccountLookRowStyle())
+                        AccountSessionControls(logout:{Task{await runSecurity(.logout,ticket:ticket,fromSheet:false,bridge:bridge)}},requestDeletion:{Task{await runSecurity(.deleteRequest,ticket:ticket,fromSheet:false,bridge:bridge)}}).id(ticket.id)
                     }
                 } else {
                     if page.hasSuffix("_CODE") { AccountResendButton(until:resendUntil) { Task { await run("RESEND",bridge) } } }
@@ -315,7 +334,9 @@ public struct AccountScreen: View {
             }
             .onChange(of: incomingURL?.wrappedValue) { _ in Task { await drainCallback(bridge) } }
             .onChange(of: busy) { isBusy in if !isBusy { Task { await drainCallback(bridge) } } }
-            .sheet(isPresented:$settingsOpen) { if let owner, let settings { NativeAccountSettingsPanel(bridge:settings,owner:owner).id(owner) } }
+            .sheet(item:$settingsTicket) {ticket in
+                if let settings {NativeAccountSettingsPanel(bridge:settings,owner:ticket.owner,onSecurityAction:{action in Task{await runSecurity(action,ticket:ticket,fromSheet:true,bridge:bridge)}}).id(ticket.id)}
+            }
             .onOpenURL { url in
                 guard incomingURL == nil, bridge.acceptsCallback(url:url.absoluteString) else { return }
                 standaloneURL=url
@@ -340,6 +361,15 @@ public struct AccountScreen: View {
         catch { if !Task.isCancelled {status="Não foi possível confirmar o link. Use o código enviado por e-mail."} }
     }
     private func command(_ label:String,_ action:String,_ bridge:AccountBridge) -> some View { Button(label) { Task { await run(action,bridge) } } }
+    @MainActor private func runSecurity(_ action:AccountSettingsAction,ticket:AccountSettingsTicket,fromSheet:Bool,bridge:AccountBridge) async {
+        guard restored,!busy,page=="HOME",owner==ticket.owner,handoff.pendingOwner==nil,
+              (incomingURL != nil ? incomingURL?.wrappedValue : standaloneURL)==nil else{return}
+        if fromSheet {guard settingsTicket==ticket else{return}}
+        else {guard settings==nil,securityEpoch==ticket.id else{return}}
+        busy=true;settingsTicket=nil;securityEpoch=UUID();defer{busy=false}
+        do {let result=try await bridge.settingsAction(action:action.rawValue,expectedOwner:ticket.owner);apply(result)}
+        catch {if !Task.isCancelled{status="Não foi possível confirmar a operação."}}
+    }
     @MainActor private func run(_ action:String,_ bridge:AccountBridge) async {
         guard !busy else { return };busy = true;defer { busy = false }
         do {
@@ -362,7 +392,7 @@ public struct AccountScreen: View {
             if result.page != page || result.userId != owner { password = "";confirmation = "";code = "";accepted = false;interests.removeAll();name = result.name;bio = result.bio;location = result.location;email = result.email }
             // Refresh confirmed profile values even when HOME reloads in place; never erase an active draft on failure.
             if result.page == "HOME" { name=result.name; location=result.location; bio=result.bio; email=result.email }
-            if owner != result.userId { settingsOpen=false }
+            if owner != result.userId || page != result.page || handoff.pendingOwner != nil {settingsTicket=nil;securityEpoch=UUID()}
             owner = result.userId;page = result.page;status = result.status
             if notifyHost {onIdentityChanged(result.userId)}
     }
@@ -661,6 +691,17 @@ private struct AccountEditProfileButton:View {
     }
 }
 
+private struct AccountCreateListingButton:View {
+    let action:()->Void
+    var body:some View {
+        Button(action:action) {
+            Label("Cadastrar novo item",systemImage:"plus.circle")
+                .multilineTextAlignment(.center)
+        }.buttonStyle(AccountLookCTA(kind:.primary))
+            .accessibilityIdentifier("account.profile.createListing")
+    }
+}
+
 private struct AccountProfileSummary: View {
     let name:String, email:String, location:String, bio:String
     var body: some View {
@@ -746,12 +787,20 @@ private struct AccountSessionControls: View {
     let logout:()->Void, requestDeletion:()->Void
     @State private var confirmingLogout=false
     var body: some View {
-        Button("Sair da conta") {confirmingLogout=true}.accessibilityIdentifier("account.logout")
+        Button(action:{confirmingLogout=true}) {
+            Text("Sair da conta")
+                .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                .contentShape(Rectangle())
+        }.accessibilityIdentifier("account.logout")
             .alert("Sair da conta?",isPresented:$confirmingLogout) {
                 Button("Continuar na conta",role:.cancel) {}
                 Button("Sair",role:.destructive,action:logout)
             } message:{Text("Para usar a conta novamente, será preciso entrar de novo.")}
-        Button("Solicitar exclusão da conta",role:.destructive,action:requestDeletion).accessibilityIdentifier("account.delete.request")
+        Button(role:.destructive,action:requestDeletion) {
+            Text("Solicitar exclusão da conta")
+                .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                .contentShape(Rectangle())
+        }.accessibilityIdentifier("account.delete.request")
     }
 }
 
@@ -761,8 +810,10 @@ private struct AccountRemovalFields: View {
     var body: some View {
         Group {
             Text("A exclusão da conta é permanente. Seus itens, trocas e dados serão apagados. Esta ação não pode ser desfeita.").font(.body)
-            Link("Como a exclusão de conta funciona",destination:AccountPublicPage.deletionInformation.url)
-                .frame(minHeight:44,alignment:.leading).accessibilityIdentifier("account.delete.information")
+            Link(destination:AccountPublicPage.deletionInformation.url) {
+                Text("Como a exclusão de conta funciona")
+                    .frame(minHeight:44,alignment:.leading).contentShape(Rectangle())
+            }.accessibilityIdentifier("account.delete.information")
             Toggle("Confirmo a exclusão permanente",isOn:$accepted).accessibilityIdentifier("account.delete.consent")
             if needsApple && !appleAvailable {
                 Label("Esta conta precisa de uma nova confirmação da Apple para ser excluída. O login Apple não está habilitado nesta versão.",systemImage:"info.circle").font(.footnote)
@@ -833,7 +884,9 @@ private struct AccountSubmitButton: View {
     var body: some View {
         Group {
             if page == "DELETE_CONFIRM" {
-                Button(AccountEntryCopy.action(page),role:.destructive,action:perform).buttonStyle(.bordered)
+                Button(role:.destructive,action:perform) {
+                    Text(AccountEntryCopy.action(page)).frame(minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.bordered)
             } else if AccountLook.authImage(page) {
                 Button(action:perform){Label(AccountEntryCopy.action(page),systemImage:"arrow.right.square")}
                     .buttonStyle(AccountLookCTA(kind:.auth))
@@ -863,7 +916,7 @@ public struct AccountEntryPreview: View {
     @State private var demoInterests=Set<String>()
     @State private var demoResend:Date?
     public init(initialStage:String="LOGIN") {
-        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD","PROFILE","EDIT_PROFILE","ONBOARD_PROFILE","SETTINGS","DELETE_CONFIRM","DELETE_APPLE","INTERESTS","WELCOME","RESEND_ACK","RESEND_OFFLINE","PROFILE_RETRY"].contains(initialStage) ? initialStage:"LOGIN")
+        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD","PROFILE","EDIT_PROFILE","ONBOARD_PROFILE","SETTINGS","CHANGE_PASSWORD","DELETE_CONFIRM","DELETE_APPLE","INTERESTS","WELCOME","RESEND_ACK","RESEND_OFFLINE","PROFILE_RETRY"].contains(initialStage) ? initialStage:"LOGIN")
     }
     public var body: some View {
         AccountLookCanvas(page:stage) {
@@ -894,8 +947,8 @@ public struct AccountEntryPreview: View {
                     AccountProfileSummary(name:sampleName,email:"fixture@example.invalid",location:sampleLocation,bio:sampleBio)
                     Button("Meus desejos"){notice="Destino de teste: Meus desejos."}.accessibilityIdentifier("account.wishes")
                     AccountEditProfileButton {stage="EDIT_PROFILE"}
+                    AccountCreateListingButton {notice="Prévia local: formulário de anúncio não aberto, nenhum item cadastrado."}
                     Button("Preferências e bloqueios"){stage="SETTINGS"}.accessibilityIdentifier("account.settings")
-                    AccountSessionControls(logout:{notice="Prévia local: saída não executada."},requestDeletion:{stage="DELETE_CONFIRM"})
                 } else if stage=="EDIT_PROFILE" || stage=="ONBOARD_PROFILE" {
                     AccountProfileFields(name:$sampleName,location:$sampleLocation,bio:$sampleBio,onboarding:stage=="ONBOARD_PROFILE")
                     AccountSubmitButton(page:"EDIT_PROFILE"){notice="Prévia local: o perfil não foi salvo."}.disabled(!AccountEntryCopy.profileReady(sampleName,sampleBio))
@@ -904,6 +957,10 @@ public struct AccountEntryPreview: View {
                         AccountReminderRow(enabled:$demoReminder)
                         Text("Sem leitura de preferências reais.").font(.caption).foregroundStyle(AccountLook.muted)
                     }
+                    AccountSettingsCard("Conta") {
+                        Button("Alterar senha"){stage="CHANGE_PASSWORD"}.buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.settings.password")
+                    }
+                    AccountSessionControls(logout:{notice="Prévia local: saída não executada."},requestDeletion:{stage="DELETE_CONFIRM"})
                 } else if stage=="DELETE_CONFIRM" || stage=="DELETE_APPLE" {
                     AccountRemovalFields(accepted:$accepted,needsApple:stage=="DELETE_APPLE",appleAvailable:false)
                     AccountSubmitButton(page:"DELETE_CONFIRM"){notice="Prévia local: exclusão não solicitada."}.disabled(!accepted || stage=="DELETE_APPLE")
@@ -935,15 +992,17 @@ import ImageIO
 import UniformTypeIdentifiers
 /// The host may opt in only with the DurableMarketplace from the same verified MemberViews.
 /// It passes that view's stable scope ID and a closure checking whether that member is still current.
-/// No alternate repo, saved-items observer, chart/stats fetch, or write command is used here.
+/// All profile reads remain within this member scope; no write command or public profile stats are used here.
 @MainActor
 public final class AccountProfilePortfolio {
     public let scope:UUID
     private let owner:UUID?
     private let market:DurableMarketplace
+    private let stats:ProfileStatsReader?
+    fileprivate var hasStats:Bool {stats != nil}
     private let stillCurrent:@MainActor ()->Bool
-    public init(owner:String,scope:UUID,market:DurableMarketplace,stillCurrent:@escaping @MainActor ()->Bool){
-        self.owner=UUID(uuidString:owner);self.scope=scope;self.market=market;self.stillCurrent=stillCurrent
+    public init(owner:String,scope:UUID,market:DurableMarketplace,stats:ProfileStatsReader?=nil,stillCurrent:@escaping @MainActor ()->Bool){
+        self.owner=UUID(uuidString:owner);self.scope=scope;self.market=market;self.stats=stats;self.stillCurrent=stillCurrent
     }
     private enum NotAvailable:Error{case stale}
     fileprivate func permits(_ expected:String)->Bool {
@@ -954,6 +1013,13 @@ public final class AccountProfilePortfolio {
     private func requireContext(_ expected:String) throws{
         try Task.checkCancellation()
         guard permits(expected) else{throw NotAvailable.stale}
+    }
+    fileprivate func readStats(expected:String) async throws -> ProfileStats {
+        try requireContext(expected)
+        guard let stats else{throw NotAvailable.stale}
+        let result=try await stats.load(expectedOwner:expected)
+        try requireContext(expected)
+        return result
     }
     fileprivate func read(expected:String,kind:AccountPortfolioKind,before:MarketCursor?) async throws -> AccountPortfolioPage {
         try requireContext(expected)
@@ -976,6 +1042,60 @@ public final class AccountProfilePortfolio {
         }
         try requireContext(expected)
         return out
+    }
+}
+
+@MainActor private struct AccountProfileStatsView:View {
+    let source:AccountProfilePortfolio
+    let owner:String
+    @State private var metrics:ProfileStats?
+    @State private var loading=false
+    @State private var failed=false
+    @State private var generation=UUID()
+    @ViewBuilder private func statistic(_ value:String,_ title:String)->some View {
+        VStack(spacing:4){
+            Text(value).font(HypouBrand.font(size:20,weight:.semibold)).monospacedDigit().multilineTextAlignment(.center)
+            Text(title).font(HypouBrand.font(size:12,weight:.medium)).foregroundStyle(AccountLook.muted).multilineTextAlignment(.center)
+        }.frame(maxWidth:.infinity,minHeight:48).accessibilityElement(children:.combine)
+    }
+    private var rating:String {
+        guard let metrics,metrics.ratingCount>0 else{return "—"}
+        let score=metrics.ratingTenths
+        return String(score/10)+","+String(score%10)+" ★"
+    }
+    var body:some View {
+        Group {
+            if source.permits(owner) {
+                VStack(spacing:8){
+                    HStack(spacing:8){
+                        statistic(metrics.map{String($0.totalTrades)} ?? "—","Trocas")
+                        statistic(rating,metrics?.ratingCount == 0 ? "Sem avaliações" : "Avaliações")
+                        statistic(metrics.map{String($0.totalProposals)} ?? "—","Propostas")
+                    }.padding(.vertical,12).overlay(alignment:.top){Rectangle().fill(.white.opacity(0.1)).frame(height:1)}
+                     .overlay(alignment:.bottom){Rectangle().fill(.white.opacity(0.1)).frame(height:1)}
+                    if loading {ProgressView("Carregando estatísticas")}
+                    if failed {
+                        Text("Não foi possível carregar as estatísticas.").foregroundStyle(AccountLook.muted)
+                        Button("Tentar novamente"){Task{await load()}}.frame(minHeight:44)
+                    }
+                }.accessibilityIdentifier("account.profile.stats")
+            }
+        }.task{await load()}
+         .onDisappear{generation=UUID();metrics=nil;loading=false;failed=false}
+    }
+    private func load() async {
+        guard !loading,source.permits(owner) else{return}
+        metrics=nil;loading=true;failed=false
+        let stamp=generation
+        defer {if generation==stamp {loading=false}}
+        do {
+            let result=try await source.readStats(expected:owner)
+            guard !Task.isCancelled,generation==stamp,source.permits(owner) else{return}
+            metrics=result
+        } catch {
+            guard !Task.isCancelled,generation==stamp,source.permits(owner) else{return}
+            failed=true
+        }
     }
 }
 
@@ -1099,6 +1219,7 @@ private struct AccountAboutPanel: View {
 private struct NativeAccountSettingsPanel: View {
     let bridge:SettingsBridge
     let owner:String
+    let onSecurityAction:(AccountSettingsAction)->Void
     @Environment(\.dismiss) private var dismiss
     @State private var draft:InterestDraft?
     @State private var reminder:Bool?
@@ -1150,6 +1271,7 @@ private struct NativeAccountSettingsPanel: View {
                 Button("Atualizar interesses"){Task{await refresh()}}
             }
             AccountSettingsCard("Conta") {
+                Button("Alterar senha"){onSecurityAction(.password)}.buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.settings.password").disabled(reminderBusy)
                 Button("Selecionar nova foto"){picker=true}.buttonStyle(AccountLookRowStyle())
                 NavigationLink(destination:AccountBlockedPeoplePanel(bridge:bridge,owner:owner).id(owner)) {
                     HStack{ Text("Pessoas bloqueadas");Spacer();Image(systemName:"chevron.right").foregroundStyle(AccountLook.muted) }
@@ -1162,6 +1284,7 @@ private struct NativeAccountSettingsPanel: View {
                     HStack{Text("Sobre o Hypou");Spacer();Image(systemName:"chevron.right").foregroundStyle(AccountLook.muted)}
                 }.buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.about")
             }
+            AccountSessionControls(logout:{onSecurityAction(.logout)},requestDeletion:{onSecurityAction(.deleteRequest)}).disabled(reminderBusy)
         }
         .disabled(busy).navigationTitle("Configurações").toolbar {ToolbarItem(placement:.confirmationAction){Button("Fechar"){dismiss()}}}
         .task(id:owner){reminder=nil; await updateReminder(nil); await refresh()}

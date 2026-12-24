@@ -32,6 +32,7 @@ import HypouShared
     private let tradeHostCurrent:(()->Bool)?
     private let buildTradeReview:((CommsTradeReadPresentation)->AnyView)?
     @State private var tradeReview:CommsTradeReadPresentation?
+    @State private var tradeDismissRoute:ChatTradeReadRoute?
     @State private var tradeReadRevision=UUID()
     @State private var tradeReadTask:Task<Void,Never>?
     @State private var tradeReadNotice:String?
@@ -44,7 +45,7 @@ import HypouShared
     }
     public var body: some View {
         VStack(spacing:0) {
-            if fixture { Text("Demonstração local").font(LegacyChatStyle.f(11)).foregroundStyle(.white.opacity(0.65)) }
+            if fixture { Text("Demonstração local").font(LegacyChatStyle.f(11)).foregroundStyle(.white.opacity(0.65)).accessibilityIdentifier("comms.fixture.badge") }
             if state.view.thread == nil {inbox}else{thread}
             if !state.notice.isEmpty && !showInboxLoadBanner {
                 Button(state.notice+" Atualizar.",action:retryCurrentView)
@@ -101,7 +102,7 @@ import HypouShared
             if let row=deletion,!available.contains(row.id.uuidString.lowercased()){deletion=nil}
         }
         .onChange(of:state.protectedViewID){_ in invalidateTradeRead();play=nil;deletion=nil;reportTarget=nil;confirmingBlock=false;calls.detach()}
-        .sheet(item:$tradeReview,onDismiss:invalidateTradeRead) { route in
+        .sheet(item:$tradeReview,onDismiss:finishTradeRead) { route in
             if route.isCurrent(),let buildTradeReview {buildTradeReview(route)}
         }
         .sheet(item:$play) { item in ChatPlayback(url:item.url,kind:item.kind) }
@@ -124,22 +125,15 @@ import HypouShared
                     if !state.didLoadInbox && state.notice.isEmpty && state.view.threads.isEmpty {inboxLoading}
                     else if state.view.threads.isEmpty && state.notice.isEmpty {emptyInbox}
                     else if !state.view.threads.isEmpty {
-                        HStack {
-                            Text(state.engine.archived ? "ARQUIVADAS":"CONVERSAS")
-                                .font(LegacyChatStyle.f(12,.bold)).tracking(1.92).accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            Text("\(state.view.threads.count)").font(LegacyChatStyle.f(12,.semibold)).monospacedDigit()
-                        }.foregroundStyle(.white.opacity(0.65)).padding(.horizontal,4).padding(.bottom,4)
-                        ForEach(state.view.threads,id:\.id){r in
-                            LegacyChatCard(name:r.name,subtitle:state.inboxPreviews[r.id] ?? "Conversa ativa",
-                                           timestamp:LegacyChatStyle.stamp(r.lastStamp,relative:true),caption:state.inboxTrades[r.id].map{$0.myItem+" ↔ "+$0.otherItem},unread:Int(r.unread),
-                                           archived:state.engine.archived,open:{state.open(r.id)},
-                                           restore:state.engine.archived ? {Task{await state.toggleRow(r.id)}}:nil)
-                                .contextMenu{
-                                    if state.service is any ChatAdministrationTransport {
-                                        Button(state.engine.archived ? "Desarquivar":"Arquivar"){Task{await state.toggleRow(r.id)}}
-                                    }
-                                }
+                        let fresh = state.view.threads.filter{state.newHypeIDs.contains($0.id) && !state.engine.archived}
+                        let ordinary = state.view.threads.filter{!state.newHypeIDs.contains($0.id) || state.engine.archived}
+                        if !fresh.isEmpty {
+                            inboxSectionHeader("NOVOS HYPES",count:fresh.count)
+                            ForEach(fresh,id:\.id){row in inboxCard(row,isNewHype:true)}
+                        }
+                        if !ordinary.isEmpty {
+                            inboxSectionHeader(state.engine.archived ? "ARQUIVADAS":"CONVERSAS",count:ordinary.count)
+                            ForEach(ordinary,id:\.id){row in inboxCard(row,isNewHype:false)}
                         }
                     }
                     if state.view.mayLoadThreads{LegacyChatPillButton(title:"Mais conversas"){Task{await state.load(older:true)}}}
@@ -150,6 +144,24 @@ import HypouShared
                 }.padding(.horizontal,20).padding(.bottom,16)
             }
         }
+    }
+    private func inboxSectionHeader(_ title:String,count:Int)->some View {
+        HStack {
+            Text(title).font(LegacyChatStyle.f(12,.bold)).tracking(1.92).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Text("\(count)").font(LegacyChatStyle.f(12,.semibold)).monospacedDigit()
+        }.foregroundStyle(.white.opacity(0.65)).padding(.horizontal,4).padding(.bottom,4)
+    }
+    private func inboxCard(_ r:CommsThread,isNewHype:Bool)->some View {
+        LegacyChatCard(name:r.name,subtitle:isNewHype ? "Comece a conversa" : state.inboxPreviews[r.id] ?? "Conversa ativa",
+                       timestamp:LegacyChatStyle.stamp(r.lastStamp,relative:true),caption:state.inboxTrades[r.id].map{$0.myItem+" ↔ "+$0.otherItem},unread:Int(r.unread),
+                       archived:state.engine.archived,open:{state.open(r.id)},
+                       restore:state.engine.archived ? {Task{await state.toggleRow(r.id)}}:nil)
+            .contextMenu{
+                if state.service is any ChatAdministrationTransport {
+                    Button(state.engine.archived ? "Desarquivar":"Arquivar"){Task{await state.toggleRow(r.id)}}
+                }
+            }
     }
     @ViewBuilder private var inboxHeader:some View {
         if #available(iOS 16.0,*) {
@@ -244,6 +256,7 @@ import HypouShared
         guard let thread=state.view.thread,thread==state.visualThreadAdmission,
               state.view.terms?.boolValue==true,
               state.view.threads.contains(where:{$0.id==thread}),
+              !state.hiddenTradeStatus.contains(thread),
               let details=state.inboxTrades[thread] else{return nil}
         return details
     }
@@ -273,14 +286,14 @@ import HypouShared
                         ForEach(state.view.messages,id:\.id){m in message(m,contentWidth:max(0,geometry.size.width-32))}
                         if state.view.terms?.boolValue == false{
                             VStack(alignment:.leading,spacing:12){
-                                Text("Termos de uso do chat").font(LegacyChatStyle.f(16,.bold))
+                                Text("Termos de uso do chat").font(LegacyChatStyle.f(16,.bold)).accessibilityIdentifier("comms.consent.title")
                                 Text(ChatTermsCopy.shared.text).font(LegacyChatStyle.f(14)).foregroundStyle(.white.opacity(0.65))
-                                LegacyChatPillButton(title:"Li e aceito os termos do chat",primary:true){Task{await state.accept()}}.disabled(state.accepting)
+                                LegacyChatPillButton(title:"Li e aceito os termos do chat",primary:true){Task{await state.accept()}}.disabled(state.accepting).accessibilityIdentifier("comms.consent.accept")
                             }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
                              .background(LegacyChatStyle.card,in:RoundedRectangle(cornerRadius:16))
                         }
                     }.padding(16)
-                }.safeAreaInset(edge:.bottom,spacing:0) {
+                }.accessibilityIdentifier("comms.thread.messages").safeAreaInset(edge:.bottom,spacing:0) {
                     // The system already reserves its inset and keyboard. Apply only the
                     // unmet part of the legacy composer's 16pt minimum, never a device offset.
                     threadComposer
@@ -347,7 +360,7 @@ import HypouShared
         return state.view.thread==key && state.visualThreadAdmission==key && state.view.terms?.boolValue==true
     }
     private func invalidateTradeRead() {
-        tradeReadRevision=UUID();tradeReadTask?.cancel();tradeReadTask=nil;tradeReview=nil;tradeReadNotice=nil
+        tradeReadRevision=UUID();tradeReadTask?.cancel();tradeReadTask=nil;tradeReview=nil;tradeDismissRoute=nil;tradeReadNotice=nil
     }
     private func openTradeReview(_ id:UUID) {
         guard tradeReadTask==nil,tradeReview==nil,phase == .active,buildTradeReview != nil,
@@ -369,10 +382,31 @@ import HypouShared
                 guard let route,route.owner==owner,route.conversation==id else {
                     tradeReadNotice="Negociação indisponível para esta conversa.";return
                 }
+                tradeDismissRoute=route
                 tradeReview=CommsTradeReadPresentation(id:version,receipt:route,isCurrent:current)
             }catch{
                 if current(),!Task.isCancelled {tradeReadNotice="Não foi possível abrir a negociação."}
             }
+        }
+    }
+    private func finishTradeRead() {
+        let previous=tradeDismissRoute
+        invalidateTradeRead()
+        guard let previous,phase == .active,tradeHostCurrent?()==true,tradeThreadCurrent(previous.conversation),
+              state.service.userID==previous.owner,
+              let ticket=state.presentation.ticket(for:previous.conversation) else{return}
+        let version=tradeReadRevision
+        @MainActor func current()->Bool {
+            tradeReadRevision==version && tradeHostCurrent?()==true &&
+                state.service.userID==previous.owner && state.presentation.allows(ticket) && tradeThreadCurrent(previous.conversation)
+        }
+        // The sheet is read-only; dismissal is never itself a trade receipt. Re-read canonical status.
+        tradeReadTask=Task{ @MainActor in
+            defer{if tradeReadRevision==version{tradeReadTask=nil}}
+            guard current(),!Task.isCancelled else{return}
+            let refreshed=await state.refreshTradeStatus(expected:previous,isCurrent:current)
+            guard current(),!Task.isCancelled else{return}
+            if !refreshed {tradeReadNotice="Não foi possível conferir a situação da negociação."}
         }
     }
     private func message(_ m:CommsMessage,contentWidth:CGFloat)->some View {
@@ -385,7 +419,7 @@ import HypouShared
             }else{
                 LegacyChatBubble(own:own,stamp:LegacyChatStyle.stamp(m.stamp),read:m.readAt != nil) {
                     (m.deleted ? Text("Mensagem apagada").italic():Text(m.caption()))
-                        .opacity(m.deleted ? 0.6:1).textSelection(.enabled)
+                        .opacity(m.deleted ? 0.6:1).textSelection(.enabled).accessibilityIdentifier("comms.message.body")
                     if let file=m.mediaRef,let row=state.loaded[m.id],let io=state.service as? any ChatAttachmentTransport,
                        ChatMediaRules().ownedObject(ref:file,thread:m.thread,sender:m.sender) != nil,!m.deleted{
                         Button{
@@ -444,6 +478,12 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
     @Published private(set) var didLoadInbox=false
     @Published private(set) var inboxPreviews=[String:String]()
     @Published private(set) var inboxTrades=[String:LegacyTradeDisplay]()
+    @Published private(set) var newHypeIDs=Set<String>()
+    private var confirmedHypeIDs=Set<String>()
+    private var openingHypeIDs=Set<String>()
+    private var attemptedHypeIDs=Set<String>()
+    private var inboxTradeMatches=[String:UUID]()
+    @Published private(set) var hiddenTradeStatus=Set<String>()
     @Published private(set) var visualThreadAdmission:String?
     @Published private var sendingThreads=Set<String>()
     var sending:Bool { view.thread.map {sendingThreads.contains($0)} ?? false }
@@ -460,7 +500,7 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
         let next=Set(view.messages.filter{$0.deleted}.map{$0.id})
         if redacted != next{redacted=next}
     }
-    func open(_ id:String) { cancelExternal();if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {visualThreadAdmission=nil;presentation.open(UUID(uuidString:id));loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
+    func open(_ id:String) { cancelExternal();if let old=view.thread {pendingText[old]=draft};if engine.open(id:id) {attemptedHypeIDs.remove(id.lowercased());visualThreadAdmission=nil;presentation.open(UUID(uuidString:id));loaded=[:];sync();draft=view.pending?.content ?? pendingText[view.thread ?? ""] ?? "";notice=""} }
     func back() {visualThreadAdmission=nil;cancelExternal();presentation.open(nil);if let old=view.thread {pendingText[old]=draft};engine.back();loaded=[:];sync();draft="";notice=""}
     func resume(){visualThreadAdmission=nil;engine.foreground();loaded=[:];sync()}
     func cursor(_ c:ChatPageKey?) -> ChatCursor? {
@@ -501,7 +541,10 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
                 for row in rows+history {let key=row.id.uuidString.lowercased();if visible.contains(key){loaded[key]=row}}
                 sync()
                 if let reqID=pendingBeforeMerge,IOSChatPresentation.resolvesComposer(request:reqID,pendingBeforeMerge:pendingBeforeMerge,pendingAfterMerge:view.pending?.request){draft="";pendingText[thread]=nil}
-                if !older {try? await service.markRead(id)}
+                if !older {
+                    try? await service.markRead(id)
+                    await clearNewHype(id,ticket:ticket)
+                }
             } else {
                 let archive=engine.archived
                 let pages=older ? 1:max(1,(view.threads.count+29)/30)
@@ -521,8 +564,12 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
                 let applied=older ? engine.inboxResult(r:req,page:all):engine.inboxWindow(r:req,page:all,lastPageSize:Int32(tail))
                 guard applied else{return}
                 var previews=older ? inboxPreviews:[:], trades=older ? inboxTrades:[:]
+                var fresh=older ? newHypeIDs:Set<String>()
+                var links=older ? inboxTradeMatches:[:]
                 for row in summaries {
                     let key=row.id.uuidString.lowercased()
+                    if !archive,row.isNewHype,!confirmedHypeIDs.contains(key) {fresh.insert(key)}else{fresh.remove(key)}
+                    links[key]=row.matchID
                     if let visual=row.tradeVisual {
                         trades[key]=LegacyTradeDisplay(conversation:row.id,myItem:visual.myItem,otherItem:visual.otherItem,status:row.match_status)
                     }else{trades.removeValue(forKey:key)}
@@ -532,21 +579,58 @@ private struct ChatPlayItem:Identifiable {let id=UUID();let messageID:String;let
                 }
                 let visible=Set(engine.snapshot().threads.map{$0.id.lowercased()})
                 inboxPreviews=previews.filter{visible.contains($0.key)}
-                inboxTrades=trades.filter{visible.contains($0.key)};didLoadInbox=true
+                inboxTrades=trades.filter{visible.contains($0.key)}
+                inboxTradeMatches=links.filter{visible.contains($0.key)}
+                hiddenTradeStatus.subtract(summaries.map{$0.id.uuidString.lowercased()});hiddenTradeStatus.formIntersection(visible)
+                newHypeIDs=fresh.intersection(visible);didLoadInbox=true
             }
             sync();notice=""
         } catch {
             guard !Task.isCancelled else {engine.fail(r:req);return}
             if let e=error as? CommsError,(e == .unauthenticated || e == .forbidden){
                 guard engine.denyRead(r:req) else{return}
-                presentation.open(thread.flatMap(UUID.init(uuidString:)));loaded.removeAll();inboxPreviews.removeAll();inboxTrades.removeAll();visualThreadAdmission=nil;pendingText.removeAll();draft=""
+                presentation.open(thread.flatMap(UUID.init(uuidString:)));loaded.removeAll();inboxPreviews.removeAll();inboxTrades.removeAll();inboxTradeMatches.removeAll();hiddenTradeStatus.removeAll();visualThreadAdmission=nil;pendingText.removeAll();newHypeIDs.removeAll();confirmedHypeIDs.removeAll();attemptedHypeIDs.removeAll();draft=""
                 protectedViewID=UUID();sync();notice="Acesso à conversa indisponível."
             }else{
                 engine.fail(r:req);sync();if view.thread==thread {notice="Não foi possível atualizar."}
             }
         }
     }
-    func toggleArchive(){if engine.showArchive(value:!engine.archived){inboxPreviews.removeAll();inboxTrades.removeAll();didLoadInbox=false;sync()}}
+    private func clearNewHype(_ id:UUID,ticket:IOSChatPresentation.Ticket?) async {
+        let key=id.uuidString.lowercased()
+        guard let ticket,presentation.allows(ticket),!Task.isCancelled,
+              newHypeIDs.contains(key),!engine.archived,!openingHypeIDs.contains(key),!attemptedHypeIDs.contains(key),
+              let io=service as? any ChatHypeOpeningTransport else{return}
+        attemptedHypeIDs.insert(key);openingHypeIDs.insert(key);defer{openingHypeIDs.remove(key)}
+        do {
+            try await io.markHypeOpened(conversation:id,isCurrent:{[presentation] in await presentation.allows(ticket)})
+            guard presentation.allows(ticket),!Task.isCancelled else{return}
+            confirmedHypeIDs.insert(key);newHypeIDs.remove(key)
+        } catch { // The canonical highlight remains until a receipt; no speculative local mutation.
+            return
+        }
+    }
+    /// Bind status to the same canonical match as the cached item names, never old preview status.
+    func refreshTradeStatus(expected:ChatTradeReadRoute,isCurrent:@escaping @MainActor ()->Bool) async ->Bool {
+        guard isCurrent(),!Task.isCancelled,service.userID==expected.owner,
+              let io=service as? any ChatTradeReadRouting else{return false}
+        let key=expected.conversation.uuidString.lowercased()
+        let cached=inboxTrades[key], cachedMatch=inboxTradeMatches[key]
+        // On a failed or stale receipt keep the old preview hidden instead of claiming a current status.
+        hiddenTradeStatus.insert(key)
+        do {
+            let fresh=try await io.readTradeRoute(conversation:expected.conversation)
+            guard isCurrent(),!Task.isCancelled,let fresh,let status=fresh.statusReturning(to:expected) else{return false}
+            // A terminal match cannot remain a new Hype irrespective of the participant opening receipt.
+            if status != "accepted" {newHypeIDs.remove(key)}
+            if let cached,cachedMatch==fresh.match,inboxTradeMatches[key]==fresh.match {
+                inboxTrades[key]=LegacyTradeDisplay(conversation:cached.conversation,myItem:cached.myItem,otherItem:cached.otherItem,status:status)
+                hiddenTradeStatus.remove(key)
+            } else if cached != nil {return false} // No proof that these names and the fresh status refer to the same match.
+            return true
+        }catch{return false}
+    }
+    func toggleArchive(){if engine.showArchive(value:!engine.archived){inboxPreviews.removeAll();inboxTrades.removeAll();inboxTradeMatches.removeAll();hiddenTradeStatus.removeAll();newHypeIDs.removeAll();didLoadInbox=false;sync()}}
     func toggleRow(_ row:String) async{
         guard let id=UUID(uuidString:row),let io=service as? any ChatAdministrationTransport else{return}
         do{try await io.archive(id,archived:!engine.archived);await load(older:false)}

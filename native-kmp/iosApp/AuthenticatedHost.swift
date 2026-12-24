@@ -159,7 +159,12 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
     @ObservedObject private var callbacks:HostSceneCallbacks
     @StateObject private var state:SignedHostState
     @State private var selected=0
+    @Environment(\.scenePhase) private var badgeScenePhase
+    @State private var badgeState=HostBadgePolicy()
+    @State private var badgeRetryTask:Task<Void,Never>?
     @State private var offer:MemberSheet?
+    @State private var profileCreateScope:UUID?
+    @State private var profilePortfolioRefresh=UUID()
     @State private var chatID=UUID()
     @State private var conversation:UUID?
     @State private var guest:GuestExplore?
@@ -169,11 +174,14 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
     }
     var body:some View {
         let renderedRoute=callbacks.route.revision
+        let badgeKey=badgeRefreshKey
         return Group {
             if let current=state.current {
-                HypouTabShell(selection:$selected) {
+                HypouTabShell(selection:$selected,badges:badgeKey.active ? badgeState.counts(for:badgeKey.scope):[:],
+                    badgeErrors:badgeKey.active ? badgeState.errors(for:badgeKey.scope):[],
+                    retryBadge:{raw in retryNavigationBadge(raw:raw,key:badgeKey)}) {
                     ExploreScreen(controller:current.member.explore, onOffer: { ad in
-                        if let t=current.member.proposalFor(ad:ad),let id=UUID(uuidString:t.listingID),let seller=UUID(uuidString:t.sellerID){if state.current === current {offer=MemberSheet(scope:current.id,kind:.offer(id,seller))}}
+                        if let t=current.member.proposalFor(ad:ad),let id=UUID(uuidString:t.listingID),let seller=UUID(uuidString:t.sellerID){if state.current === current && selected == 0 {offer=MemberSheet(scope:current.id,kind:.offer(id,seller))}}
                     })
                 } market: {
                     MarketScreen(session:current.market,visual:HypouBrand.marketVisual,onExplore:{if state.current === current && selected == 1 { selected=0 }})
@@ -187,12 +195,26 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
                     }).id(chatID)
                 } account: {
                     AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $callbacks.url : .constant(nil),onOpenWishes:{ if state.current === current {offer=MemberSheet(scope:current.id,kind:.wishes)} },
+                            onCreateListing:{ owner in
+                                guard let id=HostProfileCreateGate.authorizedOwner(requested:owner,member:current.member.userID,
+                                    sameMember:state.current === current,selectedTab:selected,routeCurrent:callbacks.route.accepts(renderedRoute),sheetOccupied:offer != nil) else{return}
+                                do {try current.market.service.requireActiveOwner(expectedOwner:id.uuidString.lowercased())} catch {return}
+                                profileCreateScope=current.id
+                                offer=MemberSheet(scope:current.id,kind:.create)
+                            },portfolioRefreshID:profilePortfolioRefresh,
                             portfolio:AccountProfilePortfolio(owner:current.member.userID,scope:current.id,
-                                market:current.market.service,stillCurrent:{
+                                market:current.market.service,stats:current.member.profileStats,stillCurrent:{
                                     state.current === current && selected == 3 && callbacks.route.accepts(renderedRoute)
                                 }),
                             onIdentityChanged:{ hint in if state.current === current {state.identityChanged(hint)} })
-                }.id(current.id).sheet(item:$offer) { target in
+                }.id(current.id).sheet(item:$offer,onDismiss:{
+                    guard profileCreateScope==current.id else{return}
+                    profileCreateScope=nil
+                    if state.current === current && callbacks.route.accepts(renderedRoute) {
+                        // A dismissed form is not a success receipt. Refresh the owner-scoped read only.
+                        profilePortfolioRefresh=UUID()
+                    }
+                }) { target in
                     if target.scope==current.id && state.current === current {
                         switch target.kind {
                         case let .offer(id,seller):MarketProposalScreen(target:id,expectedSeller:seller,session:current.market,visual:HypouBrand.marketVisual)
@@ -234,7 +256,11 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
                     Button("Explorar sem entrar"){if state.current == nil,callbacks.route.accepts(renderedRoute){state.chooseGuest();guest=installation.graph.guest()}}.padding()
                 }
             }
-        }.onAppear {state.start();if callbacks.url != nil {openCallback()}}.onDisappear {state.stop();guest?.close();guest=nil;offer=nil}
+        }.onAppear {state.start();if callbacks.url != nil {openCallback()}}
+        .onDisappear {badgeRetryTask?.cancel();badgeRetryTask=nil;badgeState.bind(nil)
+            state.stop();guest?.close();guest=nil;offer=nil}
+        .task(id:badgeKey) {await refreshNavigationBadges(key:badgeKey)}
+        .onChange(of:badgeKey){_ in badgeRetryTask?.cancel();badgeRetryTask=nil}
         .onChange(of:state.current?.id) { _ in if !callbacks.route.isGuest {guest?.close();guest=nil};conversation=nil;chatID=UUID();selected=callbacks.url == nil ? 0 : 3;offer=nil
             if callbacks.url == nil,let v=state.current,v.routeAtAdmission==callbacks.route.revision {
                 if v.initialChoice?.create==true {selected=1;offer=MemberSheet(scope:v.id,kind:.create)}
@@ -242,6 +268,62 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
             }
         }.onChange(of:selected){ _ in state.current?.ingress.cancelPending() }
         .onChange(of:callbacks.receipt) { receipt in if receipt==callbacks.route.revision {openCallback()} }
+    }
+    private var badgeRefreshKey:HostBadgeRefreshKey {
+        let route=callbacks.route.revision
+        let scope=(!callbacks.route.isGuest && callbacks.route.accepts(route)) ? state.current.map{HostBadgeScope(member:$0.id,route:route)} : nil
+        return HostBadgeRefreshKey(scope:scope,active:badgeScenePhase == .active,selected:selected,modal:offer != nil)
+    }
+    private func refreshNavigationBadges(key:HostBadgeRefreshKey) async {
+        guard badgeRefreshKey==key else{return}
+        badgeState.bind(key.scope)
+        badgeState.cancelPending() // retire work from the previous visible-key before kicking the new task
+        guard key.active,!key.modal,let scope=key.scope,let member=state.current,member.id==scope.member else {
+            badgeState.cancelPending();return
+        }
+        // React uses realtime invalidations; until the bridge supports equivalent
+        // match events, reconcile conservatively on the visible, active member.
+        // No overlapping loop or poll for guests, inactive scenes or host modals.
+        while !Task.isCancelled,badgeRefreshKey==key,state.current === member,key.active,!key.modal {
+            let ordered=[HostBadgeTab(rawValue:key.selected),.trades,.chat].compactMap{$0}
+            var visited=Set<HostBadgeTab>()
+            for tab in ordered where visited.insert(tab).inserted {
+                if Task.isCancelled || badgeRefreshKey != key{return}
+                await readNavigationBadge(tab:tab,key:key,member:member,retry:false)
+            }
+            guard !Task.isCancelled,badgeRefreshKey==key,state.current === member else{return}
+            do {try await Task.sleep(nanoseconds:30_000_000_000)} catch {return}
+        }
+    }
+    private func retryNavigationBadge(raw:Int,key:HostBadgeRefreshKey) {
+        guard badgeRefreshKey==key,key.active,!key.modal,key.selected==raw,
+              let tab=HostBadgeTab(rawValue:raw),let scope=key.scope,let member=state.current,member.id==scope.member else{return}
+        // Relevant tab only, and pure policy gates duplicate taps and retries.
+        guard badgeState.errors(for:scope).contains(raw) else{return}
+        badgeRetryTask?.cancel()
+        badgeRetryTask=Task { @MainActor in await readNavigationBadge(tab:tab,key:key,member:member,retry:true) }
+    }
+    private func readNavigationBadge(tab:HostBadgeTab,key:HostBadgeRefreshKey,member:MemberViews,retry:Bool) async {
+        guard !Task.isCancelled,badgeRefreshKey==key,state.current === member,key.active,!key.modal,
+              let scope=key.scope,member.id==scope.member,
+              let ticket=badgeState.begin(tab,scope:scope,now:ProcessInfo.processInfo.systemUptime,retry:retry) else{return}
+        defer {badgeState.cancel(ticket)}
+        do {
+            let owner=member.member.userID
+            let result:NavigationBadgeTotal
+            switch tab {
+            case .chat:result=try await member.member.navigationBadges.unreadMessages(expectedOwner:owner)
+            case .trades:result=try await member.member.navigationBadges.pendingTrades(expectedOwner:owner)
+            }
+            guard !Task.isCancelled,badgeRefreshKey==key,state.current === member else{return}
+            guard let count=Int(exactly:result.count),count>=0 else {
+                badgeState.finish(ticket,receipt:.unavailable);return
+            }
+            badgeState.finish(ticket,receipt:.exact(count))
+        } catch {
+            guard !Task.isCancelled,badgeRefreshKey==key,state.current === member else{return}
+            badgeState.finish(ticket,receipt:.unavailable)
+        }
     }
     private func leaveGuest(_ visitor:GuestExplore){
         guard guest === visitor,callbacks.route.isGuest else{return}

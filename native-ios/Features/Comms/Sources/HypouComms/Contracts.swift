@@ -13,8 +13,12 @@ public struct ChatSummary: Identifiable, Decodable, Equatable, Sendable {
     public let unread_count: Int
     public let last_message: ChatMessage?
     public let match_status: String
+    // Do not promote a row from an older/noncanonical response that omitted the owner's opening state.
+    public private(set) var isNewHype = false
     /// Names already present in the authorized conversation_page result. No raw item/avatar URLs.
     public private(set) var tradeVisual: ChatTradeVisual? = nil
+    /// Canonical match identity from the same authorized preview; never derive from a conversation UUID.
+    public private(set) var matchID:UUID? = nil
     public var name: String { other_user.display_name ?? "Pessoa da troca" }
     public var cursor: ChatCursor { .init(timestamp: last_message_at, id: id) }
     // Keep the package's existing FixtureChatService constructor spelling and default.
@@ -29,7 +33,7 @@ public struct ChatTradeVisual: Equatable, Sendable {
 }
 extension ChatSummary {
     private enum ChatKeys: String, CodingKey {
-        case id, other_user, last_message_at, unread_count, last_message, match_status, my_item, other_item, cash_only
+        case id, other_user, last_message_at, unread_count, last_message, match_status, my_item, other_item, cash_only, hype_opened_at, match_id
     }
     private struct ItemName:Decodable { let name:String }
     private static func label(_ value:String) -> String? {
@@ -44,6 +48,11 @@ extension ChatSummary {
         unread_count=try keys.decode(Int.self,forKey:.unread_count)
         last_message=try keys.decodeIfPresent(ChatMessage.self,forKey:.last_message)
         match_status=try keys.decode(String.self,forKey:.match_status)
+        matchID=try? keys.decode(UUID.self,forKey:.match_id)
+        // React's isNewHype uses the server's participant-specific state. Require explicit nulls
+        // for both fields; absent/malformed metadata is not evidence of a new match.
+        isNewHype = match_status == "accepted" && (try? keys.decodeNil(forKey:.last_message)) == true &&
+            (try? keys.decodeNil(forKey:.hype_opened_at)) == true
         // Optional render metadata may be absent or inconsistent on older deployments; it may
         // never break an otherwise valid Inbox row. Cash roles/amounts require canonical details.
         if let cash=try? keys.decode(Bool.self,forKey:.cash_only),!cash,

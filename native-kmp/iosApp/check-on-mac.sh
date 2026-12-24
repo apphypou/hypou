@@ -19,6 +19,7 @@ trap 'rc=$?; if [ "$rc" -ne 0 ]; then printf "Falha em %s (saída %s). Consulte 
 git -C "$repo" rev-parse HEAD >"$proof/source.txt"
 xcodebuild -version >"$proof/xcode.txt"
 xcrun --sdk iphonesimulator --show-sdk-version >"$proof/sdk.txt"
+python3 iosApp/qa/apple-receipt.py check-sdk <"$proof/sdk.txt" >/dev/null
 cat "$proof/xcode.txt" "$proof/sdk.txt"; java -version
 mode=build;dest="generic/platform=iOS Simulator"
 if [[ $# -eq 1 ]]; then
@@ -38,7 +39,17 @@ base=(-project iosApp/HypouKMP.xcodeproj -scheme HypouKMP -configuration Debug -
       HYPOU_STAGING_ENABLED=NO HYPOU_STAGING_HOST= HYPOU_STAGING_PUBLIC_KEY= HYPOU_PREVIEW_INFO_PLIST=Info.plist)
 if [[ "$mode" == test ]]; then
     xcodebuild "${base[@]}" -parallel-testing-enabled NO \
-      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineTabsAndExplicitDemoEntry test 2>&1 | tee "$proof/xcode.log"
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineTabsAndExplicitDemoEntry \
+      -only-testing:HypouHostUITests/HostSmokeTests/testBrandedOfflineExploreUsesProductionStage \
+      -only-testing:HypouHostUITests/HostSmokeTests/testBrandedOfflineExploreClearsSeededEmptySearch \
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineSignupOTPRequiresSixDigitsAndExplicitConfirmation \
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineRecoveryOTPRequiresSixDigitsAndExplicitConfirmation \
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineSettingsLogoutCancellationAndDeletionConsentNeverSubmit \
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineSettingsPasswordNavigationChecksConfirmationWithoutSaving \
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineAppleDeletionUnavailableRemainsDisabledAfterConsent \
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineCommsConsentAndMessageRoundTrip \
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineMarketTradeConfirmationsCancelWithoutChangingState \
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineMarketIncompleteDraftCannotPublishAndReopensEmpty test 2>&1 | tee "$proof/xcode.log"
     xcrun xcresulttool get test-results summary --path "$proof/Result.xcresult" >"$proof/test-summary.json"
 else
     xcodebuild "${base[@]}" build 2>&1 | tee "$proof/xcode.log"

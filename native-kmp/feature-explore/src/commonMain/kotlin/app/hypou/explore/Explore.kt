@@ -140,6 +140,7 @@ class ExploreController(private val port: ExplorePort) {
         },{ if(!ended && token==availabilityEpoch){++availabilityEpoch;checkingId=null;apply(state.copy(stockCheckFailed=true))} })
     }
     private fun invalidateItem(id:String) {
+        if(state.surface==ExploreSurface.FEED && state.rows.firstOrNull()?.id==id) cancelFeedOffer()
         ++feedEpoch
         val missing=state.active?.id==id
         if(missing){++surfaceEpoch;resetSurfaceRequests()}
@@ -165,6 +166,37 @@ class ExploreController(private val port: ExplorePort) {
                 else {apply(state.copy(active=fresh,offerPhase=ExplorePhase.READY));if(!ended && token+1==offerEpoch) ready(fresh)}
             }
         },{if(!ended && token==offerEpoch){++offerEpoch;apply(state.copy(offerPhase=ExplorePhase.FAILED))}})
+    }
+    /** The compact card's heart/swipe selects a draft directly, without expanding detail.
+     * The callback is read-only and cannot submit a proposal. Only the currently visible
+     * card may start/finish this intent; the authenticated port rechecks availability/owner. */
+    fun requestFeedOffer(id:String,ready:(ExploreAd)->Unit,guest:(ExploreAd)->Unit) {
+        val item=state.rows.firstOrNull() ?: return
+        if(ended || state.accessDenied || state.surface!=ExploreSurface.FEED ||
+            state.feedPhase!=ExplorePhase.READY || item.id!=id || state.offerPhase==ExplorePhase.LOADING) return
+        val live=port as? ExploreLivePort
+        if(live?.signedIn!=true) { guest(item);return }
+        val token=++offerEpoch
+        fun current() = !ended && !state.accessDenied && state.surface==ExploreSurface.FEED &&
+            state.feedPhase==ExplorePhase.READY && state.rows.firstOrNull()?.let { it.id==item.id && it.sellerId==item.sellerId }==true
+        apply(state.copy(offerPhase=ExplorePhase.LOADING))
+        if(token!=offerEpoch || !current())return
+        live.offerCandidate(item.id,{ fresh ->
+            if(token==offerEpoch && current()){
+                ++offerEpoch
+                if(fresh==null || fresh.id!=item.id || fresh.sellerId!=item.sellerId) invalidateItem(item.id)
+                else {
+                    apply(state.copy(rows=state.rows.map{ if(it.id==item.id) fresh else it },offerPhase=ExplorePhase.READY))
+                    if(token+1==offerEpoch && current()) ready(fresh)
+                }
+            }
+        },{if(token==offerEpoch && current()){++offerEpoch;apply(state.copy(offerPhase=ExplorePhase.FAILED))}})
+    }
+    /** Leaving the compact-card intent must not allow a delayed validation to open a sheet. */
+    fun cancelFeedOffer() {
+        if(state.surface==ExploreSurface.FEED && state.offerPhase!=ExplorePhase.IDLE){
+            ++offerEpoch;apply(state.copy(offerPhase=ExplorePhase.IDLE))
+        }
     }
     fun retryReputation() {
         val live=port as? ExploreLivePort ?: return
@@ -197,7 +229,7 @@ class ExploreController(private val port: ExplorePort) {
             minimum,maximum,condition,order,preservingInitialSurface=true)
     }
     fun attach(observer: (ExploreState) -> Unit) { if(!ended) observe = observer; observer(state) }
-    fun detach() { observe = null }
+    fun detach() { observe = null;cancelFeedOffer() }
     private fun apply(s: ExploreState) { state = s; observe?.invoke(s); if(!s.accessDenied && s.feedPhase==ExplorePhase.READY){savedItems.allowAfterRead();wishMatches.allowAfterRead()} }
     fun start() { if (state.feedPhase == ExplorePhase.IDLE) refresh() }
     fun filters(term: String, categories: List<String>, minimum: String, maximum: String, condition: String, order: String): Boolean = setFilters(term,categories,minimum,maximum,condition,order,false)
@@ -236,6 +268,7 @@ class ExploreController(private val port: ExplorePort) {
     }
     private fun fetch(replace: Boolean) {
         if(ended) return
+        cancelFeedOffer()
         val token = ++feedEpoch; retryReplace=replace
         val cursor = if(replace) (if(revisitPass) ExplorePageKey(revisit=true) else null) else state.cursor
         val requestCursor = if(!replace) cursor?.copy(verifyVisible=state.rows.map { it.id }) else cursor
@@ -313,7 +346,7 @@ class ExploreController(private val port: ExplorePort) {
     fun back() {
         ++surfaceEpoch;resetSurfaceRequests()
         when(state.surface) {
-            ExploreSurface.FEED -> Unit
+            ExploreSurface.FEED -> cancelFeedOffer()
             ExploreSurface.SELLER -> apply(state.copy(surface=ExploreSurface.DETAIL,seller=null,reputation=null,reputationPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.READY))
             ExploreSurface.DETAIL -> {
                 val absent = if (state.surfacePhase == ExplorePhase.MISSING) requestedDetailID else null
@@ -325,6 +358,7 @@ class ExploreController(private val port: ExplorePort) {
     }
     fun dismiss(id:String) {
         if (state.rows.none{it.id==id}) return
+        if(state.surface==ExploreSurface.FEED && state.rows.firstOrNull()?.id==id) cancelFeedOffer()
         apply(state.copy(dismissed=state.dismissed + id,rows=state.rows.filterNot { it.id==id }))
         if(state.feedPhase==ExplorePhase.READY && state.rows.isEmpty()) {
             if(state.cursor!=null) more() else restartPass()

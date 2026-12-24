@@ -203,3 +203,103 @@ extension TransportTests {
         }
     }
 }
+
+
+extension TransportTests {
+    func testHypeOpeningOnlyWritesOwnerPairAndReadsExactReceipt() async throws {
+        for status in [201,503] {
+            var writes=0,reads=0
+            let svc=try make(user){[user,other,thread] r in
+                let path=try XCTUnwrap(r.url?.path)
+                if path=="/rest/v1/conversations" {
+                    return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))
+                }
+                XCTAssertEqual(path,"/rest/v1/conversation_hype_states")
+                XCTAssertEqual(r.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-token")
+                let q=URLComponents(url:r.url!,resolvingAgainstBaseURL:false)!.queryItems!
+                if r.httpMethod=="POST" {
+                    writes+=1
+                    XCTAssertEqual(q,[.init(name:"on_conflict",value:"conversation_id,user_id")])
+                    XCTAssertEqual(r.value(forHTTPHeaderField:"Prefer"),"resolution=ignore-duplicates")
+                    let body=try XCTUnwrap(r.httpBody)
+                    let j=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:String])
+                    XCTAssertEqual(j,["conversation_id":thread.uuidString.lowercased(),"user_id":user.uuidString.lowercased()])
+                    return(status,Data())
+                }
+                reads+=1;XCTAssertEqual(r.httpMethod,"GET")
+                XCTAssertTrue(q.contains(.init(name:"conversation_id",value:"eq."+thread.uuidString.lowercased())))
+                XCTAssertTrue(q.contains(.init(name:"user_id",value:"eq."+user.uuidString.lowercased())))
+                return(200,try JSONSerialization.data(withJSONObject:[["conversation_id":thread.uuidString,"user_id":user.uuidString,"opened_at":"2026-12-23T20:12:13.123456+00:00"]]))
+            }
+            try await svc.markHypeOpened(conversation:thread,isCurrent:{true})
+            XCTAssertEqual(writes,1);XCTAssertEqual(reads,1)
+        }
+    }
+    func testHypeRejectsWrongOrMissingReceipt() async throws {
+        for variant in 0..<5 {
+            let svc=try make(user){[user,other,thread] r in
+                if r.url?.path=="/rest/v1/conversations" {return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))}
+                if r.httpMethod=="POST" {return(201,Data())}
+                let row=["conversation_id":variant==1 ? UUID().uuidString:thread.uuidString,"user_id":variant==0 ? other.uuidString:user.uuidString,"opened_at":variant==2 ? "invalid":"2026-12-23T23:15:00Z"]
+                let rows=variant==3 ? [] : variant==4 ? [row,row] : [row]
+                return(200,try JSONSerialization.data(withJSONObject:rows))
+            }
+            do{try await svc.markHypeOpened(conversation:thread,isCurrent:{true});XCTFail("bad receipt \(variant)")}
+            catch{XCTAssertEqual(error as? CommsError,.invalidReceipt)}
+        }
+    }
+    func testHypeForeignAndStaleBeforeMembershipNeverWrite() async throws {
+        let foreign=try make(user){[other,thread] r in
+            XCTAssertEqual(r.url?.path,"/rest/v1/conversations");XCTAssertEqual(r.httpMethod,"GET")
+            return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":other.uuidString,"user_b_id":UUID().uuidString]]]))
+        }
+        do{try await foreign.markHypeOpened(conversation:thread,isCurrent:{true});XCTFail("foreign")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+        let stale=try make(user){_ in XCTFail("stale must not contact transport");return(500,Data())}
+        do{try await stale.markHypeOpened(conversation:thread,isCurrent:{false});XCTFail("stale")}catch{XCTAssertTrue(error is CancellationError)}
+    }
+    func testHypeForbiddenWriteDoesNotReconcileOrRetry() async throws {
+        var writes=0
+        let svc=try make(user){[user,other,thread] r in
+            if r.url?.path=="/rest/v1/conversations" {return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))}
+            XCTAssertEqual(r.httpMethod,"POST");writes+=1;return(403,Data())
+        }
+        do{try await svc.markHypeOpened(conversation:thread,isCurrent:{true});XCTFail("forbidden")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+        XCTAssertEqual(writes,1)
+    }
+    func testHypeClosedDuringMemberReadDoesNotWrite() async throws {
+        let gate=TestChatLease(.init(userID:user,accessToken:"open"))
+        let svc=try make(user){[user,other,thread] r in
+            XCTAssertEqual(r.url?.path,"/rest/v1/conversations")
+            gate.change(.init(userID:user,accessToken:"closed"))
+            return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))
+        }
+        do{try await svc.markHypeOpened(conversation:thread,isCurrent:{gate.read().accessToken=="open"});XCTFail("stale")}catch{XCTAssertTrue(error is CancellationError)}
+    }
+    func testHypeOwnerLeaseChangesBeforeReceiptDoesNotLeakSuccess() async throws {
+        let lease=TestChatLease(.init(userID:user,accessToken:"fixture-token"))
+        let stub=try make(user){[user,other,thread] r in
+            if r.url?.path=="/rest/v1/conversations" {return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))}
+            XCTAssertEqual(r.httpMethod,"POST");lease.change(.init(userID:other,accessToken:"other-token"));return(201,Data())
+        }
+        let svc=try SupabaseChatService(baseURL:stub.base,publishableKey:stub.key,userID:user,session:stub.session){lease.read()}
+        do{try await svc.markHypeOpened(conversation:thread,isCurrent:{true});XCTFail("lease changed")}catch{XCTAssertEqual(error as? CommsError,.unauthenticated)}
+    }
+}
+
+
+extension TransportTests {
+    func testHype403AfterOwnerSwitchDoesNotCheckOrRepeatOldPair() async throws {
+        var writes=0
+        let lease=TestChatLease(.init(userID:user,accessToken:"fixture-token"))
+        let stub=try make(user){[user,other,thread] r in
+            if r.url?.path=="/rest/v1/conversations" {return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":user.uuidString,"user_b_id":other.uuidString]]]))}
+            XCTAssertEqual(r.httpMethod,"POST");writes+=1
+            lease.change(.init(userID:other,accessToken:"other-token"));return(403,Data())
+        }
+        let svc=try SupabaseChatService(baseURL:stub.base,publishableKey:stub.key,userID:user,session:stub.session){lease.read()}
+        do{try await svc.markHypeOpened(conversation:thread,isCurrent:{true});XCTFail("denied old lease")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+        XCTAssertEqual(writes,1)
+        do{try await svc.markHypeOpened(conversation:thread,isCurrent:{true});XCTFail("wrong owner")}catch{XCTAssertEqual(error as? CommsError,.unauthenticated)}
+        XCTAssertEqual(writes,1)
+    }
+}

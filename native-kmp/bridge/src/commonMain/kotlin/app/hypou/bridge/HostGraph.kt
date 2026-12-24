@@ -106,6 +106,8 @@ class HostMember internal constructor(internal val lease:MemberLease, private va
         response
     }
     val explore=ExploreController(ExploreReadPort(api,userID,scope,listOf(config.origin)))
+    val profileStats=ProfileStatsReader(userID,api)
+    val navigationBadges=NavigationBadgeReader(userID,api)
     @Throws(Exception::class)
     suspend fun accessToken():String {
         if (closed.value) throw InactiveSession()

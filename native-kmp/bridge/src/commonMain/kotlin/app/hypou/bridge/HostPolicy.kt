@@ -65,6 +65,10 @@ class SessionGate {
     }
     fun guardTransport(lease:MemberLease, delegate:ApiTransport) = ApiTransport { request ->
         requireCurrent(lease)
+        if(request.headers.any{(k,v)->k.equals("Prefer",ignoreCase=true)&&v=="count=exact"})
+            require(isExactMatchCountForOwner(request,lease.owner)){"Conta inválida."}
+        if(request.path==listOf("rest","v1","rpc","my_unread_count"))
+            require(request==navigationUnreadCountRequest()){"Leitura inválida."}
         val response=delegate.execute(request)
         requireCurrent(lease)
         response

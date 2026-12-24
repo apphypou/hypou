@@ -16,6 +16,46 @@ class ExploreWishMatchesTest {
         override suspend fun execute(request:ApiRequest):ApiResponse { requests+=request;return replies.removeFirst() }
         fun json(raw:String,status:Int=200){replies+=ApiResponse(status,raw)}
     }
+    @Test fun projectionsNeverExposeGuestOrUnknownAsAConfirmedZero() {
+        val disabled=ExploreWishMatchesState(false,ExplorePhase.READY,listOf(ExploreWishMatch(id(1),"Private",null,100,null)),9L,30)
+        assertEquals("",disabled.entryTitle);assertFalse(disabled.hasMore);assertFalse(disabled.knownEmpty)
+        val unknown=ExploreWishMatchesState(true,ExplorePhase.READY)
+        assertEquals("",unknown.entryTitle);assertFalse(unknown.hasMore);assertFalse(unknown.knownEmpty)
+        val zero=unknown.copy(total=0L)
+        assertEquals("",zero.entryTitle);assertTrue(zero.knownEmpty)
+        val positive=unknown.copy(total=1L,nextOffset=30)
+        assertEquals("1 match realizado",positive.entryTitle);assertTrue(positive.hasMore)
+        val many=positive.copy(total=Long.MAX_VALUE)
+        assertEquals("9223372036854775807 matches realizados",many.entryTitle);assertFalse(many.knownEmpty)
+        val loading=many.copy(phase=ExplorePhase.LOADING)
+        assertEquals(many.entryTitle,loading.entryTitle);assertFalse(loading.hasMore)
+        val failed=many.copy(phase=ExplorePhase.FAILED)
+        assertEquals("Matches indisponíveis",failed.entryTitle);assertFalse(failed.hasMore);assertFalse(failed.knownEmpty)
+    }
+    @Test fun projectionTracksRealReadPaginationErrorAndRevocation()=runTest {
+        val q=Queue();val c=ExploreController(ExploreReadPort(q,id(99),this))
+        val store=c.wishMatches
+        assertEquals("",store.state.entryTitle);assertFalse(store.state.knownEmpty)
+        q.json(page(1..30,31));store.open();runCurrent()
+        assertEquals("31 matches realizados",store.state.entryTitle);assertTrue(store.state.hasMore)
+        q.json("{}",503);store.more();assertFalse(store.state.hasMore);runCurrent()
+        assertEquals("Matches indisponíveis",store.state.entryTitle);assertFalse(store.state.knownEmpty)
+        q.json("[${row(31,31)}]");store.retry();runCurrent()
+        assertEquals("31 matches realizados",store.state.entryTitle);assertFalse(store.state.hasMore)
+        q.json("{}",403);store.open();runCurrent()
+        assertEquals("",store.state.entryTitle);assertFalse(store.state.knownEmpty);assertFalse(store.state.hasMore)
+        assertTrue(store.state.items.isEmpty())
+    }
+    @Test fun emptyAndRemovedLastMatchAreNotTheSameConfirmation()=runTest {
+        val q=Queue();val c=ExploreController(ExploreReadPort(q,id(99),this));val store=c.wishMatches
+        q.json("[]");store.open();runCurrent()
+        assertTrue(store.state.knownEmpty)
+        q.json("[${row(1,1)}]");store.open();runCurrent()
+        assertEquals("1 match realizado",store.state.entryTitle)
+        q.json("[]");assertTrue(c.openWishMatch(id(1)));runCurrent()
+        assertTrue(store.state.items.isEmpty());assertFalse(store.state.knownEmpty);assertEquals("",store.state.entryTitle)
+        c.disposeSession();assertEquals("",store.state.entryTitle);assertFalse(store.state.knownEmpty)
+    }
     @Test fun realPortRequestsThirtyPlusOneAndDeduplicatesUsingRawOffsets()=runTest {
         val q=Queue();val r=ExploreReadPort(q,id(99),this,listOf("https://cdn.example.invalid"));val c=ExploreController(r)
         q.json(page(1..30,61));q.json(page(30..59,61));q.json("[${row(60,61, image="https://other.example.invalid/private")}]")
@@ -92,6 +132,8 @@ class ExploreWishMatchesTest {
         val a=Deferred();val ca=ExploreController(a);ca.wishMatches.open();ca.disposeSession()
         val b=Deferred();val cb=ExploreController(b);cb.wishMatches.open();b.callbacks.single()(fixture(2));a.callbacks.single()(fixture(1))
         assertEquals(ExploreWishMatchesState(),ca.wishMatches.state)
+        assertEquals("",ca.wishMatches.state.entryTitle);assertFalse(ca.wishMatches.state.hasMore)
+        assertEquals("1 match realizado",cb.wishMatches.state.entryTitle)
         assertEquals(listOf(id(2)),cb.wishMatches.state.items.map{it.itemId});assertFalse(cb.openWishMatch(id(1)))
     }
     @Test fun reopeningUsesFreshMembershipAndNewestRefreshWins() {

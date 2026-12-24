@@ -41,10 +41,28 @@ import HypouShared
 private struct HypouDemoHost: View {
     @State private var enabled = false
     @State private var selected = 0
+    // This fixture is only reachable after the explicit offline launch argument
+    // prevented LiveHostState from creating any account services (DEBUG only).
+    private var qaAccountStage:String? {
+        let args=ProcessInfo.processInfo.arguments
+        guard args.contains("--qa-offline-fixtures") else{return nil}
+        let prefix="--qa-account-stage="
+        guard let argument=args.first(where:{$0.hasPrefix(prefix)}) else{return nil}
+        let stage=String(argument.dropFirst(prefix.count))
+        return ["SIGNUP_CODE","RECOVERY_CODE","PROFILE","DELETE_APPLE"].contains(stage) ? stage : nil
+    }
     var body: some View {
-        if enabled {
+        if enabled,let qaAccountStage {
+            AccountEntryPreview(initialStage:qaAccountStage)
+                // No public links can leave the isolated fixture during automation.
+                .environment(\.openURL,OpenURLAction { _ in .discarded })
+        } else if enabled {
             HypouTabShell(selection:$selected) {
-                ExploreScreen()
+                if ProcessInfo.processInfo.arguments.contains("--qa-offline-fixtures") &&
+                    ProcessInfo.processInfo.arguments.contains("--qa-brand-explore") {
+                    ExploreScreen(fixturePageSize:2,brandFixture:true,
+                        filteredEmpty:ProcessInfo.processInfo.arguments.contains("--qa-brand-explore-empty"))
+                } else { ExploreScreen() }
             } market: {
                 VStack(spacing:0) {
                     Text("Demonstração offline de anúncios e propostas.").font(.footnote).padding(8)

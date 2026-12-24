@@ -1,5 +1,8 @@
 package app.hypou.market
 
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+
 data class MarketRequest(val method:String,val path:String,val query:Map<String,String> = emptyMap(),
     val body:Map<String,Any?> = emptyMap(), val headers:Map<String,String> = emptyMap(), val uploadPhotoID:String?=null)
 data class MarketReply(val status:Int,val rows:List<Map<String,Any?>> = emptyList(),val value:Any?=null) {
@@ -51,26 +54,81 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     override suspend fun ratingContext(id:String)=rating.context(id)
     override suspend fun sendRating(review:MarketRatingContext,score:Int,comment:String)=rating.send(review,score,comment)
     override suspend fun tradeDetail(id:String)=fetchTradeDetail(owner,id,transport)
+    /** The request filter is not proof of the response owner. Require the returned row to match it. */
+    private fun ownedListingIdentity(row:Map<String,Any?>,expected:String?=null):String {
+        val id=MarketRules.uuid(row.text("id"));val who=MarketRules.uuid(row.text("user_id"))
+        check(who==owner && (expected==null || id==expected)){"Anúncio pertence a outra conta."}
+        check(row.containsKey("deleted_at") && row["deleted_at"]==null && row.text("status").let{it.isNotBlank() && it!="deleted"}){"Anúncio indisponível."}
+        return id
+    }
+    private fun ownedPhotos(row:Map<String,Any?>,item:String):List<Map<*,*>> {
+        val list=row["item_images"] as? List<*> ?:error("Fotos não conferidas.")
+        val photos=list.map { it as? Map<*,*> ?:error("Foto inválida.") }
+        check(photos.all{p->eqUUID(p["item_id"],item)}){"Foto de outro anúncio."}
+        val ids=photos.map{MarketRules.uuid(it["id"] as? String ?:error("Foto inválida."))}
+        check(ids.size==ids.toSet().size){"Foto repetida."}
+        return photos
+    }
+    /** Compare actual instants (not strings) so offsets and fractional-second widths cannot change keyset order. */
+    @OptIn(ExperimentalTime::class)
+    private fun listingBefore(current:MarketCursor,previous:MarketCursor):Boolean {
+        fun instant(cursor:MarketCursor)=Instant.parse(cursor.timestamp.replace(' ','T').replace('t','T').replace('z','Z'))
+        val x=instant(current);val y=instant(previous)
+        return x<y || x==y && current.id<previous.id
+    }
+    @OptIn(ExperimentalTime::class)
     override suspend fun listings():List<MarketListing> {
-        val r=send("GET",items,mapOf("select" to "id,status,name,description,location,category,condition,stock_quantity,reserved_quantity,market_value,margin_up,margin_down,item_images(id,position)",
-            "user_id" to "eq."+owner,"deleted_at" to "is.null","status" to "neq.deleted","order" to "created_at.desc"))
-        r.requireSuccess()
-        return r.rows.map { row ->
-            val photos=(row["item_images"] as? List<*>)?.map { it as? Map<*,*> ?: error("Foto inválida.") }
-                ?.sortedBy { (it["position"] as? Number)?.toInt() ?: 0 }?.map { MarketPhoto(it["id"] as String,true) } ?: emptyList()
-            val draft=MarketListing(row.text("id"),row.text("name"),row["description"] as? String ?: "",row.text("category"),row["condition"] as? String ?: "used",row["location"] as? String ?: "",
-                row.int("market_value"),row.int("stock_quantity",1),photos,false,row.int("margin_down",10),row.int("margin_up",15),true)
-            draft.copy(editContext=Revision(MarketRules.uuid(draft.id),row.text("status"),row.int("reserved_quantity",0),draft.fields().mapValues{it.value.toString()},photos.map{MarketRules.uuid(it.id)}).token())
+        val base=mapOf("select" to "id,user_id,deleted_at,created_at,status,name,description,location,category,condition,stock_quantity,reserved_quantity,market_value,margin_up,margin_down,item_images(id,item_id,position)",
+            "user_id" to "eq."+owner,"deleted_at" to "is.null","status" to "neq.deleted","order" to "created_at.desc,id.desc","limit" to "100")
+        val seen=mutableSetOf<String>();val all=mutableListOf<MarketListing>();var cursor:MarketCursor?=null
+        repeat(256){ // Bound response/work even if an inconsistent service never returns an empty page.
+            val q=cursor?.let{base+("or" to "(created_at.lt.\""+it.timestamp+"\",and(created_at.eq.\""+it.timestamp+"\",id.lt."+it.id+"))")} ?:base
+            val r=send("GET",items,q);r.requireSuccess();check(r.rows.size<=100){"Página excedeu o tamanho solicitado."}
+            // Keep traversing even when a server cap returns fewer than requested. Empty page is the end.
+            // Never return a partial portfolio when a later page fails, is repeated, or violates its keyset.
+            if(r.rows.isEmpty())return all.toList()
+            for(row in r.rows){
+                val id=ownedListingIdentity(row);val key=MarketCursor(row.text("created_at"),id)
+                Instant.parse(key.timestamp.replace(' ','T').replace('t','T').replace('z','Z')) // Validate even the first timestamp.
+                check(cursor?.let{listingBefore(key,it)}!=false && seen.add(id)){"Paginação dos anúncios sem progresso. Atualize a lista."}
+                val photos=ownedPhotos(row,id).sortedBy{(it["position"] as? Number)?.toInt() ?:0}.map{MarketPhoto(MarketRules.uuid(it["id"] as String),true)}
+                val draft=MarketListing(id,row.text("name"),row["description"] as? String ?: "",row.text("category"),row["condition"] as? String ?: "used",row["location"] as? String ?: "",
+                    row.int("market_value"),row.int("stock_quantity",1),photos,false,row.int("margin_down",10),row.int("margin_up",15),true)
+                all+=draft.copy(editContext=Revision(id,row.text("status"),row.int("reserved_quantity",0),draft.fields().mapValues{it.value.toString()},photos.map{it.id}).token())
+                cursor=key
+            }
         }
+        error("Não foi possível conferir toda a lista de anúncios. Tente atualizar.") // No partial portfolio.
     }
     override suspend fun wishes():List<MarketWish> {
         val r=send("GET",wants,mapOf("select" to "id,name,details,updated_at","user_id" to "eq."+owner,"order" to "created_at.desc,id.desc")); r.requireSuccess()
         return r.rows.map { MarketWish(it.text("id"),it.text("name"),it["details"] as? String ?: "",it.text("updated_at")) }
     }
     private fun trade(row:Map<String,Any?>):MarketTrade {
-        val sideA=eqUUID(row["user_a_id"],owner); check(sideA || eqUUID(row["user_b_id"],owner))
+        val sideA=counterparty(row)==MarketRules.uuid(row.text("user_b_id"))
         fun title(key:String)=(row[key] as? Map<*,*>)?.get("name") as? String ?: "Dinheiro"
         return MarketTrade(row.text("id"),title("item_a")+" ↔ "+title("item_b"),row.text("status"),sideA,row["confirmed_by_a"]==true,row["confirmed_by_b"]==true)
+    }
+    private fun counterparty(row:Map<String,Any?>):String {
+        val a=MarketRules.uuid(row.text("user_a_id"));val b=MarketRules.uuid(row.text("user_b_id"))
+        check(a!=b && owner in setOf(a,b)){"Negociação de outra conta."}
+        return if(a==owner)b else a
+    }
+    /** Only public display names of visible negotiation counterparties. No optional avatar or profile metadata. */
+    private suspend fun partnerNames(visible:List<Map<String,Any?>>):Map<String,String> {
+        val other=visible.map(::counterparty).toSet()
+        val response=send("GET","rest/v1/public_profiles",mapOf("select" to "user_id,display_name","user_id" to "in.("+other.joinToString(",")+")"))
+        if(response.status==401 || response.status==403)response.requireSuccess() // Do not continue after an ambiguous authentication/authorization denial.
+        if(!response.ok())return emptyMap() // Keep the actual negotiation list usable when optional names are unavailable.
+        val names=mutableMapOf<String,String>();val seen=mutableSetOf<String>()
+        for(row in response.rows){
+            val raw=row["user_id"] as? String ?:return emptyMap()
+            val id=runCatching{MarketRules.uuid(raw)}.getOrNull() ?:return emptyMap()
+            if(id !in other || !seen.add(id))return emptyMap() // Malformed or unexpected projection: render no names.
+            val name=(row["display_name"] as? String)?.trim()?.takeIf{it.isNotBlank() && it.length<=120 && it.none(Char::isISOControl)}
+            if(name!=null)names[id]=name
+        }
+        return names
     }
     private val tradeSelect="id,created_at,status,user_a_id,user_b_id,confirmed_by_a,confirmed_by_b,cash_amount_cents,cash_payer_user_id,item_a:items!matches_item_a_id_fkey(id,name),item_b:items!matches_item_b_id_fkey(id,name)"
     override suspend fun tradePage(before:MarketCursor?,scope:MarketScope):MarketTradePage {
@@ -96,6 +154,8 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
         val next=if(r.rows.size==31 && last!=null) MarketCursor(last.text("created_at"), MarketRules.uuid(last.text("id"))) else null
         if(visible.isEmpty())return MarketTradePage(emptyList(),null)
         val ids=visible.map{MarketRules.uuid(it.text("id"))}
+        check(ids.size==ids.toSet().size){"Negociação repetida na página."}
+        val names=partnerNames(visible) // Verifies every visible member before reading related data.
         val details=send("GET","rest/v1/match_items",mapOf("select" to "match_id,side,quantity,item:item_id(id,name)","match_id" to "in.("+ids.joinToString(",")+")"));details.requireSuccess()
         val grouped=details.rows.groupBy{MarketRules.uuid(it.text("match_id"))};check(grouped.keys.all{it in ids})
         return MarketTradePage(visible.map{row->
@@ -110,7 +170,7 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
                 if(amount>0 && row["cash_payer_user_id"]==row["user_"+side+"_id"])lines+= "R$ "+(amount/100)+","+(amount%100).toString().padStart(2,'0')
                 return lines.joinToString(" + ").ifBlank{"—"}
             }
-            trade.copy(title=label("a")+" ↔ "+label("b"))
+            trade.copy(title=label("a")+" ↔ "+label("b"),otherDisplayName=names[counterparty(row)])
         },next)
     }
     override suspend fun trades():List<MarketTrade> {
@@ -248,12 +308,13 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
         return moderate(id)
     }
     override suspend fun previews(itemId:String):Map<String,String> {
-        val id=MarketRules.uuid(itemId);val r=send("GET",items,ownerFilter(id)+mapOf("select" to "id,item_images(id,image_url)","deleted_at" to "is.null","status" to "neq.deleted"));r.requireSuccess()
-        val row=r.rows.singleOrNull() ?: return emptyMap();check(eqUUID(row["id"],id))
+        val id=MarketRules.uuid(itemId);val r=send("GET",items,ownerFilter(id)+mapOf("select" to "id,user_id,status,deleted_at,item_images(id,item_id,image_url)","deleted_at" to "is.null","status" to "neq.deleted"));r.requireSuccess()
+        check(r.rows.size<=1){"Anúncio repetido."};val row=r.rows.singleOrNull() ?: return emptyMap();ownedListingIdentity(row,id)
+        val photos=ownedPhotos(row,id)
         val prefixes=listOf(origin+"/functions/v1/item-media/item-images/",origin+"/storage/v1/object/public/item-images/")
         val resolved=mutableMapOf<String,String>()
-        for(entry in (row["item_images"] as? List<*>).orEmpty().take(10)) {
-            val image=entry as? Map<*,*> ?:continue;val key=MarketRules.uuid(image["id"] as? String ?:continue)
+        for(image in photos.take(10)) {
+            val key=MarketRules.uuid(image["id"] as String)
             val raw=image["image_url"] as? String ?:continue;val prefix=prefixes.firstOrNull{raw.startsWith(it)} ?:continue
             val path=raw.removePrefix(prefix)
             if(!path.startsWith(owner+"/"+id+"/") || !Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9]+").matches(path.substringAfterLast('/')) || path.count{it=='/'}!=2)continue

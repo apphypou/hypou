@@ -56,10 +56,15 @@ struct HypouTabShell<E:View,M:View,C:View,A:View>:View {
     let market:M
     let chat:C
     let account:A
+    var badges:[Int:Int]=[:]
+    var badgeErrors:Set<Int>=[]
+    var retryBadge:((Int)->Void)?
     @State private var hidden:[Int:Bool]=[:]
-    init(selection:Binding<Int>,@ViewBuilder explore:()->E,@ViewBuilder market:()->M,
+    init(selection:Binding<Int>,badges:[Int:Int]=[:],badgeErrors:Set<Int>=[],retryBadge:((Int)->Void)?=nil,
+         @ViewBuilder explore:()->E,@ViewBuilder market:()->M,
          @ViewBuilder chat:()->C,@ViewBuilder account:()->A) {
         _selection=selection;self.explore=explore();self.market=market();self.chat=chat();self.account=account()
+        self.badges=badges;self.badgeErrors=badgeErrors;self.retryBadge=retryBadge
     }
     var body:some View {
         Group {
@@ -77,23 +82,54 @@ struct HypouTabShell<E:View,M:View,C:View,A:View>:View {
         .onPreferenceChange(ChromeByTab.self){hidden=$0}
         .overlay(alignment:.bottom){
             if hidden[selection] != true {
-                HypouBrandTabCapsule(selection:$selection).padding(.horizontal,16).offset(y:8)
+                HypouBrandTabCapsule(selection:$selection,badges:badges).padding(.horizontal,16).offset(y:8)
             }
         }
     }
     @available(iOS 16.0,*)
     private func page<V:View>(_ id:BrandTab,_ view:V)->some View {
-        ChromeTrackTab(index:id.rawValue,content:view)
+        ChromeTrackTab(index:id.rawValue,content:retrySurface(id,content:view))
             .toolbar(.hidden,for:.tabBar)
             .tabItem {Label(id.title,systemImage:id.symbol)}.tag(id.rawValue)
     }
     private var nativeFallback:some View {
         TabView(selection:$selection){
             explore.tabItem{Label(BrandTab.explore.title,systemImage:BrandTab.explore.symbol)}.tag(0)
-            market.tabItem{Label(BrandTab.trades.title,systemImage:BrandTab.trades.symbol)}.tag(1)
-            chat.tabItem{Label(BrandTab.chat.title,systemImage:BrandTab.chat.symbol)}.tag(2)
+            retrySurface(.trades,content:market).tabItem{Label(BrandTab.trades.title,systemImage:BrandTab.trades.symbol)}.badge(nativeBadge(.trades)).tag(1)
+            retrySurface(.chat,content:chat).tabItem{Label(BrandTab.chat.title,systemImage:BrandTab.chat.symbol)}.badge(nativeBadge(.chat)).tag(2)
             account.tabItem{Label(BrandTab.account.title,systemImage:BrandTab.account.symbol)}.tag(3)
         }.tint(HypouBrand.primary)
+    }
+    private func nativeBadge(_ tab:BrandTab)->Text? {
+        guard let count=badges[tab.rawValue],count>0 else{return nil}
+        return Text(count>99 ? "99+":String(count))
+    }
+    @ViewBuilder private func retrySurface<V:View>(_ tab:BrandTab,content:V)->some View {
+        if tab == .trades || tab == .chat {
+            BadgeRetrySurface(content:content,show:selection==tab.rawValue && badgeErrors.contains(tab.rawValue) && retryBadge != nil,
+                              label:tab.title,action:{retryBadge?(tab.rawValue)})
+        } else {content}
+    }
+}
+private struct BadgeRetrySurface<Content:View>:View {
+    let content:Content
+    let show:Bool
+    let label:String
+    let action:()->Void
+    @State private var hidden=false
+    var body:some View {
+        content.onPreferenceChange(ChromeHidePreference.self){hidden=$0}
+            .safeAreaInset(edge:.top,spacing:0) {
+                if show && !hidden {
+                    Button(action:action) {
+                        Label("Contagem indisponível. Tentar novamente",systemImage:"arrow.clockwise")
+                            .font(.footnote).frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(.plain)
+                     .foregroundColor(HypouBrand.primary).background(HypouBrand.background)
+                     .accessibilityLabel("Atualizar contagem de "+label)
+                     .accessibilityIdentifier("hypou.badge.retry."+label)
+                }
+            }
     }
 }
 struct HypouBrandTabCapsule:View {
@@ -181,7 +217,8 @@ struct HypouBrandTabCapsule:View {
     }
     private func badgeLabel(_ tab:BrandTab)->String {
         guard let n=badges[tab.rawValue],n>0 else {return ""}
-        return tab == .trades ? "\(n) trocas pendentes" : tab == .chat ? "\(n) novas mensagens" : ""
+        return tab == .trades ? "\(n) "+(n==1 ? "troca pendente":"trocas pendentes")
+            : tab == .chat ? "\(n) "+(n==1 ? "nova mensagem":"novas mensagens") : ""
     }
 }
 

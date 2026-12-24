@@ -15,8 +15,8 @@ class ModerationReceiptTest {
         assertEquals(listOf(receipt),calls);assertEquals("queued",m.state);assertEquals("Anúncio recebido e aguardando análise",m.reason)
     }
     @Test fun resumedEditAcceptsExplicitQueueReceiptWithoutWritingAgain(){
-        val row=mapOf<String,Any?>("id" to b.item,"user_id" to b.owner,"name" to "Violão","description" to "Acústico","category" to "Instrumentos","condition" to "used","location" to "BH","market_value" to 17000,"stock_quantity" to 3,"reserved_quantity" to 0,"margin_up" to 15,"margin_down" to 10,"status" to "pending_moderation","item_images" to listOf(mapOf("id" to b.photo,"position" to 0)))
-        val calls=mutableListOf<String>();val s=RemoteMarketplace(b.owner,"https://example.invalid",MarketTransport {r->calls+=r.path;when(r.path){
+        val row=mapOf<String,Any?>("id" to b.item,"user_id" to b.owner,"deleted_at" to null,"created_at" to "2026-11-01T00:00:00Z","name" to "Violão","description" to "Acústico","category" to "Instrumentos","condition" to "used","location" to "BH","market_value" to 17000,"stock_quantity" to 3,"reserved_quantity" to 0,"margin_up" to 15,"margin_down" to 10,"status" to "pending_moderation","item_images" to listOf(mapOf("id" to b.photo,"item_id" to b.item,"position" to 0)))
+        val calls=mutableListOf<String>();val s=RemoteMarketplace(b.owner,"https://example.invalid",MarketTransport {r->if(r.path=="rest/v1/items" && r.query["order"]=="created_at.desc,id.desc" && r.query.containsKey("or"))return@MarketTransport MarketReply(200);calls+=r.path;when(r.path){
             "rest/v1/items"->{assertEquals("GET",r.method);assertEquals("eq."+b.owner,r.query["user_id"]);MarketReply(200,rows=listOf(row))}
             receipt->{validated(r);MarketReply(200,value=queued)};moderate->ok;else->error("Unexpected edit call")}})
         val d=b.sync{s.listings()}.single().copy(name="Novo nome",consent=true);calls.clear()

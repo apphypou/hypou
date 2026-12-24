@@ -29,7 +29,7 @@ extension TransportTests {
             XCTAssertEqual(request.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-token")
             let items=URLComponents(url:try XCTUnwrap(request.url),resolvingAgainstBaseURL:false)?.queryItems ?? []
             XCTAssertEqual(items.first{$0.name=="id"}?.value,"eq."+conv.uuidString.lowercased())
-            XCTAssertEqual(items.first{$0.name=="select"}?.value,"id,match_id,matches:match_id(id,user_a_id,user_b_id)")
+            XCTAssertEqual(items.first{$0.name=="select"}?.value,"id,match_id,matches:match_id(id,user_a_id,user_b_id,status)")
             XCTAssertEqual(items.first{$0.name=="limit"}?.value,"2")
             return(200,data)
         }
@@ -72,5 +72,72 @@ extension TransportTests {
         }
         do{_=try await svc.readTradeRoute(conversation:thread);XCTFail("Stale owner received route")}
         catch{XCTAssertEqual(error as? CommsError,.unauthenticated)}
+    }
+}
+
+
+extension TransportTests {
+    // This red/green regression observes the actual route decoding without relying on a new API's presence.
+    func testCanonicalReceiptPreservesStatusAcrossTwoReadOnlyRoutes() async throws {
+        let match=UUID();var reads=0
+        let svc=try make(user){[user,other,thread] r in
+            XCTAssertEqual(r.httpMethod,"GET");XCTAssertEqual(r.url?.path,"/rest/v1/conversations");reads+=1
+            return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"match_id":match.uuidString,
+              "matches":["id":match.uuidString,"user_a_id":user.uuidString,"user_b_id":other.uuidString,"status":reads==1 ? "accepted":"completed"]]]))
+        }
+        let first=try await svc.readTradeRoute(conversation:thread)
+        let last=try await svc.readTradeRoute(conversation:thread)
+        func observed(_ value:ChatTradeReadRoute?)->String? {
+            guard let value else{return nil}
+            return Mirror(reflecting:value).children.first(where:{$0.label=="status"})?.value as? String
+        }
+        XCTAssertEqual(first?.match,match);XCTAssertEqual(last?.match,match);XCTAssertEqual(reads,2)
+        XCTAssertEqual(observed(first),"accepted")
+        XCTAssertEqual(observed(last),"completed")
+    }
+}
+
+
+extension TransportTests {
+    func testReturnStatusIsScopedAndDoesNotInventUnknownStatus() throws {
+        let match=UUID(),otherMatch=UUID(),otherConversation=UUID()
+        func route(owner:UUID,conversation:UUID,match:UUID,status:String?)throws->ChatTradeReadRoute {
+            var pair:[String:Any] = ["id":match.uuidString,"user_a_id":user.uuidString,"user_b_id":other.uuidString]; pair["status"]=status
+            let row:[String:Any]=["id":conversation.uuidString,"match_id":match.uuidString,"matches":pair]
+            let data=try JSONSerialization.data(withJSONObject:[row]);return try XCTUnwrap(ChatTradeReadRoute.resolve(data,owner:owner,conversation:conversation))
+        }
+        let original=try route(owner:user,conversation:thread,match:match,status:"accepted")
+        for status in ["accepted","completed","rejected","cancelled"] {
+            let fresh=try route(owner:user,conversation:thread,match:match,status:status)
+            XCTAssertEqual(fresh.statusReturning(to:original),status)
+        }
+        XCTAssertNil(try route(owner:other,conversation:thread,match:match,status:"completed").statusReturning(to:original))
+        XCTAssertNil(try route(owner:user,conversation:otherConversation,match:match,status:"completed").statusReturning(to:original))
+        XCTAssertNil(try route(owner:user,conversation:thread,match:otherMatch,status:"completed").statusReturning(to:original))
+        XCTAssertNil(try route(owner:user,conversation:thread,match:match,status:"invented").statusReturning(to:original))
+        XCTAssertNil(try route(owner:user,conversation:thread,match:match,status:nil).statusReturning(to:original))
+    }
+    func testSummaryMatchIdIsExplicitNeverInferredFromConversationId() throws {
+        let match=UUID()
+        for value in [match.uuidString,"malformed",nil] {
+            var row:[String:Any]=["id":thread.uuidString,"other_user":["display_name":"Pessoa"],"last_message_at":"2026-12-23T12:00:00Z","unread_count":0,"last_message":NSNull(),"match_status":"accepted"]
+            row["match_id"]=value
+            let summary=try JSONDecoder().decode(ChatSummary.self,from:JSONSerialization.data(withJSONObject:row))
+            XCTAssertEqual(summary.matchID,value==match.uuidString ? match:nil)
+        }
+    }
+    func testReturnStatusDeniedAfterOwnerSwitchDoesNotContactAgain() async throws {
+        let lease=TradeRouteOwner(user),match=UUID();var reads=0
+        let data=try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"match_id":match.uuidString,"matches":["id":match.uuidString,"user_a_id":user.uuidString,"user_b_id":other.uuidString,"status":"accepted"]]])
+        let stub=try make(user){[other] r in
+            XCTAssertEqual(r.httpMethod,"GET");reads+=1
+            if reads==2{lease.replace(other);return(403,Data())};return(200,data)
+        }
+        let svc=try SupabaseChatService(baseURL:stub.base,publishableKey:stub.key,userID:user,session:stub.session){.init(userID:lease.current(),accessToken:"fixture-only")}
+        let original=try await svc.readTradeRoute(conversation:thread)
+        XCTAssertEqual(original?.status,"accepted")
+        do{_=try await svc.readTradeRoute(conversation:thread);XCTFail("denied") }catch{XCTAssertEqual(error as? CommsError,.forbidden)}
+        do{_=try await svc.readTradeRoute(conversation:thread);XCTFail("owner changed") }catch{XCTAssertEqual(error as? CommsError,.unauthenticated)}
+        XCTAssertEqual(reads,2)
     }
 }

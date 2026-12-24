@@ -57,10 +57,17 @@ public enum TradeAction: String, CaseIterable, Identifiable {
     public var id: Self { self }
     public var label: String { switch self { case .accept: return "Aceitar proposta"; case .reject: return "Recusar proposta"; case .cancel: return "Cancelar negociação"; case .confirm: return "Confirmar entrega" } }
 }
+/// A read captured before a newer refresh or owner retirement must not repopulate a proposal list.
+internal enum MarketProposalReadGate {
+    static func accepts(captured:UUID,current:UUID,leaseActive:Bool,cancelled:Bool)->Bool {
+        captured==current && leaseActive && !cancelled
+    }
+}
 public struct Trade: Identifiable, Equatable {
     public let id: UUID; public var title: String, status: String, sideA: Bool, confirmedA: Bool, confirmedB: Bool
-    public init(id: UUID = UUID(), title: String, status: String, sideA: Bool, confirmedA: Bool = false, confirmedB: Bool = false) {
-        self.id=id; self.title=title; self.status=status; self.sideA=sideA; self.confirmedA=confirmedA; self.confirmedB=confirmedB
+    public var otherDisplayName:String?
+    public init(id: UUID = UUID(), title: String, status: String, sideA: Bool, confirmedA: Bool = false, confirmedB: Bool = false, otherDisplayName:String?=nil) {
+        self.id=id; self.title=title; self.status=status; self.sideA=sideA; self.confirmedA=confirmedA; self.confirmedB=confirmedB;self.otherDisplayName=otherDisplayName
     }
     public var confirmed: Bool { sideA ? confirmedA : confirmedB }
     public var actions: [TradeAction] {

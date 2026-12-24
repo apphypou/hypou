@@ -15,6 +15,28 @@ class AccountWorkflowIsolationTest {
         override suspend fun send(request:AccountRequest):AccountReply {calls+=request;return AccountReply(200,replies.removeFirst())}
         override fun nowEpochSeconds()=1000L;override suspend fun clearPrivateData(previousUserId:String?){};override suspend fun devicePushToken():String?=null;override suspend fun forgetDevicePushToken(){}
     }
+    @Test fun settingsRequestDeleteRequiresCurrentHomeAndNeverDeletes()=runTest {
+        val f=Fx();f.vault.raw=token(a);f.replies+=profile(a);f.ui.perform(AccountAction.RESTORE,AccountFields());val prior=f.calls.size
+        assertEquals(AccountPage.HOME,f.ui.performSettings(AccountAction.SUBMIT,a).page)
+        assertEquals(AccountPage.HOME,f.ui.performSettings(AccountAction.REQUEST_DELETE,b).page)
+        assertEquals(AccountPage.DELETE_CONFIRM,f.ui.performSettings(AccountAction.REQUEST_DELETE,a).page)
+        assertEquals(AccountPage.DELETE_CONFIRM,f.ui.performSettings(AccountAction.LOGOUT,a).page)
+        assertEquals(prior,f.calls.size)
+    }
+    @Test fun staleSettingsCannotLogOutReplacementOrRestoreFromItsCallback()=runTest {
+        val f=Fx();f.vault.raw=token(a);f.replies+=profile(a);f.ui.perform(AccountAction.RESTORE,AccountFields())
+        f.replies+=token(b);f.api.login("b@example.invalid","fixture");val prior=f.calls.size
+        val stale=f.ui.performSettings(AccountAction.LOGOUT,a);assertNull(stale.userId);assertEquals(prior,f.calls.size)
+        f.replies+=profile(b);assertEquals(b,f.ui.perform(AccountAction.RESTORE,AccountFields()).userId)
+        val second=f.calls.size;val rejected=f.ui.performSettings(AccountAction.LOGOUT,a)
+        assertEquals(b,rejected.userId);assertEquals(AccountPage.HOME,rejected.page);assertEquals(second,f.calls.size)
+    }
+    @Test fun settingsPasswordOnlyMovesCurrentOwnerToPasswordPage()=runTest {
+        val f=Fx();f.vault.raw=token(a);f.replies+=profile(a);f.ui.perform(AccountAction.RESTORE,AccountFields());val prior=f.calls.size
+        assertEquals(AccountPage.CHANGE_PASSWORD,f.ui.performSettings(AccountAction.CHANGE_PASSWORD,a).page)
+        assertEquals(AccountPage.CHANGE_PASSWORD,f.ui.performSettings(AccountAction.REQUEST_DELETE,a).page)
+        assertEquals(prior,f.calls.size)
+    }
     @Test fun oldProfileScreenCannotLogOutNewOwner()=runTest {
         val f=Fx();f.vault.raw=token(a);f.replies+=profile(a)
         assertEquals(a,f.ui.perform(AccountAction.RESTORE,AccountFields()).userId)

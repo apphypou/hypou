@@ -9,7 +9,20 @@ interface ExploreWishMatchesPort {
     fun wishMatches(offset:Int,ok:(ExploreWishMatchPage)->Unit,fail:()->Unit)
 }
 data class ExploreWishMatchesState(val enabled:Boolean=false,val phase:ExplorePhase=ExplorePhase.IDLE,
-    val items:List<ExploreWishMatch> = emptyList(),val total:Long?=null,val nextOffset:Int?=null)
+    val items:List<ExploreWishMatch> = emptyList(),val total:Long?=null,val nextOffset:Int?=null) {
+    // Plain String / Boolean projections for platform hosts. The nullable total and
+    // offset remain domain values; a platform never invents a count or derives one
+    // from the deduplicated preview list. No additional identity/data is exported.
+    val entryTitle:String get() {
+        if(!enabled)return ""
+        if(phase==ExplorePhase.FAILED)return "Matches indisponíveis"
+        val n=total ?: return ""
+        if(n<=0)return ""
+        return if(n==1L) "1 match realizado" else "$n matches realizados"
+    }
+    val hasMore:Boolean get()=enabled && phase==ExplorePhase.READY && nextOffset!=null
+    val knownEmpty:Boolean get()=enabled && phase==ExplorePhase.READY && total==0L && items.isEmpty()
+}
 
 /** Memory-only store owned by one ExploreController and member transport lease. */
 class ExploreWishMatchesStore internal constructor(private val port:ExploreWishMatchesPort?) {

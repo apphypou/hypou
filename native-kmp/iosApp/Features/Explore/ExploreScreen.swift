@@ -8,9 +8,13 @@ import HypouShared
 public struct ExploreScreen: View {
     private let controller: ExploreController
     private let demo: Bool
+    private let brandFixture: Bool
+    private var brandedPresentation: Bool { !demo || brandFixture }
     @Environment(\.scenePhase) private var scenePhase
     @State private var shareSheet: ExploreSystemShare?
     @State private var bookmarks: ExploreSavedState
+    @State private var matches: ExploreWishMatchesState
+    @State private var showingWishMatches=false
     @State private var showingSaved=false
     @State private var returnToSaved=false
     @State private var savedAnchor:String?
@@ -35,23 +39,29 @@ public struct ExploreScreen: View {
     }
     #if DEBUG
     /// Dedicated UI tests only. Readable demo data, no persisted filters, token, socket or network adapter.
-    public init(fixturePageSize: Int32) {
-        self.init(controller: ExploreController(port: ExploreFixturePort(pageSize: fixturePageSize)),
-                  demo: true, onGuestSeller:nil,onGuestOffer:nil, onOffer:nil)
+    public init(fixturePageSize: Int32, brandFixture:Bool = false, filteredEmpty:Bool = false) {
+        let controller = ExploreController(port: ExploreFixturePort(pageSize: fixturePageSize))
+        // Synthetic term cannot match any current fixture. Both normal and empty
+        // flow exercise the real branded view, without a live transport.
+        if brandFixture && filteredEmpty {
+            _ = controller.filters(term:"qa-fixture-no-results",categories:[],minimum:"",maximum:"",condition:"",order:"recent")
+        }
+        self.init(controller: controller, demo: true, brandFixture:brandFixture, onGuestSeller:nil,onGuestOffer:nil, onOffer:nil)
     }
     #endif
     public init(controller: ExploreController, onGuestSeller:((ExploreAd)->Void)? = nil,onGuestOffer: ((ExploreAd)->Void)? = nil, onOffer: ((ExploreAd) -> Void)? = nil) {
         self.init(controller: controller, demo: false, onGuestSeller:onGuestSeller,onGuestOffer:onGuestOffer, onOffer: onOffer)
     }
-    private init(controller: ExploreController, demo: Bool, onGuestSeller:((ExploreAd)->Void)?,onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
-        self.controller = controller; self.demo = demo; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer;self.onGuestSeller=onGuestSeller
+    private init(controller: ExploreController, demo: Bool, brandFixture:Bool = false, onGuestSeller:((ExploreAd)->Void)?,onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
+        self.controller = controller; self.demo = demo; self.brandFixture = brandFixture; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer;self.onGuestSeller=onGuestSeller
         _state = State(initialValue: controller.state)
         _bookmarks=State(initialValue:controller.savedItems.state)
+        _matches=State(initialValue:controller.wishMatches.state)
     }
 
     public var body: some View {
         Group {
-            if demo {
+            if !brandedPresentation {
                 ZStack {
                     feed.opacity(state.surface == .feed ? 1 : 0)
                         .allowsHitTesting(state.surface == .feed).accessibilityHidden(state.surface != .feed)
@@ -69,9 +79,9 @@ public struct ExploreScreen: View {
                 }.environment(\.colorScheme,.dark)
             }
         }
-        .hypouHidesChrome(!demo && (state.surface == .seller ||
+        .hypouHidesChrome(brandedPresentation && (state.surface == .seller ||
             (state.surface == .detail && (inlineDetailID == nil || returnToSaved)) ||
-            showingSaved || filters || shareSheet != nil || loginPrompt))
+            showingSaved || showingWishMatches || filters || shareSheet != nil || loginPrompt))
         .background(Color(uiColor: .systemBackground))
         .onAppear {
             if !demo, controller.state.feedPhase == .idle,
@@ -81,7 +91,7 @@ public struct ExploreScreen: View {
             controller.attach { next in
                 state=next
                 if next.accessDenied {
-                    filters=false;pendingSavedFromFilters=false;loginPrompt=false;inlineDetailID=nil
+                    filters=false;pendingSavedFromFilters=false;loginPrompt=false;inlineDetailID=nil;showingWishMatches=false
                 }
                 if let open=shareSheet, ExploreItemSharing.shared.current(controller:controller,id:open.id)?.text != open.text {
                     shareSheet=nil
@@ -96,10 +106,16 @@ public struct ExploreScreen: View {
                 bookmarks=next
                 if !next.enabled { showingSaved=false;returnToSaved=false;savedAnchor=nil }
             }
+            controller.wishMatches.attach { next in
+                matches=next
+                if !next.enabled {showingWishMatches=false}
+            }
             controller.start()
             controller.savedItems.refresh()
+            refreshWishMatches()
         }
-        .onDisappear { shareSheet=nil;pendingSavedFromFilters=false; controller.savedItems.detach(); controller.detach() }
+        .onDisappear { shareSheet=nil;pendingSavedFromFilters=false;showingWishMatches=false
+            controller.wishMatches.detach();controller.savedItems.detach(); controller.detach() }
         .task(id: watchKey) {
             guard scenePhase == .active, let id=watchedItem else {return}
             while !Task.isCancelled {
@@ -107,15 +123,24 @@ public struct ExploreScreen: View {
                 do {try await Task.sleep(nanoseconds:30_000_000_000)} catch { return }
             }
         }
-        .onChange(of:scenePhase){ phase in if phase == .active {controller.savedItems.refresh()} }
+        .onChange(of:scenePhase){ phase in if phase == .active {
+            controller.savedItems.refresh();refreshWishMatches()
+        } else {controller.cancelFeedOffer()} }
+        .onChange(of:matches.enabled){ enabled in if enabled {refreshWishMatches()} }
         .onChange(of:state.surface){ surface in
             if surface == .feed {inlineDetailID=nil}
+            else {showingWishMatches=false}
             if surface == .feed && returnToSaved {
                 returnToSaved=false
                 if bookmarks.enabled && !state.accessDenied {controller.savedItems.openCatalog();showingSaved=true}
             }
         }
         .sheet(isPresented:$showingSaved,onDismiss:{controller.savedItems.closeCatalog()}) { savedList }
+        .sheet(isPresented:$showingWishMatches) {
+            if #available(iOS 16.0,*) {
+                wishMatchesSheet.presentationDetents([.large]).presentationDragIndicator(.visible)
+            } else { wishMatchesSheet }
+        }
         .alert(loginMessage,isPresented:$loginPrompt){ Button("Entendi"){} }
         .sheet(item:$shareSheet) { share in NativeExploreShareSheet(share:share) }
         .sheet(isPresented:$filters,onDismiss:{
@@ -126,13 +151,112 @@ public struct ExploreScreen: View {
                 }
             }
         }){
-            if demo {KMPExploreFilters(controller:controller,criteria:state.criteria)}
+            if !brandedPresentation {KMPExploreFilters(controller:controller,criteria:state.criteria)}
             else {
                 if #available(iOS 16.0,*) {
                     productionFilters.presentationDetents([.medium,.large]).presentationDragIndicator(.hidden)
                 } else { productionFilters }
             }
         }
+    }
+
+    // Existing J16 private KMP store is the source of truth. No new RPC or owner parameter here.
+    private func refreshWishMatches() {
+        guard !demo,!showingWishMatches,!controller.state.accessDenied,
+              controller.wishMatches.state.enabled,controller.wishMatches.state.phase != .loading else {return}
+        controller.wishMatches.open()
+    }
+    private var wishMatchesEntry:Bool {
+        !demo && matches.enabled && controller.wishMatches.state.enabled &&
+        !state.accessDenied && state.surface == .feed &&
+        state.feedPhase == .ready && bookmarks.message.isEmpty &&
+        state.offerPhase != .loading && state.offerPhase != .failed &&
+        !filters && !showingSaved && !loginPrompt && shareSheet == nil &&
+        !matches.entryTitle.isEmpty && !controller.wishMatches.state.entryTitle.isEmpty
+    }
+    private var wishMatchesTitle:String { matches.entryTitle }
+    private var wishMatchesButton:some View {
+        Button {
+            guard wishMatchesEntry else{return}
+            controller.cancelFeedOffer();showingWishMatches=true
+        } label: {
+            HStack(spacing:6) {
+                Image(systemName:matches.phase == .failed ? "exclamationmark.circle" : "sparkles").accessibilityHidden(true)
+                Text(wishMatchesTitle).lineLimit(1)
+                Image(systemName:"chevron.right").accessibilityHidden(true)
+            }.font(HypouBrand.font(size:12,weight:.bold))
+             .foregroundColor(.black)
+             .padding(.horizontal,12).padding(.vertical,8)
+             .background(Capsule().fill(HypouBrand.primary))
+             .frame(minHeight:44)
+             .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .accessibilityLabel(wishMatchesTitle)
+        .accessibilityIdentifier("explore.wish-matches.open")
+    }
+    private var wishMatchesSheet:some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    if matches.enabled && controller.wishMatches.state.enabled && !controller.state.accessDenied {
+                        Text("Anúncios que combinam com seus desejos. Toque para ver o item e fazer uma proposta.")
+                            .foregroundColor(.secondary)
+                        ForEach(matches.items,id:\.itemId){ item in
+                            Button {
+                                guard showingWishMatches,controller.state.surface == .feed,!controller.state.accessDenied,
+                                      controller.wishMatches.state.enabled else {return}
+                                // Preview rows alone never authorize detail or an offer.
+                                if controller.openWishMatch(id:item.itemId) {
+                                    inlineDetailID=nil;showingWishMatches=false
+                                }
+                            } label: {
+                                HStack(spacing:12) {
+                                    // No new URL loader in this patch. Private preview thumbnails
+                                    // require the existing trusted media transport to be reviewed.
+                                    Image(systemName:"photo").font(.title2).foregroundColor(.secondary)
+                                        .frame(width:56,height:56)
+                                        .background(Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:12))
+                                        .accessibilityHidden(true)
+                                    VStack(alignment:.leading,spacing:4) {
+                                        Text(item.name).font(.headline).fixedSize(horizontal:false,vertical:true)
+                                        Text(ExploreRules.shared.formatCents(cents:item.cents)).font(.subheadline)
+                                        if let location=item.location,!location.isEmpty {
+                                            Text(location).font(.caption).foregroundColor(.secondary)
+                                        }
+                                    }
+                                    Spacer(minLength:4)
+                                    Image(systemName:"chevron.right").foregroundColor(HypouBrand.primary).accessibilityHidden(true)
+                                }.frame(maxWidth:.infinity,minHeight:56,alignment:.leading)
+                                 .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                             .accessibilityIdentifier("explore.wish-matches.item."+item.itemId)
+                            Divider()
+                        }
+                        if matches.phase == .failed {
+                            Text("Não foi possível atualizar os matches.").foregroundColor(.secondary)
+                            Button("Tentar novamente"){controller.wishMatches.retry()}
+                                .frame(minHeight:44).accessibilityIdentifier("explore.wish-matches.retry")
+                        } else if matches.phase == .loading {
+                            ProgressView("Carregando…")
+                        } else if matches.phase == .ready {
+                            if matches.knownEmpty {
+                                Text("Nenhum anúncio disponível agora.")
+                            } else if matches.items.isEmpty {
+                                Text("Nenhum anúncio confirmado agora.")
+                                Button("Atualizar matches"){controller.wishMatches.open()}.frame(minHeight:44)
+                            }
+                            if matches.hasMore {
+                                Button("Ver mais"){controller.wishMatches.more()}
+                                    .frame(minHeight:44).accessibilityIdentifier("explore.wish-matches.more")
+                            }
+                        }
+                    }
+                }.padding()
+            }.navigationTitle("Matches realizados").navigationBarTitleDisplayMode(.inline)
+             .toolbar { ToolbarItem(placement:.cancellationAction) {
+                 Button("Fechar"){showingWishMatches=false}
+             }}
+        }.navigationViewStyle(.stack)
     }
 
     private var productionFilters:some View {
@@ -194,7 +318,7 @@ public struct ExploreScreen: View {
                                     Button("Não foi possível carregar. Tentar novamente"){photoAttempt += 1}
                                         .font(HypouBrand.font(size:12,weight:.semibold)).padding(.horizontal,16).frame(minHeight:44)
                                         .background(Capsule().fill(.black.opacity(0.8))).foregroundColor(.white)
-                                        .padding(.top,top+88)
+                                        .padding(.top,top+(wishMatchesEntry ? 112 : 88))
                                 }
                             }
                     }.id(photoAttempt)
@@ -203,6 +327,13 @@ public struct ExploreScreen: View {
                 }
             }
             .frame(width:geo.size.width,height:height)
+            .overlay(alignment:.topLeading) {
+                if wishMatchesEntry {
+                    wishMatchesButton
+                        .frame(maxWidth:max(1,geo.size.width-80),alignment:.leading)
+                        .padding(.leading,16).padding(.top,top+52)
+                }
+            }
             .position(x:geo.size.width/2,y:(geo.size.height+bottom-top)/2)
         }
         .onChange(of:state.rows.first?.id){_ in feedGalleryIndex=0}
@@ -216,7 +347,9 @@ public struct ExploreScreen: View {
                 condition:brandCondition(row.condition),location:row.location,description:row.bodyText)
         }
         let favorites=ad.map{bookmarks.ids.contains($0.id)} ?? false
-        let activeFilters = !state.criteria.categories.isEmpty || state.criteria.min>0 || state.criteria.max>=0
+        let q = state.criteria
+        let activeFilters = !q.categories.isEmpty || q.min>0 || q.max>=0 || !q.term.isEmpty || !q.condition.isEmpty
+        let emptyControls=ExploreEmptyControls(activeFilters:activeFilters,hasMore:state.cursor != nil)
         let clip:AnyView?
         if video && phase == .expanded,let movie=ad?.video {clip=AnyView(NativeExploreVideo(clip:movie,visible:scenePhase == .active))}
         else {clip=nil}
@@ -236,8 +369,14 @@ public struct ExploreScreen: View {
             },
             like:{
                 guard let id=ad?.id,currentlyPresenting(id) else{return}
-                if controller.state.surface == .feed {openInline(id)}
-                else if controller.state.surface == .detail {
+                guard scenePhase == .active, controller.state.offerPhase != .loading, !filters, !showingSaved, !showingWishMatches, shareSheet == nil, !loginPrompt else{return}
+                if controller.state.surface == .feed {
+                    controller.requestFeedOffer(id:id,ready:{ ad in
+                        if scenePhase == .active && !filters && !showingSaved && !showingWishMatches && shareSheet == nil && !loginPrompt && currentlyPresenting(ad.id) {onOffer?(ad)}
+                    },guest:{ a in
+                        if let onGuestOffer {onGuestOffer(a)} else {loginMessage="Entre na sua conta para fazer uma proposta.";loginPrompt=true}
+                    })
+                } else if controller.state.surface == .detail {
                     controller.requestOffer(ready:{ onOffer?($0) },guest:{ a in
                         if let onGuestOffer {onGuestOffer(a)} else {loginMessage="Entre na sua conta para fazer uma proposta.";loginPrompt=true}
                     })
@@ -248,15 +387,15 @@ public struct ExploreScreen: View {
                 let savedState=controller.savedItems.state
                 guard savedState.busyId == nil && savedState.phase != .loading else{return}
                 if savedState.enabled {controller.toggleSaved(id:id)}
-                else {loginMessage="Entre na sua conta para salvar anúncios.";loginPrompt=true}
+                else {controller.cancelFeedOffer();loginMessage="Entre na sua conta para salvar anúncios.";loginPrompt=true}
             },
             share:{
                 guard let id=ad?.id,currentlyPresenting(id),let item=ExploreItemSharing.shared.current(controller:controller,id:id),
                       let url=URL(string:item.url) else{return}
-                shareSheet=ExploreSystemShare(id:item.itemId,title:item.title,text:item.text,url:url)
+                controller.cancelFeedOffer();shareSheet=ExploreSystemShare(id:item.itemId,title:item.title,text:item.text,url:url)
             },
-            filters:{ if controller.state.surface == .feed && !controller.state.accessDenied {filters=true} },
-            refresh:{ if controller.state.surface == .feed {controller.refresh()} },
+            filters:{ if controller.state.surface == .feed && !controller.state.accessDenied {controller.cancelFeedOffer();filters=true} },
+            refresh:{ if controller.state.surface == .feed {controller.refresh();refreshWishMatches()} },
             seller: phase == .expanded ? { offset in
                 guard let id=ad?.id,currentlyPresenting(id) else{return}
                 controller.requestSeller(detailOffset:offset) { ad in
@@ -265,16 +404,24 @@ public struct ExploreScreen: View {
             } : nil,
             retry:{controller.retry()},
             secondary:{
-                if state.surface == .detail {controller.back()}
-                else if state.cursor != nil && phase == .empty {controller.more()}
-                else{filters=true}
+                let current=controller.state
+                if current.surface == .detail {controller.back()}
+                else if current.surface == .feed && !current.accessDenied {
+                    if phase == .empty && current.rows.isEmpty && current.cursor != nil {controller.more()}
+                    else if phase != .empty || current.rows.isEmpty {filters=true}
+                }
             },
-            secondaryTitle: state.surface == .detail ? "Continuar explorando" : phase == .empty && state.cursor != nil ? "Ver mais anúncios" : "Ajustar filtros",
-            emptyHelp: activeFilters ? "Não encontramos itens com esses filtros. Ajuste interesses ou faixa de valor." : "Seja o primeiro a cadastrar um item ou convide amigos!",
+            secondaryTitle: state.surface == .detail ? "Continuar explorando" : phase == .empty ? emptyControls.title : "Ajustar filtros",
+            emptyHelp:emptyControls.help,
+            emptyClear:phase == .empty && state.surface == .feed && !state.accessDenied && emptyControls.canClear ? {
+                let current=controller.state
+                guard current.surface == .feed, current.feedPhase == .ready, current.rows.isEmpty, current.cursor == nil, !current.accessDenied else{return}
+                _ = controller.filters(term:"",categories:[],minimum:"",maximum:"",condition:"",order:"recent")
+            } : nil,
             showTrade:phase == .expanded && (onOffer != nil || onGuestOffer != nil), offerEnabled:state.offerPhase != .loading,
             tradeTitle:state.offerPhase == .loading ? "Verificando anúncio…" : "Fazer proposta",
             footer:phase == .error && state.surface == .detail ? "Não foi possível abrir este anúncio." : "",
-            actionError: phase == .expanded && state.offerPhase == .failed ? "Não foi possível verificar o anúncio. Tente fazer a proposta novamente." : bookmarks.message,
+            actionError: (phase == .compact || phase == .expanded) && state.offerPhase == .failed ? "Não foi possível verificar o anúncio. Tente fazer a proposta novamente." : phase == .compact && state.offerPhase == .loading ? "Verificando anúncio…" : bookmarks.message,
             compactRetry: phase == .compact && state.feedPhase == .failed,
             videoOverlay:clip,photoIdentity:photoIdentity)
     }
@@ -631,6 +778,21 @@ struct ExploreVisualItem {
 
 enum ExploreVisualState:Equatable { case compact, expanded, loading, empty, error, missing }
 
+// BEGIN empty controls policy (pure, separately checkable on Linux)
+struct ExploreEmptyControls {
+    let activeFilters:Bool
+    let hasMore:Bool
+    var title:String {hasMore ? "Ver mais anúncios" : "Ajustar filtros"}
+    var canClear:Bool {activeFilters && !hasMore}
+    var help:String {
+        if hasMore {return "Confira mais anúncios disponíveis."}
+        if activeFilters {return "Não encontramos itens com esses filtros. Ajuste ou limpe os filtros."}
+        // Never promise registration or sharing that this surface cannot perform.
+        return "Não encontramos outros itens para exibir. Você pode ajustar os filtros."
+    }
+}
+// END empty controls policy
+
 struct ExploreLegacyArt: View {
     let phase:ExploreVisualState
     let value:ExploreVisualItem?
@@ -659,7 +821,8 @@ struct ExploreLegacyArt: View {
     var retry:()->Void={}
     var secondary:()->Void={}
     var secondaryTitle:String=""
-    var emptyHelp:String="Seja o primeiro a cadastrar um item ou convide amigos!"
+    var emptyHelp:String="Não encontramos outros itens para exibir."
+    var emptyClear:(()->Void)?=nil
     var showTrade:Bool=false
     var offerEnabled:Bool=true
     var tradeTitle:String="Fazer proposta"
@@ -910,7 +1073,7 @@ struct ExploreLegacyArt: View {
                     surface(Circle(),black:0.20,highlightStart:0.07,highlightEnd:0)
                 }
                 .contentShape(Circle())
-        }.buttonStyle(.plain).accessibilityLabel(title).accessibilityIdentifier(id)
+        }.buttonStyle(.plain).disabled(heart && !offerEnabled).accessibilityLabel(title).accessibilityIdentifier(id)
     }
     @ViewBuilder private func chips(_ value:ExploreVisualItem,location:Bool)->some View {
         if phase == .compact {
@@ -981,7 +1144,16 @@ struct ExploreLegacyArt: View {
         } else {button}
     }
     @ViewBuilder private func detailPriceAndChips(_ value:ExploreVisualItem)->some View {
-        if #available(iOS 16.0,*) {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment:.leading,spacing:6) {
+                Text(value.money).font(HypouBrand.font(size:detailPriceSize,weight:.extraBold))
+                    .lineLimit(nil)
+                    .fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .accessibilityLabel(value.money)
+                separateDetailChips(value)
+            }
+        } else if #available(iOS 16.0,*) {
             ViewThatFits(in:.horizontal) {
                 HStack(spacing:12) {
                     detailPrice(value.money)
@@ -1101,6 +1273,10 @@ struct ExploreLegacyArt: View {
                 }
                 if phase != .missing && phase != .empty { captionButton("Tentar novamente",filled:true,perform:retry) }
                 if !secondaryTitle.isEmpty { captionButton(secondaryTitle,filled:phase == .empty,perform:secondary) }
+                if phase == .empty, let emptyClear {
+                    captionButton("Limpar filtros",filled:false,perform:emptyClear)
+                        .accessibilityIdentifier("explore.empty.clear")
+                }
             }
         }.frame(maxWidth:320)
     }

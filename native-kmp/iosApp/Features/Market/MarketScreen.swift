@@ -16,11 +16,12 @@ public struct MarketScreen: View {
     private let visual:MarketVisualTheme?
     private let onExplore:(()->Void)?
     @State private var visualReload=0
-    public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil;onListingRemoved=nil;visual=nil;onExplore=nil }
+    private let leaseIsCurrent:@MainActor ()->Bool
+    public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil;onListingRemoved=nil;visual=nil;onExplore=nil;leaseIsCurrent={true} }
     public init(repository: any MarketRepository, stagePhoto: @escaping (String, Data) throws -> Void,onListingRemoved:((UUID)->Void)?=nil,
-                visual:MarketVisualTheme?=nil,onExplore:(()->Void)?=nil) {
+                visual:MarketVisualTheme?=nil,onExplore:(()->Void)?=nil,leaseIsCurrent:@escaping @MainActor ()->Bool={true}) {
         self.adapter = KmpMarketAdapter(repository: repository, stage: stagePhoto); fixture=false; outbox=repository as? DurableMarketplace;self.onListingRemoved=onListingRemoved
-        self.visual=visual;self.onExplore=onExplore
+        self.visual=visual;self.onExplore=onExplore;self.leaseIsCurrent=leaseIsCurrent
     }
     public var body: some View {
         VStack(spacing:0) {
@@ -28,12 +29,12 @@ public struct MarketScreen: View {
             if let outbox { PendingMarketAttempts(outbox:outbox) }
             if let source=adapter.repository as? any MarketTradeDetailsSource {
                 MarketRootView(service:adapter,showTradeDetail:{selectedTrade=SelectedContract(id:$0)},showWishes:wishesRoute,onListingRemoved:onListingRemoved,
-                               visual:visual,onVisualTrade:{selectedTrade=SelectedContract(id:$0.id,trade:$0)},onExplore:onExplore,reloadVersion:visualReload)
+                               visual:visual,onVisualTrade:{selectedTrade=SelectedContract(id:$0.id,trade:$0)},onExplore:onExplore,reloadVersion:visualReload,leaseIsCurrent:leaseIsCurrent)
                   .sheet(item:$selectedTrade,onDismiss:{if visual != nil{visualReload+=1}}){ pick in
                       MarketContractSheet(id:pick.id,source:source,trade:pick.trade,
                                           perform:{action,trade in try await adapter.act(action,on:trade)})
                   }
-            } else { MarketRootView(service:adapter,showWishes:wishesRoute,onListingRemoved:onListingRemoved) }
+            } else { MarketRootView(service:adapter,showWishes:wishesRoute,onListingRemoved:onListingRemoved,leaseIsCurrent:leaseIsCurrent) }
         }.sheet(isPresented:$managingWishes){NavigationView{MarketWishesScreen(repository:adapter.repository).toolbar{Button("Fechar"){managingWishes=false}}}.navigationViewStyle(.stack)}
     }
 }
@@ -408,7 +409,7 @@ private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarke
     func trades() async throws -> [HypouMarket.Trade] {
         try await repository.trades().map { t in
             guard let id=UUID(uuidString:t.id) else {throw HypouMarket.MarketError("Negociação inválida.")}
-            return HypouMarket.Trade(id:id,title:t.title,status:t.status,sideA:t.sideA,confirmedA:t.confirmedA,confirmedB:t.confirmedB)
+            return HypouMarket.Trade(id:id,title:t.title,status:t.status,sideA:t.sideA,confirmedA:t.confirmedA,confirmedB:t.confirmedB,otherDisplayName:t.otherDisplayName)
         }
     }
     func offer(_ o:HypouMarket.MarketOffer) async throws -> UUID {
@@ -419,7 +420,7 @@ private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarke
     func act(_ action:HypouMarket.TradeAction,on t:HypouMarket.Trade) async throws {
         let a:HypouShared.MarketAction
         switch action {case .accept:a = .accept;case .reject:a = .reject;case .cancel:a = .cancel;case .confirm:a = .confirm}
-        _=try await repository.act(action:a,trade:HypouShared.MarketTrade(id:t.id.uuidString.lowercased(),title:t.title,status:t.status,sideA:t.sideA,confirmedA:t.confirmedA,confirmedB:t.confirmedB))
+        _=try await repository.act(action:a,trade:HypouShared.MarketTrade(id:t.id.uuidString.lowercased(),title:t.title,status:t.status,sideA:t.sideA,confirmedA:t.confirmedA,confirmedB:t.confirmedB,otherDisplayName:nil))
     }
 }
 

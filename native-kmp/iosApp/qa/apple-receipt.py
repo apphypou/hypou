@@ -5,18 +5,26 @@ from pathlib import Path
 def require(ok, message):
     if not ok: raise ValueError(message)
 
+def sdk_major(version):
+    m=re.fullmatch(r"(\d+)(?:\.\d+){0,2}",version.strip())
+    require(m is not None and int(m.group(1))>=26,"Use Apple iOS Simulator SDK 26 ou posterior para validar Liquid Glass.")
+    return int(m.group(1))
+
 def simulator(devices, udid):
     found = [(runtime, d) for runtime, items in devices.get("devices", {}).items()
              if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
              for d in items if d.get("udid", "").lower() == udid.lower() and d.get("isAvailable") is True
              and d.get("deviceTypeIdentifier", "").startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-")]
     require(len(found) == 1, "Escolha um único simulador iPhone disponível de xcrun simctl list devices available.")
-    return found[0][0]
+    runtime=found[0][0]
+    suffix=runtime.removeprefix("com.apple.CoreSimulator.SimRuntime.iOS-")
+    sdk_major(suffix.replace("-","."))
+    return runtime
 
 def test_counts(s):
     keys = ("passedTests", "failedTests", "skippedTests", "totalTestCount")
     require(all(type(s.get(k)) is int for k in keys), "Formato de xcresult desconhecido; inspecione o .xcresult.")
-    require(tuple(s[k] for k in keys) == (1, 0, 0, 1), "Era esperado exatamente um teste de UI, aprovado e não pulado.")
+    require(tuple(s[k] for k in keys) == (11, 0, 0, 11), "Eram esperados exatamente onze testes de UI, aprovados e não pulados.")
     return {k:s[k] for k in keys}
 
 def app_plist(p):
@@ -41,18 +49,24 @@ def finish(proof, mode, app, fw, arch):
     require(any(r.get("NSPrivacyAccessedAPIType")=="NSPrivacyAccessedAPICategoryUserDefaults"
         and "CA92.1" in r.get("NSPrivacyAccessedAPITypeReasons",[]) for r in privacy.get("NSPrivacyAccessedAPITypes",[])), "Manifesto de privacidade ausente.")
     require((proof/"Result.xcresult").is_dir(), "Falta o .xcresult desta execução.")
+    sdk_major((proof/"sdk.txt").read_text())
     data={"source":sha, "gate":"xcode-simulator-"+mode, "xcode":(proof/"xcode.txt").read_text().strip(),
           "simulatorSDK":(proof/"sdk.txt").read_text().strip(), "architecture":arch, "offlineFixtures":True,
           "appBinarySHA256":digest(app/"HypouKMP"),"hypouSharedStaticBinarySHA256":digest(fw),
           "resultBundle":"Result.xcresult","simulatorUiTestExecuted":mode=="test","testCounts":None}
     if mode=="test":
-        data["runtime"]=(proof/"runtime.txt").read_text().strip()
+        runtime=(proof/"runtime.txt").read_text().strip()
+        require(runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-"),"Runtime iOS ausente.")
+        sdk_major(runtime.removeprefix("com.apple.CoreSimulator.SimRuntime.iOS-").replace("-","."))
+        data["runtime"]=runtime
         data["testCounts"]=test_counts(json.loads((proof/"test-summary.json").read_text()))
     (proof/"receipt.json").write_text(json.dumps(data,indent=2)+"\n")
 
 if __name__=="__main__":
     try:
-        if len(sys.argv)==3 and sys.argv[1]=="check-simulator":
+        if len(sys.argv)==2 and sys.argv[1]=="check-sdk":
+            print(sdk_major(sys.stdin.read()))
+        elif len(sys.argv)==3 and sys.argv[1]=="check-simulator":
             print(simulator(json.load(sys.stdin),sys.argv[2]))
         elif len(sys.argv)==7 and sys.argv[1]=="finish":
             finish(Path(sys.argv[2]),sys.argv[3],Path(sys.argv[4]),Path(sys.argv[5]),sys.argv[6])
