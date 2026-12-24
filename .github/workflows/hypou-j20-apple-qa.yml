@@ -1,4 +1,4 @@
-name: Hypou J20 Apple QA once
+name: Hypou J20 Apple QA exact-check v2
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '402a6b4e969e7f48f162158444a786a28fff8591' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '647ea3da28c6e0e4072a11a885b24e6bb48ae715' && github.run_attempt == 1
     runs-on: macos-15-intel
     timeout-minutes: 45
     env:
@@ -37,7 +37,7 @@ jobs:
           test ! -e native-kmp/iosApp/HypouConfig.local.xcconfig
           test ! -e native-kmp/local.properties
           python3 - <<'PY'
-          import json, hashlib, pathlib
+          import json, hashlib, pathlib, subprocess
           m=json.load(open('.github/hypou-j20-apple-manifest.json'))
           assert len(m)==307
           expected={x['path'] for x in m}
@@ -46,8 +46,12 @@ jobs:
           for x in m:
               p=pathlib.Path(x['path'])
               assert not p.is_symlink()
-              assert hashlib.sha256(p.read_bytes()).hexdigest()==x['sha256'],x['path']
-              assert p.stat().st_size==x['size'],x['path']
+              blob=subprocess.check_output(['git','cat-file','blob','HEAD:'+x['path']])
+              assert hashlib.sha256(blob).hexdigest()==x['sha256'],x['path']
+              assert len(blob)==x['size'],x['path']
+              # Git attributes deliberately convert Windows batch files to CRLF on checkout.
+              expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
+              assert p.read_bytes()==expected_worktree,x['path']
               assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
           print('Verified all 307 J20 source files')
           PY
