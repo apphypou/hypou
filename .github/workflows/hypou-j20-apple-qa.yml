@@ -1,4 +1,4 @@
-name: Hypou J20 Apple QA exact-check v2
+name: Hypou J21 Apple interop QA
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,9 +10,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '647ea3da28c6e0e4072a11a885b24e6bb48ae715' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '73466a418a6a55b5d2a55aff759ad1a07cd3a0f2' && github.run_attempt == 1
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 70
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
       HYPOU_STAGING_ENABLED: 'NO'
@@ -39,7 +39,7 @@ jobs:
           python3 - <<'PY'
           import json, hashlib, pathlib, subprocess
           m=json.load(open('.github/hypou-j20-apple-manifest.json'))
-          assert len(m)==307
+          assert len(m)==310
           expected={x['path'] for x in m}
           actual={p.as_posix() for root in ('native-ios','native-kmp') for p in pathlib.Path(root).rglob('*') if p.is_file()}
           assert actual==expected, (actual-expected,expected-actual)
@@ -53,7 +53,7 @@ jobs:
               expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
               assert p.read_bytes()==expected_worktree,x['path']
               assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
-          print('Verified all 307 J20 source files')
+          print('Verified all 310 J21 source files')
           PY
           evidence="$RUNNER_TEMP/hypou-j20-evidence"
           mkdir -p "$evidence"
@@ -64,8 +64,8 @@ jobs:
           xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -F "$sim"
           xcrun simctl bootstatus "$sim" -b
           printf 'HYPOU_QA_SIM=%s\n' "$sim" >> "$GITHUB_ENV"
-      - name: Build and test J20 on real iOS Simulator
-        timeout-minutes: 32
+      - name: Build and test J21 on real iOS Simulator
+        timeout-minutes: 55
         shell: bash
         working-directory: native-kmp
         run: |

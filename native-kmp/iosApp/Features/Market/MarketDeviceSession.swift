@@ -14,7 +14,8 @@ public final class MarketDeviceSession {
     }
     public init(owner:UUID,factory:any MarketConnectionFactory) throws {
         let disk=MarketDeviceStore(),id=owner.uuidString.lowercased()
-        let active=try factory.build(journal:disk,vault:disk)
+        let bridged=MarketAppleStorageAdapter(port:disk)
+        let active=try factory.build(journal:bridged,vault:bridged)
         let service=active.repository
         do {try service.requireActiveOwner(expectedOwner:id)} catch {active.close();throw error}
         connection=active;self.service=service;ownerID=id
@@ -22,7 +23,7 @@ public final class MarketDeviceSession {
     }
     public func close(){service.closeProposalSession();connection?.close();connection=nil}
     fileprivate let stage:(String,Data)throws->Void
-    public init(owner:UUID, origin:URL, makeTransport: (@escaping (String)throws->Data)->any MarketTransport) throws {
+    public init(owner:UUID, origin:URL, makeTransport: (@escaping (String)throws->Data)->any HypouShared.MarketTransport) throws {
         guard origin.scheme=="https",origin.host != nil,origin.user==nil,origin.password==nil,origin.query==nil,origin.fragment==nil,["","/"].contains(origin.path) else {
             throw NSError(domain:"Hypou.Market",code:1,userInfo:[NSLocalizedDescriptionKey:"Origem inválida."])
         }
@@ -33,7 +34,8 @@ public final class MarketDeviceSession {
         }
         let api=RemoteMarketplace(owner:id,origin:origin.absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/")),transport:wire)
         let guarded=ScopedProposalMarket(owner:id,remote:api,wire:wire)
-        let service=DurableMarketplace(owner:id,api:guarded,replay:guarded,store:disk,media:disk);self.service=service;ownerID=id
+        let bridged=MarketAppleStorageAdapter(port:disk)
+        let service=DurableMarketplace(owner:id,api:guarded,replay:guarded,store:bridged,media:bridged);self.service=service;ownerID=id
         stage={ photo,bytes in try disk.stageData(owner:id,id:photo,bytes:bytes,checkLease:{try service.requireActiveOwner(expectedOwner:id)}) }
     }
 }

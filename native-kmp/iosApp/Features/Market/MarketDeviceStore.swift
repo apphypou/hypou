@@ -4,7 +4,7 @@ import Darwin
 import HypouShared
 
 /// Local-only storage, scoped by UUID owner. Never stored in Documents, Photos or iCloud.
-final class MarketDeviceStore: NSObject, MarketJournalStorage, MarketPhotoVault {
+final class MarketDeviceStore: NSObject, MarketAppleStoragePort {
     private let root:URL
     private static let gate=NSLock()
     override init() {
@@ -69,5 +69,26 @@ final class MarketDeviceStore: NSObject, MarketJournalStorage, MarketPhotoVault 
     func remove(owner:String,id:String)throws {try locked(owner){dir in let f=dir.appendingPathComponent(try uuid(id)+".jpg")
         if FileManager.default.fileExists(atPath:f.path){try FileManager.default.removeItem(at:f)}
     }}
+    func readResult(owner:String,key:String)->MarketAppleText {
+        do{return MarketAppleText(ok:true,value:try read(owner:owner,key:key))}catch{return MarketAppleText(ok:false,value:nil)}
+    }
+    func keysResult(owner:String)->MarketAppleKeys {
+        do{return MarketAppleKeys(ok:true,value:try keys(owner:owner))}catch{return MarketAppleKeys(ok:false,value:[])}
+    }
+    func replaceResult(owner:String,key:String,expected:String?,next:String?)->MarketAppleCAS {
+        do{return MarketAppleCAS(ok:true,value:try replace(owner:owner,key:key,expected:expected,next:next))}catch{return MarketAppleCAS(ok:false,value:false)}
+    }
+    func stageResult(owner:String,id:String,jpeg:KotlinByteArray)->Bool {
+        do{try stage(owner:owner,id:id,jpeg:jpeg);return true}catch{return false}
+    }
+    func loadResult(owner:String,id:String)->MarketAppleBytes {
+        do{return MarketAppleBytes(ok:true,value:try load(owner:owner,id:id))}catch{return MarketAppleBytes(ok:false,value:nil)}
+    }
+    func sizeResult(owner:String,id:String)->MarketAppleSize {
+        do{return MarketAppleSize(ok:true,value:try size(owner:owner,id:id))}catch{return MarketAppleSize(ok:false,value:-1)}
+    }
+    func removeResult(owner:String,id:String)->Bool {
+        do{try remove(owner:owner,id:id);return true}catch{return false}
+    }
 }
 #endif

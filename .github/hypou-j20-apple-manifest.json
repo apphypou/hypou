@@ -541,9 +541,9 @@
   },
   {
     "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/Account.kt",
-    "sha256": "e087971c529bad68ee5ca852d4f6ee7bb4b7d7f4bc35ce2db30f63454f26986c",
+    "sha256": "1ccf4b796325d8f12af966850de00c4322bb92a7379b499daaa2116ec6691b57",
     "mode": "0o644",
-    "size": 20249
+    "size": 20915
   },
   {
     "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountBridge.kt",
@@ -571,9 +571,9 @@
   },
   {
     "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountSettings.kt",
-    "sha256": "94e4f279811f1fda3782fc03fd86ddfc12b7c4624ff85b169ec06e7300e0b487",
+    "sha256": "b7d99f4c472b16fa547e24a4b7b8e0b63e930540b09476530770c3c3e8176319",
     "mode": "0o644",
-    "size": 5306
+    "size": 6133
   },
   {
     "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/InterestDraft.kt",
@@ -592,6 +592,12 @@
     "sha256": "7aff308934bc08bc914db4c1e25d4e21ccf403e23e2232f848f283f90e254fc6",
     "mode": "0o644",
     "size": 5323
+  },
+  {
+    "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountCallbacksTest.kt",
+    "sha256": "763f3c3acb154dbf3aef625a2e32436b361d47e313a794564fef1e3a10b1215e",
+    "mode": "0o644",
+    "size": 2363
   },
   {
     "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountHttpTest.kt",
@@ -1146,6 +1152,12 @@
     "size": 5437
   },
   {
+    "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketAppleStorage.kt",
+    "sha256": "caaaa0c6cb10848f002e83cb5093905dec001ea6ba9b9932b7b0dee4bd0d83e3",
+    "mode": "0o644",
+    "size": 1887
+  },
+  {
     "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketConnection.kt",
     "sha256": "04876e26c44c1874d5872bc3959adf880a77dc9a492c74a940ae6951a8bd7838",
     "mode": "0o644",
@@ -1210,6 +1222,12 @@
     "sha256": "0f986dc80fd488cb542e3a7c4371ff1f898e5203b153ce057a7675fd88ffb491",
     "mode": "0o644",
     "size": 29317
+  },
+  {
+    "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketAppleStorageTest.kt",
+    "sha256": "11ce26d59356f335b7b64012793618b978f12b110555768d085210c8be4ab31d",
+    "mode": "0o644",
+    "size": 2696
   },
   {
     "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketIOSFlowTest.kt",
@@ -1309,9 +1327,9 @@
   },
   {
     "path": "native-kmp/iosApp/AuthenticatedHost.swift",
-    "sha256": "f12914ba68cb53c63b0f53dd70619c287b5ccff418ae0f4f51540115875b21ef",
+    "sha256": "9a9cc276d6ea2f818cc667991281b2a9e9adf1b78f4dc5401b684afac54f3993",
     "mode": "0o644",
-    "size": 22593
+    "size": 22710
   },
   {
     "path": "native-kmp/iosApp/BrandAssets.xcassets/AuthMarketplaceBackground.imageset/Contents.json",
@@ -1417,9 +1435,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Account/AccountKeychain.swift",
-    "sha256": "2728b3f9c953768647c3e769c185a66b42b2b6a4d85ae56d3ba6ba312f35e3d4",
+    "sha256": "1f4ed9837a6d3a0ede6bbf90d27b6a26842af7c84c92f813845d761a680351dd",
     "mode": "0o644",
-    "size": 3787
+    "size": 4689
   },
   {
     "path": "native-kmp/iosApp/Features/Account/AccountScreen.swift",
@@ -1519,15 +1537,15 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketDeviceSession.swift",
-    "sha256": "6252e60649a4e144ed60217659e8358f2d1053d45c556acfe39e41648e9bb4dc",
+    "sha256": "da7bf8752ad85d799f31f0f2941e6136816663c9d9503722ea71d9edaf50e563",
     "mode": "0o644",
-    "size": 3242
+    "size": 3380
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketDeviceStore.swift",
-    "sha256": "9c663101aa1e53fa414849b7588db67a802612bf44573a5030790a8f823b2b48",
+    "sha256": "18ccc4faffc8984a35ff710a26a88fb60df1d4023d425a93fad51b7fadb80222",
     "mode": "0o644",
-    "size": 5366
+    "size": 6679
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketProposalReview.swift",

@@ -9,6 +9,21 @@ interface AccountPreferences {
     @Throws(Exception::class) fun setReminderDisabled(disabled:Boolean)
     @Throws(Exception::class) fun clearPendingProposal()
 }
+class AccountPreferencesReadResult(val available:Boolean,val disabled:Boolean)
+interface AccountPreferencesCallbacks {
+    fun readReminderDisabled():AccountPreferencesReadResult
+    fun writeReminderDisabled(disabled:Boolean):Boolean
+    fun removePendingProposal():Boolean
+}
+class AccountPreferencesFromCallbacks(private val callbacks:AccountPreferencesCallbacks):AccountPreferences {
+    override fun reminderDisabled():Boolean {
+        val result=callbacks.readReminderDisabled()
+        if(!result.available)fail(AccountIssue.UNAVAILABLE)
+        return result.disabled
+    }
+    override fun setReminderDisabled(disabled:Boolean){if(!callbacks.writeReminderDisabled(disabled))fail(AccountIssue.UNAVAILABLE)}
+    override fun clearPendingProposal(){if(!callbacks.removePendingProposal())fail(AccountIssue.UNAVAILABLE)}
+}
 interface AvatarPort { suspend fun upload(owner:String,id:String,jpeg:ByteArray,token:String):String }
 class AccountSettingsState(val interests:List<String>, val blocked:List<BlockedAccount>, val reminderEnabled:Boolean)
 class AccountSettings(private val account:AccountService, private val wire:AccountWire,

@@ -17,6 +17,20 @@ interface AccountVault {
     @Throws(Exception::class) fun load(): String?
     @Throws(Exception::class) fun store(session: String?)
 }
+/** Nonthrowing platform callbacks avoid Objective-C throwing/nullable-return ambiguity. */
+class AccountVaultReadResult(val available:Boolean,val session:String?)
+interface AccountVaultCallbacks {
+    fun readSession():AccountVaultReadResult
+    fun writeSession(session:String?):Boolean
+}
+class AccountVaultFromCallbacks(private val callbacks:AccountVaultCallbacks):AccountVault {
+    override fun load():String? {
+        val result=callbacks.readSession()
+        if(!result.available)fail(AccountIssue.UNAVAILABLE)
+        return result.session
+    }
+    override fun store(session:String?){if(!callbacks.writeSession(session))fail(AccountIssue.UNAVAILABLE)}
+}
 interface AccountLifecycle {
     fun nowEpochSeconds(): Long
     suspend fun clearPrivateData(previousUserId: String?)

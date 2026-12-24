@@ -42,7 +42,15 @@ public final class NativeAccountVault: NSObject {
 }
 #if canImport(HypouShared)
 import HypouShared
-extension NativeAccountVault: AccountVault {}
+extension NativeAccountVault: AccountVaultCallbacks {
+    public func readSession()->AccountVaultReadResult {
+        do {return AccountVaultReadResult(available:true,session:try load())}
+        catch {return AccountVaultReadResult(available:false,session:nil)}
+    }
+    public func writeSession(session:String?)->Bool {
+        do {try store(session:session);return true}catch{return false}
+    }
+}
 #endif
 #endif
 
@@ -59,11 +67,21 @@ public final class NativeAccountPKCE: NSObject, AccountPKCEFactory {
         return AccountPKCE(verifier:verifier,challenge:challenge)
     }
 }
-public final class NativeAccountPreferences:NSObject,AccountPreferences {
+public final class NativeAccountPreferences:NSObject,AccountPreferencesCallbacks {
     private let defaults:UserDefaults
     public init(defaults:UserDefaults){self.defaults=defaults}
     public func reminderDisabled()throws->Bool{defaults.bool(forKey:"hypou:disable-pending-resume")}
     public func setReminderDisabled(disabled:Bool)throws {defaults.set(disabled,forKey:"hypou:disable-pending-resume")}
     public func clearPendingProposal()throws {defaults.removeObject(forKey:"hypou:pending-like-item")}
+    public func readReminderDisabled()->AccountPreferencesReadResult {
+        do {return AccountPreferencesReadResult(available:true,disabled:try reminderDisabled())}
+        catch {return AccountPreferencesReadResult(available:false,disabled:false)}
+    }
+    public func writeReminderDisabled(disabled:Bool)->Bool {
+        do {try setReminderDisabled(disabled:disabled);return true}catch{return false}
+    }
+    public func removePendingProposal()->Bool {
+        do {try clearPendingProposal();return true}catch{return false}
+    }
 }
 #endif

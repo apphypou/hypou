@@ -15,7 +15,7 @@ import HypouMarket
     func prepare() async {
         guard !ready else{return}
         if let installation, let pendingVault,linksRequested {
-            do {try await installation.graph.enablePreviewLinks(pending:pendingVault,factory:NativeAccountPKCE())}
+            do {try await installation.graph.enablePreviewLinks(pending:AccountVaultFromCallbacks(callbacks:pendingVault),factory:NativeAccountPKCE())}
             catch {linkIssue=true}
         }
         ready=true
@@ -43,8 +43,8 @@ import HypouMarket
                 pendingVault=try NativeAccountVault(namespace:"_p_"+slug)
             }
             #endif
-            let graph=try AppleHosts.shared.open(host:host,key:key,vault:vault)
-            settings=graph.graph.settings(preferences:NativeAccountPreferences(defaults:suite))
+            let graph=try AppleHosts.shared.open(host:host,key:key,vault:AccountVaultFromCallbacks(callbacks:vault))
+            settings=graph.graph.settings(preferences:AccountPreferencesFromCallbacks(callbacks:NativeAccountPreferences(defaults:suite)))
             installation=graph;issue=nil
         } catch {
             installation=nil;issue="Configuração de homologação inválida. Nenhuma conta foi conectada."
