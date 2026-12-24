@@ -1,4 +1,4 @@
-name: Hypou J21 Apple interop QA
+name: Hypou J22 Apple interop QA
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '73466a418a6a55b5d2a55aff759ad1a07cd3a0f2' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'fbc391a00339cb28162b8578bb451accfaebdc38' && github.run_attempt == 1
     runs-on: macos-15-intel
     timeout-minutes: 70
     env:
@@ -53,7 +53,7 @@ jobs:
               expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
               assert p.read_bytes()==expected_worktree,x['path']
               assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
-          print('Verified all 310 J21 source files')
+          print('Verified all 310 J22 source files')
           PY
           evidence="$RUNNER_TEMP/hypou-j20-evidence"
           mkdir -p "$evidence"
@@ -64,7 +64,7 @@ jobs:
           xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -F "$sim"
           xcrun simctl bootstatus "$sim" -b
           printf 'HYPOU_QA_SIM=%s\n' "$sim" >> "$GITHUB_ENV"
-      - name: Build and test J21 on real iOS Simulator
+      - name: Build and test J22 on real iOS Simulator
         timeout-minutes: 55
         shell: bash
         working-directory: native-kmp

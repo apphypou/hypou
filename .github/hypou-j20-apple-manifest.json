@@ -1585,9 +1585,9 @@
   },
   {
     "path": "native-kmp/iosApp/HypouBrand.swift",
-    "sha256": "283f8e81c2d0ff43c62ff8593c6b7cb8b46c6e7af440f1121e58d617b6e0d047",
+    "sha256": "fe2456715dfdab9f32715aec2810306eae7c5e5929f4d7010b3d372d24b8bc6b",
     "mode": "0o644",
-    "size": 6085
+    "size": 6260
   },
   {
     "path": "native-kmp/iosApp/HypouConfig.xcconfig",

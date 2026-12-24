@@ -92,13 +92,20 @@ struct HypouBrandBackdrop:View {
 struct HypouBrandWordmark:View {
     var size:CGFloat=24
     var body:some View {
+        Group {
+            if #available(iOS 16.0, *) {
+                wordmark.tracking(-0.025*size)
+            } else {
+                wordmark
+            }
+        }.accessibilityElement(children:.ignore).accessibilityLabel("Hypou")
+    }
+    private var wordmark:some View {
         HStack(spacing:0){
             Text("hyp").foregroundStyle(HypouBrand.text)
             Text("ou").foregroundStyle(HypouBrand.primary)
                 .shadow(color:HypouBrand.hsl(184,1,0.5).opacity(0.5),radius:10)
         }.font(HypouBrand.font(size:size,weight:.extraBold))
-         .tracking(-0.025*size)
-         .accessibilityElement(children:.ignore).accessibilityLabel("Hypou")
     }
 }
 
