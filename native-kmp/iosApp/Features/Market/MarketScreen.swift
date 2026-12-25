@@ -247,35 +247,55 @@ private struct MarketProposalSession: View {
         .interactiveDismissDisabled(busy)
         .sheet(isPresented:$creating,onDismiss:{Task{await load()}}){MarketNewListingView(service:adapter,visual:visual?.composers)}
     }
-    private var nativeForm: some View {Form {
-        if flow.phase != .draft { MarketProposalReviewContent(flow:flow,send:{Task{await confirm()}},edit:{flow.edit()}) }
-        else if let review {
-            Section("Anúncio selecionado") { Text(review.target.name).bold().accessibilityIdentifier("market.proposal.target");Text(money(Int64(review.target.priceCents)))
-                Text("Faixa: "+money(review.target.minCents)+" a "+money(review.target.maxCents)) }
-            Section("Seus itens disponíveis") {
-                if !review.inventoryAvailable {Text("Estoque indisponível; você ainda pode oferecer só dinheiro.")}
-                ForEach(review.inventory,id:\.id){ item in
-                    Stepper(item.name+" · "+money(Int64(item.unitCents))+" × "+String(quantities[item.id] ?? 0),
-                        value:Binding(get:{quantities[item.id] ?? 0},set:{value in
-                            if value==0 {quantities.removeValue(forKey:item.id)}else{quantities[item.id]=value};attempt=UUID()
-                        }),in:0...max(0,Int(item.available)))
-                        .disabled(quantities[item.id]==nil && quantities.count>=3)
-                }
-                Button("Cadastrar um item para oferecer"){creating=true}
-                if !quantities.isEmpty {Button("Limpar seleção"){quantities.removeAll();attempt=UUID()}}
-            }.disabled(busy || sent)
-            Section("Oferta") { TextField("Dinheiro em reais",text:$cash).accessibilityIdentifier("market.proposal.cash").keyboardType(.decimalPad)
-                .onChange(of:cash){_ in attempt=UUID()}.disabled(busy || sent)
-                Text("O Hypou não processa pagamentos. Este valor registra o combinado.").font(.caption)
-                let value=review.assess(lines:lines,cashCents:cents)
-                Text("Total: "+money(value.totalCents)+" · "+value.notice)
-                Button("Revisar proposta"){openReview(review)}.accessibilityIdentifier("market.proposal.review").disabled(busy || sent || !value.enabled)
+    private var nativeForm: some View {
+        Form {
+            if flow.phase != .draft {
+                MarketProposalReviewContent(flow:flow,send:{Task{await confirm()}},edit:{flow.edit()})
+            } else if let review {
+                targetSection(review)
+                inventorySection(review)
+                offerSection(review)
             }
+            if busy {ProgressView("Conferindo proposta")}
+            if let message {Text(message)}
+            if flow.phase == .draft {Button("Recarregar anúncio"){Task{await load()}}.disabled(busy)}
+            Button(sent ? "Concluir":"Voltar"){dismiss()}.disabled(busy)
         }
-        if busy {ProgressView("Conferindo proposta")};if let message{Text(message)}
-        if flow.phase == .draft {Button("Recarregar anúncio"){Task{await load()}}.disabled(busy)}
-        Button(sent ? "Concluir":"Voltar"){dismiss()}.disabled(busy)
-    } }
+    }
+    private func targetSection(_ review:MarketProposalContext)->some View {
+        Section("Anúncio selecionado") {
+            Text(review.target.name).bold().accessibilityIdentifier("market.proposal.target")
+            Text(money(Int64(review.target.priceCents)))
+            Text("Faixa: "+money(review.target.minCents)+" a "+money(review.target.maxCents))
+        }
+    }
+    private func inventorySection(_ review:MarketProposalContext)->some View {
+        Section("Seus itens disponíveis") {
+            if !review.inventoryAvailable {Text("Estoque indisponível; você ainda pode oferecer só dinheiro.")}
+            ForEach(review.inventory,id:\.id){ item in
+                let label:String=item.name+" · "+money(Int64(item.unitCents))+" × "+String(quantities[item.id] ?? 0)
+                let quantity=Binding<Int>(get:{quantities[item.id] ?? 0},set:{value in
+                    if value==0 {quantities.removeValue(forKey:item.id)}else{quantities[item.id]=value}
+                    attempt=UUID()
+                })
+                let bounds:ClosedRange<Int> = 0...max(0,Int(item.available))
+                let limitReached=quantities[item.id]==nil && quantities.count>=3
+                Stepper(label,value:quantity,in:bounds).disabled(limitReached)
+            }
+            Button("Cadastrar um item para oferecer"){creating=true}
+            if !quantities.isEmpty {Button("Limpar seleção"){quantities.removeAll();attempt=UUID()}}
+        }.disabled(busy || sent)
+    }
+    private func offerSection(_ review:MarketProposalContext)->some View {
+        let value=review.assess(lines:lines,cashCents:cents)
+        return Section("Oferta") {
+            TextField("Dinheiro em reais",text:$cash).accessibilityIdentifier("market.proposal.cash").keyboardType(.decimalPad)
+                .onChange(of:cash){_ in attempt=UUID()}.disabled(busy || sent)
+            Text("O Hypou não processa pagamentos. Este valor registra o combinado.").font(.caption)
+            Text("Total: "+money(value.totalCents)+" · "+value.notice)
+            Button("Revisar proposta"){openReview(review)}.accessibilityIdentifier("market.proposal.review").disabled(busy || sent || !value.enabled)
+        }
+    }
     private func brandedDraft(_ context:MarketProposalContext,_ style:MarketComposerVisualStyle)->some View {
         let sum=context.assess(lines:lines,cashCents:cents)
         let data:MarketOfferVisualInventory = !context.inventoryAvailable ? .failure :

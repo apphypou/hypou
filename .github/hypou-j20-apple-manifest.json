@@ -1441,9 +1441,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Account/AccountScreen.swift",
-    "sha256": "0ca3d6f04de07b5a624be78e32a1b2a7cabfe0476abddc174e95de619e37cf25",
+    "sha256": "bd7179cb7a3e0643a9593c0cb3c5a93b708bfca41b2701fca9060b5a7b989309",
     "mode": "0o644",
-    "size": 80108
+    "size": 80113
   },
   {
     "path": "native-kmp/iosApp/Features/Account/NativeAccountSocial.swift",
@@ -1561,9 +1561,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketScreen.swift",
-    "sha256": "bfa7fcdd2a17238ad412ac53b1100cb1a033242c30947952c6bb970da2ea3263",
+    "sha256": "150aa5ff7a834de3dc0a32410f90fca48292f8d6e896fcaf1b7824cfc5b80a6c",
     "mode": "0o644",
-    "size": 30887
+    "size": 31439
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketWishesContent.swift",

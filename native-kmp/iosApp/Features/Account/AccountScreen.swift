@@ -1197,7 +1197,7 @@ private struct AccountPortfolioRows:View {
             next=page.next;loaded=true
         } catch {
             guard !Task.isCancelled,generation==stamp,source.permits(owner) else{return}
-            error=true
+            self.error=true
         }
     }
 }
