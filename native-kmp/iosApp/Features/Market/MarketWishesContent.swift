@@ -58,7 +58,7 @@ struct MarketWishesContent:View {
         VStack(spacing:10) {
             Text("O que você procura?").font(HypouBrand.font(size:large,weight:.bold))
                 .accessibilityAddTraits(.isHeader)
-            Text("Adicione um desejo para acompanhar o que você procura no Hypou.")
+            Text("Adicione um desejo para encontrar anúncios em Explorar e receber avisos de novos matches.")
                 .font(HypouBrand.font(size:medium)).foregroundColor(HypouBrand.muted).frame(maxWidth:280)
         }.multilineTextAlignment(.center).padding(20).frame(maxWidth:.infinity)
          .background(wishSurface(radius:20,fill:HypouBrand.card.opacity(0.5)))
@@ -147,6 +147,9 @@ private struct MarketWishEditContent:View {
         NavigationView {
             ScrollView{
                 VStack(alignment:.leading,spacing:16){
+                    Text("Buscamos nos anúncios disponíveis e avisamos quando aparecer um novo match.")
+                        .font(HypouBrand.font(size:labelSize)).foregroundColor(HypouBrand.muted)
+                        .fixedSize(horizontal:false,vertical:true)
                     field("O que você procura?",placeholder:"Ex.: iPhone 15",text:$name)
                         .accessibilityIdentifier("market.wish.name")
                     field("Detalhes (opcional)",placeholder:"Ex.: 256 GB, preto, em bom estado",text:$details)

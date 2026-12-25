@@ -154,7 +154,7 @@ public struct ExploreScreen: View {
             if !brandedPresentation {KMPExploreFilters(controller:controller,criteria:state.criteria)}
             else {
                 if #available(iOS 16.0,*) {
-                    productionFilters.presentationDetents([.medium,.large]).presentationDragIndicator(.hidden)
+                    productionFilters.presentationDetents([.large]).presentationDragIndicator(.visible)
                 } else { productionFilters }
             }
         }
@@ -1223,11 +1223,31 @@ struct ExploreLegacyArt: View {
                         }
                     }
                     if let seller {
-                        Button { seller(detailOffset) } label: {
-                            HStack { Text("Ver perfil do anunciante");Spacer();Image(systemName:"chevron.right") }
-                                .font(HypouBrand.font(size:14,weight:.bold)).padding(12).frame(minHeight:44)
-                                .background(surface(RoundedRectangle(cornerRadius:12),black:0.45)).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityIdentifier("explore.seller.open")
+                        VStack(alignment:.leading,spacing:8) {
+                            Text("Anunciante").font(HypouBrand.font(size:12,weight:.semibold))
+                                .foregroundColor(white.opacity(0.8))
+                            Button { seller(detailOffset) } label: {
+                                HStack(spacing:12) {
+                                    // J24's feed model has no verified avatar or profile name.
+                                    // Preserve the navigation affordance without inventing a person.
+                                    Circle().fill(white.opacity(0.15))
+                                        .overlay {
+                                            if let name=value.sellerName, !name.isEmpty {
+                                                Text(String(name.prefix(1)).uppercased()).font(HypouBrand.font(size:16,weight:.bold))
+                                            } else { Image(systemName:"person.fill").font(.system(size:18)) }
+                                        }
+                                        .overlay(Circle().strokeBorder(white.opacity(0.24),lineWidth:2))
+                                        .frame(width:44,height:44).accessibilityHidden(true)
+                                    Text(value.sellerName ?? "Ver perfil do anunciante")
+                                        .font(HypouBrand.font(size:14,weight:.bold)).multilineTextAlignment(.leading)
+                                    Spacer(minLength:0)
+                                    Image(systemName:"chevron.right").font(.system(size:14,weight:.medium))
+                                        .foregroundColor(white.opacity(0.8))
+                                }.padding(12).frame(minHeight:44)
+                                    .background(surface(RoundedRectangle(cornerRadius:12),black:0.64)).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityLabel("Ver perfil do anunciante")
+                                .accessibilityIdentifier("explore.seller.open")
+                        }
                     }
                     if showTrade {
                         Button(tradeTitle,action:like).font(HypouBrand.font(size:14,weight:.bold))
@@ -1493,19 +1513,10 @@ private struct ExploreBrandFilters:View {
                             .background(Capsule().fill(selected.count==all.count ? color : .clear))
                             .foregroundColor(selected.count==all.count ? .black : .white.opacity(0.6))
                     }
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:103),spacing:8)],alignment:.leading,spacing:8){
-                        ForEach(Array(all.enumerated()),id:\.offset){index,value in
-                            Button {
-                                if selected.contains(value){selected.remove(value)}else{selected.insert(value)}
-                            } label:{
-                                Text((index<emoji.count ? emoji[index]+" " : "")+value)
-                                    .font(HypouBrand.font(size:12,weight:.bold)).multilineTextAlignment(.center)
-                                    .foregroundColor(selected.contains(value) ? .black : .white.opacity(0.65))
-                                    .frame(maxWidth:.infinity,minHeight:38).padding(.horizontal,5)
-                                    .background(Capsule().fill(selected.contains(value) ? color : card))
-                                    .overlay(Capsule().strokeBorder(.white.opacity(selected.contains(value) ? 0 : 0.1),lineWidth:1))
-                            }.buttonStyle(.plain).accessibilityAddTraits(selected.contains(value) ? .isSelected : [])
-                        }
+                    if #available(iOS 16.0,*) {
+                        ExploreFilterWrap(spacing:8) {categoryButtons}
+                    } else {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:103),spacing:8)],alignment:.leading,spacing:8){categoryButtons}
                     }
                 }
                 VStack(alignment:.leading,spacing:8){
@@ -1536,6 +1547,20 @@ private struct ExploreBrandFilters:View {
             }.padding(24)
         }.background(Color(white:0.11).ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme,.dark)
     }
+    private var categoryButtons:some View {
+        ForEach(Array(all.enumerated()),id:\.offset){index,value in
+            Button {
+                if selected.contains(value){selected.remove(value)}else{selected.insert(value)}
+            } label:{
+                Text((index<emoji.count ? emoji[index]+" " : "")+value)
+                    .font(HypouBrand.font(size:12,weight:.bold)).multilineTextAlignment(.center)
+                    .foregroundColor(selected.contains(value) ? .black : .white.opacity(0.65))
+                    .padding(.horizontal,12).frame(minHeight:44)
+                    .background(Capsule().fill(selected.contains(value) ? color : card))
+                    .overlay(Capsule().strokeBorder(selected.contains(value) ? color : .white.opacity(0.1),lineWidth:1))
+            }.buttonStyle(.plain).accessibilityAddTraits(selected.contains(value) ? .isSelected : [])
+        }
+    }
     private func price(_ name:String,placeholder:String,value:Binding<String>)->some View{
         VStack(alignment:.leading,spacing:6){
             Text(name).font(HypouBrand.font(size:12,weight:.semibold)).foregroundColor(.white.opacity(0.60))
@@ -1553,5 +1578,45 @@ private struct ExploreBrandFilters:View {
                 .frame(maxWidth:.infinity,minHeight:48).background(RoundedRectangle(cornerRadius:16).fill(filled ? color : card))
                 .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(.white.opacity(filled ? 0 : 0.1),lineWidth:1))
         }.buttonStyle(.plain)
+    }
+}
+
+// PRODUCTION: flex-wrap gap-2 in Explorar.tsx. Native Layout preserves
+// intrinsic button widths rather than equal columns; older iOS uses its grid.
+@available(iOS 16.0, *)
+private struct ExploreFilterWrap: Layout {
+    let spacing:CGFloat
+    private struct Item {
+        let origin:CGPoint
+        let size:CGSize
+    }
+    private func arrange(_ subviews:Subviews,width:CGFloat)->([Item],CGSize) {
+        var items:[Item]=[]
+        var x:CGFloat=0,y:CGFloat=0,rowHeight:CGFloat=0,usedWidth:CGFloat=0
+        let available=max(1,width)
+        for subview in subviews {
+            let ideal=subview.sizeThatFits(.unspecified)
+            let size=subview.sizeThatFits(ProposedViewSize(width:min(available,ideal.width),height:nil))
+            if x>0 && x+size.width>available {
+                x=0;y+=rowHeight+spacing;rowHeight=0
+            }
+            items.append(Item(origin:CGPoint(x:x,y:y),size:size))
+            usedWidth=max(usedWidth,x+size.width)
+            rowHeight=max(rowHeight,size.height)
+            x+=size.width+spacing
+        }
+        return (items,CGSize(width:usedWidth,height:y+rowHeight))
+    }
+    func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) -> CGSize {
+        let intrinsicWidth=subviews.reduce(CGFloat(0)){$0+$1.sizeThatFits(.unspecified).width+spacing}
+        let width=proposal.width.flatMap{$0.isFinite ? $0:nil} ?? intrinsicWidth
+        return arrange(subviews,width:width).1
+    }
+    func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) {
+        let items=arrange(subviews,width:bounds.width).0
+        for (index,item) in items.enumerated() {
+            subviews[index].place(at:CGPoint(x:bounds.minX+item.origin.x,y:bounds.minY+item.origin.y),
+                                  anchor:.topLeading,proposal:ProposedViewSize(width:item.size.width,height:item.size.height))
+        }
     }
 }

@@ -61,9 +61,9 @@ private struct AccountLookCanvas<Content:View>:View {
     var body:some View {
         GeometryReader { geo in
             let auth=AccountLook.authImage(page)
-            let centered=auth || page=="RECOVER" || page=="SIGNUP_CODE"
+            let centered=auth || page=="RECOVER" || page.hasSuffix("_CODE")
             ZStack {
-                if auth {AccountLook.ink.ignoresSafeArea()} else {HypouBrandBackdrop()}
+                if auth {AccountLook.ink.ignoresSafeArea()} else if page=="RECOVER" || page.hasSuffix("_CODE") {AccountLook.backdrop.ignoresSafeArea()} else {HypouBrandBackdrop()}
                 if auth {
                     Image("AuthMarketplaceBackground").resizable().scaledToFill()
                         .frame(width:geo.size.width,height:geo.size.height+geo.safeAreaInsets.top+geo.safeAreaInsets.bottom)
@@ -75,7 +75,7 @@ private struct AccountLookCanvas<Content:View>:View {
                         .padding(.horizontal,auth ? 24 : 20)
                         .padding(.top,profileHome ? 0 : 20)
                         .padding(.bottom,20)
-                        .frame(maxWidth:profileHome ? 480 : 430)
+                        .frame(maxWidth:profileHome ? 480 : page.hasSuffix("_CODE") || page=="RECOVER" ? 384 : 430)
                         .frame(maxWidth:.infinity,minHeight:centered ? geo.size.height : 0,alignment:centered ? .center : .top)
                 }
             }.foregroundStyle(.white).font(HypouBrand.font(size:16,weight:.regular)).tint(AccountLook.cyan).environment(\.colorScheme,.dark)
@@ -540,7 +540,7 @@ private struct AccountCodeHeading: View {
                 .accessibilityHidden(true)
             Text(page=="SIGNUP_CODE" ? "Confirme seu e-mail" : "Código de recuperação")
                 .font(HypouBrand.font(size:20,weight:.bold)).accessibilityAddTraits(.isHeader)
-            Text("Digite o código de seis dígitos que enviamos para seu e-mail.")
+            Text(page=="SIGNUP_CODE" && !email.isEmpty ? "Enviamos um código de 6 dígitos para" : "Digite o código de seis dígitos que enviamos para seu e-mail.")
                 .font(HypouBrand.font(size:14,weight:.regular)).foregroundStyle(AccountLook.muted)
             if !email.isEmpty {
                 Text(email).font(HypouBrand.font(size:14,weight:.medium))
@@ -566,21 +566,26 @@ private struct AccountOneTimeCodeField: View {
             AccountLookField("number",auth:false){ field(usesSlots:false) }
         } else {
             let digits=Array(code.prefix(6))
-            HStack(spacing:6) {
+            HStack(spacing:0) {
                 ForEach(0..<6,id:\.self) { index in
                     let current=focused && index==min(digits.count,5)
                     Text(index < digits.count ? String(digits[index]) : " ")
-                        .font(.title3.monospacedDigit().weight(.semibold))
-                        .frame(maxWidth:.infinity,minHeight:50)
-                        .background(AccountLook.card,in:RoundedRectangle(cornerRadius:10))
-                        .overlay(RoundedRectangle(cornerRadius:10)
-                            .strokeBorder(current ? AccountLook.cyan : .white.opacity(0.16)))
+                        .font(.body.monospacedDigit().weight(.medium))
+                        .frame(maxWidth:.infinity,minHeight:44)
+                        .overlay(alignment:.trailing) {
+                            if index < 5 { Rectangle().fill(.white.opacity(0.6)).frame(width:1) }
+                        }
+                        .overlay(Rectangle().strokeBorder(current ? AccountLook.cyan : .clear,lineWidth:2))
                 }
-            }.accessibilityHidden(true).allowsHitTesting(false)
+            }.overlay(RoundedRectangle(cornerRadius:6).strokeBorder(.white.opacity(0.6),lineWidth:1.5))
+                .clipShape(RoundedRectangle(cornerRadius:6))
+                .frame(maxWidth:264)
+                .accessibilityHidden(true).allowsHitTesting(false)
                 // Keep a single native input above the visible slots so AutoFill, paste,
                 // the edit menu and VoiceOver work without per-slot focus or auto-submit.
                 .overlay {field(usesSlots:true).foregroundStyle(.clear).tint(.clear).padding(.horizontal,8)
-                    .frame(maxWidth:.infinity,minHeight:50).contentShape(Rectangle())}
+                    .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())}
+                .frame(maxWidth:.infinity)
         }
     }
 }
@@ -779,8 +784,13 @@ private struct AccountSettingsCard<Content:View>:View{
 private struct AccountReminderRow: View {
     @Binding var enabled:Bool
     var body: some View {
-        Toggle("Lembrete de proposta",isOn:$enabled).accessibilityIdentifier("account.settings.reminder")
-        Text("Lembrar de montar uma oferta ao voltar ao Explorar.").font(.footnote).foregroundStyle(.secondary)
+        Toggle(isOn:$enabled) {
+            VStack(alignment:.leading,spacing:4) {
+                Text("Lembrete de proposta").font(HypouBrand.font(size:15,weight:.medium))
+                Text("Lembrar de montar uma oferta ao voltar ao Explorar.")
+                    .font(HypouBrand.font(size:12,weight:.regular)).foregroundStyle(AccountLook.muted)
+            }
+        }.frame(minHeight:60).accessibilityIdentifier("account.settings.reminder")
     }
 }
 private struct AccountSessionControls: View {
@@ -791,7 +801,7 @@ private struct AccountSessionControls: View {
             Text("Sair da conta")
                 .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
                 .contentShape(Rectangle())
-        }.accessibilityIdentifier("account.logout")
+        }.buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.logout")
             .alert("Sair da conta?",isPresented:$confirmingLogout) {
                 Button("Continuar na conta",role:.cancel) {}
                 Button("Sair",role:.destructive,action:logout)
@@ -855,25 +865,10 @@ private struct AccountSettingsNavigationButton: View {
 private struct AccountOTPConfirmButton: View {
     let label: String
     let perform: () -> Void
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    private var brandedFallback: some View {
+    // Content CTA preserves the opaque brand fill and high-contrast dark title.
+    // Liquid Glass remains reserved for navigation and toolbar controls.
+    var body: some View {
         Button(label,action:perform).buttonStyle(AccountLookCTA(kind:.primary))
-    }
-
-    @ViewBuilder var body: some View {
-        #if os(iOS) && compiler(>=6.2) && !HYPOU_ISIM
-        if #available(iOS 26.0, *), !reduceTransparency {
-            Button(action:perform) {
-                Text(label).frame(maxWidth:.infinity,minHeight:44)
-                    .contentShape(Rectangle())
-            }.buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large)
-        } else {
-            brandedFallback
-        }
-        #else
-        brandedFallback
-        #endif
     }
 }
 
@@ -953,12 +948,14 @@ public struct AccountEntryPreview: View {
                     AccountProfileFields(name:$sampleName,location:$sampleLocation,bio:$sampleBio,onboarding:stage=="ONBOARD_PROFILE")
                     AccountSubmitButton(page:"EDIT_PROFILE"){notice="Prévia local: o perfil não foi salvo."}.disabled(!AccountEntryCopy.profileReady(sampleName,sampleBio))
                 } else if stage=="SETTINGS" {
+                    AccountSettingsCard("Conta") {
+                        Button {stage="CHANGE_PASSWORD"} label:{
+                            HStack {Text("Alterar senha");Spacer();Image(systemName:"chevron.right").foregroundStyle(AccountLook.muted)}
+                        }.buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.settings.password")
+                    }
                     AccountSettingsCard("Preferências"){
                         AccountReminderRow(enabled:$demoReminder)
                         Text("Sem leitura de preferências reais.").font(.caption).foregroundStyle(AccountLook.muted)
-                    }
-                    AccountSettingsCard("Conta") {
-                        Button("Alterar senha"){stage="CHANGE_PASSWORD"}.buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.settings.password")
                     }
                     AccountSessionControls(logout:{notice="Prévia local: saída não executada."},requestDeletion:{stage="DELETE_CONFIRM"})
                 } else if stage=="DELETE_CONFIRM" || stage=="DELETE_APPLE" {
@@ -1162,7 +1159,15 @@ private struct AccountPortfolioRows:View {
                     Text("Não foi possível carregar esta lista.").foregroundStyle(AccountLook.muted)
                     Button("Tentar novamente"){Task{await load(older:false)}}
                 } else if loaded && rows.isEmpty {
-                    Text(kind.empty).foregroundStyle(AccountLook.muted)
+                    VStack(spacing:10) {
+                        Text(kind == .items ? "Seu primeiro item muda tudo" : "O que você procura?")
+                            .font(HypouBrand.font(size:16,weight:.bold))
+                        Text(kind == .items ? "Cadastre algo parado em casa para aparecer no Explorar e receber propostas." : "Adicione um desejo para encontrar anúncios em Explorar e receber avisos de novos matches.")
+                            .font(HypouBrand.font(size:14,weight:.regular)).foregroundStyle(AccountLook.muted)
+                            .frame(maxWidth:280)
+                    }.multilineTextAlignment(.center).padding(20).frame(maxWidth:.infinity)
+                    .background(AccountLook.card,in:RoundedRectangle(cornerRadius:20))
+                    .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(.white.opacity(0.10),lineWidth:1))
                 }
                 LazyVStack(alignment:.leading,spacing:10){
                     ForEach(rows){row in
@@ -1246,6 +1251,15 @@ private struct NativeAccountSettingsPanel: View {
     // Keep the system toolbar unstyled: the SDK chooses its native toolbar material.
     private var settingsContent: some View {
         AccountLookCanvas(page:"SETTINGS") {
+            AccountSettingsCard("Conta") {
+                Button {onSecurityAction(.password)} label:{
+                    HStack {Text("Alterar senha");Spacer();Image(systemName:"chevron.right").foregroundStyle(AccountLook.muted)}
+                }.buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.settings.password").disabled(reminderBusy)
+                Button("Selecionar nova foto"){picker=true}.buttonStyle(AccountLookRowStyle())
+                NavigationLink(destination:AccountBlockedPeoplePanel(bridge:bridge,owner:owner).id(owner)) {
+                    HStack{ Text("Pessoas bloqueadas");Spacer();Image(systemName:"chevron.right").foregroundStyle(AccountLook.muted) }
+                }.buttonStyle(AccountLookRowStyle())
+            }
             AccountSettingsCard("Preferências") {
                 if let reminder {
                     AccountReminderRow(enabled:Binding(get:{reminder},set:{v in Task{await updateReminder(v)}}))
@@ -1269,13 +1283,6 @@ private struct NativeAccountSettingsPanel: View {
             } else if !busy {
                 if let text=draft?.notice,!text.isEmpty {Text(text)}
                 Button("Atualizar interesses"){Task{await refresh()}}
-            }
-            AccountSettingsCard("Conta") {
-                Button("Alterar senha"){onSecurityAction(.password)}.buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.settings.password").disabled(reminderBusy)
-                Button("Selecionar nova foto"){picker=true}.buttonStyle(AccountLookRowStyle())
-                NavigationLink(destination:AccountBlockedPeoplePanel(bridge:bridge,owner:owner).id(owner)) {
-                    HStack{ Text("Pessoas bloqueadas");Spacer();Image(systemName:"chevron.right").foregroundStyle(AccountLook.muted) }
-                }.buttonStyle(AccountLookRowStyle())
             }
             AccountSettingsCard("Informações") {
                 Link(destination:AccountPublicPage.terms.url){Text("Termos de uso")}.buttonStyle(AccountLookRowStyle())

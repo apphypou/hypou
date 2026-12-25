@@ -77,6 +77,7 @@ final class HostSmokeTests:XCTestCase {
         XCTAssertTrue(details.waitForExistence(timeout:5))
         app.buttons["explore.filter"].tap()
         XCTAssertTrue(app.staticTexts["Configurar busca"].waitForExistence(timeout:5))
+        capture(app,"Explore-Filter-Sheet")
     }
 
     func testBrandedOfflineExploreClearsSeededEmptySearch() throws {
@@ -293,29 +294,42 @@ extension HostSmokeTests {
                 XCTAssertFalse(app.buttons[label].exists,"Fixture não oferece ação conectada: "+label)
             }
         }
+        let safetyContinue=app.buttons["comms.consent.continue"]
+        let checkbox=app.buttons["comms.consent.checkbox"]
         func assertUnconsented() {
-            XCTAssertTrue(terms.waitForExistence(timeout:5));XCTAssertTrue(composer.waitForExistence(timeout:3));XCTAssertTrue(send.waitForExistence(timeout:3))
-            waitEnabled(composer,false,"Campo bloqueado antes do aceite local.")
-            waitEnabled(send,false,"Enviar bloqueado antes do aceite local.")
+            XCTAssertTrue(safetyContinue.waitForExistence(timeout:5))
+            XCTAssertFalse(composer.exists,"Compositor oculto antes do aceite local.")
+            XCTAssertFalse(send.exists,"Envio indisponível antes do aceite local.")
             XCTAssertFalse(messages.firstMatch.exists)
+            XCTAssertFalse(accept.exists,"A primeira etapa não aceita os termos.")
             assertProviderActionsUnavailable()
         }
         launchDemoChat()
         capture(app,"Chat-Offline-Inbox")
         openFixtureConversation();assertUnconsented()
         capture(app,"Chat-Offline-Before-Consent")
-        // The actual terms copy can scroll on smaller phones; do not tap outside the consent control.
-        let identifiedScroll=app.scrollViews["comms.thread.messages"]
-        let threadScroll:XCUIElement
-        if identifiedScroll.waitForExistence(timeout:2) {threadScroll=identifiedScroll}
-        else {XCTAssertEqual(app.scrollViews.count,1,"Não escolher uma área de scroll arbitrária.");threadScroll=app.scrollViews.firstMatch}
+        let threadScroll=app.scrollViews["comms.thread.messages"]
         XCTAssertTrue(threadScroll.waitForExistence(timeout:3))
-        for _ in 0..<6 {
-            if accept.exists,accept.isHittable {break}
-            threadScroll.swipeUp()
+        func reveal(_ control:XCUIElement) {
+            for _ in 0..<8 {
+                if control.exists,control.isHittable {break}
+                threadScroll.swipeUp()
+            }
+            XCTAssertTrue(control.waitForExistence(timeout:5));XCTAssertTrue(control.isHittable)
         }
-        XCTAssertTrue(accept.waitForExistence(timeout:5));XCTAssertTrue(accept.isHittable)
+        reveal(safetyContinue);safetyContinue.tap()
+        XCTAssertTrue(terms.waitForExistence(timeout:5))
+        XCTAssertFalse(composer.exists);XCTAssertFalse(send.exists)
+        reveal(checkbox);reveal(accept)
+        waitEnabled(accept,false,"Aceite explícito necessário.")
+        checkbox.tap();waitEnabled(accept,true,"Checkbox habilita apenas a confirmação.")
+        XCTAssertFalse(composer.exists);XCTAssertFalse(send.exists)
+        checkbox.tap();waitEnabled(accept,false,"Desmarcar impede confirmação.")
+        checkbox.tap();waitEnabled(accept,true,"Marcar não envia por si só.")
+        XCTAssertFalse(composer.exists)
+        capture(app,"Chat-Offline-Terms-Checked")
         accept.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout:5))
         waitEnabled(composer,true,"Aceite do actor local libera edição.")
         let consentGone=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:accept)
         XCTAssertEqual(XCTWaiter.wait(for:[consentGone],timeout:5),.completed)
@@ -377,6 +391,36 @@ extension HostSmokeTests {
         }
         XCTAssertTrue(element.waitForExistence(timeout:3))
         XCTAssertTrue(element.isHittable,"Controle não está acessível: \(element.identifier)")
+    }
+
+    // Separate screenshot gate: prove signed-in visual components with the local-only service.
+    // Keep the original unbranded behavior test intact below.
+    func testBrandedOfflineMarketUsesProductionComposer() {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments=["--qa-offline-fixtures","--qa-brand-market","--qa-brand-explore",
+            "-AppleLanguages","(pt-BR)","-AppleLocale","pt_BR"]
+        app.launch()
+        let start=app.buttons["Abrir demonstração"]
+        XCTAssertTrue(start.waitForExistence(timeout:10));start.tap()
+        let tab=app.buttons["hypou.tab.1"]
+        XCTAssertTrue(tab.waitForExistence(timeout:5));tab.tap()
+        let title=app.staticTexts["market.proposals.title"]
+        XCTAssertTrue(title.waitForExistence(timeout:5));XCTAssertEqual(title.label,"Propostas")
+        XCTAssertTrue(app.buttons["market.proposals.filter.received"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.staticTexts["Demonstração local · dados de exemplo"].exists)
+        capture(app,"Market-Branded-Propostas")
+        let tools=app.buttons["market.proposals.tools"]
+        XCTAssertTrue(tools.waitForExistence(timeout:5));XCTAssertTrue(tools.isHittable);tools.tap()
+        let create=app.buttons["market.listing.create"]
+        XCTAssertTrue(create.waitForExistence(timeout:5));XCTAssertTrue(create.isHittable);create.tap()
+        let heading=app.staticTexts["market.editor.heading"]
+        XCTAssertTrue(heading.waitForExistence(timeout:5));XCTAssertEqual(heading.label,"Cadastrar Item")
+        let photo=app.buttons["market.editor.photo.add"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:5));XCTAssertTrue(photo.isHittable)
+        XCTAssertTrue(app.buttons["market.editor.submit"].exists)
+        capture(app,"Market-Branded-Cadastrar-Item")
+        // No picker, consent change, create or real backend interaction.
     }
 
     func testOfflineMarketTradeConfirmationsCancelWithoutChangingState() {

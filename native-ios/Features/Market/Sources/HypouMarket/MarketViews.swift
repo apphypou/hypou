@@ -14,6 +14,7 @@ public struct MarketRootView: View {
     let onVisualTrade:((Trade)->Void)?
     let onExplore:(()->Void)?
     let reloadVersion:Int
+    let allowFixtureNavigation:Bool
     let leaseIsCurrent:@MainActor ()->Bool
     @State private var proposalFilter=MarketProposalFilter.received
     @State private var proposalLoad:MarketProposalListState = .loading
@@ -33,17 +34,20 @@ public struct MarketRootView: View {
     @State private var alert: String?
     @State private var pending: TradeIntent?
     @State private var loading = false
-    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil;showWishes=nil;onListingRemoved=nil;visual=nil;onVisualTrade=nil;onExplore=nil;reloadVersion=0;leaseIsCurrent={true} }
+    public init() { service = FixtureMarket(); demo = true;showTradeDetail=nil;showWishes=nil;onListingRemoved=nil;visual=nil;onVisualTrade=nil;onExplore=nil;reloadVersion=0;allowFixtureNavigation=false;leaseIsCurrent={true} }
     public init(service: any MarketplaceService,showTradeDetail:((UUID)->Void)?=nil,showWishes:(()->Void)?=nil,onListingRemoved:((UUID)->Void)?=nil,
-                visual:MarketVisualTheme?=nil,onVisualTrade:((Trade)->Void)?=nil,onExplore:(()->Void)?=nil,reloadVersion:Int=0,leaseIsCurrent:@escaping @MainActor ()->Bool={true}) {
+                visual:MarketVisualTheme?=nil,onVisualTrade:((Trade)->Void)?=nil,onExplore:(()->Void)?=nil,reloadVersion:Int=0,allowFixtureNavigation:Bool=false,leaseIsCurrent:@escaping @MainActor ()->Bool={true}) {
         self.service=service;demo=false;self.showTradeDetail=showTradeDetail;self.showWishes=showWishes;self.onListingRemoved=onListingRemoved
-        self.visual=visual;self.onVisualTrade=onVisualTrade;self.onExplore=onExplore;self.reloadVersion=reloadVersion;self.leaseIsCurrent=leaseIsCurrent
+        self.visual=visual;self.onVisualTrade=onVisualTrade;self.onExplore=onExplore;self.reloadVersion=reloadVersion;self.allowFixtureNavigation=allowFixtureNavigation;self.leaseIsCurrent=leaseIsCurrent
     }
     public var body: some View {
-        if let visual, let onVisualTrade, let onExplore {
+        if let visual, let onExplore, onVisualTrade != nil || allowFixtureNavigation {
             VStack(spacing:0) {
                 MarketProposalListView(state:proposalLoad,palette:visual.proposals,selection:$proposalFilter,onOpen:{id in
-                    if let trade=trades.first(where:{$0.id==id}){onVisualTrade(trade)}
+                    if let trade=trades.first(where:{$0.id==id}) {
+                        if let onVisualTrade {onVisualTrade(trade)}
+                        else if allowFixtureNavigation {showOldTools=true} // Fixture has no signed details provider; use its local actions.
+                    }
                 },onExplore:onExplore,onRetry:{Task{await reloadProposals()}})
                 Button("Meus anúncios e opções"){showOldTools=true}.foregroundColor(visual.proposals.primary)
                     .frame(minHeight:44).accessibilityIdentifier("market.proposals.tools")
@@ -265,7 +269,7 @@ private struct ListingEditor: View {
                 if d.isRestockingEmptyListing {
                     Text("O anúncio está sem estoque. Salvar a reposição exige nova análise; voltar não altera a vitrine.").font(.caption)
                 }
-                marginFields
+                if let cents=parseCents(price),cents>0 { brandedRange(cents,style:style) }
                 Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent)
                     .accessibilityIdentifier("market.listing.consent")
             }.disabled(busy || locked || completed || reading)
@@ -346,6 +350,47 @@ private struct ListingEditor: View {
             TextField("Valor por unidade em reais",text:$price).accessibilityIdentifier("market.listing.price").keyboardType(.decimalPad)
             Stepper("Estoque: "+String(d.stock), value:$d.stock,in:d.minimumEditableStock...9999)
             if d.isRestockingEmptyListing{Text("O anúncio está sem estoque. Salvar a reposição exige nova análise; voltar não altera a vitrine.").font(.caption)}
+        }
+    }
+    /// Mirrors React TradeRangeCard: integer cents/floor, 0...50% margins.
+    /// Separate native sliders give each thumb an independent accessible control.
+    private func brandedRange(_ cents:Int,style:MarketComposerVisualStyle)->some View {
+        let low=Int(Int64(cents)*Int64(100-d.marginDown)/100)
+        let high=Int(Int64(cents)*Int64(100+d.marginUp)/100)
+        return VStack(alignment:.leading,spacing:12) {
+            Label("Faixa de Troca",systemImage:"arrow.left.arrow.right")
+                .font(style.font(16,.bold)).foregroundColor(style.foreground)
+            Text("Aceito trocar por itens que valem entre:")
+                .font(style.font(14,.regular)).foregroundColor(style.muted)
+            HStack(spacing:8) {
+                rangeAmount(currency(low),caption:"mínimo",style:style)
+                Image(systemName:"arrow.left.arrow.right").foregroundColor(style.primary).accessibilityHidden(true)
+                rangeAmount(currency(high),caption:"máximo",style:style)
+            }
+            marginSlider("Abaixo do valor",value:$d.marginDown,style:style)
+            marginSlider("Acima do valor",value:$d.marginUp,style:style)
+            Divider()
+            Label("Você receberá propostas de troca apenas de itens dentro desta faixa de valor.",systemImage:"info.circle")
+                .font(style.font(12,.regular)).foregroundColor(style.muted)
+        }.padding(16)
+            .background(RoundedRectangle(cornerRadius:16).fill(style.card))
+            .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(style.foreground.opacity(0.10),lineWidth:1))
+    }
+    private func rangeAmount(_ value:String,caption:String,style:MarketComposerVisualStyle)->some View {
+        VStack(spacing:4) {
+            Text(value).font(style.font(16,.bold)).foregroundColor(style.foreground)
+            Text(caption).font(style.font(12,.regular)).foregroundColor(style.muted)
+        }.frame(maxWidth:.infinity).multilineTextAlignment(.center)
+          .accessibilityElement(children:.combine)
+    }
+    private func marginSlider(_ title:String,value:Binding<Int>,style:MarketComposerVisualStyle)->some View {
+        let binding=Binding<Double>(get:{Double(value.wrappedValue)},set:{value.wrappedValue=Int($0.rounded())})
+        return VStack(alignment:.leading,spacing:2) {
+            Text(title+" · "+String(value.wrappedValue)+"%")
+                .font(style.font(12,.regular)).foregroundColor(style.muted).accessibilityHidden(true)
+            Slider(value:binding,in:0...50,step:1)
+                .tint(style.primary).frame(minHeight:44)
+                .accessibilityLabel(title).accessibilityValue(String(value.wrappedValue)+"%")
         }
     }
     private var marginFields:some View {

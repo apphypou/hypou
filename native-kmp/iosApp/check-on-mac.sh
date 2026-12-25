@@ -48,6 +48,7 @@ if [[ "$mode" == test ]]; then
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineSettingsPasswordNavigationChecksConfirmationWithoutSaving \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineAppleDeletionUnavailableRemainsDisabledAfterConsent \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineCommsConsentAndMessageRoundTrip \
+      -only-testing:HypouHostUITests/HostSmokeTests/testBrandedOfflineMarketUsesProductionComposer \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineMarketTradeConfirmationsCancelWithoutChangingState \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineMarketIncompleteDraftCannotPublishAndReopensEmpty test 2>&1 | tee "$proof/xcode.log"
     xcrun xcresulttool get test-results summary --path "$proof/Result.xcresult" >"$proof/test-summary.json"

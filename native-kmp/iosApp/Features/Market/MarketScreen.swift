@@ -18,6 +18,14 @@ public struct MarketScreen: View {
     @State private var visualReload=0
     private let leaseIsCurrent:@MainActor ()->Bool
     public init() { self.adapter = KmpMarketAdapter(repository: MarketFixture(), stage: { _,_ in }); fixture = true; outbox=nil;onListingRemoved=nil;visual=nil;onExplore=nil;leaseIsCurrent={true} }
+    #if DEBUG
+    /// Explicitly offline brand QA: same palette/composer as the signed-in route, no account transport.
+    init(fixtureVisual:MarketVisualTheme,onExplore:@escaping ()->Void) {
+        self.adapter=KmpMarketAdapter(repository:MarketFixture(),stage:{_,_ in})
+        fixture=true;outbox=nil;onListingRemoved=nil;visual=fixtureVisual
+        self.onExplore=onExplore;leaseIsCurrent={true}
+    }
+    #endif
     public init(repository: any MarketRepository, stagePhoto: @escaping (String, Data) throws -> Void,onListingRemoved:((UUID)->Void)?=nil,
                 visual:MarketVisualTheme?=nil,onExplore:(()->Void)?=nil,leaseIsCurrent:@escaping @MainActor ()->Bool={true}) {
         self.adapter = KmpMarketAdapter(repository: repository, stage: stagePhoto); fixture=false; outbox=repository as? DurableMarketplace;self.onListingRemoved=onListingRemoved
@@ -34,7 +42,8 @@ public struct MarketScreen: View {
                       MarketContractSheet(id:pick.id,source:source,trade:pick.trade,
                                           perform:{action,trade in try await adapter.act(action,on:trade)})
                   }
-            } else { MarketRootView(service:adapter,showWishes:wishesRoute,onListingRemoved:onListingRemoved,leaseIsCurrent:leaseIsCurrent) }
+            } else { MarketRootView(service:adapter,showWishes:wishesRoute,onListingRemoved:onListingRemoved,
+                visual:fixture ? visual : nil,onExplore:fixture ? onExplore : nil,reloadVersion:visualReload,allowFixtureNavigation:fixture,leaseIsCurrent:leaseIsCurrent) }
         }.sheet(isPresented:$managingWishes){NavigationView{MarketWishesScreen(repository:adapter.repository).toolbar{Button("Fechar"){managingWishes=false}}}.navigationViewStyle(.stack)}
     }
 }

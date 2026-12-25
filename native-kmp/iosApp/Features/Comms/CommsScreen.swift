@@ -128,8 +128,8 @@ import HypouShared
                         let fresh = state.view.threads.filter{state.newHypeIDs.contains($0.id) && !state.engine.archived}
                         let ordinary = state.view.threads.filter{!state.newHypeIDs.contains($0.id) || state.engine.archived}
                         if !fresh.isEmpty {
-                            inboxSectionHeader("NOVOS HYPES",count:fresh.count)
-                            ForEach(fresh,id:\.id){row in inboxCard(row,isNewHype:true)}
+                            newHypeShelf(fresh)
+                                .padding(.bottom,12)
                         }
                         if !ordinary.isEmpty {
                             inboxSectionHeader(state.engine.archived ? "ARQUIVADAS":"CONVERSAS",count:ordinary.count)
@@ -142,6 +142,35 @@ import HypouShared
                             .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }.padding(.horizontal,20).padding(.bottom,16)
+            }
+        }
+    }
+    private func newHypeShelf(_ rows:[CommsThread])->some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("Novos hypes").font(LegacyChatStyle.f(14,.bold))
+                .accessibilityAddTraits(.isHeader).padding(.horizontal,4)
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(alignment:.top,spacing:12) {
+                    ForEach(rows,id:\.id){row in
+                        Button {state.open(row.id)} label:{
+                            VStack(spacing:6) {
+                                Text(state.inboxTrades[row.id]?.otherItem ?? "Item")
+                                    .font(LegacyChatStyle.f(12,.bold)).foregroundStyle(.white.opacity(0.65))
+                                    .multilineTextAlignment(.center).lineLimit(2).padding(4)
+                                    .frame(width:80,height:80)
+                                    .background(LegacyChatStyle.card,in:RoundedRectangle(cornerRadius:16))
+                                    .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(LegacyChatStyle.pink.opacity(0.5)))
+                                Text(row.name).font(LegacyChatStyle.f(12,.semibold))
+                                    .foregroundStyle(.white.opacity(0.8)).lineLimit(1).frame(width:80)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel(row.name)
+                            .contextMenu{
+                                if state.service is any ChatAdministrationTransport {
+                                    Button("Arquivar"){Task{await state.toggleRow(row.id)}}
+                                }
+                            }
+                    }
+                }.padding(.horizontal,4).padding(.bottom,8)
             }
         }
     }
@@ -283,22 +312,23 @@ import HypouShared
                                 VStack(spacing:12){Text("🤝").font(.system(size:36)).accessibilityHidden(true);Text("Vocês deram match! Comece a negociar.").font(LegacyChatStyle.f(14)).foregroundStyle(.white.opacity(0.6))}.padding(.vertical,64)
                             }
                         }
-                        ForEach(state.view.messages,id:\.id){m in message(m,contentWidth:max(0,geometry.size.width-32))}
+                        if state.view.terms?.boolValue == true {
+                            ForEach(state.view.messages,id:\.id){m in message(m,contentWidth:max(0,geometry.size.width-32))}
+                        }
                         if state.view.terms?.boolValue == false{
-                            VStack(alignment:.leading,spacing:12){
-                                Text("Termos de uso do chat").font(LegacyChatStyle.f(16,.bold)).accessibilityIdentifier("comms.consent.title")
-                                Text(ChatTermsCopy.shared.text).font(LegacyChatStyle.f(14)).foregroundStyle(.white.opacity(0.65))
-                                LegacyChatPillButton(title:"Li e aceito os termos do chat",primary:true){Task{await state.accept()}}.disabled(state.accepting).accessibilityIdentifier("comms.consent.accept")
-                            }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
-                             .background(LegacyChatStyle.card,in:RoundedRectangle(cornerRadius:16))
+                            ChatSafetyConsentPanel(accepting:state.accepting,notice:state.notice){
+                                Task{await state.accept()}
+                            }.id((state.view.thread ?? "")+state.protectedViewID.uuidString)
                         }
                     }.padding(16)
                 }.accessibilityIdentifier("comms.thread.messages").safeAreaInset(edge:.bottom,spacing:0) {
                     // The system already reserves its inset and keyboard. Apply only the
                     // unmet part of the legacy composer's 16pt minimum, never a device offset.
+                    if state.view.terms?.boolValue == true {
                     threadComposer
                         .padding(.bottom,max(0,16-geometry.safeAreaInsets.bottom))
                         .background {LegacyChatStyle.bg.ignoresSafeArea(.container,edges:.bottom)}
+                    }
                 }
             }
         }
@@ -444,6 +474,84 @@ import HypouShared
         }
     }
 
+}
+/// Mirrors the production two-step safety presentation. Only the explicit second-step
+/// confirmation invokes the existing receipt-based service; checkbox state never writes.
+@MainActor private struct ChatSafetyConsentPanel:View {
+    let accepting:Bool
+    let notice:String
+    let accept:()->Void
+    @State private var showTerms=false
+    @State private var checked=false
+    private let tips:[(String,String)]=[
+        ("nosign","Nunca compartilhe dados bancários ou senhas"),
+        ("mappin.and.ellipse","Combine encontros em locais públicos e movimentados"),
+        ("exclamationmark.triangle","Desconfie de ofertas boas demais"),
+        ("person.crop.circle.badge.checkmark","Verifique o perfil e as avaliações do usuário"),
+        ("shield","Não envie pagamentos antecipados")
+    ]
+    var body:some View {
+        VStack(alignment:.leading,spacing:20) {
+            if showTerms {
+                heading("Termos de uso do chat",subtitle:"Leia com atenção antes de prosseguir",titleID:"comms.consent.title")
+                Text(ChatTermsCopy.shared.text).font(LegacyChatStyle.f(12))
+                    .foregroundStyle(.white.opacity(0.7)).lineSpacing(4)
+                    .padding(16).frame(maxWidth:.infinity,alignment:.leading)
+                    .background(LegacyChatStyle.card.opacity(0.5),in:RoundedRectangle(cornerRadius:12))
+                    .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(.white.opacity(0.05)))
+                Button {checked.toggle()} label:{
+                    HStack(spacing:12){
+                        Image(systemName:checked ? "checkmark.square.fill":"square")
+                            .font(.system(size:22)).foregroundStyle(LegacyChatStyle.pink)
+                        Text("Li e aceito os termos de uso").font(LegacyChatStyle.f(14))
+                            .foregroundStyle(.white.opacity(0.8))
+                        Spacer(minLength:0)
+                    }.frame(minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(accepting)
+                    .accessibilityIdentifier("comms.consent.checkbox")
+                    .accessibilityValue(checked ? "Marcado":"Desmarcado")
+                if !notice.isEmpty{
+                    Text(notice).font(LegacyChatStyle.f(14)).foregroundStyle(LegacyChatStyle.danger)
+                }
+                actionButton(accepting ? "Salvando...":"Aceitar e Continuar",enabled:checked && !accepting,action:accept)
+                    .accessibilityIdentifier("comms.consent.accept")
+            }else{
+                Image(systemName:"shield").font(.system(size:28)).foregroundStyle(LegacyChatStyle.pink)
+                    .frame(width:56,height:56).background(LegacyChatStyle.pink.opacity(0.1),in:Circle())
+                    .frame(maxWidth:.infinity).accessibilityHidden(true)
+                heading("Negocie com segurança",subtitle:"Antes de começar, confira algumas dicas importantes")
+                ForEach(tips.indices,id:\.self){i in
+                    HStack(alignment:.top,spacing:12){
+                        Image(systemName:tips[i].0).font(.system(size:16))
+                            .foregroundStyle(LegacyChatStyle.pink).frame(width:32,height:32)
+                            .background(LegacyChatStyle.card,in:RoundedRectangle(cornerRadius:8))
+                            .accessibilityHidden(true)
+                        Text(tips[i].1).font(LegacyChatStyle.f(14))
+                            .foregroundStyle(.white.opacity(0.8)).padding(.top,4)
+                    }
+                }
+                actionButton("Continuar",enabled:true){showTerms=true}
+                    .accessibilityIdentifier("comms.consent.continue")
+            }
+        }.padding(24).frame(maxWidth:384,alignment:.leading)
+            .background(LegacyChatStyle.bg,in:RoundedRectangle(cornerRadius:16))
+            .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(.white.opacity(0.1)))
+            .frame(maxWidth:.infinity)
+    }
+    private func heading(_ title:String,subtitle:String,titleID:String="comms.consent.safety.title")->some View {
+        VStack(spacing:8){
+            Text(title).font(LegacyChatStyle.f(18,.bold)).accessibilityAddTraits(.isHeader).accessibilityIdentifier(titleID)
+            Text(subtitle).font(LegacyChatStyle.f(14)).foregroundStyle(.white.opacity(0.65))
+        }.multilineTextAlignment(.center).frame(maxWidth:.infinity)
+    }
+    private func actionButton(_ title:String,enabled:Bool,action:@escaping()->Void)->some View {
+        Button(action:action){
+            Text(title).font(LegacyChatStyle.f(14,.bold)).foregroundStyle(LegacyChatStyle.onPrimary)
+                .frame(maxWidth:.infinity,minHeight:48)
+                .background(LegacyChatStyle.pink,in:RoundedRectangle(cornerRadius:12))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1:0.4)
+    }
 }
 private extension View {
     @MainActor @ViewBuilder func threadOptionsSurface()->some View {

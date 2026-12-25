@@ -337,7 +337,7 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
 
 // J7: adapt brand tokens to the market's presentation-only Swift package.
 // The marketplace repository, owner lease and write paths are not part of this adapter.
-@MainActor private extension HypouBrand {
+@MainActor extension HypouBrand {
     static var marketVisual:MarketVisualTheme {
         let proposals=MarketProposalPalette(background:.clear,card:card,muted:secondary,foreground:text,
                 subtle:muted,primary:primary,selectedText:onPrimary,

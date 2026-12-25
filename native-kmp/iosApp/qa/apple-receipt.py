@@ -24,7 +24,7 @@ def simulator(devices, udid):
 def test_counts(s):
     keys = ("passedTests", "failedTests", "skippedTests", "totalTestCount")
     require(all(type(s.get(k)) is int for k in keys), "Formato de xcresult desconhecido; inspecione o .xcresult.")
-    require(tuple(s[k] for k in keys) == (11, 0, 0, 11), "Eram esperados exatamente onze testes de UI, aprovados e não pulados.")
+    require(tuple(s[k] for k in keys) == (12, 0, 0, 12), "Eram esperados exatamente doze testes de UI, aprovados e não pulados.")
     return {k:s[k] for k in keys}
 
 def app_plist(p):

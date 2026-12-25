@@ -66,7 +66,10 @@ private struct HypouDemoHost: View {
             } market: {
                 VStack(spacing:0) {
                     Text("Demonstração offline de anúncios e propostas.").font(.footnote).padding(8)
-                    MarketScreen()
+                    if ProcessInfo.processInfo.arguments.contains("--qa-offline-fixtures") &&
+                        ProcessInfo.processInfo.arguments.contains("--qa-brand-market") {
+                        MarketScreen(fixtureVisual:HypouBrand.marketVisual,onExplore:{selected=0})
+                    } else { MarketScreen() }
                 }
             } chat: {
                 CommsScreen()

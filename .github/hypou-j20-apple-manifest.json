@@ -229,9 +229,9 @@
   },
   {
     "path": "native-ios/Features/Market/Sources/HypouMarket/MarketViews.swift",
-    "sha256": "5c07e2dca83ffc019e806fcaf6033e26d05e9776e85e05ef4fb192529cda2b29",
+    "sha256": "1a4447a7b40706aa680dc89cbc3b2c0d3c68feb4f58ca07eafad8156d0fa3852",
     "mode": "0o644",
-    "size": 32506
+    "size": 35658
   },
   {
     "path": "native-ios/Features/Market/Sources/HypouMarket/SupabaseMarketplace.swift",
@@ -1327,9 +1327,9 @@
   },
   {
     "path": "native-kmp/iosApp/AuthenticatedHost.swift",
-    "sha256": "9a9cc276d6ea2f818cc667991281b2a9e9adf1b78f4dc5401b684afac54f3993",
+    "sha256": "a6c93f985f94b78945ebba552be9c29a6f10ea45a1ed392d44775832a2a7cb86",
     "mode": "0o644",
-    "size": 22710
+    "size": 22702
   },
   {
     "path": "native-kmp/iosApp/BrandAssets.xcassets/AuthMarketplaceBackground.imageset/Contents.json",
@@ -1441,9 +1441,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Account/AccountScreen.swift",
-    "sha256": "bd7179cb7a3e0643a9593c0cb3c5a93b708bfca41b2701fca9060b5a7b989309",
+    "sha256": "14b6055052f59d603881b7468810b8c82337fd4fba17229a3f5a1c700b5d09de",
     "mode": "0o644",
-    "size": 80113
+    "size": 81542
   },
   {
     "path": "native-kmp/iosApp/Features/Account/NativeAccountSocial.swift",
@@ -1519,9 +1519,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Comms/CommsScreen.swift",
-    "sha256": "2178ea763abed7c49b9265f7f72cc4f23c8f3ace2479dd7bdaf5febfdd92e536",
+    "sha256": "4244a612aeae6782a7f41202053cf7e8b57827360d0c7bb92a31757b590fc9c0",
     "mode": "0o644",
-    "size": 45097
+    "size": 51489
   },
   {
     "path": "native-kmp/iosApp/Features/Explore/ExplorePresentation.swift",
@@ -1531,9 +1531,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Explore/ExploreScreen.swift",
-    "sha256": "390ce30daba01e9f0fc90d7f10cad59eebdf9243916f46e549eba79bfd217cfc",
+    "sha256": "10bf358474550ef5ade218eb871cc580f7f4c07e4f61951fde2a9c6eec19b506",
     "mode": "0o644",
-    "size": 90563
+    "size": 94072
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketDeviceSession.swift",
@@ -1561,15 +1561,15 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketScreen.swift",
-    "sha256": "150aa5ff7a834de3dc0a32410f90fca48292f8d6e896fcaf1b7824cfc5b80a6c",
+    "sha256": "10123efcfb38dec2450767947f6f2214fa857ec59aad6231b59aeaa1f3df80f2",
     "mode": "0o644",
-    "size": 31439
+    "size": 31999
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketWishesContent.swift",
-    "sha256": "7ece0f3742eb4b3f3999c3135072ea06428b4d24031b858c3e336436f129bc87",
+    "sha256": "1178a7437991f9b6b3b54f990ede1ab4937043be240bad8b03d750d3223a9985",
     "mode": "0o644",
-    "size": 11571
+    "size": 11867
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketWishesScreen.swift",
@@ -1609,9 +1609,9 @@
   },
   {
     "path": "native-kmp/iosApp/HypouKMPApp.swift",
-    "sha256": "174351b0774b11d0b2fd2afd6233a447dda3627351a5f67b42c341f69626545b",
+    "sha256": "d2e38dc7a6dfe9647c50417bdca03731ee071f50965319a93fb9a870b4946acd",
     "mode": "0o644",
-    "size": 3651
+    "size": 3945
   },
   {
     "path": "native-kmp/iosApp/HypouPreviewWelcome.swift",
@@ -1735,15 +1735,15 @@
   },
   {
     "path": "native-kmp/iosApp/UITests/HostSmokeTests.swift",
-    "sha256": "d6dd9a054c21fecd9d81389eb8e191c1c282c23f1992455b99198bb65d2b7c2d",
+    "sha256": "9a31f5fdf18b4bfbc69838eb1093371bbd99200aa67f0f67e7e543b01d5d3ed5",
     "mode": "0o644",
-    "size": 27030
+    "size": 29599
   },
   {
     "path": "native-kmp/iosApp/check-on-mac.sh",
-    "sha256": "446cb1818084b90720c9ee5d9033ff94ed23a86dc1e2355b00b666e9422dc9bd",
+    "sha256": "143d1b91e37f7ed082dcd006ee551c70ae40bf928350dfbff2098ac97a009e22",
     "mode": "0o755",
-    "size": 4584
+    "size": 4685
   },
   {
     "path": "native-kmp/iosApp/plus-jakarta-sans-variable.ttf",
@@ -1771,13 +1771,13 @@
   },
   {
     "path": "native-kmp/iosApp/qa/apple-receipt.py",
-    "sha256": "a240ba10dbc696bbf4b6b1f1339d88b5e2c2ffe6c339e1e75f9089cefd67d337",
+    "sha256": "26c3a83b3639ff6c52dd95a371d1591b84554d46f384db938c37c0666499e0c4",
     "mode": "0o644",
     "size": 4669
   },
   {
     "path": "native-kmp/iosApp/qa/test-apple-receipt.py",
-    "sha256": "25ab5d22b933f18ec9da812187a3bd96d5947129c13dcb5ef88e08b24086912a",
+    "sha256": "bde4521abee305b7f969735056f83d58d6412f6b87f31f506c4407f84aa9db20",
     "mode": "0o644",
     "size": 4361
   },
