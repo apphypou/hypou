@@ -429,8 +429,17 @@ extension HostSmokeTests {
         capture(app,"Market-Offline-Empty-Draft")
         revealMarketControl(consent,in:app)
         XCTAssertEqual(consent.value as? String,"0","Novo rascunho nunca autoriza análise por padrão.")
-        consent.tap();XCTAssertEqual(consent.value as? String,"1")
-        consent.tap();XCTAssertEqual(consent.value as? String,"0")
+        // XCTest on iOS 26 reports the full labeled row as the Switch element.
+        // A center tap hit the text rather than the trailing native control in J23.
+        func toggleConsent(to expected:String) {
+            XCTAssertTrue(consent.isEnabled);XCTAssertTrue(consent.isHittable)
+            consent.coordinate(withNormalizedOffset:CGVector(dx:0.90,dy:0.5)).tap()
+            let state=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",expected),object:consent)
+            XCTAssertEqual(XCTWaiter.wait(for:[state],timeout:5),.completed)
+            XCTAssertEqual(consent.value as? String,expected)
+        }
+        toggleConsent(to:"1")
+        toggleConsent(to:"0")
         revealMarketControl(submit,in:app)
         // This intentionally invalid local form has no price, photo, name or consent. Validation
         // must reject BEFORE the service's review/save; no picker and no valid publication are attempted.

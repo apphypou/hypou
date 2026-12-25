@@ -1,4 +1,4 @@
-name: Hypou J23 Apple QA - screenshot first
+name: Hypou J24 Apple QA - consent interaction
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,9 +10,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '5e08f1cb8943332098c638e727b8bea831ce7db9' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '74fe111df949bc8d1d66ecf809863ba7dc1ab9af' && github.run_attempt == 1
     runs-on: macos-15-intel
-    timeout-minutes: 95
+    timeout-minutes: 70
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
       HYPOU_STAGING_ENABLED: 'NO'
@@ -53,7 +53,7 @@ jobs:
               expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
               assert p.read_bytes()==expected_worktree,x['path']
               assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
-          print('Verified all 310 J23 source files')
+          print('Verified all 310 J24 source files')
           PY
           evidence="$RUNNER_TEMP/hypou-j20-evidence"
           mkdir -p "$evidence"
@@ -87,42 +87,7 @@ jobs:
           curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 85 --retry 2 --retry-all-errors --retry-delay 3 --retry-max-time 270 --output "$zip_path.part" https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip
           printf '%s  %s\n' 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' "$zip_path.part" | shasum -a 256 -c -
           mv "$zip_path.part" "$zip_path"
-      - name: Compile J23 and capture the welcome screen before UI tests
-        timeout-minutes: 45
-        shell: bash
-        working-directory: native-kmp
-        run: |
-          set -euo pipefail
-          unset XCODE_XCCONFIG_FILE
-          mkdir -p "$RUNNER_TEMP/hypou-j23-first-build" "$RUNNER_TEMP/hypou-j23-first-evidence"
-          export TMPDIR="$RUNNER_TEMP/hypou-j23-first-build"
-          bash iosApp/check-on-mac.sh
-          shopt -s nullglob
-          proofs=("$TMPDIR"/hypou-xcode.*)
-          test "${#proofs[@]}" -eq 1
-          proof="${proofs[0]}"
-          app="$proof/DerivedData/Build/Products/Debug-iphonesimulator/HypouKMP.app"
-          test -s "$app/HypouKMP"
-          evidence="$RUNNER_TEMP/hypou-j23-first-evidence"
-          cp "$proof/receipt.json" "$evidence/build-receipt.json"
-          bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
-          test -n "$bundle"
-          xcrun simctl install "$HYPOU_QA_SIM" "$app"
-          xcrun simctl launch "$HYPOU_QA_SIM" "$bundle" --qa-offline-fixtures --qa-brand-explore -AppleLanguages "(pt-BR)" -AppleLocale pt_BR | tee "$evidence/launch.txt"
-          sleep 5
-          xcrun simctl io "$HYPOU_QA_SIM" screenshot "$evidence/00-Entrada.png"
-          test -s "$evidence/00-Entrada.png"
-          xcrun simctl terminate "$HYPOU_QA_SIM" "$bundle" || true
-      - name: Upload genuine initial Simulator screenshot
-        if: always()
-        timeout-minutes: 2
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: hypou-j23-first-screen
-          path: ${{ runner.temp }}/hypou-j23-first-evidence
-          retention-days: 1
-          if-no-files-found: warn
-      - name: Build and test J23 on real iOS Simulator
+      - name: Build and test J24 on real iOS Simulator
         timeout-minutes: 55
         shell: bash
         working-directory: native-kmp
