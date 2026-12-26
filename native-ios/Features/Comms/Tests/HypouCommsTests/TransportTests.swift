@@ -5,6 +5,50 @@ import FoundationNetworking
 #endif
 @testable import HypouComms
 
+/// Darwin URLSession may expose POST bodies to URLProtocol as a stream, not httpBody.
+func fixtureRequestBody(_ request: URLRequest) throws -> Data {
+    let sizeLimit = 1_048_576 // JSON fixture bodies only
+    func checked(_ data: Data) throws -> Data {
+        guard !data.isEmpty, data.count <= sizeLimit else {
+            XCTFail("Unexpected fixture request body size: \(data.count)")
+            throw URLError(.cannotDecodeContentData)
+        }
+        return data
+    }
+    if let body = request.httpBody { return try checked(body) }
+    let stream = try XCTUnwrap(request.httpBodyStream, "Missing HTTP request body and body stream")
+    stream.open()
+    defer { stream.close() }
+    var body = Data()
+    let chunkSize = 4096
+    var buffer = [UInt8](repeating: 0, count: chunkSize)
+    while true {
+        let count = stream.read(&buffer, maxLength: chunkSize)
+        if count < 0 { throw stream.streamError ?? URLError(.cannotDecodeContentData) }
+        if count == 0 { break }
+        guard body.count <= sizeLimit - count else {
+            XCTFail("Fixture stream exceeds request body limit")
+            throw URLError(.cannotDecodeContentData)
+        }
+        body.append(contentsOf: buffer.prefix(count))
+    }
+    return try checked(body)
+}
+
+final class FixtureRequestBodyTests: XCTestCase {
+    func testDataAndStreamBodiesPreserveEveryByte() throws {
+        let payload = Data((0..<10_000).map { UInt8($0 % 256) })
+        var request = URLRequest(url: URL(string: "https://chat.example.invalid")!)
+        request.httpMethod = "POST"
+        request.httpBody = payload
+        XCTAssertEqual(try fixtureRequestBody(request), payload)
+        request.httpBody = nil
+        request.httpBodyStream = InputStream(data: payload)
+        XCTAssertNil(request.httpBody)
+        XCTAssertEqual(try fixtureRequestBody(request), payload)
+    }
+}
+
 private final class ChatMockProtocol: URLProtocol, @unchecked Sendable {
     static let mutex=NSLock()
     static var handler: ((URLRequest) throws -> (Int,Data))?
@@ -84,7 +128,7 @@ final class TransportTests:XCTestCase {
         let svc=try make(user){r in
             XCTAssertEqual(r.httpMethod,"POST");XCTAssertEqual(r.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-token")
             XCTAssertTrue(["/rest/v1/rpc/register_device_token","/rest/v1/rpc/unregister_device_token"].contains(r.url!.path))
-            let body=try XCTUnwrap(r.httpBody)
+            let body=try fixtureRequestBody(r)
             let json=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:String])
             XCTAssertEqual(json["p_token"],"0001ff");XCTAssertEqual(json["p_platform"],r.url!.path.hasSuffix("/register_device_token") ? "ios" : nil)
             return(204,Data())
@@ -111,7 +155,9 @@ final class TransportTests:XCTestCase {
         for kind in ["audio","image"] {
             let id=UUID(), f=try NativeChatFile(thread:thread,id:id,mime:kind=="audio" ? "audio/mp4":"image/jpeg")
             let svc=try make(user){[user,thread] r in
-                let body=try XCTUnwrap(r.httpBody);let payload=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:String])
+                XCTAssertEqual(r.url?.path,"/rest/v1/rpc/send_message")
+                XCTAssertEqual(r.httpMethod,"POST");XCTAssertEqual(r.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-token")
+                let body=try fixtureRequestBody(r);let payload=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:String])
                 XCTAssertEqual(payload["p_request_id"],kind=="audio" ? id.uuidString:nil);XCTAssertEqual(payload["p_message_type"],kind)
                 var row:[String:Any]=["id":UUID().uuidString,"sender_id":user.uuidString,"conversation_id":thread.uuidString,
                     "content":"anexo","message_type":kind,"created_at":"now","media_url":try XCTUnwrap(payload["p_media_url"])]
@@ -128,16 +174,27 @@ final class TransportTests:XCTestCase {
     }
     func testArchivedInboxUsesDistinctRPCMode() async throws {
         let svc=try make(user){r in
-            XCTAssertEqual(r.url?.path,"/rest/v1/rpc/conversation_page");let body=try XCTUnwrap(r.httpBody)
+            XCTAssertEqual(r.url?.path,"/rest/v1/rpc/conversation_page");let body=try fixtureRequestBody(r)
             let json=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:Any]);XCTAssertEqual(json["p_mode"] as? String,"archived");return(200,Data("[]".utf8))
         };_=try await svc.conversations(before:nil,archived:true)
     }
     func testBlockResolvesPeerAndUsesScopedConflictKeys() async throws {
+        var writes=0
         let svc=try make(user){[user,other,thread] r in
-            if r.url?.path=="/rest/v1/conversations"{return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":other.uuidString,"user_b_id":user.uuidString]]]))}
-            XCTAssertEqual(r.url?.path,"/rest/v1/blocked_users");XCTAssertEqual(r.value(forHTTPHeaderField:"Prefer"),"resolution=ignore-duplicates")
-            let b=try XCTUnwrap(r.httpBody);let j=try XCTUnwrap(JSONSerialization.jsonObject(with:b) as? [String:String]);XCTAssertEqual(j["blocker_id"],user.uuidString);XCTAssertEqual(j["blocked_id"],other.uuidString);return(204,Data())
-        };try await svc.block(thread)
+            if r.url?.path=="/rest/v1/conversations"{XCTAssertEqual(r.httpMethod,"GET");return(200,try JSONSerialization.data(withJSONObject:[["id":thread.uuidString,"matches":["user_a_id":other.uuidString,"user_b_id":user.uuidString]]]))}
+            guard r.url?.path == "/rest/v1/blocked_users", r.httpMethod == "POST" else {
+                XCTFail("Unexpected block reconciliation or route: \(r.httpMethod ?? "nil") \(r.url?.path ?? "nil")")
+                return (500, Data())
+            }
+            writes+=1
+            XCTAssertEqual(r.value(forHTTPHeaderField:"Authorization"),"Bearer fixture-token")
+            XCTAssertEqual(r.value(forHTTPHeaderField:"Prefer"),"resolution=ignore-duplicates")
+            let q=URLComponents(url:r.url!,resolvingAgainstBaseURL:false)?.queryItems
+            XCTAssertEqual(q,[.init(name:"on_conflict",value:"blocker_id,blocked_id")])
+            let b=try fixtureRequestBody(r);let j=try XCTUnwrap(JSONSerialization.jsonObject(with:b) as? [String:String]);XCTAssertEqual(j["blocker_id"],user.uuidString);XCTAssertEqual(j["blocked_id"],other.uuidString);return(204,Data())
+        }
+        let blocked = try await svc.block(thread)
+        XCTAssertEqual(blocked,other);XCTAssertEqual(writes,1)
     }
     func testForeignConversationNeverEmitsReport() async throws {
         let svc=try make(user){[thread,other] r in
@@ -221,7 +278,7 @@ extension TransportTests {
                     writes+=1
                     XCTAssertEqual(q,[.init(name:"on_conflict",value:"conversation_id,user_id")])
                     XCTAssertEqual(r.value(forHTTPHeaderField:"Prefer"),"resolution=ignore-duplicates")
-                    let body=try XCTUnwrap(r.httpBody)
+                    let body=try fixtureRequestBody(r)
                     let j=try XCTUnwrap(JSONSerialization.jsonObject(with:body) as? [String:String])
                     XCTAssertEqual(j,["conversation_id":thread.uuidString.lowercased(),"user_id":user.uuidString.lowercased()])
                     return(status,Data())

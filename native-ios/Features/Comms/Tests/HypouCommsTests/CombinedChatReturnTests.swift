@@ -28,7 +28,7 @@ extension TransportTests {
             XCTAssertEqual(url.path,"/rest/v1/conversation_hype_states")
             if r.httpMethod=="POST" {
                 mutations+=1
-                let j=try XCTUnwrap(JSONSerialization.jsonObject(with:try XCTUnwrap(r.httpBody)) as? [String:String])
+                let j=try XCTUnwrap(JSONSerialization.jsonObject(with:try fixtureRequestBody(r)) as? [String:String])
                 XCTAssertEqual(j,["user_id":user.uuidString.lowercased(),"conversation_id":thread.uuidString.lowercased()])
                 return(201,Data())
             }

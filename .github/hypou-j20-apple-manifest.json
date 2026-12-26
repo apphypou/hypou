@@ -157,7 +157,7 @@
   },
   {
     "path": "native-ios/Features/Comms/Tests/HypouCommsTests/CombinedChatReturnTests.swift",
-    "sha256": "094f80063cdcfeeb5fdef1f53e337e1284fac637beff90f406f94a438cf07f3e",
+    "sha256": "007611c7d558b98762472347705fa9f82e2f2b27570f3311422e74de30d7fa7d",
     "mode": "0o644",
     "size": 4880
   },
@@ -187,9 +187,9 @@
   },
   {
     "path": "native-ios/Features/Comms/Tests/HypouCommsTests/TransportTests.swift",
-    "sha256": "a12d80050a4d0de6b30ab27ccbff4279e988e2a44fa4ac80fc16b25771b3e002",
+    "sha256": "19dcddbb2fa6e1dbc0fe266f0643f9015f686623a88d865238bfdcf63904baba",
     "mode": "0o644",
-    "size": 22404
+    "size": 25117
   },
   {
     "path": "native-ios/Features/Market/Package.swift",
