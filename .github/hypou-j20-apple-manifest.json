@@ -1525,9 +1525,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Account/AccountScreen.swift",
-    "sha256": "69dc059cf5e53137b283d5e396091f0b84dcf554799e16e71e087f37dd001f88",
+    "sha256": "971d21548f19bc202ac297d010278f6bb9e7b6a7394d2cc2af00398957fa2894",
     "mode": "0o644",
-    "size": 97970
+    "size": 98145
   },
   {
     "path": "native-kmp/iosApp/Features/Account/NativeAccountSocial.swift",
@@ -1819,9 +1819,9 @@
   },
   {
     "path": "native-kmp/iosApp/UITests/HostSmokeTests.swift",
-    "sha256": "4b1f1e636a9c6178c3e08c395ebbd75a6514fbacae1e42c3b86ae48ccda5e500",
+    "sha256": "8c973cebc7714f729771d73b6f1e90b73b6485eba97780f58703b82957f9df6d",
     "mode": "0o644",
-    "size": 34419
+    "size": 35092
   },
   {
     "path": "native-kmp/iosApp/check-on-mac.sh",

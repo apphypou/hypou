@@ -172,7 +172,18 @@ final class HostSmokeTests:XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout:5))
         waitEnabled(submit,false)
         capture(app,stage+"-Empty")
+        let ready=NSPredicate { object,_ in
+            guard let input=object as? XCUIElement else {return false}
+            return input.exists && input.isHittable
+        }
+        let hittable=XCTNSPredicateExpectation(predicate:ready,object:field)
+        XCTAssertEqual(XCTWaiter.wait(for:[hittable],timeout:5),.completed,"The native OTP field must be accessible before a single tap.")
         field.tap()
+        // If keyboard acquisition fails, preserve the actual one-tap state (before any code entry).
+        let afterTap=XCTAttachment(screenshot:app.screenshot())
+        afterTap.name=stage+"-After-Single-Tap"
+        afterTap.lifetime = .deleteOnSuccess
+        add(afterTap)
         field.typeText("01234")
         waitEnabled(submit,false)
         XCTAssertTrue(app.staticTexts["Digite os seis números do código."].waitForExistence(timeout:5))

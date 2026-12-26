@@ -609,7 +609,9 @@ private struct AccountOneTimeCodeField: View {
                 // Keep a single native input above the visible slots so AutoFill, paste,
                 // the edit menu and VoiceOver work without per-slot focus or auto-submit.
                 .overlay {field(usesSlots:true).foregroundStyle(.clear).tint(.clear).padding(.horizontal,8)
-                    .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())}
+                    .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+                    // The entire segmented tap surface activates the one native input.
+                    .simultaneousGesture(TapGesture().onEnded { _ in focused = true })}
                 .frame(maxWidth:.infinity)
         }
     }
