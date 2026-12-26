@@ -1,4 +1,4 @@
-name: Hypou J35 · private runtime probe (no app or database)
+name: Hypou J36 · inert isolated network probe
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -9,25 +9,25 @@ concurrency:
   group: hypou-disposable-backend-preflight
   cancel-in-progress: false
 jobs:
-  runtime-probe:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '172e14047d1bb4f6a6af5de8576fab6315587767' && github.run_attempt == 1
+  isolated-network-probe:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'a05bf9127a26993876c6c2149956a84333978afd' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/hypou-disposable-backend/j35-runtime.sh
-      - name: Verify private runtime only
-        timeout-minutes: 5
-        run: bash .github/hypou-disposable-backend/j35-runtime.sh
-      - name: Upload fixed-field receipt only
+            /.github/hypou-disposable-backend/j36-isolation.sh
+      - name: Verify isolated network with inert process only
+        timeout-minutes: 7
+        run: bash .github/hypou-disposable-backend/j36-isolation.sh
+      - name: Upload only fixed-field receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j35-runtime-probe
-          path: ${{ runner.temp }}/hypou-j35-receipt/status.json
+          name: hypou-j36-isolation-probe
+          path: ${{ runner.temp }}/hypou-j36-receipt/status.json
           retention-days: 2
           if-no-files-found: error
