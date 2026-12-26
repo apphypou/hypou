@@ -1,4 +1,4 @@
-name: Hypou J43B1A · private scoped Storage role prerequisite
+name: Hypou J43B1B · official Storage platform migration only
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,24 +10,24 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '36e6df9ac4c6d6a32244789acd3fb47afb52c781' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '15ef7f8f5e7791e6e5911a492dfc37691c48b273' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/hypou-disposable-backend/j43b1a-storage-db-ready.sh
-      - name: Verify isolated Auth/REST and scoped Storage DB prerequisite
-        timeout-minutes: 11
-        run: bash .github/hypou-disposable-backend/j43b1a-storage-db-ready.sh
+            /.github/hypou-disposable-backend/j43b1b-storage-migrate.sh
+      - name: Verify isolated standard platform Storage migrations only
+        timeout-minutes: 13
+        run: bash .github/hypou-disposable-backend/j43b1b-storage-migrate.sh
       - name: Upload only fixed-field receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j43b1a-storage-db
-          path: ${{ runner.temp }}/hypou-j43b1a-receipt/status.json
+          name: hypou-j43b1b-storage-migrate
+          path: ${{ runner.temp }}/hypou-j43b1b-receipt/status.json
           retention-days: 2
           if-no-files-found: error
