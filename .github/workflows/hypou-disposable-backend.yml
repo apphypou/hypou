@@ -1,4 +1,4 @@
-name: Hypou J50b · sterile exact app prefix 1–101 · diagnostic only
+name: Hypou J50c · sterile exact app prefix 1–107
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'e526015e271ec6e57771d3bab7b137a8f345e620' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'b3c14d5e3361d637dbd977e5bc63a322c7365dff' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -19,9 +19,9 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/hypou-disposable-backend/j50b-app-prefix.sh
+            /.github/hypou-disposable-backend/j50c-app-prefix.sh
             /.github/hypou-disposable-backend/j44-app-check.py
-            /.github/hypou-disposable-backend/j50b-prefix-check.py
+            /.github/hypou-disposable-backend/j50c-prefix-check.py
             /.github/hypou-disposable-backend/j50-observed-adapter.py
             /.github/hypou-disposable-backend/j47-expected-metadata.json
             /.github/hypou-disposable-backend/j49-expected-metadata.json
@@ -32,6 +32,7 @@ jobs:
             /.github/hypou-disposable-backend/anchor_proof.py
             /.github/hypou-disposable-backend/j47-anchor-stream.py
             /.github/hypou-disposable-backend/j49-anchor-stream.py
+            /.github/hypou-disposable-backend/j50c-marker-parser.py
             /supabase/migrations/20260222070127_.sql
             /supabase/migrations/20260222070129_875d446d-aad2-4a98-8847-a4a1960a4938.sql
             /supabase/migrations/20260222071428_.sql
@@ -133,14 +134,20 @@ jobs:
             /supabase/migrations/20260526202751_a0d3f4df-448c-4ae8-bbeb-abf5fd8e1a76.sql
             /supabase/migrations/20260529234333_.sql
             /supabase/migrations/20260529234337_412c9e75-79e6-489c-bcb2-021f98a0c678.sql
+            /supabase/migrations/20260601175715_.sql
+            /supabase/migrations/20260601175719_9202303c-4080-484a-b917-5f4315c1bbdf.sql
+            /supabase/migrations/20260602182725_.sql
+            /supabase/migrations/20260602182729_d9360846-1f00-4ff4-8dd4-7b03064b008f.sql
+            /supabase/migrations/20260602193958_.sql
+            /supabase/migrations/20260602194001_603af1c8-92c2-467b-8b5e-d00d28c80946.sql
       - name: Verify isolated platform and exact sterile app schema tranche
         timeout-minutes: 37
-        run: bash .github/hypou-disposable-backend/j50b-app-prefix.sh
+        run: bash .github/hypou-disposable-backend/j50c-app-prefix.sh
       - name: Upload only fixed-field receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j50b-app-prefix
-          path: ${{ runner.temp }}/hypou-j50b-receipt/status.json
+          name: hypou-j50c-app-prefix
+          path: ${{ runner.temp }}/hypou-j50c-receipt/status.json
           retention-days: 2
           if-no-files-found: error
