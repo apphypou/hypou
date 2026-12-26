@@ -1,4 +1,4 @@
-name: Hypou J43B1B · official Storage platform migration only
+name: Hypou J43B2 · private Storage migration and health
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '15ef7f8f5e7791e6e5911a492dfc37691c48b273' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '95b0fe3f2d4c2a56af5da08b121593458200883b' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -19,15 +19,15 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/hypou-disposable-backend/j43b1b-storage-migrate.sh
-      - name: Verify isolated standard platform Storage migrations only
+            /.github/hypou-disposable-backend/j43b2-storage-health.sh
+      - name: Verify isolated standard platform Storage and private health only
         timeout-minutes: 13
-        run: bash .github/hypou-disposable-backend/j43b1b-storage-migrate.sh
+        run: bash .github/hypou-disposable-backend/j43b2-storage-health.sh
       - name: Upload only fixed-field receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j43b1b-storage-migrate
-          path: ${{ runner.temp }}/hypou-j43b1b-receipt/status.json
+          name: hypou-j43b2-storage-health
+          path: ${{ runner.temp }}/hypou-j43b2-receipt/status.json
           retention-days: 2
           if-no-files-found: error
