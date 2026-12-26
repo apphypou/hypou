@@ -6,10 +6,16 @@ data class ExploreVideo(val source:String,val poster:String?)
 data class ExploreCompatibility(val name:String,val count:Int,val thumbnail:String?) {
     val label:String get()="Compatível com $name"+if(count>1) " e +${count-1} "+if(count==2) "item seu" else "itens seus" else ""
 }
+/** Public crop chosen by the seller, in the same units as the web media frame. */
+data class ExplorePhotoFrame(val x:Double=50.0,val y:Double=50.0,val scale:Double=1.0)
 data class ExploreAd(val id: String, val sellerId: String, val name: String, val category: String,
                      val cents: Long, val description: String = "", val location: String = "",
                      val condition: String = "", val imageUrls: List<String> = emptyList(), val video:ExploreVideo?=null,
-                     val compatibility:ExploreCompatibility?=null) { val bodyText: String get() = description }
+                     val compatibility:ExploreCompatibility?=null,
+                     val photoFrames:List<ExplorePhotoFrame> = emptyList()) {
+    val bodyText: String get() = description
+    fun photoFrame(index:Int):ExplorePhotoFrame = photoFrames.getOrNull(index) ?: ExplorePhotoFrame()
+}
 data class Advertiser(val id: String, val name: String, val location: String = "", val bio: String = "")
 data class ExploreCriteria(val term: String = "", val categories: Set<String> = emptySet(),
                            val min: Long = 0, val max: Long = -1, val condition: String = "", val order: String = "recent")

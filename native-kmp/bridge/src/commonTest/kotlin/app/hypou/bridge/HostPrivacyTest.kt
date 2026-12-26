@@ -20,6 +20,14 @@ class HostPrivacyTest {
         assertFalse(PublicExplorePolicy.permits(get("items",q+("select" to "*"))))
         assertFalse(PublicExplorePolicy.permits(get("items",q).copy(method="POST")))
     }
+    @Test fun guestCardAllowsOnlyPublicFramingMetadata(){
+        val projection="id,user_id,name,description,category,condition,location,market_value,item_images!inner(position,image_url,focal_x,focal_y,focal_scale),item_videos(video_url,thumbnail_url)"
+        val q=mapOf("select" to projection,"status" to "eq.active","available_quantity" to "gt.0")
+        assertTrue(PublicExplorePolicy.permits(get("items",q)))
+        assertFalse(PublicExplorePolicy.permits(get("items",q+("select" to projection+",*"))))
+        assertFalse(PublicExplorePolicy.permits(get("items",q-"available_quantity")))
+        assertFalse(PublicExplorePolicy.permits(get("items",q).copy(method="POST")))
+    }
     @Test fun offerCarriesBothValidatedIdentifiersAndRejectsSelf(){
         val t=assertNotNull(ProposalTarget.checked(listing,b,a));assertEquals(listing,t.listingID);assertEquals(b,t.sellerID)
         assertNull(ProposalTarget.checked(listing,a,a));assertNull(ProposalTarget.checked(listing,"",a))

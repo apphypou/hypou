@@ -44,18 +44,25 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         }
     }
     private fun JsonObject.text(key:String):String? = this[key]?.jsonPrimitive?.contentOrNull
-    private fun available()=mutableMapOf("select" to "id,user_id,name,description,category,condition,location,market_value,item_images!inner(position,image_url),item_videos(video_url,thumbnail_url)",
+    private fun available()=mutableMapOf("select" to "id,user_id,name,description,category,condition,location,market_value,item_images!inner(position,image_url,focal_x,focal_y,focal_scale),item_videos(video_url,thumbnail_url)",
         "status" to "eq.active","available_quantity" to "gt.0")
     private fun decode(row:JsonObject):ExploreAd {
-        val images=row.getValue("item_images").jsonArray.map{it.jsonObject}.sortedBy{it["position"]?.jsonPrimitive?.intOrNull ?: 0}
-            .mapNotNull{it.text("image_url")}.filter{url->origins.any { url.startsWith(it+"/") } && url.none{it.isISOControl()} }
+        val pictures=row.getValue("item_images").jsonArray.map{it.jsonObject}
+            .sortedBy{it["position"]?.jsonPrimitive?.intOrNull ?: 0}.mapNotNull{image->
+                val url=image.text("image_url")?.takeIf{v->origins.any{v.startsWith(it+"/")} && v.none(Char::isISOControl)} ?: return@mapNotNull null
+                fun bounded(k:String,min:Double,max:Double,fallback:Double):Double =
+                    (image[k] as? JsonPrimitive)?.doubleOrNull?.takeIf(Double::isFinite)?.coerceIn(min,max) ?: fallback
+                url to ExplorePhotoFrame(bounded("focal_x",0.0,100.0,50.0),bounded("focal_y",0.0,100.0,50.0),
+                    bounded("focal_scale",1.0,4.0,1.0))
+            }
+        val images=pictures.map{it.first}
         val v=row["item_videos"]?.jsonArray?.firstOrNull()?.jsonObject
         fun media(value:String?):String?=value?.takeIf { url->origins.any { url.startsWith(it+"/") } && url.none{it.isISOControl()} }
         val video=media(v?.text("video_url"))?.let { ExploreVideo(it,media(v?.text("thumbnail_url")) ?: images.lastOrNull()) }
         return ExploreAd(row.getValue("id").jsonPrimitive.content.also{require(uuid.matches(it))},
             row.getValue("user_id").jsonPrimitive.content.also{require(uuid.matches(it))},row.getValue("name").jsonPrimitive.content,
             row.getValue("category").jsonPrimitive.content,row.getValue("market_value").jsonPrimitive.long,
-            row.text("description").orEmpty(),row.text("location").orEmpty(),row.text("condition").orEmpty(),images,video)
+            row.text("description").orEmpty(),row.text("location").orEmpty(),row.text("condition").orEmpty(),images,video,photoFrames=pictures.map{it.second})
     }
     private fun recommendation(rank:JsonObject,ad:ExploreAd):ExploreCompatibility? {
         // Optional metadata from the authenticated RPC; never infer it from public item rows.

@@ -3,6 +3,10 @@ import SwiftUI
 import HypouShared
 import HypouComms
 import HypouMarket
+#if DEBUG && HYPOU_STAGING_VOICE_ADAPTER
+import UIKit
+import HypouLiveKitRooms
+#endif
 
 @MainActor final class LiveHostState: ObservableObject {
     let installation: InstalledHost?
@@ -101,6 +105,46 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
         chat=try SupabaseChatService(baseURL:url,publishableKey:member.config.publishableKey,userID:uid,session:http) {
             ChatCredentials(userID:uid,accessToken:try await member.accessToken())
         }
+    }
+    /// Normal builds do not link the SDK or instantiate a call configuration.
+    func stagingVoice(stillCurrent:@escaping @MainActor ()->Bool,
+                      bundle:Bundle = .main)->CommsCallConfiguration? {
+        #if DEBUG && HYPOU_STAGING_VOICE_ADAPTER
+        guard let owner=UUID(uuidString:member.userID),
+              let stagingHost=bundle.object(forInfoDictionaryKey:"HypouStagingHost") as? String,
+              let host=bundle.object(forInfoDictionaryKey:"HypouStagingLiveKitHost") as? String,
+              member.config.origin=="https://"+stagingHost,
+              let config=VoiceStagingConfiguration(stagingEnabled:bundle.object(forInfoDictionaryKey:"HypouStagingEnabled") as? String=="YES",
+                    voiceEnabled:bundle.object(forInfoDictionaryKey:"HypouStagingVoiceEnabled") as? String=="YES",
+                    sdkLinked:true,stagingHost:stagingHost,liveKitHost:host),
+              let signaling=try? member.voiceCallSignaling(expectedOwner:member.userID,liveKitHost:config.host)
+        else{return nil}
+        let foreground:@MainActor ()->Bool={stillCurrent() && UIApplication.shared.applicationState == .active}
+        return CommsCallConfiguration(account:owner,signal:signaling,
+            makeRoom:{try LiveKitVoiceRoom.make(trustedOrigin:config.origin)},
+            checkMember:{[member] in
+                guard stillCurrent() else{throw CancellationError()}
+                try await member.requireCallMember(expectedOwner:owner.uuidString.lowercased())
+                guard stillCurrent() else{throw CancellationError()}
+            },
+            changes:{_ in
+                // Poll only while a single call panel is occupied. The model performs scoped reads
+                // and cancels the iterator on detach/end; never use this for background discovery.
+                AsyncStream(bufferingPolicy:.bufferingNewest(1)){continuation in
+                    let task=Task{@MainActor in
+                        defer{continuation.finish()}
+                        while !Task.isCancelled,foreground(){
+                            do{try await Task.sleep(nanoseconds:3_000_000_000)}catch{return}
+                            guard !Task.isCancelled,foreground() else{return}
+                            continuation.yield(())
+                        }
+                    }
+                    continuation.onTermination={_ in task.cancel()}
+                }
+            },supportsVideo:false,foreground:foreground)
+        #else
+        return nil
+        #endif
     }
     func close(){ingress.close();http.invalidateAndCancel();market.close();member.close()}
 }
@@ -210,6 +254,7 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
                     MarketScreen(session:current.market,visual:HypouBrand.marketVisual,onExplore:{if state.current === current && selected == 1 { selected=0 }})
                 } chat: {
                     CommsScreen(service:current.chat,conversation:conversation,onPeerBlocked:{peer in state.blocked(peer,by:current)},
+                                calls:current.stagingVoice(stillCurrent:{state.current === current && selected == 2 && callbacks.route.accepts(renderedRoute)}),
                                 onExplore:{if state.current === current && selected == 2 { selected=0 }},
                                 tradeHostCurrent:{state.current === current && selected == 2 && callbacks.route.accepts(renderedRoute)},
                                 buildTradeReview:{ target in

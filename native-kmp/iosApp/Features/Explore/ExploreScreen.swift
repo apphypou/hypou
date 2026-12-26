@@ -340,10 +340,11 @@ public struct ExploreScreen: View {
             let raw=videoSelected ? (ad?.video?.poster ?? selected) : selected
             let url=raw.flatMap{URL(string:$0)}.flatMap{u in u.scheme=="https" && u.host != nil ? u : nil}
             let number=rawImages.count+(ad?.video == nil ? 0 : 1)
+            let imageFrame = videoSelected ? nil : ad?.photoFrame(index:Int32(rawImages.indices.contains(galleryIndex) ? galleryIndex : 0))
             Group {
                 if let url {
                     AsyncImage(url:url) { reply in
-                        stageArt(ad:ad,phase:phase,photo:reply.image,top:top,bottom:bottom,pages:number,video:useVideo,photoIdentity:url.absoluteString)
+                        stageArt(ad:ad,phase:phase,photo:reply.image,top:top,bottom:bottom,pages:number,video:useVideo,photoIdentity:url.absoluteString,frame:imageFrame)
                             .overlay(alignment:.top){
                                 if reply.error != nil {
                                     Button("Não foi possível carregar. Tentar novamente"){photoAttempt += 1}
@@ -374,7 +375,7 @@ public struct ExploreScreen: View {
             if let id,id != inlineDetailID {detailGalleryIndex=0;inlineDetailID=nil}
         }
     }
-    private func stageArt(ad:ExploreAd?,phase:ExploreVisualState,photo:Image?,top:CGFloat,bottom:CGFloat,pages:Int,video:Bool,photoIdentity:String?=nil)->some View {
+    private func stageArt(ad:ExploreAd?,phase:ExploreVisualState,photo:Image?,top:CGFloat,bottom:CGFloat,pages:Int,video:Bool,photoIdentity:String?=nil,frame:ExplorePhotoFrame?=nil)->some View {
         let info=ad.map { row in
             ExploreVisualItem(title:row.name,money:ExploreRules.shared.formatCents(cents:row.cents),category:row.category,
                 condition:brandCondition(row.condition),location:row.location,description:row.bodyText,
@@ -468,7 +469,7 @@ public struct ExploreScreen: View {
             footer:phase == .error && state.surface == .detail ? "Não foi possível abrir este anúncio." : "",
             actionError: (phase == .compact || phase == .expanded) && state.offerPhase == .failed ? "Não foi possível verificar o anúncio. Tente fazer a proposta novamente." : phase == .compact && state.offerPhase == .loading ? "Verificando anúncio…" : bookmarks.message,
             compactRetry: phase == .compact && state.feedPhase == .failed,
-            videoOverlay:clip,photoIdentity:photoIdentity)
+            videoOverlay:clip,photoIdentity:photoIdentity,photoFrame:frame)
     }
     // Only the explicit DEBUG fixture can use this offline photo: White bicycle.jpg
     // by Fasalul Abid Shj, CC0 1.0 (https://commons.wikimedia.org/wiki/File:White_bicycle.jpg).
@@ -902,6 +903,7 @@ struct ExploreLegacyArt: View {
     var compactRetry:Bool=false
     var videoOverlay:AnyView?=nil
     var photoIdentity:String?=nil
+    var photoFrame:ExplorePhotoFrame?=nil
     @ScaledMetric(relativeTo:.title2) private var compactTitleSize:CGFloat=24
     @ScaledMetric(relativeTo:.title3) private var compactPriceSize:CGFloat=22
     @ScaledMetric(relativeTo:.caption) private var compactCaptionSize:CGFloat=12
@@ -991,10 +993,12 @@ struct ExploreLegacyArt: View {
             if let photo {
                 if !reduceTransparency && !expanded {ExplorePhotoAmbient(photo:photo,size:size)}
                 if expanded {
-                    photo.resizable().scaledToFill().frame(width:size.width,height:size.height)
-                        .clipped().accessibilityHidden(true)
+                    ExploreExpandedPhoto(photo:photo,size:size,
+                        x:CGFloat(photoFrame?.x ?? 50)/100,y:CGFloat(photoFrame?.y ?? 50)/100,
+                        scale:CGFloat(photoFrame?.scale ?? 1))
+                        .id(photoIdentity).accessibilityHidden(true)
                 } else {
-                    ExploreCompactPhoto(photo:photo,layout:layout)
+                    ExploreCompactPhoto(photo:photo,layout:layout,scale:CGFloat(photoFrame?.scale ?? 1))
                         .id(photoIdentity).accessibilityHidden(true)
                 }
             } else {
@@ -1472,6 +1476,7 @@ private struct ExplorePhotoFitSize:PreferenceKey {
 private struct ExploreCompactPhoto:View {
     let photo:Image
     let layout:ExploreCompactGeometry
+    var scale:CGFloat=1
     @State private var ratio:CGFloat?
 
     var body:some View {
@@ -1484,6 +1489,7 @@ private struct ExploreCompactPhoto:View {
                     photo.resizable().frame(width:box.width,height:renderedHeight)
                         .position(x:box.width/2,y:y)
                         .frame(width:box.width,height:box.height)
+                        .scaleEffect(scale,anchor:UnitPoint(x:0.5,y:layout.verticalAlignment(frame:box)))
                         .clipShape(RoundedRectangle(cornerRadius:16))
                         .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(.white.opacity(0.12),lineWidth:1))
                         .shadow(color:.black.opacity(0.40),radius:9,x:0,y:10)
@@ -1504,6 +1510,43 @@ private struct ExploreCompactPhoto:View {
             guard ratio==nil,size.width>0,size.height>0 else{return}
             let current=size.width/size.height
             if current.isFinite && current>0 {ratio=current}
+        }.allowsHitTesting(false)
+    }
+}
+
+/// Expanded web media uses object-fit: contain, with the stored focal point
+/// as both the position in the letterbox and the zoom anchor.
+private struct ExploreExpandedPhoto:View {
+    let photo:Image
+    let size:CGSize
+    let x:CGFloat
+    let y:CGFloat
+    let scale:CGFloat
+    @State private var ratio:CGFloat?
+    var body:some View {
+        ZStack(alignment:.topLeading) {
+            if let ratio, size.width>0,size.height>0 {
+                let width=min(size.width,size.height*ratio)
+                let height=width/ratio
+                photo.resizable().frame(width:width,height:height)
+                    .position(x:width/2+(size.width-width)*x,y:height/2+(size.height-height)*y)
+                    .frame(width:size.width,height:size.height)
+                    .scaleEffect(scale,anchor:UnitPoint(x:x,y:y))
+                    .clipped()
+            } else {
+                photo.resizable().scaledToFit()
+                    .background(GeometryReader { fitted in
+                        Color.clear.preference(key:ExplorePhotoFitSize.self,value:fitted.size)
+                    })
+                    .frame(width:size.width,height:size.height)
+            }
+        }
+        .frame(width:size.width,height:size.height)
+        .onPreferenceChange(ExplorePhotoFitSize.self) { measured in
+            if ratio==nil,measured.width>0,measured.height>0 {
+                let value=measured.width/measured.height
+                if value.isFinite,value>0 {ratio=value}
+            }
         }.allowsHitTesting(false)
     }
 }

@@ -49,6 +49,27 @@ class ExploreReadTest {
         assertNull(one(seller,"https://media.example/mine",matched=id).compatibility)
         assertNull(one(seller,"https://media.example/mine",uid=null).compatibility)
     }
+    @Test fun framingFollowsSortedVisibleImagesAndMatchesWebBounds(){
+        val photos="""[
+            {"position":3,"image_url":"https://media.example/portrait","focal_x":130,"focal_y":-30,"focal_scale":8},
+            {"position":1,"image_url":"https://media.example.other/ignore","focal_x":9},
+            {"position":0,"image_url":"https://media.example/landscape","focal_x":25,"focal_y":70,"focal_scale":1.5},
+            {"position":4,"image_url":"https://media.example/default","focal_x":null,"focal_y":"NaN","focal_scale":null},
+            {"position":5,"image_url":"https://media.example/invalid","focal_x":{},"focal_y":false,"focal_scale":0}
+        ]"""
+        var batch:ExploreBatch?=null
+        port { q->
+            assertTrue(q.query.getValue("select").contains("item_images!inner(position,image_url,focal_x,focal_y,focal_scale)"))
+            ApiResponse(200,"""[{"id":"$id","user_id":"$seller","name":"Exemplo","category":"Livros","market_value":999,"item_images":$photos}]""")
+        }.page(ExploreCriteria(),null,{batch=it},{fail()})
+        val ad=batch!!.items.single()
+        assertEquals(listOf("landscape","portrait","default","invalid"),ad.imageUrls.map{it.substringAfterLast('/')})
+        assertEquals(ExplorePhotoFrame(25.0,70.0,1.5),ad.photoFrame(0))
+        assertEquals(ExplorePhotoFrame(100.0,0.0,4.0),ad.photoFrame(1))
+        assertEquals(ExplorePhotoFrame(),ad.photoFrame(2))
+        assertEquals(ExplorePhotoFrame(),ad.photoFrame(3))
+        assertEquals(ExplorePhotoFrame(),ad.photoFrame(4))
+    }
     @Test fun detailNotFoundDoesNotFabricateSellerAndFailurePreservesDistinction() {
         var missing=false
         port { ApiResponse(200,"[]") }.listing(id,{missing=it==null},{fail()})

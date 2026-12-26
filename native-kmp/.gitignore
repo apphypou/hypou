@@ -6,3 +6,7 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 iosApp/HypouConfig.local.xcconfig
+iosApp/HypouKMP-GoogleStaging.xcodeproj/
+iosApp/.google-project-*/
+iosApp/Info-GoogleStaging.local.plist
+iosApp/HypouKMP-VoiceStaging.xcodeproj/

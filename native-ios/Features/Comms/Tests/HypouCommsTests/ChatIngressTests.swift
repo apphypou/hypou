@@ -89,6 +89,65 @@ final class ChatIngressTests:XCTestCase {
         let result=await g.resolve(hint);XCTAssertEqual(result,.ignored);await a.answer(true)
         let tapped=await tap.value;XCTAssertEqual(tapped,.destination(.conversation(thread)))
     }
+    func testRemoteTapMockParserRequiresKnownAPNsShapeExplicitTapAndDelivery() throws {
+        let fields:[AnyHashable:Any]=["type":"message","conversation_id":thread.uuidString,
+                                    "delivery_id":delivery.uuidString,"aps":["alert":["body":"fixture"]],
+                                    "url":"https://ignored.invalid/path","user_id":UUID().uuidString]
+        let hint=try XCTUnwrap(IOSChatRemoteTapHint(fields:fields,isRemote:true,isDefaultAction:true))
+        XCTAssertEqual(hint.thread,thread);XCTAssertEqual(hint.delivery,delivery)
+        for key in ["type","conversation_id","delivery_id"] {
+            var invalid=fields;invalid.removeValue(forKey:key)
+            XCTAssertNil(IOSChatRemoteTapHint(fields:invalid,isRemote:true,isDefaultAction:true))
+            invalid=fields;invalid[key]=["not a string"]
+            XCTAssertNil(IOSChatRemoteTapHint(fields:invalid,isRemote:true,isDefaultAction:true))
+        }
+        XCTAssertNil(IOSChatRemoteTapHint(fields:fields,isRemote:false,isDefaultAction:true))
+        XCTAssertNil(IOSChatRemoteTapHint(fields:fields,isRemote:true,isDefaultAction:false))
+    }
+    @MainActor func testRemoteTapMockRejectsAbsentForeignAndMisboundProofWithoutReads() async throws {
+        let a=TestRouteAuthority(),g=IOSChatIngress(authority:a)
+        let hint=try XCTUnwrap(IOSChatRemoteTapHint(fields:["type":"message","conversation_id":thread.uuidString,"delivery_id":delivery.uuidString,"user_id":a.userID.uuidString],isRemote:true,isDefaultAction:true))
+        let valid=IOSChatRemoteTapProof(recipient:a.userID,delivery:delivery,thread:thread)
+        let blocked:[IOSChatRemoteTapProof?]=[
+            nil, .init(recipient:UUID(),delivery:delivery,thread:thread),
+            .init(recipient:a.userID,delivery:UUID(),thread:thread),
+            .init(recipient:a.userID,delivery:delivery,thread:UUID())]
+        for p in blocked {
+            let result=await g.resolveRemoteTap(hint,proof:p,stagingEnabled:true,stillCurrent:{true})
+            XCTAssertEqual(result,.ignored)
+        }
+        let off=await g.resolveRemoteTap(hint,proof:valid,stagingEnabled:false,stillCurrent:{true})
+        let cold=await g.resolveRemoteTap(hint,proof:valid,stagingEnabled:true,stillCurrent:{false})
+        XCTAssertEqual(off,.ignored);XCTAssertEqual(cold,.ignored)
+        let count=await a.lookups;XCTAssertEqual(count,0)
+    }
+    @MainActor func testRemoteTapMockVerifiesMembershipAndNeverAcceptsCall() async throws {
+        let a=TestRouteAuthority(),g=IOSChatIngress(authority:a)
+        let hint=try XCTUnwrap(IOSChatRemoteTapHint(fields:["type":"call","conversation_id":thread.uuidString,"delivery_id":delivery.uuidString,"call_session_id":call.uuidString],isRemote:true,isDefaultAction:true))
+        let proof=IOSChatRemoteTapProof(recipient:a.userID,delivery:delivery,thread:thread)
+        await a.config(false)
+        let denied=await g.resolveRemoteTap(hint,proof:proof,stagingEnabled:true,stillCurrent:{true})
+        XCTAssertEqual(denied,.ignored)
+        await a.config()
+        let accepted=await g.resolveRemoteTap(hint,proof:proof,stagingEnabled:true,stillCurrent:{true})
+        let replay=await g.resolveRemoteTap(hint,proof:proof,stagingEnabled:true,stillCurrent:{true})
+        XCTAssertEqual(accepted,.destination(.conversation(thread)));XCTAssertEqual(replay,.ignored)
+        let callReads=await a.calls;XCTAssertEqual(callReads,0)
+    }
+    @MainActor func testRemoteTapMockDiscardedAfterOwnerRouteChangedDuringRead() async throws {
+        for close in [true,false] {
+            let a=TestRouteAuthority(),g=IOSChatIngress(authority:a)
+            let hint=try XCTUnwrap(IOSChatRemoteTapHint(fields:["type":"missed_call","conversation_id":thread.uuidString,"delivery_id":delivery.uuidString],isRemote:true,isDefaultAction:true))
+            let proof=IOSChatRemoteTapProof(recipient:a.userID,delivery:delivery,thread:thread)
+            var active=true
+            await a.config(true,delayed:true)
+            let task=Task{await g.resolveRemoteTap(hint,proof:proof,stagingEnabled:true,stillCurrent:{active})}
+            await a.waitUntilSuspended();active=false
+            if close {g.close()}
+            await a.answer(true)
+            let actual=await task.value;XCTAssertEqual(actual,.ignored)
+        }
+    }
     func testRealRESTAdapterRechecksMemberPairAndRingingCalleeUsingOnlyReads() async throws{
         let user=UUID(),peer=UUID();let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[RouteURLFixture.self]
         let session=URLSession(configuration:config);defer{session.invalidateAndCancel()}

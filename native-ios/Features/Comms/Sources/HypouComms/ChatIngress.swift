@@ -56,6 +56,32 @@ extension IOSChatIngressIntent {
 }
 #endif
 
+// Internal, fixture-tested admission policy until staging can provide a trusted
+// delivery-to-recipient receipt. The actual APNs contract spreads data at top level;
+// its user_id is not forwarded by send-push. Never infer recipient from the signed-in
+// user, APNs alert text, or a newly selected account. No host or delegate calls this.
+struct IOSChatRemoteTapHint:Equatable,Sendable {
+    let delivery:UUID,thread:UUID
+    let kind:String
+    init?(fields:[AnyHashable:Any],isRemote:Bool,isDefaultAction:Bool) {
+        func id(_ key:String)->UUID? {
+            guard let raw=fields[key] as? String,raw.utf8.count==36,
+                  let uuid=UUID(uuidString:raw),uuid.uuidString.caseInsensitiveCompare(raw) == .orderedSame else{return nil}
+            return uuid
+        }
+        guard isRemote,isDefaultAction,let kind=fields["type"] as? String,
+              ["message","call","missed_call"].contains(kind),
+              let delivery=id("delivery_id"),let thread=id("conversation_id") else{return nil}
+        self.delivery=delivery;self.thread=thread;self.kind=kind
+    }
+}
+/// This proof is NOT a wire format or permission from a payload. A future
+/// authenticated delivery-receipt read must supply the tuple; never construct it
+/// from notification fields alone. Today the only producers are offline tests.
+struct IOSChatRemoteTapProof:Equatable,Sendable {
+    let recipient:UUID,delivery:UUID,thread:UUID
+}
+
 public protocol IOSChatIngressAuthority:Sendable {
     var userID:UUID {get}
     func verifyChatMember(conversation:UUID) async throws -> Bool
@@ -71,6 +97,19 @@ public protocol IOSChatIngressAuthority:Sendable {
     public init(authority:any IOSChatIngressAuthority){self.authority=authority}
     public func cancelPending(){epoch=UUID();current=nil}
     public func close(){closed=true;cancelPending();receipts.removeAll()}
+    /// A remote tap can only navigate after a verified receipt and membership read.
+    /// No queue/replay across account boundaries or before account admission.
+    func resolveRemoteTap(_ hint:IOSChatRemoteTapHint,proof:IOSChatRemoteTapProof?,
+                          stagingEnabled:Bool,stillCurrent:@MainActor ()->Bool) async -> Result {
+        guard stagingEnabled,!Task.isCancelled,!closed,stillCurrent(),
+              let proof,proof.recipient==authority.userID,proof.delivery==hint.delivery,
+              proof.thread==hint.thread else{return .ignored}
+        guard let intent=IOSChatIngressIntent.tap(["type":hint.kind,"delivery_id":hint.delivery.uuidString,
+                                                   "conversation_id":hint.thread.uuidString]) else{return .ignored}
+        let result=await resolve(intent)
+        guard !Task.isCancelled,!closed,stillCurrent() else{return .ignored}
+        return result
+    }
     public func resolve(_ intent:IOSChatIngressIntent) async -> Result {
         guard !Task.isCancelled,!closed,current != intent else{return .ignored}
         let receipt=intent.delivery.map{Receipt(id:$0,foreground:intent.foreground)}

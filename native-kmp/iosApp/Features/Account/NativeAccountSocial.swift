@@ -5,6 +5,9 @@ import SwiftUI
 import AuthenticationServices
 import CryptoKit
 import Security
+#if HYPOU_GOOGLE_SDK_LINKED && !canImport(GoogleSignIn)
+#error("The opt-in Google staging target must link GoogleSignIn.")
+#endif
 #if canImport(GoogleSignIn)
 import GoogleSignIn
 #endif

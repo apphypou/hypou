@@ -8,10 +8,11 @@ import HypouComms
 @MainActor public struct CommsCallConfiguration {
     let account:UUID, signal:CallSignaling
     let supportsVideo:Bool
-    let makeRoom:()->any IOSRoomPort, checkMember:()async throws->Void, changes:(UUID)->AsyncStream<Void>
-    public init(account:UUID,signal:CallSignaling,makeRoom:@escaping()->any IOSRoomPort,
-                checkMember:@escaping()async throws->Void,changes:@escaping(UUID)->AsyncStream<Void>,supportsVideo:Bool=false) {
-        self.account=account;self.signal=signal;self.supportsVideo=supportsVideo;self.makeRoom=makeRoom;self.checkMember=checkMember;self.changes=changes
+    let foreground:()->Bool
+    let makeRoom:()throws->any IOSRoomPort, checkMember:()async throws->Void, changes:(UUID)->AsyncStream<Void>
+    public init(account:UUID,signal:CallSignaling,makeRoom:@escaping()throws->any IOSRoomPort,
+                checkMember:@escaping()async throws->Void,changes:@escaping(UUID)->AsyncStream<Void>,supportsVideo:Bool=false,foreground:@escaping()->Bool={false}) {
+        self.account=account;self.signal=signal;self.foreground=foreground;self.supportsVideo=supportsVideo;self.makeRoom=makeRoom;self.checkMember=checkMember;self.changes=changes
     }
 }
 @MainActor final class IOSCallScreenModel:ObservableObject {
@@ -33,19 +34,19 @@ import HypouComms
     // Membership checks can suspend. The local capture barrier must survive those suspensions and
     // cannot reopen on foreground: only a new explicit call creates a fresh media lifetime.
     private func mediaCurrent(_ token:UUID) async throws {
-        guard mediaAllowed else{throw CancellationError()}
+        guard mediaAllowed, config?.foreground() == true else{throw CancellationError()}
         try await valid(token)
-        guard mediaAllowed else{throw CancellationError()}
+        guard mediaAllowed, config?.foreground() == true else{throw CancellationError()}
     }
     private func revokeMedia() {mediaAllowed=false;localAccepted=false}
     private func open(video:Bool)->UUID? {
-        guard available,!occupied else{return nil};occupied=true;epoch=UUID();busy=true;notice="";pending=nil;joined=false
+        guard available,config?.foreground() == true,!occupied else{return nil};occupied=true;epoch=UUID();busy=true;notice="";pending=nil;joined=false
         mediaAllowed=true;self.video=video;showing=true;paint();return epoch
     }
     func begin(thread:UUID,video:Bool) async {
         guard !video || videoAvailable,let c=config,let stamp=open(video:video) else{return}
-        let r=c.makeRoom();room=r
         do {
+            let r=try c.makeRoom();room=r
             // No remote ring on a denied microphone/camera prompt.
             try await mediaCurrent(stamp);try await r.authorize(video:video);try await mediaCurrent(stamp)
             let t=try await c.signal.start(conversation:thread.uuidString.lowercased(),kind:video ? .video:.audio)
@@ -60,7 +61,7 @@ import HypouComms
         do {
             try await valid(stamp);let row=try await c.signal.fetch(id:id.uuidString.lowercased());try await valid(stamp)
             guard row.status == .ringing, row.call.callee.caseInsensitiveCompare(c.account.uuidString) == .orderedSame else {detach();return}
-            video=row.call.kind == .video;room=c.makeRoom();install(row,stamp:stamp)
+            video=row.call.kind == .video;room=try c.makeRoom();install(row,stamp:stamp)
         }catch{if epoch==stamp{detach()};return}
         if epoch==stamp{busy=false;paint()}
     }
@@ -150,6 +151,7 @@ import HypouComms
         guard let f=flow,let c=config else{return}
         if f.phase == .finished {revokeMedia();timer?.cancel();observation?.cancel();pending=nil;await room?.close();return}
         // Only connect callee after explicit local acceptance/permission, not from remote status alone.
+        if !mediaAllowed, f.phase == .accepted, pending == nil, let command=f.hangUp(){await write(command);return}
         if !f.isCaller, f.phase == .accepted, mediaAllowed, localAccepted, !connecting, !joined {
             do {let t=try await c.signal.joinAccepted(row:row);try await valid(stamp);try await connect(t,stamp:stamp)}
             catch {if epoch==stamp{notice="Não foi possível conectar a mídia. Você pode encerrar."}}

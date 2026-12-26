@@ -1,6 +1,9 @@
 // Default: no cloud access. A separate file supplies only the staging host and publishable key.
 HYPOU_STAGING_ENABLED = NO
 HYPOU_STAGING_PUSH_ENABLED = NO
+// Optional DEBUG-only voice pilot. Separate explicit DNS hostname, no URL or secrets.
+HYPOU_STAGING_VOICE_ENABLED = NO
+HYPOU_STAGING_LIVEKIT_HOST =
 HYPOU_STAGING_HOST =
 HYPOU_STAGING_PUBLIC_KEY =
 

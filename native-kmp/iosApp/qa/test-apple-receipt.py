@@ -33,7 +33,7 @@ class AppleReceiptTests(unittest.TestCase):
         self.assertEqual(len(declared),13);self.assertEqual(len(set(selected)),13);self.assertEqual(set(declared),set(selected))
     def test_offline_app_only(self):
         r.app_plist(self.base)
-        for key,val in [("CFBundleSupportedPlatforms",["iPhoneOS"]),("HypouStagingEnabled","YES"),("HypouStagingPushEnabled","YES"),("HypouStagingPublicKey","x"),("HypouStagingHost","x"),("CFBundleURLTypes",[{}]),("NSMicrophoneUsageDescription","")]:
+        for key,val in [("CFBundleSupportedPlatforms",["iPhoneOS"]),("HypouStagingEnabled","YES"),("HypouStagingPushEnabled","YES"),("HypouStagingVoiceEnabled","YES"),("HypouStagingLiveKitHost","fixture.invalid"),("HypouStagingPublicKey","x"),("HypouStagingHost","x"),("CFBundleURLTypes",[{}]),("NSMicrophoneUsageDescription","")]:
             with self.subTest(key=key),self.assertRaises(ValueError):r.app_plist({**self.base,key:val})
     def test_receipt_requires_matching_bundle_inputs(self):
         with tempfile.TemporaryDirectory() as t:

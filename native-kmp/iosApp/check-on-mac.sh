@@ -36,7 +36,7 @@ stage=xcode
 base=(-project iosApp/HypouKMP.xcodeproj -scheme HypouKMP -configuration Debug -sdk iphonesimulator
       -destination "$dest" -derivedDataPath "$proof/DerivedData" -resultBundlePath "$proof/Result.xcresult"
       CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO "ARCHS=$arch" ONLY_ACTIVE_ARCH=YES
-      HYPOU_STAGING_ENABLED=NO HYPOU_STAGING_PUSH_ENABLED=NO HYPOU_STAGING_HOST= HYPOU_STAGING_PUBLIC_KEY= HYPOU_PREVIEW_INFO_PLIST=Info.plist)
+      HYPOU_STAGING_ENABLED=NO HYPOU_STAGING_PUSH_ENABLED=NO HYPOU_STAGING_VOICE_ENABLED=NO HYPOU_STAGING_LIVEKIT_HOST= HYPOU_STAGING_HOST= HYPOU_STAGING_PUBLIC_KEY= HYPOU_PREVIEW_INFO_PLIST=Info.plist)
 if [[ "$mode" == test ]]; then
     xcodebuild "${base[@]}" -parallel-testing-enabled NO \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineTabsAndExplicitDemoEntry \

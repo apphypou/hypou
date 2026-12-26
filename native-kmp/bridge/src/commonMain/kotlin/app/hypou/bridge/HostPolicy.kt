@@ -76,7 +76,7 @@ class SessionGate {
 }
 
 internal object PublicExplorePolicy {
-    private const val card="id,user_id,name,description,category,condition,location,market_value,item_images!inner(position,image_url),item_videos(video_url,thumbnail_url)"
+    private const val card="id,user_id,name,description,category,condition,location,market_value,item_images!inner(position,image_url,focal_x,focal_y,focal_scale),item_videos(video_url,thumbnail_url)"
     private val itemKeys=setOf("select","status","available_quantity","id","user_id","category","condition","and","or","order","limit","offset")
     fun permits(r:ApiRequest):Boolean {
         if(r.authenticated || r.method!="GET" || r.body!=null || r.headers.isNotEmpty() || r.path.size!=3 ||

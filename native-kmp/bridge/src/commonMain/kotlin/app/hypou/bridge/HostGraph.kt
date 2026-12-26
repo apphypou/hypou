@@ -4,6 +4,7 @@ import app.hypou.account.*
 import app.hypou.explore.*
 import app.hypou.shared.*
 import app.hypou.market.*
+import app.hypou.comms.CallSignaling
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.drop
@@ -123,6 +124,21 @@ class HostMember internal constructor(internal val lease:MemberLease, private va
         val t=credentials.accessToken() ?: throw InactiveSession()
         if (closed.value) throw InactiveSession()
         return t
+    }
+    /** Native media uses this same lease; Swift receives no API credentials from this operation. */
+    @Throws(Exception::class)
+    suspend fun requireCallMember(expectedOwner:String) {
+        if(expectedOwner.lowercase()!=userID)throw InactiveSession()
+        accessToken()
+    }
+    /** A trusted staging-only DNS host, separately provisioned from the account backend.
+     * Creates no server call; the only write is later via an explicit user action in CallSignaling. */
+    @Throws(Exception::class)
+    fun voiceCallSignaling(expectedOwner:String, liveKitHost:String):CallSignaling {
+        require(expectedOwner.lowercase()==userID && !closed.value)
+        require(config.origin.removePrefix("https://")!=liveKitHost)
+        val check:suspend ()->Unit={requireCallMember(expectedOwner)}
+        return CallSignaling(userID,api,voiceOrigin(liveKitHost),check,{verifiedCallTerms(userID,api)})
     }
     /** Access only through verified services. Login screen never handles tokens. */
     fun proposalFor(ad:ExploreAd):ProposalTarget? = if(closed.value) null else ProposalTarget.checked(ad.id,ad.sellerId,userID)
