@@ -1,0 +1,2316 @@
+#!/usr/bin/env bash
+# Blank official platform then sterile #1/#3 app-schema tranche only. No app request, fixture/account or provider.
+set -Eeuo pipefail
+umask 077
+[[ ${GITHUB_ACTIONS:-} = true && ${RUNNER_ENVIRONMENT:-} = github-hosted && ${RUNNER_OS:-} = Linux && ${RUNNER_ARCH:-} = X64 ]]
+[[ ${GITHUB_REPOSITORY:-} = apphypou/hypou && ${GITHUB_REF:-} = refs/heads/kmp-native/j20-apple-qa && ${GITHUB_RUN_ATTEMPT:-} = 1 && ${GITHUB_RUN_ID:-} =~ ^[0-9]{1,18}$ ]]
+# The exact four reviewed historical SQL files are the only app inputs. The
+# independent local verifier admits no other checkout files or symlinks.
+[[ ! -e native-kmp && ! -e .env && ! -L .env ]]
+r="$RUNNER_TEMP/hypou-j44-receipt"; mkdir -- "$r"
+w=$(mktemp -d /tmp/h42a.XXXXXXXX)
+suffix=${w##*.}; bridge="h42a${suffix,,}"; net="hypou42a-$suffix"; cname="hypou42a-probe-$suffix"; mark="hypou42a-$suffix"
+pin='supabase/postgres@sha256:b38355ed43f018c7860fb358c76e890692f2421895ab735f3b4538a318f22f16'
+stage=prepare; ver_ok=false; network_ok=false; filter_ok=false; config_ok=false; route_ok=false; probe_ok=false; clean=false; v6_disabled=false
+container_started=false; db_started=false; db_ready=false; workers_off=false; no_tcp=false; base_roles=false; auth_schema=false; storage_schema=false; auth_table=false; storage_table=false; auth_count=null; pg_major=0; pg_version_num=0; extension_packages=false
+tcp_listener_class=not_observed; no_app_tcp=false; dns_only=false; dns_owner_verified=false; dns_nat_verified=false; listener_signature=''; initial_listener_signature=''
+startup_observation=not_started; temporary_pid_seen=false; final_pid1_seen=false; final_comm=not_observed
+mailpin='axllent/mailpit@sha256:13de4ffbd28f3089be6dff32afbc8210edb5a593d738fa877ae7272cc73aeb67'
+mname="hypou42a-mail-$suffix"; mid=''; subnet=''; dbip=''; mailip=''; authip=''; restip=''; rest_reserved=false; rest_role_identity=false; rest_role_scram=false; rest_role_same=false; hid=''; rid=''; rest_started=false; rest_holder_config=false; rest_four_members=false; rest_filters=false; rest_config=false; rest_process=false; rest_sockets=false; rest_live=false; rest_ready=false; rest_db=false; rest_removed=false; rest_holder_removed=false; storageip=''; storage_reserved=false; storage_role_identity=false; storage_role_scram=false; storage_role_same=false; sid=''; storage_config=false; storage_three_members=false; storage_process=false; storage_egress=false; storage_migrated=false; storage_history=false; storage_empty=false; storage_removed=false; storage_phase=migrate; storage_gate=''; storage_runtime_config=false; storage_runtime_isolation=false; storage_runtime_started=false; storage_runtime_listener=false; storage_runtime_status=false; storage_runtime_health=false; storage_runtime_db=false; storage_history_same=false; storage_runtime_file_state=not_observed; storage_runtime_removed=false
+app_sources_verified=false; app_preflight=false; app_1_applied=false; app_1_post=false; app_2_omitted=false; app_3_applied=false; app_3_post=false; app_4_omitted=false; app_any=false; app_replay_attempted=false; app_tranche_verified=false
+db_private_listener=false; hba_ok=false; bootstrap_scram=false; auth_role_identity=false; reserved_auth_ip=false
+mail_started=false; mail_config_ok=false; mail_sockets_ok=false; mail_ready=false; cross_peer_http=false; mail_count=null; two_members=false; disjoint_subnet=false; db_udp_ok=false; db_isolation_ok=false; two_service_isolation_ok=false
+netid=''; cid=''; ifindex=''; owned_rules=()
+aid=''; aname="hypou42a-auth-$suffix"
+authpin='supabase/gotrue@sha256:b782026e322b3a6926c36cf2037b3d68e2a821f76e0c3fc5548d9cef47f395dd'
+auth_phase=migrate; auth_gate=''
+auth_runtime_config=false; auth_runtime_isolation=false; auth_runtime_started=false; auth_runtime_listener=false; auth_runtime_health=false; auth_runtime_db=false; auth_history_unchanged=false; auth_runtime_removed=false
+auth_config_ok=false; auth_three_members=false; auth_egress_ok=false; auth_role_password=false; auth_role_same=false; auth_migrated=false; auth_history_ok=false; auth_empty=false; auth_removed=false
+docker(){ env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME="$w" docker --host unix:///var/run/docker.sock "$@"; }
+rule(){ local bin=$1 op=$2 chain=$3; shift 3; sudo -n "$bin" -w 4 "$op" "$chain" "$@" -m comment --comment "$mark" -j DROP; }
+absent_bridge(){ ip -j link show | python3 -c 'import json,sys; assert sys.argv[1] not in {i["ifname"] for i in json.load(sys.stdin)}' "$bridge"; }
+cleanup(){
+  local rc=$? i rec bin chain spec cleanup_ok=true
+  trap - EXIT; set +e
+  # Keep blocking rules installed until all owned probes and bridge are gone.
+  if [[ $sid =~ ^[a-f0-9]{64}$ && "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$sid" 2>/dev/null)" = "$mark" ]]; then
+    docker rm -fv "$sid" >/dev/null 2>&1 || cleanup_ok=false
+  elif [[ -n $sid ]]; then cleanup_ok=false; fi
+
+  for id in "$rid" "$hid"; do
+    if [[ $id =~ ^[a-f0-9]{64}$ && "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$id" 2>/dev/null)" = "$mark" ]]; then
+      docker rm -fv "$id" >/dev/null 2>&1 || cleanup_ok=false
+    elif [[ -n $id ]]; then cleanup_ok=false; fi
+  done
+
+  if [[ $aid =~ ^[a-f0-9]{64}$ && "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$aid" 2>/dev/null)" = "$mark" ]]; then
+    docker rm -fv "$aid" >/dev/null 2>&1 || cleanup_ok=false
+  elif [[ -n $aid ]]; then cleanup_ok=false; fi
+  if [[ $mid =~ ^[a-f0-9]{64}$ && "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$mid" 2>/dev/null)" = "$mark" ]]; then
+    docker rm -fv "$mid" >/dev/null 2>&1 || cleanup_ok=false
+  elif [[ -n $mid ]]; then cleanup_ok=false; fi
+  if [[ $cid =~ ^[a-f0-9]{64}$ && "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$cid" 2>/dev/null)" = "$mark" ]]; then
+    docker rm -fv "$cid" >/dev/null 2>&1 || cleanup_ok=false
+  elif [[ -n $cid ]]; then cleanup_ok=false; fi
+  if [[ $netid =~ ^[a-f0-9]{64}$ && "$(docker network inspect -f '{{index .Labels "hypou.probe"}}' "$netid" 2>/dev/null)" = "$mark" ]]; then
+    docker network rm "$netid" >/dev/null 2>&1 || cleanup_ok=false
+  elif [[ -n $netid ]]; then cleanup_ok=false; fi
+  if [[ $cleanup_ok = true ]] && absent_bridge >/dev/null 2>&1; then
+    for ((i=${#owned_rules[@]}-1;i>=0;i--)); do
+      read -ra rec <<<"${owned_rules[i]}"; bin=${rec[0]}; chain=${rec[1]}; spec=("${rec[@]:2}")
+      rule "$bin" -D "$chain" "${spec[@]}" >/dev/null 2>&1 || cleanup_ok=false
+      if rule "$bin" -C "$chain" "${spec[@]}" >/dev/null 2>&1; then cleanup_ok=false; fi
+    done
+  else cleanup_ok=false; fi
+  if [[ "$w" =~ ^/tmp/h42a[.][A-Za-z0-9]{8}$ && -d "$w" && ! -L "$w" ]]; then
+    rm -rf --one-file-system -- "$w" || cleanup_ok=false
+  else cleanup_ok=false; fi
+  if [[ $cleanup_ok = true && ! -e $w ]]; then clean=true; else rc=1; fi
+  printf '{"stage":"%s","exitCode":%d,"engineSupported":%s,"isolatedBridge":%s,"ownedBridgeIPv6Disabled":%s,"scopedFilterVerified":%s,"databaseConfigVerified":%s,"noDefaultRouteObserved":%s,"isolationVerified":%s,"cleanupVerified":%s,"databaseContainerStarted":%s,"databaseStarted":%s,"databaseReady":%s,"startupObservation":"%s","temporaryPidSeen":%s,"finalPid1Seen":%s,"finalProcessNameCategory":"%s","postgresMajor":%d,"postgresVersionNum":%d,"networkWorkersDisabled":%s,"noTcpListener":%s,"tcpListenerClass":"%s","noApplicationTcpListener":%s,"dockerEmbeddedDnsOnly":%s,"dockerDnsSocketOwnerVerified":%s,"dockerDnsNatVerified":%s,"baseRolesAndExtensionsSchema":%s,"authSchema":%s,"storageSchema":%s,"authUsersTable":%s,"storageObjectsTable":%s,"authUsersCount":%s,"selectedExtensionPackagesAvailable":%s,"databaseIsolationVerified":%s,"twoServiceIsolationVerified":%s,"disjointPrivateSubnetVerified":%s,"databaseUdpListenersVerified":%s,"mailpitContainerStarted":%s,"mailpitConfigVerified":%s,"mailpitSocketsVerified":%s,"twoMemberNetworkVerified":%s,"mailpitReady":%s,"crossPeerHttpReady":%s,"mailpitMessagesCount":%s,"smtpAction":false,"authStarted":%s,"appMigrationsApplied":%s,"appReplayAttempted":%s,"appFullChainApplied":false,"providerActions":false,"databasePrivateTcpListenerVerified":%s,"dbHbaVerified":%s,"bootstrapRoleScramVerified":%s,"authRoleIdentityVerified":%s,"reservedAuthAddressVerified":%s,"authRolePasswordChanged":%s,"authNetworkConnectionProven":%s,"authMigratorConfigVerified":%s,"threeMemberNetworkVerified":%s,"authEgressRestricted":%s,"authRoleAttributesAndMembershipsUnchanged":%s,"authPlatformMigrationVerified":%s,"authHistoryVerified":%s,"authTablesEmpty":%s,"authMigratorRemoved":%s,"authRuntimeConfigVerified":%s,"authRuntimeIsolationVerified":%s,"authRuntimeListenerVerified":%s,"authRuntimeHealthVerified":%s,"authRuntimeDbConnectionVerified":%s,"authHistoryUnchanged":%s,"authRuntimeRemoved":%s,"reservedRestAddressVerified":%s,"restRoleIdentityVerified":%s,"restRoleScramVerified":%s,"restRoleAttributesAndMembershipsUnchanged":%s,"restStarted":%s,"restNetworkConnectionProven":%s,"restHolderConfigVerified":%s,"fourMemberNetworkVerified":%s,"restNamespaceFiltersVerified":%s,"restConfigVerified":%s,"restProcessVerified":%s,"restSocketsVerified":%s,"restLiveVerified":%s,"restReadyVerified":%s,"restRemoved":%s,"restHolderRemoved":%s,"reservedStorageAddressVerified":%s,"storageRoleIdentityVerified":%s,"storageRoleScramVerified":%s,"storageRoleAttributesAndMembershipsUnchanged":%s,"storageStarted":%s,"storageNetworkConnectionProven":%s,"storagePlatformMigrationsApplied":%s,"storageMigratorConfigVerified":%s,"storageMigratorNetworkVerified":%s,"storageMigratorProcessVerified":%s,"storageMigratorEgressVerified":%s,"storageHistoryVerified":%s,"storageBucketsObjectsEmpty":%s,"storageMigratorRemoved":%s,"storageRuntimeConfigVerified":%s,"storageRuntimeIsolationVerified":%s,"storageRuntimeListenerVerified":%s,"storageRuntimeStatusVerified":%s,"storageRuntimeHealthVerified":%s,"storageRuntimeDbConnectionVerified":%s,"storageHistoryUnchanged":%s,"storageRuntimeFileStoreState":"%s","storageRuntimeRemoved":%s,"appTrancheOriginalBytesVerified":%s,"appTranchePreconditionsVerified":%s,"appOrdinal1Executed":%s,"appOrdinal1MetadataVerified":%s,"appOrdinal2DuplicateOmitted":%s,"appOrdinal3Executed":%s,"appOrdinal3MetadataVerified":%s,"appOrdinal4DuplicateOmitted":%s,"appTranche1Verified":%s}\n' \
+    "$stage" "$rc" "$ver_ok" "$network_ok" "$v6_disabled" "$filter_ok" "$config_ok" "$route_ok" "$probe_ok" "$clean" "$container_started" "$db_started" "$db_ready" "$startup_observation" "$temporary_pid_seen" "$final_pid1_seen" "$final_comm" "$pg_major" "$pg_version_num" "$workers_off" "$no_tcp" "$tcp_listener_class" "$no_app_tcp" "$dns_only" "$dns_owner_verified" "$dns_nat_verified" "$base_roles" "$auth_schema" "$storage_schema" "$auth_table" "$storage_table" "$auth_count" "$extension_packages" "$db_isolation_ok" "$two_service_isolation_ok" "$disjoint_subnet" "$db_udp_ok" "$mail_started" "$mail_config_ok" "$mail_sockets_ok" "$two_members" "$mail_ready" "$cross_peer_http" "$mail_count" "$auth_runtime_started" "$app_any" "$app_replay_attempted" "$db_private_listener" "$hba_ok" "$bootstrap_scram" "$auth_role_identity" "$reserved_auth_ip" "$auth_role_password" "$auth_history_ok" "$auth_config_ok" "$auth_three_members" "$auth_egress_ok" "$auth_role_same" "$auth_history_ok" "$auth_history_ok" "$auth_empty" "$auth_removed" "$auth_runtime_config" "$auth_runtime_isolation" "$auth_runtime_listener" "$auth_runtime_health" "$auth_runtime_db" "$auth_history_unchanged" "$auth_runtime_removed" "$rest_reserved" "$rest_role_identity" "$rest_role_scram" "$rest_role_same" "$rest_started" "$rest_db" "$rest_holder_config" "$rest_four_members" "$rest_filters" "$rest_config" "$rest_process" "$rest_sockets" "$rest_live" "$rest_ready" "$rest_removed" "$rest_holder_removed" "$storage_reserved" "$storage_role_identity" "$storage_role_scram" "$storage_role_same" "$storage_runtime_started" "$storage_history" "$storage_history" "$storage_config" "$storage_three_members" "$storage_process" "$storage_egress" "$storage_history" "$storage_empty" "$storage_removed" "$storage_runtime_config" "$storage_runtime_isolation" "$storage_runtime_listener" "$storage_runtime_status" "$storage_runtime_health" "$storage_runtime_db" "$storage_history_same" "$storage_runtime_file_state" "$storage_runtime_removed" "$app_sources_verified" "$app_preflight" "$app_1_applied" "$app_1_post" "$app_2_omitted" "$app_3_applied" "$app_3_post" "$app_4_omitted" "$app_tranche_verified" > "$r/status.json"
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+stage=app_exact_source_bytes
+python3 .github/hypou-disposable-backend/j44-app-check.py sources >/dev/null 2>&1
+app_sources_verified=true
+stage=engine_version
+version=$(docker version --format '{{.Server.Version}}' 2>/dev/null)
+# Engine 28+ has isolated gateway mode, and is newer than the CVE-2024-29018 DNS fix in 26.0.0.
+# Reject prerelease/non-numeric versions, rather than treating them as automatically patched.
+[[ $version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ && ${BASH_REMATCH[1]} -ge 28 ]]
+ver_ok=true
+stage=image_pull
+# This official image is preloaded by the trusted host only, before the private network exists.
+docker pull --platform linux/amd64 "$pin" >"$w/pull.log" 2>&1
+imageid=$(docker image inspect -f '{{.Id}}' "$pin")
+[[ $imageid =~ ^sha256:[a-f0-9]{64}$ ]]
+docker image inspect "$pin" | python3 -c 'import json,sys; o=json.load(sys.stdin)[0]; assert (o["Os"],o["Architecture"]) == ("linux","amd64"); assert sys.argv[1] in o["RepoDigests"]; assert set(o["Config"].get("Volumes") or {}) <= {"/var/lib/postgresql/data"}; assert o["Config"]["Entrypoint"]==["docker-entrypoint.sh"], "official_entrypoint"' "$pin"
+stage=mailpit_image_pull
+docker pull --platform linux/amd64 "$mailpin" >"$w/mail-pull.log" 2>&1
+mailimageid=$(docker image inspect -f '{{.Id}}' "$mailpin")
+[[ $mailimageid =~ ^sha256:[a-f0-9]{64}$ ]]
+docker image inspect "$mailpin" >"$w/mail-image.json"
+python3 -c '
+import json,sys
+o=json.load(open(sys.argv[1]))[0]; c=o["Config"]
+assert (o["Os"],o["Architecture"])==("linux","amd64") and sys.argv[2] in o["RepoDigests"]
+assert c["Entrypoint"]==["/mailpit"] and not c.get("Volumes")
+# Image defaults are immutable; reject environment keys other than inert OS metadata.
+e=dict(v.split("=",1) for v in c.get("Env",[]))
+assert set(e)<={"PATH","TZ","SSL_CERT_FILE"}, "mailpit_image_env"
+' "$w/mail-image.json" "$mailpin"
+stage=auth_image_pull
+docker pull --platform linux/amd64 "$authpin" >"$w/auth-pull.log" 2>&1
+authimageid=$(docker image inspect -f '{{.Id}}' "$authpin")
+[[ $authimageid = sha256:2a33d094cb4af09ddf618caec6ad45ada2588b4cb9bb058113004591639435b5 ]]
+docker image inspect "$authpin" >"$w/auth-image.json"
+python3 -c '
+import json,sys
+o=json.load(open(sys.argv[1]))[0]; c=o["Config"]
+assert (o["Os"],o["Architecture"])==("linux","amd64") and sys.argv[2] in o["RepoDigests"]
+assert c["User"]=="supabase" and not c["Entrypoint"] and c["Cmd"]==["auth"] and not c.get("Volumes")
+e=dict(v.split("=",1) for v in c["Env"]); assert set(e)=={"PATH","GOTRUE_DB_MIGRATIONS_PATH"}
+assert e["GOTRUE_DB_MIGRATIONS_PATH"]=="/usr/local/etc/auth/migrations"
+' "$w/auth-image.json" "$authpin"
+stage=rest_image_pull
+restpin='postgrest/postgrest@sha256:5098cf05ce4a0fbbccff855f8d3c05238187db1698267e5d8af0281e24533337'
+docker pull --platform linux/amd64 "$restpin" >"$w/rest-pull.log" 2>&1
+restimageid=$(docker image inspect -f '{{.Id}}' "$restpin")
+[[ $restimageid = sha256:471ab3e35906f71ebb52d4c36a68269a16e203571b9ea87d7f2261edf605aebe ]]
+docker image inspect "$restpin" | python3 -c '
+import json,sys
+o=json.load(sys.stdin)[0]; c=o["Config"]
+assert (o["Os"],o["Architecture"])==("linux","amd64") and sys.argv[1] in o["RepoDigests"]
+assert c["User"]=="1000" and not c.get("Entrypoint") and c["Cmd"]==["/bin/postgrest"] and not c.get("Volumes") and not c.get("Env")
+' "$restpin"
+stage=storage_image_pull
+storagepin='supabase/storage-api@sha256:7659147e35bbfd8391272395dc49e5a2d30b03c8a513c1dad114f5f2bace200e'
+docker pull --platform linux/amd64 "$storagepin" >"$w/storage-pull.log" 2>&1
+storageimageid=$(docker image inspect -f '{{.Id}}' "$storagepin")
+[[ $storageimageid = sha256:723d961bce7d84a6383fa8c597bce246159e3c6af790007997887de15dc7c7b6 ]]
+docker image inspect "$storagepin" >"$w/storage-image.json"
+python3 -c '
+import json,sys
+o=json.load(open(sys.argv[1]))[0]; c=o["Config"]
+assert (o["Os"],o["Architecture"])==("linux","amd64") and sys.argv[2] in o["RepoDigests"]
+assert not c["User"] and c["Entrypoint"]==["docker-entrypoint.sh"] and c["Cmd"]==["node","dist/start/server.js"] and not c.get("Volumes") and c["WorkingDir"]=="/app"
+pairs=[v.split("=",1) for v in c["Env"]]; e=dict(pairs); assert len(e)==len(pairs) and set(e)=={"PATH","NODE_VERSION","VERSION"}
+' "$w/storage-image.json" "$storagepin"
+stage=select_private_subnet
+# Read-only local inventory, no remote requests. Reject malformed entries;
+# select a /29 disjoint from all known specific IPv4 routes, addresses and IPAM ranges.
+docker network ls -q --no-trunc >"$w/prior-net-ids"
+while IFS= read -r prior; do
+  [[ $prior =~ ^[a-f0-9]{64}$ ]]
+  docker network inspect "$prior" >"$w/prior-net-$prior.json"
+done <"$w/prior-net-ids"
+ip -4 -j route show table all >"$w/routes.json"
+ip -4 -j addr show >"$w/addresses.json"
+private_spec=$(python3 -c '
+import ipaddress as ip,json,pathlib,sys
+p=pathlib.Path(sys.argv[1]); occupied=[]
+def put(v):
+ n=ip.ip_network(v,strict=False)
+ if n.version==4 and n.prefixlen: occupied.append(n)
+for r in json.load(open(p/"routes.json")):
+ dst=r.get("dst")
+ if dst is None or dst=="default": continue
+ put(dst)
+for iface in json.load(open(p/"addresses.json")):
+ for a in iface.get("addr_info",[]):
+  if a["family"]=="inet": put(a["local"]+"/"+str(a["prefixlen"]))
+for f in sorted(p.glob("prior-net-*.json")):
+ for n in json.load(open(f)):
+  for item in n["IPAM"].get("Config") or []:
+   if item.get("Subnet"): put(item["Subnet"])
+for block in ("10.203.0.0/16","172.29.0.0/16","192.168.240.0/20"):
+ for n in ip.ip_network(block).subnets(new_prefix=29):
+  if not any(n.overlaps(o) for o in occupied):
+   print(n,n.network_address+2,n.network_address+3,n.network_address+4,n.network_address+5,n.network_address+6); sys.exit(0)
+sys.exit(1)
+' "$w")
+read -r subnet dbip mailip authip restip storageip <<<"$private_spec"
+# Exact deterministic private addresses; Auth and REST start only at later gates.
+python3 -c 'import ipaddress as ip,sys; n=ip.ip_network(sys.argv[1],strict=True); assert n.version==4 and n.prefixlen==29; assert tuple(ip.ip_address(x) for x in sys.argv[2:])==tuple(n.network_address+i for i in (2,3,4,5,6))' "$subnet" "$dbip" "$mailip" "$authip" "$restip" "$storageip"
+disjoint_subnet=true; reserved_auth_ip=true; rest_reserved=true; storage_reserved=true
+stage=network_create
+absent_bridge
+existing_network=$(docker network ls --filter "name=^${net}$" -q)
+[[ -z $existing_network ]]
+netid=$(docker network create --driver bridge --internal --ipv6=false --subnet "$subnet" --label "hypou.probe=$mark" \
+  --opt "com.docker.network.bridge.name=$bridge" \
+  --opt com.docker.network.bridge.gateway_mode_ipv4=isolated \
+  --opt com.docker.network.bridge.gateway_mode_ipv6=isolated "$net")
+[[ $netid =~ ^[a-f0-9]{64}$ ]]
+inspect_network_meta(){
+  docker network inspect "$netid" | python3 -c 'import json,sys; o=json.load(sys.stdin)[0]; assert o["Internal"] and not o["EnableIPv6"] and o["Driver"]=="bridge", "network_internal_ipv4_only"; assert o["Options"]["com.docker.network.bridge.name"]==sys.argv[1], "network_bridge_name"; assert o["Options"]["com.docker.network.bridge.gateway_mode_ipv4"]=="isolated" and o["Options"]["com.docker.network.bridge.gateway_mode_ipv6"]=="isolated", "network_gateway_modes"; assert o["Labels"]["hypou.probe"]==sys.argv[2] and o["Id"]==sys.argv[3], "network_ownership"; assert len(o["IPAM"]["Config"])==1 and o["IPAM"]["Config"][0]["Subnet"]==sys.argv[4], "network_subnet_exact"; members=o.get("Containers") or {}; assert set(members)==set(sys.argv[5:]), "network_members_exact"' "$bridge" "$mark" "$netid" "$subnet" "$@"
+}
+read_bridge_ifindex(){
+  ip -j -d link show dev "$bridge" | python3 -c 'import json,sys; o=json.load(sys.stdin); assert len(o)==1 and o[0]["ifname"]==sys.argv[1] and o[0]["linkinfo"]["info_kind"]=="bridge", "bridge_device_kind"; print(o[0]["ifindex"])' "$bridge"
+}
+stage=network_meta_initial; inspect_network_meta
+stage=bridge_ownership; ifindex=$(read_bridge_ifindex); [[ $ifindex =~ ^[1-9][0-9]*$ && $bridge =~ ^h42a[a-z0-9]{8}$ ]]
+# Docker's IPv6 gateway isolation setup is conditional on IPv6 IPAM in v28.
+# The just-created owned bridge may otherwise acquire a kernel link-local address on carrier-up.
+# Disable IPv6 on this interface only, before the inert container is created or started.
+stage=bridge_ipv6_disable
+key="net.ipv6.conf.$bridge.disable_ipv6"
+value=$(sudo -n sysctl -n "$key"); [[ $value = 0 || $value = 1 ]]
+if [[ $value = 0 ]]; then
+  inspect_network_meta; actual_ifindex=$(read_bridge_ifindex); [[ $actual_ifindex = "$ifindex" ]]
+  sudo -n sysctl -q -w "$key=1" >/dev/null
+fi
+value=$(sudo -n sysctl -n "$key"); [[ $value = 1 ]]; v6_disabled=true
+inspect_network(){
+  local phase=$1 actual; shift
+  stage="${phase}_network_meta"; inspect_network_meta "$@"
+  stage="${phase}_bridge_ifindex"; actual=$(read_bridge_ifindex); [[ $actual = "$ifindex" ]]
+  stage="${phase}_bridge_ipv6"; value=$(sudo -n sysctl -n "$key"); [[ $value = 1 ]]
+  stage="${phase}_bridge_addr"
+  ip -j addr show dev "$bridge" | python3 -c 'import json,sys; o=json.load(sys.stdin); assert len(o)==1 and o[0]["ifindex"]==int(sys.argv[1]), "bridge_addr_identity"; a=o[0].get("addr_info",[]); assert not any(i.get("family")=="inet" for i in a), "bridge_ipv4_present"; assert not any(i.get("family")=="inet6" for i in a), "bridge_ipv6_present"; assert not a,"bridge_address_present"' "$ifindex"
+}
+inspect_network initial; network_ok=true
+stage=install_scoped_filter
+# Restrict only this random bridge. Do not flush/change policy or touch other daemon rules.
+for bin in iptables ip6tables; do
+  for chain in INPUT OUTPUT FORWARD FORWARD; do
+    case "$chain" in
+      INPUT) spec=(-i "$bridge");;
+      OUTPUT) spec=(-o "$bridge");;
+      FORWARD) if [[ ${fwd:-0} = 0 ]]; then spec=(-i "$bridge" '!' -o "$bridge"); fwd=1; else spec=(-o "$bridge" '!' -i "$bridge"); fwd=0; fi;;
+    esac
+    # Append only after successful insertion; verify exact rule again before start.
+    sudo -n "$bin" -w 4 -I "$chain" 1 "${spec[@]}" -m comment --comment "$mark" -j DROP
+    owned_rules+=("$bin $chain ${spec[*]}")
+  done
+done
+check_filter(){
+  local entry bin chain spec first expected count
+  for entry in "${owned_rules[@]}"; do
+    read -ra fields <<<"$entry"; bin=${fields[0]}; chain=${fields[1]}; spec=("${fields[@]:2}")
+    rule "$bin" -C "$chain" "${spec[@]}" >/dev/null 2>&1 || return 1
+  done
+  [[ ${#owned_rules[@]} = 8 ]] || return 1
+  for bin in iptables ip6tables; do
+    for chain in INPUT OUTPUT FORWARD; do
+      count=1; [[ $chain = FORWARD ]] && count=2
+      first=$(sudo -n "$bin" -w 4 -S "$chain" | awk -v n="$count" '/^-A /{if (++seen <= n) print}') || return 1
+      [[ $(printf '%s\n' "$first" | grep -F -c -- "$mark") = "$count" ]] || return 1
+    done
+  done
+}
+check_filter; filter_ok=true
+stage=prepare_blank_db
+# Official release 17.12.0.012 source 29a3c686fa87d94292a93b904f14b79e301bcf51, Dockerfile-17.
+# The official key helper writes under /etc/postgresql-custom. Preserve immutable image config:
+# use the same local urandom mechanism in a private tmpfs, set both key-script GUCs, then exec
+# the official entrypoint with its bundled base migrations. No host files are mounted.
+password=$(openssl rand -hex 32); [[ $password =~ ^[a-f0-9]{64}$ ]]
+printf 'POSTGRES_PASSWORD=%s\nPGPASSWORD=%s\nPOSTGRES_USER=supabase_admin\nPOSTGRES_DB=postgres\nPOSTGRES_HOST=/var/run/postgresql\n' "$password" "$password" >"$w/db.env"
+unset password
+# Build expected HBA bytes independently for live match; no secrets in this file.
+expected_hba=$(printf '%s\n' 'local all supabase_admin,postgres scram-sha-256' 'local all all reject' "host postgres supabase_auth_admin $authip/32 scram-sha-256" "host postgres authenticator $restip/32 scram-sha-256" "host postgres supabase_storage_admin $storageip/32 scram-sha-256" 'host all all 0.0.0.0/0 reject' 'host all all ::/0 reject')
+expected_hba_hash=$(printf '%s\n' "$expected_hba" | sha256sum | cut -d' ' -f1)
+[[ $expected_hba_hash =~ ^[a-f0-9]{64}$ ]]
+wrapper=$(cat <<'SH'
+set -eu
+umask 077
+auth_ip=$1; rest_ip=$2; storage_ip=$3; shift 3
+printf '%s\n' 'local all supabase_admin,postgres scram-sha-256' 'local all all reject' "host postgres supabase_auth_admin $auth_ip/32 scram-sha-256" "host postgres authenticator $rest_ip/32 scram-sha-256" "host postgres supabase_storage_admin $storage_ip/32 scram-sha-256" 'host all all 0.0.0.0/0 reject' 'host all all ::/0 reject' >/tmp/j42a-pg_hba.conf
+chmod 600 /tmp/j42a-pg_hba.conf
+head -c 32 /dev/urandom | od -A n -t x1 | tr -d ' \n' > /tmp/j42a-vault-key
+test "$(wc -c </tmp/j42a-vault-key)" = 64
+printf '#!/bin/sh\nexec cat /tmp/j42a-vault-key\n' >/tmp/j42a-getkey
+chmod 700 /tmp/j42a-getkey
+exec docker-entrypoint.sh "$@"
+SH
+)
+preloads='pg_stat_statements,pgaudit,plpgsql,plpgsql_check,pgsodium,auto_explain,pg_tle,plan_filter,supabase_vault'
+dbargs=(postgres -c config_file=/etc/postgresql/postgresql.conf -c "listen_addresses=$dbip" -c hba_file=/tmp/j42a-pg_hba.conf -c password_encryption=scram-sha-256 -c port=5432 -c unix_socket_directories=/var/run/postgresql \
+  -c "shared_preload_libraries=$preloads" -c cron.launch_active_jobs=off -c archive_mode=off \
+  -c pgsodium.getkey_script=/tmp/j42a-getkey -c vault.getkey_script=/tmp/j42a-getkey -c log_min_error_statement=panic)
+dbcmd=(-ec "$wrapper" -- "$authip" "$restip" "$storageip" "${dbargs[@]}")
+cid=$(docker create --pull never --platform linux/amd64 --name "$cname" --label "hypou.probe=$mark" \
+  --network "$net" --ip "$dbip" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --user 100:101 --ipc private --cgroupns private --init=false --pids-limit 128 --memory 2g --no-healthcheck --log-driver none \
+  --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,nodev,size=1024m,uid=100,gid=101,mode=0700 \
+  --tmpfs /var/run/postgresql:rw,noexec,nosuid,nodev,size=16m,uid=100,gid=101,mode=0770 \
+  --tmpfs /tmp:rw,exec,nosuid,nodev,size=32m,uid=100,gid=101,mode=0700 \
+  --env-file "$w/db.env" --entrypoint /bin/sh "$pin" "${dbcmd[@]}")
+[[ $cid =~ ^[a-f0-9]{64}$ ]]
+rm -- "$w/db.env"
+inspect_config(){
+  docker inspect "$cid" | python3 -c 'import json,sys
+o=json.load(sys.stdin)[0]; h=o["HostConfig"]; c=o["Config"]
+assert o["Image"]==sys.argv[1], "image_id"
+assert c["Entrypoint"]==["/bin/sh"] and c["Cmd"]==sys.argv[4:], "blank_db_entrypoint_exact"
+assert c["User"]=="100:101", "nonroot_postgres_user"
+assert c["Healthcheck"]["Test"]==["NONE"] and h["LogConfig"]["Type"]=="none", "no_health_or_logging"
+assert h["NetworkMode"]==sys.argv[2], "network_mode"
+assert set(o["NetworkSettings"]["Networks"])=={sys.argv[2]}, "container_network_exact"
+assert o["NetworkSettings"]["Networks"][sys.argv[2]]["IPAMConfig"]["IPv4Address"]==sys.argv[3], "container_requested_ip_exact"
+if o["State"]["Running"]: assert o["NetworkSettings"]["Networks"][sys.argv[2]]["IPAddress"]==sys.argv[3], "container_active_ip_exact"
+assert not h["Privileged"] and not h.get("CapAdd") and h["CapDrop"]==["ALL"], "no_capabilities"
+assert h["ReadonlyRootfs"], "rootfs_readonly"
+assert h["IpcMode"]=="private" and h["CgroupnsMode"]=="private" and not h["PidMode"], "private_namespaces"
+assert h.get("Init") is False, "no_pid1_init_shim"
+assert not h.get("Devices") and not h.get("DeviceRequests"), "no_devices"
+assert not h.get("Binds") and not h.get("VolumesFrom"), "no_host_binds"
+assert not h.get("PortBindings") and not h.get("PublishAllPorts") and not h.get("ExtraHosts"), "no_port_or_host_overrides"
+assert h["Dns"]==["127.0.0.1"], "dns_loopback"
+assert h["SecurityOpt"] in (["no-new-privileges"],["no-new-privileges=true"]), "no_new_privileges"
+assert all(not v for v in (o["NetworkSettings"].get("Ports") or {}).values()), "no_published_ports"
+allowed={"/var/lib/postgresql/data","/var/run/postgresql","/tmp"}
+assert all(m["Type"]=="tmpfs" and m["Destination"] in allowed for m in o.get("Mounts",[])), "tmpfs_mount_only"
+assert set(h.get("Tmpfs") or {})==allowed, "tmpfs_config_exact"
+assert all("nosuid" in opts.split(",") and "nodev" in opts.split(",") for opts in h["Tmpfs"].values()), "tmpfs_restricted"
+env=dict(v.split("=",1) for v in c["Env"]); import re
+assert re.fullmatch("[a-f0-9]{64}",env.get("POSTGRES_PASSWORD","")) and env["POSTGRES_PASSWORD"]==env.get("PGPASSWORD"), "fixture_secret"
+assert env.get("POSTGRES_USER")=="supabase_admin" and env.get("POSTGRES_DB")=="postgres" and env.get("POSTGRES_HOST")=="/var/run/postgresql", "local_db_settings"' "$imageid" "$net" "$dbip" "${dbcmd[@]}"
+}
+stage=pre_container_config; inspect_config
+stage=pre_filter; check_filter
+inspect_network pre
+stage=pre_stopped
+[[ $(docker inspect -f '{{.State.Running}}' "$cid") = false ]]
+config_ok=true
+stage=start_blank_db
+docker start "$cid" >/dev/null 2>&1; container_started=true
+stage=post_container_config; inspect_config
+stage=post_filter; check_filter
+inspect_network post "$cid"
+stage=post_network_inode
+pid=$(docker inspect -f '{{.State.Pid}}' "$cid"); [[ $pid =~ ^[1-9][0-9]*$ ]]
+running=$(docker inspect -f '{{.State.Running}}' "$cid")
+probe_inode=$(sudo -n stat -Lc %i "/proc/$pid/ns/net")
+host_inode=$(stat -Lc %i /proc/self/ns/net)
+[[ $running = true && $probe_inode =~ ^[0-9]+$ && $host_inode =~ ^[0-9]+$ && $probe_inode != "$host_inode" ]]
+for family in -4 -6; do
+  if [[ $family = -4 ]]; then stage=post_ipv4_route; else stage=post_ipv6_route; fi
+  routes=$(sudo -n nsenter -t "$pid" -n ip "$family" route show default)
+  [[ -z $routes ]]
+done
+route_ok=true
+stage=post_interfaces
+sudo -n nsenter -t "$pid" -n ip -j link show | python3 -c 'import json,sys; assert {i["ifname"] for i in json.load(sys.stdin)}=={"lo","eth0"}, "interfaces_exact"'
+stage=ready_wait
+# Official upstream entrypoint 6edb0a8c starts a temporary server, runs bundled init,
+# stops it, then execs the final server. PostgreSQL's lock file identifies the actual
+# server PID; require PID 1 inside this private PID namespace, not a /proc/comm spelling
+# (Nix-wrapped executables can produce different process names).
+# Only fixed enums are returned from the container, never PID file or command details.
+bounded_exec(){
+  local limit=$1; shift
+  env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME="$w" timeout "$limit" docker --host unix:///var/run/docker.sock exec "$@"
+}
+docker_exec_state(){
+  bounded_exec 5s "$1" /bin/sh -c '
+    f=/var/lib/postgresql/data/postmaster.pid
+    if [ ! -e "$f" ]; then printf absent; exit 0; fi
+    if ! IFS= read -r p < "$f"; then printf unreadable; exit 0; fi
+    case "$p" in
+      1) if c=$(cat /proc/1/comm 2>/dev/null); then
+           if [ "$c" = postgres ]; then printf final_named; else printf final_other; fi
+         else printf final_comm_unreadable; fi ;;
+      ""|*[!0-9]*) printf invalid ;;
+      *) if [ "$p" -gt 1 ] 2>/dev/null; then printf temporary; else printf invalid; fi ;;
+    esac' 2>/dev/null
+}
+deadline=$((SECONDS+120))
+for _ in {1..120}; do
+  (( SECONDS < deadline )) || break
+  running=$(docker inspect -f '{{.State.Running}}' "$cid")
+  if [[ $running != true ]]; then stage=entrypoint_exited; exit 1; fi
+  if ! observed=$(docker_exec_state "$cid"); then stage=readiness_probe_failed; exit 1; fi
+  case "$observed" in
+    absent|unreadable|invalid) startup_observation=$observed ;;
+    temporary) startup_observation=temporary; temporary_pid_seen=true ;;
+    final_named|final_other|final_comm_unreadable)
+      startup_observation=final_pid1; final_pid1_seen=true; db_started=true
+      case "$observed" in final_named) final_comm=postgres;; final_other) final_comm=other;; final_comm_unreadable) final_comm=unreadable;; esac
+      if bounded_exec 5s "$cid" pg_isready -t 2 -q -h /var/run/postgresql -U supabase_admin -d postgres >/dev/null 2>&1; then
+        startup_observation=socket_ready; db_ready=true; break
+      fi ;;
+    *) stage=readiness_enum_invalid; exit 1 ;;
+  esac
+  sleep 1
+done
+if [[ $db_ready != true ]]; then stage=entrypoint_timeout; exit 1; fi
+stage=ready_container_config; inspect_config
+stage=ready_filter; check_filter
+inspect_network ready "$cid"
+stage=ready_network_inode
+actual_pid=$(docker inspect -f '{{.State.Pid}}' "$cid"); [[ $actual_pid = "$pid" ]]
+actual_inode=$(sudo -n stat -Lc %i "/proc/$pid/ns/net"); [[ $actual_inode = "$probe_inode" ]]
+for family in -4 -6; do
+  if [[ $family = -4 ]]; then stage=ready_ipv4_route; else stage=ready_ipv6_route; fi
+  routes=$(sudo -n nsenter -t "$pid" -n ip "$family" route show default); [[ -z $routes ]]
+done
+# Exact host PID1 owns the sole DB application TCP listener. DNS is separately
+# attributed to the engine with FD/inode and both resolver NAT mappings. No DB
+# TCP connection is attempted: AuthIP is reserved but absent in this stage.
+prove_dns_socket(){
+  local hp=$1 proto=$2 port=$3 owner=$4 fd=$5 ino=$6 main trusted exe target
+  [[ $proto = tcp || $proto = udp ]] || return 1
+  main=$(systemctl show docker.service --property=MainPID --value 2>/dev/null) || return 1
+  [[ $main =~ ^[1-9][0-9]*$ && $owner = "$main" ]] || return 1
+  trusted=$(command -v dockerd) || return 1
+  trusted=$(readlink -f -- "$trusted" 2>/dev/null) || return 1
+  exe=$(sudo -n readlink -- "/proc/$main/exe" 2>/dev/null) || return 1
+  [[ $trusted = /*/dockerd && $exe = "$trusted" ]] || return 1
+  target=$(sudo -n readlink -- "/proc/$main/fd/$fd" 2>/dev/null) || return 1
+  [[ $target = "socket:[$ino]" ]] || return 1
+  sudo -n nsenter -t "$hp" -n iptables -w 4 -t nat -C OUTPUT -d 127.0.0.11 -j DOCKER_OUTPUT >/dev/null 2>&1 || return 1
+  sudo -n nsenter -t "$hp" -n iptables -w 4 -t nat -C POSTROUTING -d 127.0.0.11 -j DOCKER_POSTROUTING >/dev/null 2>&1 || return 1
+  sudo -n nsenter -t "$hp" -n iptables -w 4 -t nat -C DOCKER_OUTPUT -d 127.0.0.11 -p "$proto" --dport 53 -j DNAT --to-destination "127.0.0.11:$port" >/dev/null 2>&1 || return 1
+  sudo -n nsenter -t "$hp" -n iptables -w 4 -t nat -C DOCKER_POSTROUTING -s 127.0.0.11 -p "$proto" --sport "$port" -j SNAT --to-source :53 >/dev/null 2>&1 || return 1
+}
+prove_db_socket(){
+  local hp=$1 owner=$2 fd=$3 ino=$4 target actual nspid uid
+  [[ $hp = "$owner" && $(docker inspect -f '{{.State.Running}}' "$cid") = true && $(docker inspect -f '{{.State.Pid}}' "$cid") = "$hp" ]] || return 1
+  actual=$(sudo -n stat -Lc %i "/proc/$hp/ns/net" 2>/dev/null) || return 1
+  [[ $actual = "$probe_inode" && $actual != "$host_inode" ]] || return 1
+  # NSS comm names vary under Nix wrappers; identity comes from PID namespace,
+  # nonroot UID, exact postmaster lock file and socket inode, not a process name.
+  nspid=$(sudo -n awk '/^NSpid:/{print $NF}' "/proc/$hp/status" 2>/dev/null) || return 1
+  uid=$(sudo -n awk '/^Uid:/{print $2,$3,$4,$5}' "/proc/$hp/status" 2>/dev/null) || return 1
+  [[ $nspid = 1 && $uid = '100 100 100 100' ]] || return 1
+  actual=$(docker_exec_state "$cid") || return 1
+  case "$actual" in final_named|final_other|final_comm_unreadable) ;; *) return 1;; esac
+  target=$(sudo -n readlink -- "/proc/$hp/fd/$fd" 2>/dev/null) || return 1
+  [[ $target = "socket:[$ino]" ]] || return 1
+}
+inspect_tcp_listeners(){
+  local raw parsed kind port owner fd ino extra db_seen=false
+  tcp_listener_class=inspection_failed; no_tcp=false; no_app_tcp=false
+  dns_only=false; dns_owner_verified=false; dns_nat_verified=false; listener_signature=''; db_private_listener=false
+  raw=$(sudo -n nsenter -t "$pid" -n ss -H -lntpe 2>/dev/null) || return 1
+  tcp_listener_class=unexpected
+  parsed=$(printf '%s\n' "$raw" | python3 -c '
+import re,sys
+ip=sys.argv[1]; hp=sys.argv[2]; seen=set(); out=[]
+for row in sys.stdin.read().splitlines():
+ m=re.fullmatch(r"LISTEN\s+[0-9]+\s+[0-9]+\s+([0-9.]+):([1-9][0-9]{0,4})\s+0[.]0[.]0[.]0:\*\s+users:\(\(\"([^\"\r\n]+)\",pid=([1-9][0-9]*),fd=([0-9]+)\)\)\s+(.+)",row.strip())
+ if not m or not 1<=int(m[2])<=65535: sys.exit(1)
+ addr,port,comm,owner,fd,tail=m.groups()
+ inos=re.findall(r"(?:^|\s)ino:([1-9][0-9]*)(?=\s|$)",tail)
+ if len(inos)!=1 or len(re.findall(r"(?:^|\s)ino:",tail))!=1 or "users:" in tail: sys.exit(1)
+ if addr==ip and port=="5432" and owner==hp: k="db"
+ elif addr=="127.0.0.11" and comm=="dockerd": k="dns"
+ else: sys.exit(1)
+ if k in seen: sys.exit(1)
+ seen.add(k); out.append((k,port,owner,fd,inos[0]))
+if seen not in ({"db"},{"db","dns"}): sys.exit(1)
+for r in sorted(out): print(*r)
+' "$dbip" "$pid" 2>/dev/null) || return 1
+  while read -r kind port owner fd ino extra; do
+    [[ -z $extra && $port =~ ^[1-9][0-9]{0,4}$ && $owner =~ ^[1-9][0-9]*$ && $fd =~ ^[0-9]+$ && $ino =~ ^[1-9][0-9]*$ ]] || return 1
+    case "$kind" in
+      db) prove_db_socket "$pid" "$owner" "$fd" "$ino" || return 1; db_seen=true;;
+      dns) prove_dns_socket "$pid" tcp "$port" "$owner" "$fd" "$ino" || return 1; dns_owner_verified=true; dns_nat_verified=true;;
+      *) return 1;;
+    esac
+  done <<<"$parsed"
+  [[ $db_seen = true ]] || return 1
+  listener_signature=$parsed; db_private_listener=true
+  if [[ $dns_owner_verified = true ]]; then tcp_listener_class=private_db_and_docker_dns; else tcp_listener_class=private_db_only; fi
+}
+stage=ready_private_db_tcp
+inspect_tcp_listeners
+initial_listener_signature=$listener_signature
+stage=ready_pidfile_recheck
+observed=$(docker_exec_state "$cid"); case "$observed" in final_named|final_other|final_comm_unreadable) ;; *) exit 1;; esac
+bounded_exec 5s "$cid" pg_isready -t 2 -q -h /var/run/postgresql -U supabase_admin -d postgres >/dev/null 2>&1
+dbread(){ bounded_exec 12s "$cid" psql -XAt -w -h /var/run/postgresql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c "$1" 2>/dev/null; }
+stage=postgres_version
+v=$(dbread 'select current_setting($$server_version_num$$)::int'); [[ $v = 170012 ]]; pg_major=17; pg_version_num=170012
+stage=worker_off
+v=$(dbread "select current_setting('listen_addresses')='$dbip' and current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where backend_type ~* 'pg_net|pg_cron')"); [[ $v = t ]]; workers_off=true
+# Check exact bytes and server-parsed rules without printing hashes, HBA rows,
+# addresses, verifier, or passwords in logs or status. No negative-login probe.
+verify_db_auth_config(){
+  local value filehash
+  hba_ok=false; bootstrap_scram=false; auth_role_identity=false
+  stage=db_hba_file_bytes
+  filehash=$(bounded_exec 5s "$cid" /bin/sh -ec 'test "$(stat -c %a /tmp/j42a-pg_hba.conf)" = 600; sha256sum /tmp/j42a-pg_hba.conf | cut -d" " -f1' 2>/dev/null) || return 1
+  [[ $filehash = "$expected_hba_hash" ]] || return 1
+  stage=db_hba_bind_settings
+  value=$(dbread "select current_setting('hba_file')='/tmp/j42a-pg_hba.conf' and current_setting('listen_addresses')='$dbip' and current_setting('port')='5432' and current_setting('password_encryption')='scram-sha-256' and current_setting('unix_socket_directories')='/var/run/postgresql'") || return 1
+  [[ $value = t ]] || return 1
+  stage=db_hba_parsed_rules
+  value=$(dbread "select count(*)=7 and bool_and(error is null and file_name='/tmp/j42a-pg_hba.conf' and line_number=rule_number and coalesce(cardinality(options),0)=0) and count(*) filter (where rule_number=1 and type='local' and database=array['all'] and user_name=array['supabase_admin','postgres'] and address is null and netmask is null and auth_method='scram-sha-256')=1 and count(*) filter (where rule_number=2 and type='local' and database=array['all'] and user_name=array['all'] and address is null and netmask is null and auth_method='reject')=1 and count(*) filter (where rule_number=3 and type='host' and database=array['postgres'] and user_name=array['supabase_auth_admin'] and address='$authip' and netmask='255.255.255.255' and auth_method='scram-sha-256')=1 and count(*) filter (where rule_number=4 and type='host' and database=array['postgres'] and user_name=array['authenticator'] and address='$restip' and netmask='255.255.255.255' and auth_method='scram-sha-256')=1 and count(*) filter (where rule_number=5 and type='host' and database=array['postgres'] and user_name=array['supabase_storage_admin'] and address='$storageip' and netmask='255.255.255.255' and auth_method='scram-sha-256')=1 and count(*) filter (where rule_number=6 and type='host' and database=array['all'] and user_name=array['all'] and address='0.0.0.0' and netmask='0.0.0.0' and auth_method='reject')=1 and count(*) filter (where rule_number=7 and type='host' and database=array['all'] and user_name=array['all'] and address='::' and netmask='::' and auth_method='reject')=1 from pg_hba_file_rules") || return 1
+  [[ $value = t ]] || return 1
+  hba_ok=true
+  stage=db_bootstrap_scram
+  value=$(dbread "select count(*)=2 and bool_and(rolcanlogin and coalesce(left(rolpassword,14)=('SCRAM-SHA-256'||chr(36)),false)) from pg_authid where rolname in ('supabase_admin','postgres')") || return 1
+  # Match the actual PostgreSQL SCRAM verifier format, not password contents.
+  [[ $value = t ]] || return 1
+  bootstrap_scram=true
+  stage=db_auth_role_identity
+  value=$(dbread "select count(*)=1 and bool_and(rolcanlogin and not rolsuper and not rolreplication) from pg_roles where rolname='supabase_auth_admin'") || return 1
+  [[ $value = t ]] || return 1
+  auth_role_identity=true
+  # This gate runs before/after service activity; no TCP DB connections may remain.
+  stage=db_no_tcp_connections_observed
+  value=$(dbread "select not exists(select 1 from pg_stat_activity where client_addr is not null)") || return 1
+  [[ $value = t ]] || return 1
+}
+stage=database_auth_config
+verify_db_auth_config
+stage=base_schema
+v=$(dbread "select count(*)=3 and to_regnamespace('extensions') is not null and to_regclass('public.items') is null from pg_roles where rolname in ('anon','authenticated','service_role')"); [[ $v = t ]]; base_roles=true
+stage=base_extensions
+v=$(dbread "select count(*)=4 from pg_available_extensions where name in ('pgcrypto','vector','pg_cron','pg_net')"); [[ $v = t ]]; extension_packages=true
+stage=optional_base_tables
+v=$(dbread "select to_regnamespace('auth') is not null, to_regnamespace('storage') is not null, to_regclass('auth.users') is not null, to_regclass('storage.objects') is not null")
+[[ $v =~ ^[tf]\|[tf]\|[tf]\|[tf]$ ]]
+IFS='|' read -r a s at st <<<"$v"
+[[ $a = t ]] && auth_schema=true
+[[ $s = t ]] && storage_schema=true
+[[ $at = t ]] && auth_table=true
+[[ $st = t ]] && storage_table=true
+if [[ $auth_table = true ]]; then
+  stage=blank_auth_users
+  v=$(dbread 'select count(*) from auth.users'); [[ $v = 0 ]]; auth_count=0
+fi
+stage=final_filter; check_filter
+inspect_network final "$cid"
+stage=final_network_inode
+actual_pid=$(docker inspect -f '{{.State.Pid}}' "$cid"); [[ $actual_pid = "$pid" ]]
+actual_inode=$(sudo -n stat -Lc %i "/proc/$pid/ns/net"); [[ $actual_inode = "$probe_inode" ]]
+for family in -4 -6; do
+  if [[ $family = -4 ]]; then stage=final_ipv4_route; else stage=final_ipv6_route; fi
+  routes=$(sudo -n nsenter -t "$pid" -n ip "$family" route show default); [[ -z $routes ]]
+done
+stage=final_private_db_tcp
+inspect_tcp_listeners
+[[ $listener_signature = "$initial_listener_signature" ]]
+db_isolation_ok=true
+stage=db_base_passed
+
+# Mailpit extension begins only after local database, private TCP socket and
+# parsed HBA checks passed. The reserved Auth IP remains absent; no app migrations.
+# Additional checks cannot make the prior DB-only receipt claim a two-service pass.
+stage=db_private_namespace
+[[ $auth_schema = true && $auth_table = true && $auth_count = 0 ]]
+assert_private_namespace(){
+  local container=$1 hp=$2 inode=$3 expected_ip=$4 actual family defaults
+  [[ $(docker inspect -f '{{.State.Running}}' "$container") = true ]] || return 1
+  [[ $(docker inspect -f '{{.State.Pid}}' "$container") = "$hp" ]] || return 1
+  actual=$(sudo -n stat -Lc %i "/proc/$hp/ns/net" 2>/dev/null) || return 1
+  [[ $actual = "$inode" && $inode != "$host_inode" ]] || return 1
+  for family in -4 -6; do
+    defaults=$(sudo -n nsenter -t "$hp" -n ip "$family" route show default 2>/dev/null) || return 1
+    [[ -z $defaults ]] || return 1
+  done
+  sudo -n nsenter -t "$hp" -n ip -j link show 2>/dev/null | python3 -c '
+import json,sys
+assert {i["ifname"] for i in json.load(sys.stdin)}=={"lo","eth0"}' 2>/dev/null || return 1
+  sudo -n nsenter -t "$hp" -n ip -4 -j addr show dev eth0 2>/dev/null | python3 -c '
+import json,sys
+j=json.load(sys.stdin); assert len(j)==1 and j[0]["ifname"]=="eth0"
+a=j[0]["addr_info"]; assert len(a)==1 and a[0]["family"]=="inet" and a[0]["local"]==sys.argv[1] and a[0]["prefixlen"]==29' "$expected_ip" 2>/dev/null || return 1
+}
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+host_pid_inode=$(stat -Lc %i /proc/self/ns/pid)
+db_pid_inode=$(sudo -n stat -Lc %i "/proc/$pid/ns/pid")
+[[ $host_pid_inode =~ ^[0-9]+$ && $db_pid_inode =~ ^[0-9]+$ && $host_pid_inode != "$db_pid_inode" ]]
+
+# Local namespace listener classification for the DB UDP socket and the Mailpit
+# TCP/UDP sockets. Each DNS socket must be independently attributed using the
+# same exact daemon executable, owner and NAT proof required by J40.
+prove_mail_socket(){
+  local hp=$1 owner=$2 fd=$3 ino=$4 target ex_inode image_inode
+  [[ $hp = "$owner" ]] || return 1
+  target=$(sudo -n readlink -- "/proc/$hp/fd/$fd" 2>/dev/null) || return 1
+  [[ $target = "socket:[$ino]" ]] || return 1
+  ex_inode=$(sudo -n stat -Lc '%d:%i' "/proc/$hp/exe" 2>/dev/null) || return 1
+  image_inode=$(sudo -n stat -Lc '%d:%i' "/proc/$hp/root/mailpit" 2>/dev/null) || return 1
+  [[ $image_inode =~ ^[0-9]+:[0-9]+$ && $image_inode = "$ex_inode" ]] || return 1
+}
+# Returns only a private stable signature; no stdout from this function is logged.
+inspect_peer_sockets(){
+  local hp=$1 mode=$2 proto=$3 expected_ip=$4 raw parsed kind port owner fd ino field
+  if [[ $proto = tcp ]]; then
+    raw=$(sudo -n nsenter -t "$hp" -n ss -H -lntpe 2>/dev/null) || return 1
+  elif [[ $proto = udp ]]; then
+    raw=$(sudo -n nsenter -t "$hp" -n ss -H -lnupe 2>/dev/null) || return 1
+  else return 1; fi
+  parsed=$(printf '%s\n' "$raw" | python3 -c '
+import re,sys
+mode,proto,ip=sys.argv[1:]
+rows=sys.stdin.read().splitlines()
+if rows==[""]: rows=[]
+seen=set(); result=[]
+for row in rows:
+ m=re.fullmatch(r"(LISTEN|UNCONN)\s+[0-9]+\s+[0-9]+\s+([0-9.]+):([1-9][0-9]{0,4})\s+0[.]0[.]0[.]0:\*\s+users:\(\(\"(dockerd|mailpit|auth)\",pid=([1-9][0-9]*),fd=([0-9]+)\)\)\s+(.+)",row.strip())
+ if not m or not 1<=int(m[3])<=65535: sys.exit(1)
+ state,addr,port,comm,pid,fd,tail=m.groups()
+ if state!=("LISTEN" if proto=="tcp" else "UNCONN"): sys.exit(1)
+ inos=re.findall(r"(?:^|\s)ino:([1-9][0-9]*)(?=\s|$)",tail)
+ if len(inos)!=1 or len(re.findall(r"(?:^|\s)ino:",tail))!=1 or "users:" in tail: sys.exit(1)
+ if addr=="127.0.0.11" and comm=="dockerd": kind="dns"
+ elif mode=="mail" and proto=="tcp" and addr==ip and comm=="mailpit" and port in ("1025","8025"): kind="mail_"+port
+ elif mode=="auth" and proto=="tcp" and addr==ip and comm=="auth" and port=="9999": kind="auth_9999"
+ else: sys.exit(1)
+ if kind in seen: sys.exit(1)
+ seen.add(kind); result.append((kind,port,pid,fd,inos[0]))
+required={"mail_1025","mail_8025"} if mode=="mail" and proto=="tcp" else ({"auth_9999"} if mode=="auth" and proto=="tcp" else set())
+if not required<=seen or seen-required not in (set(),{"dns"}): sys.exit(1)
+for r in sorted(result): print(*r)
+' "$mode" "$proto" "$expected_ip" 2>/dev/null) || return 1
+  if [[ -z $parsed ]]; then printf none; return 0; fi
+  while read -r kind port owner fd ino field; do
+    [[ -z $field && $port =~ ^[1-9][0-9]{0,4}$ && $owner =~ ^[1-9][0-9]*$ && $fd =~ ^[0-9]+$ && $ino =~ ^[1-9][0-9]*$ ]] || return 1
+    case "$kind" in
+      dns) prove_dns_socket "$hp" "$proto" "$port" "$owner" "$fd" "$ino" || return 1;;
+      mail_1025|mail_8025) prove_mail_socket "$hp" "$owner" "$fd" "$ino" || return 1;;
+      auth_9999)
+        [[ $hp = "$owner" && $hp = "$apid" ]] || return 1
+        [[ $(sudo -n readlink -- "/proc/$hp/fd/$fd" 2>/dev/null) = "socket:[$ino]" ]] || return 1
+        verify_auth_inert_identity /usr/local/bin/auth || return 1;;
+      *) return 1;;
+    esac
+  done <<< "$parsed"
+  printf '%s' "$parsed"
+}
+stage=db_udp_listeners
+db_udp_signature=$(inspect_peer_sockets "$pid" db udp "$dbip")
+db_udp_ok=true
+
+stage=mailpit_prepare
+# v1.31.3 source verifies these env keys. No SMTP sends, relay/forward
+# credentials, webhook URLs, demo traffic, POP3, or provider calls.
+mail_uid=65532; mail_gid=65532
+allowed_recipients='^hypou-qa-[a-z0-9-]+@example[.]com$'
+mail_env=("MP_DATABASE=/tmp/mailpit.db" "MP_UI_BIND_ADDR=$mailip:8025" "MP_SMTP_BIND_ADDR=$mailip:1025"
+  "MP_DISABLE_VERSION_CHECK=true" "MP_SMTP_DISABLE_RDNS=true" "MP_SMTP_ALLOWED_RECIPIENTS=$allowed_recipients"
+  "MP_SMTP_RELAY_ALL=false" "MP_MAX_MESSAGES=20" "MP_MAX_MESSAGE_SIZE=1" "MP_QUIET=true")
+mailopts=()
+for e in "${mail_env[@]}"; do mailopts+=(--env "$e"); done
+[[ -z $(docker ps -aq --filter "name=^/${mname}$") ]]
+mid=$(docker create --pull never --platform linux/amd64 --name "$mname" --label "hypou.probe=$mark" \
+  --network "$net" --ip "$mailip" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --user "$mail_uid:$mail_gid" --ipc private --cgroupns private --init=false --pids-limit 64 --memory 256m \
+  --no-healthcheck --log-driver none --tmpfs "/tmp:rw,noexec,nosuid,nodev,size=32m,uid=$mail_uid,gid=$mail_gid,mode=0700" \
+  "${mailopts[@]}" --entrypoint /mailpit "$mailpin")
+[[ $mid =~ ^[a-f0-9]{64}$ && $mid != "$cid" ]]
+inspect_mail_config(){
+  docker inspect "$mid" | python3 -c '
+import json,sys
+o=json.load(sys.stdin)[0]; c=o["Config"]; h=o["HostConfig"]; running=o["State"]["Running"]
+assert o["Image"]==sys.argv[1] and c["Entrypoint"]==["/mailpit"] and not c.get("Cmd"),"mail_image_cmd"
+assert c["User"]=="65532:65532" and c["Healthcheck"]["Test"]==["NONE"] and h["LogConfig"]["Type"]=="none","mail_user_health_log"
+assert h["NetworkMode"]==sys.argv[2] and set(o["NetworkSettings"]["Networks"])=={sys.argv[2]},"mail_one_network"
+n=o["NetworkSettings"]["Networks"][sys.argv[2]]
+assert n["IPAMConfig"]["IPv4Address"]==sys.argv[3],"mail_requested_ip"
+if running: assert n["IPAddress"]==sys.argv[3],"mail_active_ip"
+assert c["Labels"]["hypou.probe"]==sys.argv[4],"mail_owner"
+assert not h["Privileged"] and not h.get("CapAdd") and h["CapDrop"]==["ALL"] and h["ReadonlyRootfs"],"mail_caps_rootfs"
+assert h["IpcMode"]=="private" and h["CgroupnsMode"]=="private" and not h["PidMode"] and h.get("Init") is False,"mail_namespaces"
+assert not h.get("Devices") and not h.get("DeviceRequests") and not h.get("Binds") and not h.get("VolumesFrom"),"mail_no_devices_binds"
+assert not h.get("PortBindings") and not h.get("PublishAllPorts") and not h.get("ExtraHosts"),"mail_no_published_ports"
+assert h["Dns"]==["127.0.0.1"] and h["SecurityOpt"] in (["no-new-privileges"],["no-new-privileges=true"]),"mail_dns_privileges"
+assert all(not v for v in (o["NetworkSettings"].get("Ports") or {}).values()),"mail_no_ports"
+assert all(m["Type"]=="tmpfs" and m["Destination"]=="/tmp" for m in o.get("Mounts",[])),"mail_only_tmpfs"
+assert set(h.get("Tmpfs") or {})=={"/tmp"} and {"noexec","nosuid","nodev","size=32m","uid=65532","gid=65532","mode=0700"}<=set(h["Tmpfs"]["/tmp"].split(",")),"mail_tmpfs_exact"
+assert h["PidsLimit"]==64 and h["Memory"]==268435456,"mail_limits"
+orig=json.load(open(sys.argv[5]))[0]["Config"].get("Env",[])
+raw=c["Env"]; keys=[v.split("=",1)[0] for v in raw]; assert len(keys)==len(set(keys)),"mail_env_unique"
+expected=dict(v.split("=",1) for v in orig+sys.argv[6:])
+assert dict(v.split("=",1) for v in raw)==expected,"mail_env_exact"
+' "$mailimageid" "$net" "$mailip" "$mark" "$w/mail-image.json" "${mail_env[@]}" 2>/dev/null
+}
+stage=mailpit_pre_config
+inspect_mail_config
+[[ $(docker inspect -f '{{.State.Running}}' "$mid") = false ]]
+stage=mailpit_pre_filter; check_filter
+inspect_network mail_pre "$cid"
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+stage=mailpit_start
+docker start "$mid" >/dev/null 2>&1; mail_started=true
+stage=mailpit_post_config
+inspect_mail_config; mail_config_ok=true
+stage=mailpit_post_filter; check_filter
+inspect_network mail_post "$cid" "$mid"
+stage=mailpit_namespace
+mpid=$(docker inspect -f '{{.State.Pid}}' "$mid"); [[ $mpid =~ ^[1-9][0-9]*$ && $mpid != "$pid" ]]
+mail_inode=$(sudo -n stat -Lc %i "/proc/$mpid/ns/net"); [[ $mail_inode =~ ^[0-9]+$ && $mail_inode != "$probe_inode" && $mail_inode != "$host_inode" ]]
+mail_pid_inode=$(sudo -n stat -Lc %i "/proc/$mpid/ns/pid"); [[ $mail_pid_inode =~ ^[0-9]+$ && $mail_pid_inode != "$db_pid_inode" && $mail_pid_inode != "$host_pid_inode" ]]
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+stage=network_members_private_ips
+verify_members(){
+  docker network inspect "$netid" | python3 -c '
+import json,sys
+m=json.load(sys.stdin)[0]["Containers"]
+assert set(m)=={sys.argv[1],sys.argv[2]}
+a,b=m[sys.argv[1]],m[sys.argv[2]]
+assert (a["Name"],a["IPv4Address"])==(sys.argv[3],sys.argv[4]+"/29")
+assert (b["Name"],b["IPv4Address"])==(sys.argv[5],sys.argv[6]+"/29")
+assert not a["IPv6Address"] and not b["IPv6Address"]
+' "$cid" "$mid" "$cname" "$dbip" "$mname" "$mailip" 2>/dev/null
+}
+verify_members; two_members=true
+# Give local SQLite/daemon setup a small bounded startup interval. A missing
+# or unexpected listener causes HOLD; no broad bind or extra permissions.
+sleep 3
+stage=mailpit_tcp_udp_listeners
+mail_tcp_signature=$(inspect_peer_sockets "$mpid" mail tcp "$mailip")
+mail_udp_signature=$(inspect_peer_sockets "$mpid" mail udp "$mailip")
+mail_sockets_ok=true
+stage=db_listener_recheck_after_mailpit
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]]
+# Only two read-only local HTTP paths, strict status, numeric address, no
+# proxy or redirect, no SMTP or Mailpit send API, no external DNS lookup.
+peer_get(){
+  local which=$1
+  [[ $which = health || $which = empty ]] || return 1
+  check_filter || return 1
+  inspect_network_meta "$cid" "$mid" || return 1
+  verify_members || return 1
+  assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip" || return 1
+  assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip" || return 1
+  timeout 6s sudo -n nsenter -t "$pid" -n env -i PATH=/usr/bin:/bin python3 -c '
+import http.client,ipaddress,json,sys
+host=sys.argv[1]; assert ipaddress.ip_address(host).version==4
+which=sys.argv[2]
+p="/readyz" if which=="health" else "/api/v1/messages?start=0&limit=1"
+c=http.client.HTTPConnection(host,8025,timeout=3)
+try:
+ c.request("GET",p,headers={"Accept":"application/json","Connection":"close"})
+ r=c.getresponse(); assert r.status==200
+ data=r.read(4097); assert len(data)<=4096
+ if which=="empty":
+  j=json.loads(data)
+  for k in ("total","unread","count","messages_count","messages_unread","start"):
+   assert type(j[k]) is int and j[k]==0
+  assert j["messages"]==[]
+finally: c.close()
+' "$mailip" "$which" >/dev/null 2>&1
+}
+stage=mailpit_readiness
+for _ in {1..3}; do
+  if peer_get health; then mail_ready=true; cross_peer_http=true; break; fi
+  sleep 1
+done
+[[ $mail_ready = true ]]
+stage=mailpit_empty_queue
+peer_get empty
+mail_count=0
+stage=final_two_member_network
+check_filter; inspect_network two_final "$cid" "$mid"; verify_members
+inspect_config; inspect_mail_config
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+stage=final_two_member_listeners
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]]
+stage=final_db_socket_and_worker_off
+observed=$(docker_exec_state "$cid"); case "$observed" in final_named|final_other|final_comm_unreadable) ;; *) exit 1;; esac
+bounded_exec 5s "$cid" pg_isready -t 2 -q -h /var/run/postgresql -U supabase_admin -d postgres >/dev/null 2>&1
+v=$(dbread "select current_setting('listen_addresses')='$dbip' and current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where backend_type ~* 'pg_net|pg_cron')"); [[ $v = t ]]
+if [[ $auth_table = true ]]; then v=$(dbread 'select count(*) from auth.users'); [[ $v = 0 ]]; fi
+stage=final_db_auth_config
+verify_db_auth_config
+stage=final_mailpit_empty_queue
+mail_count=null
+peer_get empty
+mail_count=0
+two_service_isolation_ok=true
+
+# Only after J42A's complete two-member checks may the third inert container exist.
+stage=auth_role_password_prepare
+role_fingerprint(){
+  dbread "select md5((select (to_jsonb(r)-'rolpassword')::text from pg_authid r where rolname='supabase_auth_admin') || coalesce((select jsonb_agg(to_jsonb(m) order by roleid,member,grantor)::text from pg_auth_members m where roleid=(select oid from pg_roles where rolname='supabase_auth_admin') or member=(select oid from pg_roles where rolname='supabase_auth_admin')),'[]'))"
+}
+role_before=$(role_fingerprint); [[ $role_before =~ ^[a-f0-9]{32}$ ]]
+secret=$(openssl rand -hex 32); jwt=$(openssl rand -hex 32)
+[[ $secret =~ ^[a-f0-9]{64}$ && $jwt =~ ^[a-f0-9]{64}$ && $secret != "$jwt" ]]
+# PostgreSQL psql's password command obtains both prompts through stdin with no TTY.
+# It sends an encrypted password rather than plaintext SQL.
+printf '%s\n%s\n' "$secret" "$secret" | bounded_exec 12s -i "$cid" psql -X -w -h /var/run/postgresql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c '\password supabase_auth_admin' > /dev/null 2>&1
+v=$(dbread "select count(*)=1 and bool_and(rolcanlogin and not rolsuper and not rolreplication and coalesce(left(rolpassword,14)=('SCRAM-SHA-256'||chr(36)),false)) from pg_authid where rolname='supabase_auth_admin'")
+[[ $v = t ]]; auth_role_password=true
+[[ $(role_fingerprint) = "$role_before" ]]; auth_role_same=true
+stage=auth_env_prepare
+{
+  printf '%s\n' "GOTRUE_API_HOST=$authip" 'GOTRUE_API_PORT=9999' "API_EXTERNAL_URL=http://$authip:9999" "GOTRUE_SITE_URL=http://$authip:9999"
+  printf '%s\n' 'GOTRUE_DB_DRIVER=postgres' "GOTRUE_DB_DATABASE_URL=postgres://supabase_auth_admin:$secret@$dbip:5432/postgres?sslmode=disable" 'GOTRUE_DB_MAX_POOL_SIZE=2' 'GOTRUE_DB_MAX_IDLE_POOL_SIZE=1'
+  printf '%s\n' "GOTRUE_JWT_SECRET=$jwt" 'GOTRUE_JWT_ADMIN_ROLES=service_role' 'GOTRUE_JWT_AUD=authenticated' 'GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated' 'GOTRUE_JWT_EXP=300' "GOTRUE_JWT_ISSUER=http://$authip:9999"
+  printf '%s\n' 'GOTRUE_DISABLE_SIGNUP=true' 'GOTRUE_CUSTOM_OAUTH_ENABLED=false' 'GOTRUE_OAUTH_SERVER_ENABLED=false' 'GOTRUE_EXTERNAL_EMAIL_ENABLED=false' 'GOTRUE_EXTERNAL_PHONE_ENABLED=false' 'GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED=false' 'GOTRUE_MAILER_AUTOCONFIRM=false' 'GOTRUE_SMS_AUTOCONFIRM=false' 'GOTRUE_MAILER_TEMPLATE_RELOADING_ENABLED=false' 'GOTRUE_MAILER_ALLOW_UNVERIFIED_EMAIL_SIGN_INS=false' 'GOTRUE_MAILER_EMAIL_BACKGROUND_SENDING=false' 'GOTRUE_MAILER_EMAIL_VALIDATION_EXTENDED=false' 'GOTRUE_METRICS_ENABLED=false' 'GOTRUE_TRACING_ENABLED=false' 'GOTRUE_PROFILER_ENABLED=false' 'GOTRUE_DB_CLEANUP_ENABLED=false'
+} >"$w/auth.env"
+unset secret jwt
+# Compare the complete environment privately against known exact image defaults plus
+# the generated settings. Only a digest is retained, never emitted.
+auth_env_digest=$(python3 - "$w/auth-image.json" "$w/auth.env" <<'PY'
+import hashlib,json,sys
+base_pairs=[v.split('=',1) for v in json.load(open(sys.argv[1]))[0]['Config']['Env']]
+extra_pairs=[v.rstrip('\n').split('=',1) for v in open(sys.argv[2])]
+assert all(len(x)==2 for x in base_pairs+extra_pairs)
+base=dict(base_pairs); extra=dict(extra_pairs)
+assert len(base)==len(base_pairs) and len(extra)==len(extra_pairs)
+assert not base.keys() & extra.keys()
+print(hashlib.sha256(json.dumps(base|extra,sort_keys=True,separators=(',',':')).encode()).hexdigest())
+PY
+)
+stage=auth_create
+aid=$(docker create --pull never --platform linux/amd64 --name "$aname" --label "hypou.probe=$mark" \
+  --network "$net" --ip "$authip" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --user 1000:1000 --ipc private --cgroupns private --init=false --pids-limit 64 --memory 512m --no-healthcheck --log-driver none \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700 \
+  --env-file "$w/auth.env" --entrypoint /bin/sleep "$authpin" 600)
+[[ $aid =~ ^[a-f0-9]{64}$ ]]
+rm -- "$w/auth.env"
+inspect_auth_config(){
+  docker inspect "$aid" | python3 -c '
+import hashlib,json,sys
+o=json.load(sys.stdin)[0]; h=o["HostConfig"]; c=o["Config"]; n=sys.argv[2]
+assert o["Image"]==sys.argv[1] and c["User"]=="1000:1000"
+if sys.argv[8]=="migrate": assert c["Entrypoint"]==["/bin/sleep"] and c["Cmd"]==["600"]
+else:
+ assert sys.argv[8]=="runtime" and c["Entrypoint"]==["/bin/sh"] and c["Cmd"]==["-ec",sys.argv[9]]
+assert o["Name"]=="/"+sys.argv[5] and c["Labels"]["hypou.probe"]==sys.argv[6] and o["Id"]==sys.argv[7]
+assert h["Memory"]==536870912 and h["PidsLimit"]==64
+assert h["NetworkMode"]==n and set(o["NetworkSettings"]["Networks"])=={n}
+r=o["NetworkSettings"]["Networks"][n]; assert r["IPAMConfig"]["IPv4Address"]==sys.argv[3]
+if o["State"]["Running"]: assert r["IPAddress"]==sys.argv[3] and not r["GlobalIPv6Address"]
+assert not h["Privileged"] and not h.get("CapAdd") and h["CapDrop"]==["ALL"] and h["ReadonlyRootfs"]
+assert h["IpcMode"]=="private" and h["CgroupnsMode"]=="private" and not h["PidMode"] and h.get("Init") is False
+assert not h.get("Devices") and not h.get("DeviceRequests") and not h.get("Binds") and not h.get("VolumesFrom")
+assert not h.get("PortBindings") and not h.get("PublishAllPorts") and not h.get("ExtraHosts")
+assert h["Dns"]==["127.0.0.1"] and h["SecurityOpt"] in (["no-new-privileges"],["no-new-privileges=true"])
+assert c["Healthcheck"]["Test"]==["NONE"] and h["LogConfig"]["Type"]=="none"
+assert all(not v for v in (o["NetworkSettings"].get("Ports") or {}).values())
+assert set(h.get("Tmpfs") or {})=={"/tmp"} and all(m["Type"]=="tmpfs" and m["Destination"]=="/tmp" for m in o.get("Mounts",[]))
+opts=h["Tmpfs"]["/tmp"].split(","); assert len(opts)==len(set(opts))
+assert set(opts)=={"rw","nosuid","nodev","noexec","size=16m","uid=1000","gid=1000","mode=0700"}
+pairs=[x.split("=",1) for x in c["Env"]]; assert all(len(x)==2 for x in pairs)
+e=dict(pairs); assert len(e)==len(pairs)
+assert hashlib.sha256(json.dumps(e,sort_keys=True,separators=(",",":")).encode()).hexdigest()==sys.argv[4]
+' "$authimageid" "$net" "$authip" "$auth_env_digest" "$aname" "$mark" "$aid" "$auth_phase" "$auth_gate" 2>/dev/null
+}
+inspect_auth_config
+stage=auth_pre_stopped
+[[ $(docker inspect -f '{{.State.Running}}' "$aid") = false ]]
+stage=auth_pre_filter
+check_filter; inspect_network auth_pre "$cid" "$mid"
+stage=auth_start_inert
+docker start "$aid" >/dev/null 2>&1
+stage=auth_post_config
+inspect_auth_config; auth_config_ok=true
+apid=$(docker inspect -f '{{.State.Pid}}' "$aid")
+[[ $apid =~ ^[1-9][0-9]*$ && $apid != "$pid" && $apid != "$mpid" ]]
+auth_inode=$(sudo -n stat -Lc %i "/proc/$apid/ns/net")
+auth_pid_inode=$(sudo -n stat -Lc %i "/proc/$apid/ns/pid")
+[[ $auth_inode =~ ^[0-9]+$ && $auth_inode != "$probe_inode" && $auth_inode != "$mail_inode" && $auth_inode != "$host_inode" ]]
+[[ $auth_pid_inode =~ ^[0-9]+$ && $auth_pid_inode != "$host_pid_inode" && $auth_pid_inode != "$db_pid_inode" && $auth_pid_inode != "$mail_pid_inode" ]]
+verify_three_members(){
+  docker network inspect "$netid" | python3 -c '
+import json,sys
+m=json.load(sys.stdin)[0]["Containers"]
+assert set(m)==set(sys.argv[1::3])
+for i,n,ip in zip(sys.argv[1::3],sys.argv[2::3],sys.argv[3::3]):
+ a=m[i]; assert (a["Name"],a["IPv4Address"])==(n,ip+"/29") and not a["IPv6Address"]
+' "$cid" "$cname" "$dbip" "$mid" "$mname" "$mailip" "$aid" "$aname" "$authip" 2>/dev/null
+}
+stage=auth_three_member_network
+check_filter; inspect_network auth_post "$cid" "$mid" "$aid"; verify_three_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"
+auth_three_members=true
+# Alpine sleep may be an absolute BusyBox symlink. Resolving it via the
+# host's /proc/<pid>/root/bin/sleep can escape that mount context during
+# symlink traversal. Compare it inside the already verified private container,
+# then independently match the host's actual PID executable inode.
+verify_auth_inert_identity(){
+  local inside host expected=${1:-/bin/sleep}
+  [[ $expected = /bin/sleep || $expected = /bin/sh || $expected = /usr/local/bin/auth ]] || return 1
+  stage=auth_inert_container_exe_read
+  inside=$(bounded_exec 5s "$aid" /bin/sh -ec '
+    a=$(stat -Lc "%d:%i" /proc/1/exe) || exit 1
+    b=$(stat -Lc "%d:%i" "$1") || exit 1
+    printf "%s %s" "$a" "$b"
+  ' -- "$expected" 2>/dev/null) || return 1
+  stage=auth_inert_container_exe_match
+  [[ $inside =~ ^([0-9]+:[1-9][0-9]*)[[:space:]]([0-9]+:[1-9][0-9]*)$ ]] || return 1
+  local proc_exe=${BASH_REMATCH[1]} sleep_exe=${BASH_REMATCH[2]}
+  [[ $proc_exe = "$sleep_exe" ]] || return 1
+  stage=auth_inert_host_exe_read
+  host=$(sudo -n stat -Lc '%d:%i' "/proc/$apid/exe" 2>/dev/null) || return 1
+  stage=auth_inert_host_exe_match
+  [[ $host =~ ^[0-9]+:[1-9][0-9]*$ && $host = "$proc_exe" ]] || return 1
+  stage=auth_inert_container_uid
+  bounded_exec 5s "$aid" /bin/sh -ec '
+    test "$(id -u)" = 1000
+    awk '"'"'/^Uid:/{if($2==1000 && $3==1000 && $4==1000 && $5==1000)ok++} END{exit !(ok==1)}'"'"' /proc/1/status
+  ' >/dev/null 2>&1 || return 1
+  stage=auth_inert_host_uid
+  sudo -n awk '/^Uid:/{if($2==1000 && $3==1000 && $4==1000 && $5==1000)ok++} END{exit !(ok==1)}' "/proc/$apid/status" >/dev/null 2>&1 || return 1
+  stage=auth_inert_namespace_recheck
+  assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip" || return 1
+  [[ $(sudo -n stat -Lc %i "/proc/$apid/ns/pid" 2>/dev/null) = "$auth_pid_inode" ]] || return 1
+}
+verify_auth_inert_identity
+stage=auth_inert_listener_check
+auth_tcp_signature=$(inspect_peer_sockets "$apid" db tcp "$authip")
+auth_udp_signature=$(inspect_peer_sockets "$apid" db udp "$authip")
+# Install namespace-only default deny after ownership checks; no traffic permitted
+# apart from PostgreSQL on its verified private address. No host firewall changes.
+stage=auth_egress_restrict
+sudo -n nsenter -t "$apid" -n iptables -w 4 -I OUTPUT 1 -m comment --comment "$mark" -j DROP >/dev/null
+sudo -n nsenter -t "$apid" -n iptables -w 4 -I OUTPUT 1 -p tcp -d "$dbip/32" --dport 5432 -m comment --comment "$mark" -j ACCEPT >/dev/null
+sudo -n nsenter -t "$apid" -n ip6tables -w 4 -I OUTPUT 1 -m comment --comment "$mark" -j DROP >/dev/null
+verify_auth_egress(){
+  local a b
+  a=$(sudo -n nsenter -t "$apid" -n iptables -w 4 -S OUTPUT | grep '^-A ' | head -2) || return 1
+  b=$(sudo -n nsenter -t "$apid" -n ip6tables -w 4 -S OUTPUT | grep '^-A ' | head -1) || return 1
+  [[ "$a" = "-A OUTPUT -d $dbip/32 -p tcp -m tcp --dport 5432 -m comment --comment $mark -j ACCEPT"$'\n'"-A OUTPUT -m comment --comment $mark -j DROP" ]] || return 1
+  [[ "$b" = "-A OUTPUT -m comment --comment $mark -j DROP" ]]
+}
+verify_auth_egress; auth_egress_ok=true
+stage=auth_migrate_preflight
+check_filter; inspect_network auth_migrate_pre "$cid" "$mid" "$aid"; verify_three_members
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+verify_auth_egress; inspect_auth_config
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+verify_db_auth_config
+stage=auth_platform_migrate
+bounded_exec 90s "$aid" /usr/local/bin/auth migrate >/dev/null 2>&1
+auth_migrated=true
+stage=auth_migration_history
+v=$(dbread "select count(*)>0 and max(version)='20261116120000' and count(*) filter(where version='20261116120000')=1 and count(*) filter(where version='20261030120000')=1 from auth.schema_migrations")
+[[ $v = t ]]; auth_history_ok=true
+v=$(dbread "select (select count(*) from auth.users)=0 and (select count(*) from auth.identities)=0 and (select count(*) from auth.sessions)=0 and (select count(*) from auth.refresh_tokens)=0")
+[[ $v = t ]]; auth_empty=true
+[[ $(role_fingerprint) = "$role_before" ]]
+stage=auth_post_migrate_isolation
+check_filter; inspect_network auth_final "$cid" "$mid" "$aid"; verify_three_members
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"; verify_auth_egress; inspect_auth_config
+[[ $(inspect_peer_sockets "$apid" db tcp "$authip") = "$auth_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$apid" db udp "$authip") = "$auth_udp_signature" ]]
+stage=auth_runtime_env_recover
+# Recover only the exact generated fixture env from the verified owned migrator,
+# to a private file, after comparing full env digest; never log raw values.
+docker inspect "$aid" | python3 -c '
+import hashlib,json,sys
+o=json.load(sys.stdin)[0]; assert o["Id"]==sys.argv[1] and o["Config"]["Labels"]["hypou.probe"]==sys.argv[2]
+pairs=[v.split("=",1) for v in o["Config"]["Env"]]; assert all(len(x)==2 for x in pairs)
+e=dict(pairs); assert len(e)==len(pairs)
+assert hashlib.sha256(json.dumps(e,sort_keys=True,separators=(",",":")).encode()).hexdigest()==sys.argv[3]
+for k in ("PATH","GOTRUE_DB_MIGRATIONS_PATH"): del e[k]
+assert all(chr(10) not in v and chr(13) not in v for v in e.values())
+for k,v in sorted(e.items()): print(k+"="+v)
+' "$aid" "$mark" "$auth_env_digest" >"$w/auth-runtime.env" 2>/dev/null
+stage=auth_history_fingerprint
+history_before=$(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text, '[]')) from auth.schema_migrations m")
+[[ $history_before =~ ^[a-f0-9]{32}$ ]]
+stage=auth_remove_migrator
+[[ "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$aid")" = "$mark" ]]
+docker rm -fv "$aid" >/dev/null 2>&1
+aid=''; auth_removed=true
+stage=final_two_member_recheck
+check_filter; inspect_network after_auth "$cid" "$mid"; verify_members
+inspect_config; inspect_mail_config
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]]
+verify_db_auth_config
+v=$(dbread "select current_setting('listen_addresses')='$dbip' and current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where backend_type ~* 'pg_net|pg_cron') and to_regclass('public.items') is null")
+[[ $v = t ]]
+stage=final_mailpit_empty_after_auth
+mail_count=null; peer_get empty; mail_count=0
+
+# Recreate at the same reserved IP only after verified removal and two-member proof.
+stage=rest_role_prerequisite
+check_filter; inspect_network rest_role_pre "$cid" "$mid"; verify_members
+verify_rest_role(){
+  local value
+  # Official authenticator LOGIN NOINHERIT, no elevated attributes. Require
+  # direct memberships used for PostgREST role switching; no grants issued.
+  value=$(dbread "select count(*)=1 and bool_and(rolcanlogin and not rolinherit and not rolsuper and not rolreplication and not rolcreatedb and not rolcreaterole and not rolbypassrls) from pg_roles where rolname='authenticator'") || return 1
+  [[ $value = t ]] || return 1
+  value=$(dbread "select count(*)=3 and count(distinct r.rolname)=3 and coalesce(bool_and(r.rolname in ('anon','authenticated','service_role') and not m.admin_option and m.set_option and not m.inherit_option),false) from pg_auth_members m join pg_roles r on r.oid=m.roleid where m.member=(select oid from pg_roles where rolname='authenticator')") || return 1
+  [[ $value = t ]] || return 1
+  value=$(dbread "select not pg_has_role('authenticator','supabase_admin','MEMBER') and not pg_has_role('authenticator','supabase_admin','USAGE')") || return 1
+  [[ $value = t ]] || return 1
+}
+verify_rest_role; rest_role_identity=true
+rest_role_fingerprint(){
+  dbread "select md5((select (to_jsonb(r)-'rolpassword')::text from pg_authid r where rolname='authenticator') || coalesce((select jsonb_agg(to_jsonb(m) order by roleid,member,grantor)::text from pg_auth_members m where roleid=(select oid from pg_roles where rolname='authenticator') or member=(select oid from pg_roles where rolname='authenticator')),'[]'))"
+}
+stage=rest_role_fingerprint
+rest_role_before=$(rest_role_fingerprint); [[ $rest_role_before =~ ^[a-f0-9]{32}$ ]]
+stage=rest_role_scram_password
+rest_secret=$(openssl rand -hex 32); [[ $rest_secret =~ ^[a-f0-9]{64}$ ]]
+printf '%s\n%s\n' "$rest_secret" "$rest_secret" | bounded_exec 12s -i "$cid" psql -X -w -h /var/run/postgresql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c '\password authenticator' >/dev/null 2>&1
+# Reuse the private fixture JWT from the verified Auth environment, never a
+# production key; do not put secrets in process arguments.
+rest_jwt=$(awk -F= '/^GOTRUE_JWT_SECRET=/{print $2}' "$w/auth-runtime.env")
+[[ $rest_jwt =~ ^[a-f0-9]{64}$ && $rest_secret != "$rest_jwt" ]]
+{
+  printf '%s\n' 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' "PGRST_DB_URI=postgres://authenticator:$rest_secret@$dbip:5432/postgres?sslmode=disable" 'PGRST_DB_SCHEMAS=public' 'PGRST_DB_EXTRA_SEARCH_PATH=extensions' 'PGRST_DB_ANON_ROLE=anon'
+  printf '%s\n' 'PGRST_DB_POOL=2' 'PGRST_DB_POOL_ACQUISITION_TIMEOUT=5' 'PGRST_DB_MAX_ROWS=20' 'PGRST_DB_CONFIG=false' 'PGRST_DB_CHANNEL_ENABLED=false' 'PGRST_OPENAPI_MODE=disabled'
+  printf '%s\n' "PGRST_JWT_SECRET=$rest_jwt" 'PGRST_JWT_AUD=authenticated' 'PGRST_JWT_ROLE_CLAIM_KEY=$.role'
+  printf '%s\n' "PGRST_SERVER_HOST=$restip" 'PGRST_SERVER_PORT=3000' 'PGRST_ADMIN_SERVER_HOST=127.0.0.1' 'PGRST_ADMIN_SERVER_PORT=3001'
+} >"$w/rest.env"
+unset rest_secret rest_jwt
+rest_env_digest=$(python3 -c 'import json,hashlib,sys; pairs=[l.rstrip(chr(10)).split("=",1) for l in open(sys.argv[1])]; e=dict(pairs); assert len(e)==len(pairs); print(hashlib.sha256(json.dumps(e,sort_keys=True,separators=(",",":")).encode()).hexdigest())' "$w/rest.env")
+v=$(dbread "select count(*)=1 and bool_and(rolcanlogin and not rolinherit and not rolsuper and not rolreplication and coalesce(left(rolpassword,14)=('SCRAM-SHA-256'||chr(36)),false)) from pg_authid where rolname='authenticator'")
+[[ $v = t ]]; rest_role_scram=true
+verify_rest_role
+[[ $(rest_role_fingerprint) = "$rest_role_before" ]]; rest_role_same=true
+
+stage=storage_role_prerequisite
+check_filter; inspect_network storage_role_pre "$cid" "$mid"; verify_members
+verify_storage_role(){
+  local value
+  # Exact pinned stock role: CREATE USER ... NOINHERIT CREATEROLE LOGIN
+  # NOREPLICATION. CREATEROLE is intentional; do not add or remove privileges.
+  value=$(dbread "select count(*)=1 and bool_and(rolcanlogin and not rolinherit and not rolsuper and not rolreplication and not rolcreatedb and rolcreaterole and not rolbypassrls) from pg_roles where rolname='supabase_storage_admin'") || return 1
+  [[ $value = t ]] || return 1
+  # Official pinned z_17_roles.out and subsequent migration: the sole direct
+  # outgoing role membership is authenticator, not the historical direct JWT roles.
+  value=$(dbread "select count(*)=1 and coalesce(bool_and(r.rolname='authenticator' and not m.admin_option and m.set_option and not m.inherit_option),false) from pg_auth_members m join pg_roles r on r.oid=m.roleid where m.member=(select oid from pg_roles where rolname='supabase_storage_admin')") || return 1
+  [[ $value = t ]] || return 1
+  value=$(dbread "select not pg_has_role('supabase_storage_admin','supabase_admin','MEMBER') and not pg_has_role('supabase_storage_admin','supabase_admin','USAGE') and not pg_has_role('supabase_storage_admin','postgres','MEMBER')") || return 1
+  [[ $value = t ]]
+}
+verify_storage_role; storage_role_identity=true
+storage_role_fingerprint(){
+  dbread "select md5((select (to_jsonb(r)-'rolpassword')::text from pg_authid r where rolname='supabase_storage_admin') || coalesce((select jsonb_agg(to_jsonb(m) order by roleid,member,grantor)::text from pg_auth_members m where roleid=(select oid from pg_roles where rolname='supabase_storage_admin') or member=(select oid from pg_roles where rolname='supabase_storage_admin')),'[]'))"
+}
+stage=storage_role_fingerprint
+storage_role_before=$(storage_role_fingerprint); [[ $storage_role_before =~ ^[a-f0-9]{32}$ ]]
+stage=storage_role_scram_password
+storage_secret=$(openssl rand -hex 32); [[ $storage_secret =~ ^[a-f0-9]{64}$ ]]
+printf '%s\n%s\n' "$storage_secret" "$storage_secret" | bounded_exec 12s -i "$cid" psql -X -w -h /var/run/postgresql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c '\password supabase_storage_admin' >/dev/null 2>&1
+# Generate only local HS256 fixture keys from the same verified ephemeral
+# Auth secret. Stream config privately; no secret in process args or logs.
+{
+ printf '%s\n' "DATABASE_URL=postgres://supabase_storage_admin:$storage_secret@$dbip:5432/postgres?sslmode=disable"
+ python3 -c '
+import base64,hashlib,hmac,json,re,sys,time
+lines=[l.rstrip(chr(10)).split("=",1) for l in open(sys.argv[1])]
+e=dict(lines); assert len(e)==len(lines)
+secret=e["GOTRUE_JWT_SECRET"]; assert re.fullmatch("[a-f0-9]{64}",secret)
+def enc(b):return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+def jwt(role):
+ now=int(time.time())
+ h=enc(json.dumps({"alg":"HS256","typ":"JWT"},separators=(",",":")).encode())
+ p=enc(json.dumps({"role":role,"aud":"authenticated","iss":e["GOTRUE_JWT_ISSUER"],"iat":now,"exp":now+900},separators=(",",":")).encode())
+ return h+"."+p+"."+enc(hmac.new(secret.encode(),(h+"."+p).encode(),hashlib.sha256).digest())
+print("AUTH_JWT_SECRET="+secret)
+print("ANON_KEY="+jwt("anon"))
+print("SERVICE_KEY="+jwt("service_role"))
+' "$w/auth-runtime.env"
+ printf '%s\n' 'AUTH_JWT_ALGORITHM=HS256' 'DB_INSTALL_ROLES=false' 'DB_MIGRATIONS_FREEZE_AT=' 'DB_ALLOW_MIGRATION_REFRESH=false' 'VECTOR_STORE_MIGRATIONS_ENABLED=false' 'VECTOR_ENABLED=false'
+ printf '%s\n' "SERVER_HOST=$storageip" 'SERVER_PORT=5000' 'MULTI_TENANT=false' 'TENANT_ID=stub' 'STORAGE_BACKEND=file' 'STORAGE_FILE_BACKEND_PATH=/mnt' 'STORAGE_S3_REGION=local' 'STORAGE_S3_BUCKET=stub'
+ printf '%s\n' 'FILE_SIZE_LIMIT=1048576' 'UPLOAD_FILE_SIZE_LIMIT=1048576' 'UPLOAD_FILE_SIZE_LIMIT_STANDARD=1048576'
+ printf '%s\n' 'DATABASE_MAX_CONNECTIONS=2' 'WEBHOOKS_ENABLED=false' 'PG_QUEUE_ENABLE=false' 'PG_QUEUE_WORKERS_ENABLE=false' 'QUEUE_ADAPTER=pgboss' 'S3_PROTOCOL_ENABLED=false' 'IMAGE_TRANSFORMATION_ENABLED=false' 'STORAGE_LIFECYCLE_PAUSED=true' 'TUS_LOCK_TYPE=postgres' 'ICEBERG_ENABLED=false' 'STORAGE_VERSIONING_ENABLED=false' 'CDN_ACTIVE_PURGE_ENABLED=false' 'LOGFLARE_ENABLED=false'
+ printf '%s\n' 'TRACING_ENABLED=false' 'OTEL_METRICS_ENABLED=false' 'PROMETHEUS_METRICS_ENABLED=false' 'PROFILING_AUTOMATIC_ENABLED=false' 'EXPOSE_DOCS=false' 'WORKERS_NUM=1'
+} >"$w/storage.env"
+unset storage_secret
+storage_env_digest=$(python3 -c 'import json,hashlib,sys; p=[x.split("=",1) for x in json.load(open(sys.argv[1]))[0]["Config"]["Env"]]; q=[x.rstrip(chr(10)).split("=",1) for x in open(sys.argv[2])]; a=dict(p); b=dict(q); assert len(a)==len(p) and len(b)==len(q) and not a.keys()&b.keys(); print(hashlib.sha256(json.dumps(a|b,sort_keys=True,separators=(",",":")).encode()).hexdigest())' "$w/storage-image.json" "$w/storage.env")
+v=$(dbread "select count(*)=1 and bool_and(rolcanlogin and not rolinherit and not rolsuper and not rolreplication and coalesce(left(rolpassword,14)=('SCRAM-SHA-256'||chr(36)),false)) from pg_authid where rolname='supabase_storage_admin'")
+[[ $v = t ]]; storage_role_scram=true
+verify_storage_role
+[[ $(storage_role_fingerprint) = "$storage_role_before" ]]; storage_role_same=true
+
+stage=auth_runtime_create
+auth_phase=runtime
+auth_gate='
+umask 077
+for _ in $(seq 1 120); do
+  if [ -f /tmp/hypou-auth-release ]; then
+    [ "$(cat /tmp/hypou-auth-release)" = ready ] || exit 1
+    rm /tmp/hypou-auth-release
+    exec /usr/local/bin/auth serve
+  fi
+  sleep 1
+done
+exit 1'
+aid=$(docker create --pull never --platform linux/amd64 --name "$aname" --label "hypou.probe=$mark" \
+  --network "$net" --ip "$authip" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --user 1000:1000 --ipc private --cgroupns private --init=false --pids-limit 64 --memory 512m --no-healthcheck --log-driver none \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700 \
+  --env-file "$w/auth-runtime.env" --entrypoint /bin/sh "$authpin" -ec "$auth_gate")
+[[ $aid =~ ^[a-f0-9]{64}$ ]]
+rm -- "$w/auth-runtime.env"
+inspect_auth_config
+[[ $(docker inspect -f '{{.State.Running}}' "$aid") = false ]]
+stage=auth_runtime_pre_filter
+check_filter; inspect_network runtime_pre "$cid" "$mid"
+stage=auth_runtime_inert_start
+docker start "$aid" >/dev/null 2>&1
+inspect_auth_config; auth_runtime_config=true
+apid=$(docker inspect -f '{{.State.Pid}}' "$aid")
+[[ $apid =~ ^[1-9][0-9]*$ && $apid != "$pid" && $apid != "$mpid" ]]
+auth_inode=$(sudo -n stat -Lc %i "/proc/$apid/ns/net")
+auth_pid_inode=$(sudo -n stat -Lc %i "/proc/$apid/ns/pid")
+[[ $auth_inode =~ ^[0-9]+$ && $auth_inode != "$probe_inode" && $auth_inode != "$mail_inode" && $auth_inode != "$host_inode" ]]
+[[ $auth_pid_inode =~ ^[0-9]+$ && $auth_pid_inode != "$host_pid_inode" && $auth_pid_inode != "$db_pid_inode" && $auth_pid_inode != "$mail_pid_inode" ]]
+stage=auth_runtime_gate_identity
+check_filter; inspect_network runtime_post "$cid" "$mid" "$aid"; verify_three_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"
+verify_auth_inert_identity /bin/sh
+bounded_exec 5s "$aid" /bin/sh -ec 'test ! -e /tmp/hypou-auth-release' >/dev/null 2>&1
+runtime_inert_tcp=$(inspect_peer_sockets "$apid" db tcp "$authip")
+runtime_inert_udp=$(inspect_peer_sockets "$apid" db udp "$authip")
+# Namespace-owned TCP rules: service can originate only PostgreSQL; HTTP replies
+# only to the verified DB peer's established connection. Ingress only the exact
+# Auth health port from DB and established DB replies. No Mailpit/external traffic.
+stage=auth_runtime_filters
+rt_rule(){
+  local bin=$1 op=$2 chain=$3; shift 3
+  local args=("$@") n=$# target
+  (( n>=3 )) || return 1
+  [[ ${args[n-2]} = -j ]] || return 1
+  target=${args[n-1]}; [[ $target = ACCEPT || $target = DROP ]] || return 1
+  sudo -n nsenter -t "$apid" -n "$bin" -w 4 "$op" "$chain" "${args[@]:0:n-2}" -m comment --comment "$mark" -j "$target" >/dev/null
+}
+rt_rule iptables -I OUTPUT 1 -j DROP
+rt_rule iptables -I OUTPUT 1 -p tcp -s "$authip/32" --sport 9999 -d "$dbip/32" -m conntrack --ctstate ESTABLISHED -j ACCEPT
+rt_rule iptables -I OUTPUT 1 -p tcp -s "$authip/32" -d "$dbip/32" --dport 5432 -j ACCEPT
+rt_rule iptables -I INPUT 1 -j DROP
+rt_rule iptables -I INPUT 1 -p tcp -s "$dbip/32" --sport 5432 -d "$authip/32" -m conntrack --ctstate ESTABLISHED -j ACCEPT
+rt_rule iptables -I INPUT 1 -p tcp -s "$dbip/32" -d "$authip/32" --dport 9999 -j ACCEPT
+rt_rule ip6tables -I OUTPUT 1 -j DROP
+rt_rule ip6tables -I INPUT 1 -j DROP
+verify_runtime_filters(){
+  # Verify exact ordered prefix without relying on option ordering from -S;
+  # canonicalize with shlex and require complete sets of expected flags.
+  local chain bin listing
+  for bin in iptables ip6tables; do
+    for chain in INPUT OUTPUT; do
+      listing=$(sudo -n nsenter -t "$apid" -n "$bin" -w 4 -S "$chain" 2>/dev/null) || return 1
+      printf '%s\n' "$listing" | python3 -c '
+import sys,shlex
+bin,chain,db,auth,mark=sys.argv[1:]
+rows=[shlex.split(l) for l in sys.stdin if l.startswith("-A ")]
+def row(src=None,dst=None,sport=None,dport=None,ct=False,accept=False):
+ p=["-A",chain,"-m","comment","--comment",mark,"-j","ACCEPT" if accept else "DROP"]
+ if src: p+=["-s",src+"/32"]
+ if dst: p+=["-d",dst+"/32"]
+ if sport or dport: p+=["-p","tcp","-m","tcp"]
+ if sport: p+=["--sport",str(sport)]
+ if dport: p+=["--dport",str(dport)]
+ if ct:p+=["-m","conntrack","--ctstate","ESTABLISHED"]
+ return p
+expected=[row()]
+if bin=="iptables":
+ if chain=="INPUT": expected=[row(db,auth,dport=9999,accept=True),row(db,auth,sport=5432,ct=True,accept=True),row()]
+ else: expected=[row(auth,db,dport=5432,accept=True),row(auth,db,sport=9999,ct=True,accept=True),row()]
+# Preserve flag-value pairing (not a flat token multiset), allow repeated -m.
+def norm(r):
+ assert len(r)%2==0
+ return sorted(zip(r[::2],r[1::2]))
+assert len(rows)>=len(expected) and all(norm(a)==norm(b) for a,b in zip(rows,expected))
+' "$bin" "$chain" "$dbip" "$authip" "$mark" 2>/dev/null || return 1
+    done
+  done
+}
+verify_runtime_filters
+stage=auth_runtime_release_preflight
+check_filter; inspect_network runtime_release "$cid" "$mid" "$aid"; verify_three_members
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+inspect_auth_config; verify_runtime_filters
+verify_auth_inert_identity /bin/sh
+[[ $(inspect_peer_sockets "$apid" db tcp "$authip") = "$runtime_inert_tcp" ]]
+[[ $(inspect_peer_sockets "$apid" db udp "$authip") = "$runtime_inert_udp" ]]
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+auth_runtime_isolation=true
+stage=auth_runtime_release
+bounded_exec 5s "$aid" /bin/sh -ec 'umask 077; set -C; printf ready >/tmp/hypou-auth-release.tmp; ln /tmp/hypou-auth-release.tmp /tmp/hypou-auth-release; rm /tmp/hypou-auth-release.tmp' >/dev/null 2>&1
+stage=auth_runtime_wait
+for _ in {1..30}; do
+  if verify_auth_inert_identity /usr/local/bin/auth; then
+    auth_runtime_started=true
+    if runtime_tcp_signature=$(inspect_peer_sockets "$apid" auth tcp "$authip"); then auth_runtime_listener=true; break; fi
+  fi
+  sleep 1
+done
+[[ $auth_runtime_started = true && $auth_runtime_listener = true ]]
+runtime_udp_signature=$(inspect_peer_sockets "$apid" auth udp "$authip")
+[[ $runtime_udp_signature = "$runtime_inert_udp" ]]
+stage=auth_runtime_health_preflight
+check_filter; inspect_network runtime_health "$cid" "$mid" "$aid"; verify_three_members
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+inspect_auth_config; verify_runtime_filters
+[[ $(inspect_peer_sockets "$apid" auth tcp "$authip") = "$runtime_tcp_signature" ]]
+stage=auth_runtime_health_get
+timeout 6s sudo -n nsenter -t "$pid" -n env -i PATH=/usr/bin:/bin python3 -c '
+import http.client,ipaddress,json,sys
+host=sys.argv[1]; assert ipaddress.ip_address(host).version==4
+c=http.client.HTTPConnection(host,9999,timeout=3)
+try:
+ c.request("GET","/health",headers={"Accept":"application/json","Connection":"close"})
+ r=c.getresponse(); assert r.status==200
+ data=r.read(4097); assert len(data)<=4096
+ j=json.loads(data); assert j["name"]=="GoTrue" and j["description"]=="GoTrue is a user registration and authentication API"
+ assert j["version"] in ("2.200.0","v2.200.0","unspecified","vunspecified")
+finally: c.close()
+' "$authip" >/dev/null 2>&1
+auth_runtime_health=true
+stage=auth_runtime_db_connection
+v=$(dbread "select count(*)>0 and bool_and(client_addr='$authip'::inet and usename='supabase_auth_admin' and datname='postgres') from pg_stat_activity where client_addr is not null")
+[[ $v = t ]]; auth_runtime_db=true
+stage=auth_runtime_history
+[[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text,'[]')) from auth.schema_migrations m") = "$history_before" ]]
+auth_history_unchanged=true
+v=$(dbread "select (select count(*) from auth.users)=0 and (select count(*) from auth.identities)=0 and (select count(*) from auth.sessions)=0 and (select count(*) from auth.refresh_tokens)=0")
+[[ $v = t ]]
+[[ $(role_fingerprint) = "$role_before" ]]
+stage=auth_runtime_final_isolation
+check_filter; inspect_network runtime_final "$cid" "$mid" "$aid"; verify_three_members
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"; verify_runtime_filters; inspect_auth_config
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+[[ $(inspect_peer_sockets "$apid" auth tcp "$authip") = "$runtime_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$apid" auth udp "$authip") = "$runtime_udp_signature" ]]
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+stage=rest_holder_create
+hname="hypou42a-rest-holder-$suffix"; rname="hypou42a-rest-$suffix"
+hid=$(docker create --pull never --platform linux/amd64 --name "$hname" --label "hypou.probe=$mark" \
+  --network "$net" --ip "$restip" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --user 1000:1000 --ipc private --cgroupns private --init=false --pids-limit 16 --memory 64m --no-healthcheck --log-driver none \
+  --entrypoint /bin/sleep "$authpin" 600)
+[[ $hid =~ ^[a-f0-9]{64}$ ]]
+holder_env_digest=$(python3 -c 'import json,hashlib,sys; p=[x.split("=",1) for x in json.load(open(sys.argv[1]))[0]["Config"]["Env"]]; e=dict(p); assert len(e)==len(p); print(hashlib.sha256(json.dumps(e,sort_keys=True,separators=(",",":")).encode()).hexdigest())' "$w/auth-image.json")
+inspect_rest_holder(){
+  docker inspect "$hid" | python3 -c '
+import json,sys,hashlib
+o=json.load(sys.stdin)[0]; c=o["Config"]; h=o["HostConfig"]; n=sys.argv[2]
+assert o["Image"]==sys.argv[1] and o["Id"]==sys.argv[3] and o["Name"]=="/"+sys.argv[4] and c["Labels"]["hypou.probe"]==sys.argv[5]
+assert c["User"]=="1000:1000" and c["Entrypoint"]==["/bin/sleep"] and c["Cmd"]==["600"]
+assert h["Memory"]==67108864 and h["PidsLimit"]==16
+assert h["NetworkMode"]==n and set(o["NetworkSettings"]["Networks"])=={n}
+r=o["NetworkSettings"]["Networks"][n]; assert r["IPAMConfig"]["IPv4Address"]==sys.argv[6]
+if o["State"]["Running"]: assert r["IPAddress"]==sys.argv[6] and not r["GlobalIPv6Address"]
+assert not h["Privileged"] and not h.get("CapAdd") and h["CapDrop"]==["ALL"] and h["ReadonlyRootfs"]
+assert h["IpcMode"]=="private" and h["CgroupnsMode"]=="private" and not h["PidMode"] and h.get("Init") is False
+assert not h.get("Devices") and not h.get("DeviceRequests") and not h.get("Binds") and not h.get("VolumesFrom")
+assert not h.get("PortBindings") and not h.get("PublishAllPorts") and not h.get("ExtraHosts")
+assert h["Dns"]==["127.0.0.1"] and h["SecurityOpt"] in (["no-new-privileges"],["no-new-privileges=true"])
+assert c["Healthcheck"]["Test"]==["NONE"] and h["LogConfig"]["Type"]=="none"
+assert not h.get("Tmpfs") and not o.get("Mounts") and all(not v for v in (o["NetworkSettings"].get("Ports") or {}).values())
+pairs=[x.split("=",1) for x in c["Env"]]; e=dict(pairs); assert len(e)==len(pairs)
+assert set(e)=={"PATH","GOTRUE_DB_MIGRATIONS_PATH"} and e["GOTRUE_DB_MIGRATIONS_PATH"]=="/usr/local/etc/auth/migrations"
+assert hashlib.sha256(json.dumps(e,sort_keys=True,separators=(",",":")).encode()).hexdigest()==sys.argv[7]
+' "$authimageid" "$net" "$hid" "$hname" "$mark" "$restip" "$holder_env_digest" 2>/dev/null
+}
+inspect_rest_holder
+[[ $(docker inspect -f '{{.State.Running}}' "$hid") = false ]]
+stage=rest_holder_preflight
+check_filter; inspect_network rest_holder_pre "$cid" "$mid" "$aid"; verify_three_members
+verify_runtime_filters
+stage=rest_holder_start
+docker start "$hid" >/dev/null 2>&1
+inspect_rest_holder; rest_holder_config=true
+hpid=$(docker inspect -f '{{.State.Pid}}' "$hid")
+[[ $hpid =~ ^[1-9][0-9]*$ && $hpid != "$pid" && $hpid != "$mpid" && $hpid != "$apid" ]]
+holder_inode=$(sudo -n stat -Lc %i "/proc/$hpid/ns/net")
+holder_pid_inode=$(sudo -n stat -Lc %i "/proc/$hpid/ns/pid")
+[[ $holder_inode =~ ^[0-9]+$ && $holder_inode != "$probe_inode" && $holder_inode != "$mail_inode" && $holder_inode != "$auth_inode" && $holder_inode != "$host_inode" ]]
+[[ $holder_pid_inode =~ ^[0-9]+$ && $holder_pid_inode != "$db_pid_inode" && $holder_pid_inode != "$mail_pid_inode" && $holder_pid_inode != "$auth_pid_inode" && $holder_pid_inode != "$host_pid_inode" ]]
+verify_four_members(){
+  docker network inspect "$netid" | python3 -c '
+import json,sys
+m=json.load(sys.stdin)[0]["Containers"]
+assert set(m)==set(sys.argv[1::3])
+for i,n,ip in zip(sys.argv[1::3],sys.argv[2::3],sys.argv[3::3]):
+ a=m[i]; assert (a["Name"],a["IPv4Address"])==(n,ip+"/29") and not a["IPv6Address"]
+' "$cid" "$cname" "$dbip" "$mid" "$mname" "$mailip" "$aid" "$aname" "$authip" "$hid" "$hname" "$restip" 2>/dev/null
+}
+stage=rest_four_member_network
+check_filter; inspect_network rest_four "$cid" "$mid" "$aid" "$hid"; verify_four_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"
+assert_private_namespace "$hid" "$hpid" "$holder_inode" "$restip"
+rest_four_members=true
+verify_holder_identity(){
+  local inside host
+  inside=$(bounded_exec 5s "$hid" /bin/sh -ec 'a=$(stat -Lc "%d:%i" /proc/1/exe); b=$(stat -Lc "%d:%i" /bin/sleep); test "$a" = "$b"; printf "%s" "$a"; test "$(id -u)" = 1000; awk '"'"'/^Uid:/{if($2==1000&&$3==1000&&$4==1000&&$5==1000)ok++} END{exit !(ok==1)}'"'"' /proc/1/status' 2>/dev/null) || return 1
+  host=$(sudo -n stat -Lc '%d:%i' "/proc/$hpid/exe" 2>/dev/null) || return 1
+  [[ $inside =~ ^[0-9]+:[1-9][0-9]*$ && $host = "$inside" ]] || return 1
+  sudo -n awk '/^Uid:/{if($2==1000&&$3==1000&&$4==1000&&$5==1000)ok++} END{exit !(ok==1)}' "/proc/$hpid/status" >/dev/null 2>&1 || return 1
+  assert_private_namespace "$hid" "$hpid" "$holder_inode" "$restip" || return 1
+  [[ $(sudo -n stat -Lc %i "/proc/$hpid/ns/pid" 2>/dev/null) = "$holder_pid_inode" ]]
+}
+stage=rest_holder_inert_identity
+verify_holder_identity
+holder_tcp=$(inspect_peer_sockets "$hpid" db tcp "$restip")
+holder_udp=$(inspect_peer_sockets "$hpid" db udp "$restip")
+# All rules live in the holder's verified private network namespace. Install
+# before the distroless process joins it; no service may start unfiltered.
+rest_rule(){
+  local bin=$1 chain=$2; shift 2
+  local args=("$@") n=$# target
+  (( n>=3 )) || return 1
+  [[ ${args[n-2]} = -j ]] || return 1
+  target=${args[n-1]}; [[ $target = ACCEPT || $target = DROP ]] || return 1
+  sudo -n nsenter -t "$hpid" -n "$bin" -w 4 -I "$chain" "${args[@]:0:n-2}" -m comment --comment "$mark" -j "$target" >/dev/null
+}
+stage=rest_namespace_filters
+for chain in INPUT OUTPUT; do
+  rest_rule iptables "$chain" 1 -j DROP
+  if [[ $chain = INPUT ]]; then iface=-i; else iface=-o; fi
+  rest_rule iptables "$chain" 1 "$iface" lo -p tcp -s 127.0.0.1/32 -d 127.0.0.1/32 --sport 3001 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+done
+for chain in INPUT OUTPUT; do
+  if [[ $chain = INPUT ]]; then iface=-i; else iface=-o; fi
+  rest_rule iptables "$chain" 1 "$iface" lo -p tcp -s 127.0.0.1/32 -d 127.0.0.1/32 --dport 3001 -j ACCEPT
+  rest_rule ip6tables "$chain" 1 -j DROP
+done
+rest_rule iptables INPUT 1 -p tcp -s "$dbip/32" --sport 5432 -d "$restip/32" -m conntrack --ctstate ESTABLISHED -j ACCEPT
+rest_rule iptables OUTPUT 1 -p tcp -s "$restip/32" -d "$dbip/32" --dport 5432 -j ACCEPT
+verify_rest_filters(){
+  local bin chain listing
+  for bin in iptables ip6tables; do
+    for chain in INPUT OUTPUT; do
+      listing=$(sudo -n nsenter -t "$hpid" -n "$bin" -w 4 -S "$chain" 2>/dev/null) || return 1
+      printf '%s\n' "$listing" | python3 -c '
+import sys,shlex
+bin,chain,db,rest,mark=sys.argv[1:]
+rows=[shlex.split(l) for l in sys.stdin if l.startswith("-A ")]
+def row(src=None,dst=None,sport=None,dport=None,ct=False,iface=None,accept=False):
+ p=["-A",chain,"-m","comment","--comment",mark,"-j","ACCEPT" if accept else "DROP"]
+ if src:p+=["-s",src+"/32"]
+ if dst:p+=["-d",dst+"/32"]
+ if sport or dport:p+=["-p","tcp","-m","tcp"]
+ if sport:p+=["--sport",str(sport)]
+ if dport:p+=["--dport",str(dport)]
+ if ct:p+=["-m","conntrack","--ctstate","ESTABLISHED"]
+ if iface:p+=[iface,"lo"]
+ return p
+expected=[row()]
+if bin=="iptables":
+ iface="-i" if chain=="INPUT" else "-o"
+ dbrow=row(db,rest,sport=5432,ct=True,accept=True) if chain=="INPUT" else row(rest,db,dport=5432,accept=True)
+ expected=[dbrow,row("127.0.0.1","127.0.0.1",dport=3001,iface=iface,accept=True),row("127.0.0.1","127.0.0.1",sport=3001,ct=True,iface=iface,accept=True),row()]
+def norm(r):
+ assert len(r)%2==0
+ return sorted(zip(r[::2],r[1::2]))
+assert len(rows)>=len(expected) and all(norm(a)==norm(b) for a,b in zip(rows,expected))
+' "$bin" "$chain" "$dbip" "$restip" "$mark" 2>/dev/null || return 1
+    done
+  done
+}
+verify_rest_filters; rest_filters=true
+stage=rest_process_create
+rid=$(docker create --pull never --platform linux/amd64 --name "$rname" --label "hypou.probe=$mark" \
+  --network "container:$hid" --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --user 1000:1000 --ipc private --cgroupns private --init=false --pids-limit 64 --memory 512m --no-healthcheck --log-driver none \
+  --env-file "$w/rest.env" "$restpin")
+[[ $rid =~ ^[a-f0-9]{64}$ ]]
+rm -- "$w/rest.env"
+inspect_rest_config(){
+  docker inspect "$rid" | python3 -c '
+import hashlib,json,sys
+o=json.load(sys.stdin)[0]; c=o["Config"]; h=o["HostConfig"]
+assert o["Image"]==sys.argv[1] and o["Id"]==sys.argv[2] and o["Name"]=="/"+sys.argv[3] and c["Labels"]["hypou.probe"]==sys.argv[4]
+assert c["User"]=="1000:1000" and not c.get("Entrypoint") and c["Cmd"]==["/bin/postgrest"] and o["Path"]=="/bin/postgrest" and not o.get("Args")
+assert h["Memory"]==536870912 and h["PidsLimit"]==64
+assert h["NetworkMode"]=="container:"+sys.argv[5] and not o["NetworkSettings"].get("Networks")
+assert not h["Privileged"] and not h.get("CapAdd") and h["CapDrop"]==["ALL"] and h["ReadonlyRootfs"]
+assert h["IpcMode"]=="private" and h["CgroupnsMode"]=="private" and not h["PidMode"] and h.get("Init") is False
+assert not h.get("Devices") and not h.get("DeviceRequests") and not h.get("Binds") and not h.get("VolumesFrom")
+assert not h.get("PortBindings") and not h.get("PublishAllPorts") and not h.get("ExtraHosts") and not h.get("Dns")
+assert h["SecurityOpt"] in (["no-new-privileges"],["no-new-privileges=true"]) and c["Healthcheck"]["Test"]==["NONE"] and h["LogConfig"]["Type"]=="none"
+assert not h.get("Tmpfs") and not o.get("Mounts") and all(not v for v in (o["NetworkSettings"].get("Ports") or {}).values())
+pairs=[x.split("=",1) for x in c["Env"]]; assert all(len(x)==2 for x in pairs)
+e=dict(pairs); assert len(e)==len(pairs)
+assert hashlib.sha256(json.dumps(e,sort_keys=True,separators=(",",":")).encode()).hexdigest()==sys.argv[6]
+' "$restimageid" "$rid" "$rname" "$mark" "$hid" "$rest_env_digest" 2>/dev/null
+}
+inspect_rest_config; rest_config=true
+[[ $(docker inspect -f '{{.State.Running}}' "$rid") = false ]]
+stage=rest_process_preflight
+check_filter; inspect_network rest_start_pre "$cid" "$mid" "$aid" "$hid"; verify_four_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"
+verify_runtime_filters; verify_holder_identity; inspect_rest_holder; verify_rest_filters
+[[ $(inspect_peer_sockets "$hpid" db tcp "$restip") = "$holder_tcp" ]]
+[[ $(inspect_peer_sockets "$hpid" db udp "$restip") = "$holder_udp" ]]
+stage=rest_process_start
+docker start "$rid" >/dev/null 2>&1
+rest_started=true
+stage=rest_process_config
+inspect_rest_config
+rpid=$(docker inspect -f '{{.State.Pid}}' "$rid")
+[[ $rpid =~ ^[1-9][0-9]*$ && $rpid != "$hpid" && $rpid != "$pid" && $rpid != "$mpid" && $rpid != "$apid" ]]
+rest_pid_inode=$(sudo -n stat -Lc %i "/proc/$rpid/ns/pid")
+[[ $rest_pid_inode =~ ^[0-9]+$ && $rest_pid_inode != "$holder_pid_inode" && $rest_pid_inode != "$db_pid_inode" && $rest_pid_inode != "$mail_pid_inode" && $rest_pid_inode != "$auth_pid_inode" && $rest_pid_inode != "$host_pid_inode" ]]
+verify_rest_process(){
+  [[ $(docker inspect -f '{{.State.Pid}}' "$rid") = "$rpid" ]] || return 1
+  [[ $(docker inspect -f '{{.State.Running}}' "$rid") = true ]] || return 1
+  [[ $(sudo -n stat -Lc %i "/proc/$rpid/ns/net" 2>/dev/null) = "$holder_inode" ]] || return 1
+  [[ $(sudo -n stat -Lc %i "/proc/$rpid/ns/pid" 2>/dev/null) = "$rest_pid_inode" ]] || return 1
+  sudo -n awk '/^Uid:/{if($2==1000&&$3==1000&&$4==1000&&$5==1000)ok++} END{exit !(ok==1)}' "/proc/$rpid/status" >/dev/null 2>&1 || return 1
+  # Resolve the exact image entry path under the owned running container
+  # root, component by component. Never let an absolute symlink select the
+  # host root. Read-only image, bounded symlink hops, no traversal above root.
+  local a b
+  a=$(sudo -n stat -Lc '%d:%i' "/proc/$rpid/exe" 2>/dev/null) || return 1
+  b=$(sudo -n python3 -c '
+import os,stat,sys
+root=sys.argv[1]; pending=["bin","postgrest"]; done=[]; hops=0
+while pending:
+ part=pending.pop(0)
+ if not part or part==".":continue
+ if part=="..":
+  assert done; done.pop(); continue
+ p=os.path.join(root,*done,part); st=os.lstat(p)
+ if stat.S_ISLNK(st.st_mode):
+  hops+=1; assert hops<=16
+  t=os.readlink(p)
+  if t.startswith("/"): done=[]
+  pending=t.split("/")+pending
+ else:
+  if pending: assert stat.S_ISDIR(st.st_mode)
+  done.append(part)
+assert done
+st=os.lstat(os.path.join(root,*done))
+assert stat.S_ISREG(st.st_mode) and st.st_mode & 0o111
+print(str(st.st_dev)+":"+str(st.st_ino))
+' "/proc/$rpid/root" 2>/dev/null) || return 1
+  [[ $a =~ ^[0-9]+:[1-9][0-9]*$ && $a = "$b" ]]
+}
+stage=rest_process_identity
+verify_rest_process; rest_process=true
+stage=rest_process_four_member_post
+check_filter; inspect_network rest_four_post "$cid" "$mid" "$aid" "$hid"; verify_four_members
+verify_holder_identity; verify_rest_filters
+inspect_rest_sockets(){
+  local raw parsed kind port owner fd ino field
+  raw=$(sudo -n nsenter -t "$hpid" -n ss -H -lntpe 2>/dev/null) || return 1
+  parsed=$(printf '%s\n' "$raw" | python3 -c '
+import re,sys
+ip=sys.argv[1]; seen=set(); result=[]
+for row in sys.stdin.read().splitlines():
+ m=re.fullmatch(r"LISTEN\s+[0-9]+\s+[0-9]+\s+([0-9.]+):([1-9][0-9]{0,4})\s+0[.]0[.]0[.]0:\*\s+users:\(\(\"(dockerd|postgrest)\",pid=([1-9][0-9]*),fd=([0-9]+)\)\)\s+(.+)",row.strip())
+ if not m or not 1<=int(m[2])<=65535: sys.exit(1)
+ addr,port,comm,pid,fd,tail=m.groups()
+ inos=re.findall(r"(?:^|\s)ino:([1-9][0-9]*)(?=\s|$)",tail)
+ if len(inos)!=1 or len(re.findall(r"(?:^|\s)ino:",tail))!=1 or "users:" in tail: sys.exit(1)
+ if addr=="127.0.0.11" and comm=="dockerd": kind="dns"
+ elif addr==ip and port=="3000" and comm=="postgrest": kind="rest_api"
+ elif addr=="127.0.0.1" and port=="3001" and comm=="postgrest": kind="rest_admin"
+ else: sys.exit(1)
+ if kind in seen: sys.exit(1)
+ seen.add(kind); result.append((kind,port,pid,fd,inos[0]))
+if not {"rest_api","rest_admin"}<=seen or seen-{"rest_api","rest_admin"} not in (set(),{"dns"}): sys.exit(1)
+for r in sorted(result): print(*r)
+' "$restip" 2>/dev/null) || return 1
+  while read -r kind port owner fd ino field; do
+    [[ -z $field && $port =~ ^[1-9][0-9]{0,4}$ && $owner =~ ^[1-9][0-9]*$ && $fd =~ ^[0-9]+$ && $ino =~ ^[1-9][0-9]*$ ]] || return 1
+    case "$kind" in
+      dns) prove_dns_socket "$hpid" tcp "$port" "$owner" "$fd" "$ino" || return 1;;
+      rest_api|rest_admin)
+        [[ $owner = "$rpid" && $(sudo -n readlink -- "/proc/$rpid/fd/$fd" 2>/dev/null) = "socket:[$ino]" ]] || return 1
+        verify_rest_process || return 1;;
+      *) return 1;;
+    esac
+  done <<< "$parsed"
+  printf '%s' "$parsed"
+}
+stage=rest_process_listener_wait
+for _ in {1..20}; do
+  if rest_tcp=$(inspect_rest_sockets); then rest_sockets=true; break; fi
+  sleep 1
+done
+[[ $rest_sockets = true ]]
+[[ $(inspect_peer_sockets "$hpid" db udp "$restip") = "$holder_udp" ]]
+rest_admin_get(){
+  local what=$1
+  [[ $what = live || $what = ready ]] || return 1
+  check_filter || return 1
+  inspect_network_meta "$cid" "$mid" "$aid" "$hid" || return 1
+  verify_four_members || return 1
+  verify_holder_identity || return 1
+  verify_rest_filters || return 1
+  verify_rest_process || return 1
+  [[ $(inspect_rest_sockets) = "$rest_tcp" ]] || return 1
+  timeout 6s sudo -n nsenter -t "$hpid" -n env -i PATH=/usr/bin:/bin python3 -c '
+import http.client,sys
+assert sys.argv[1] in ("live","ready")
+c=http.client.HTTPConnection("127.0.0.1",3001,timeout=3)
+try:
+ c.request("GET","/"+sys.argv[1],headers={"Connection":"close"})
+ r=c.getresponse(); assert r.status==200 and r.read(1)==b""
+finally: c.close()
+' "$what" >/dev/null 2>&1
+}
+stage=rest_admin_live
+rest_admin_get live; rest_live=true
+stage=rest_admin_ready
+for _ in {1..10}; do
+ if rest_admin_get ready; then rest_ready=true; break; fi
+ sleep 1
+done
+[[ $rest_ready = true ]]
+stage=rest_actual_db_connections
+v=$(dbread "select count(*) filter(where client_addr='$restip'::inet and usename='authenticator' and datname='postgres')>0 and count(*) filter(where client_addr='$authip'::inet and usename='supabase_auth_admin' and datname='postgres')>0 and bool_and((client_addr='$restip'::inet and usename='authenticator' and datname='postgres') or (client_addr='$authip'::inet and usename='supabase_auth_admin' and datname='postgres')) from pg_stat_activity where client_addr is not null")
+[[ $v = t ]]; rest_db=true
+stage=rest_final_four_member
+check_filter; inspect_network rest_four_final "$cid" "$mid" "$aid" "$hid"; verify_four_members
+verify_holder_identity; inspect_rest_holder; verify_rest_filters; inspect_rest_config; verify_rest_process
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$aid" "$apid" "$auth_inode" "$authip"; verify_runtime_filters; inspect_auth_config
+[[ $(inspect_rest_sockets) = "$rest_tcp" ]]
+[[ $(inspect_peer_sockets "$hpid" db udp "$restip") = "$holder_udp" ]]
+[[ $(inspect_peer_sockets "$apid" auth tcp "$authip") = "$runtime_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$apid" auth udp "$authip") = "$runtime_udp_signature" ]]
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+stage=rest_remove
+[[ "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$rid")" = "$mark" ]]
+docker rm -fv "$rid" >/dev/null 2>&1
+rid=''; rest_removed=true
+stage=rest_remove_holder
+verify_holder_identity; verify_rest_filters
+[[ "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$hid")" = "$mark" ]]
+docker rm -fv "$hid" >/dev/null 2>&1
+hid=''; rest_holder_removed=true
+stage=rest_back_three_member
+check_filter; inspect_network rest_removed "$cid" "$mid" "$aid"; verify_three_members
+verify_runtime_filters; inspect_auth_config
+[[ $(inspect_peer_sockets "$apid" auth tcp "$authip") = "$runtime_tcp_signature" ]]
+
+stage=auth_runtime_remove
+[[ "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$aid")" = "$mark" ]]
+docker rm -fv "$aid" >/dev/null 2>&1
+aid=''; auth_runtime_removed=true
+stage=final_runtime_two_member
+check_filter; inspect_network runtime_removed "$cid" "$mid"; verify_members
+inspect_config; inspect_mail_config
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]]
+verify_db_auth_config
+v=$(dbread "select current_setting('listen_addresses')='$dbip' and current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where backend_type ~* 'pg_net|pg_cron') and to_regclass('public.items') is null")
+[[ $v = t ]]
+stage=final_mailpit_empty_after_runtime
+mail_count=null; peer_get empty; mail_count=0
+
+# After both runtimes and the REST holder are removed, recheck the blank stack.
+stage=rest_role_final_isolation
+check_filter; inspect_network rest_role_final "$cid" "$mid"; verify_members
+inspect_config; inspect_mail_config
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]]
+verify_db_auth_config
+[[ $(role_fingerprint) = "$role_before" ]]
+verify_rest_role
+[[ $(rest_role_fingerprint) = "$rest_role_before" ]]
+[[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text,'[]')) from auth.schema_migrations m") = "$history_before" ]]
+v=$(dbread "select current_setting('listen_addresses')='$dbip' and current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where backend_type ~* 'pg_net|pg_cron') and to_regclass('public.items') is null and (select count(*) from auth.users)=0 and (select count(*) from auth.identities)=0 and (select count(*) from auth.sessions)=0 and (select count(*) from auth.refresh_tokens)=0")
+[[ $v = t ]]
+stage=rest_role_final_mail
+mail_count=null; peer_get empty; mail_count=0
+
+# Storage .6 remains absent during the completed prerequisite gates. No Storage container or
+# platform migration before these gates are verified.
+stage=storage_role_final_isolation
+check_filter; inspect_network storage_role_final "$cid" "$mid"; verify_members
+inspect_config; inspect_mail_config
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]]
+verify_db_auth_config; verify_storage_role; verify_rest_role
+[[ $(role_fingerprint) = "$role_before" ]]
+[[ $(rest_role_fingerprint) = "$rest_role_before" ]]
+[[ $(storage_role_fingerprint) = "$storage_role_before" ]]
+[[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text,'[]')) from auth.schema_migrations m") = "$history_before" ]]
+v=$(dbread "select current_setting('listen_addresses')='$dbip' and current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where backend_type ~* 'pg_net|pg_cron') and to_regclass('public.items') is null and to_regclass('storage.objects') is null and (select count(*) from auth.users)=0 and (select count(*) from auth.identities)=0 and (select count(*) from auth.sessions)=0 and (select count(*) from auth.refresh_tokens)=0")
+[[ $v = t ]]
+stage=storage_role_final_mail
+mail_count=null; peer_get empty; mail_count=0
+
+# The proven Auth and REST runtimes have been removed. Reuse the same blank DB
+# and empty Mailpit in a separate, exactly three-member Storage migration phase.
+# Only the official one-shot migration command is permitted; no Storage API.
+stage=storage_migrator_create
+sname="hypou42a-storage-$suffix"
+[[ -z $(docker ps -aq --filter "name=^/${sname}$") ]]
+[[ -f $w/storage.env && ! -L $w/storage.env && $storage_env_digest =~ ^[a-f0-9]{64}$ ]]
+sid=$(docker create --pull never --platform linux/amd64 --name "$sname" --label "hypou.probe=$mark" \
+  --network "$net" --ip "$storageip" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --user 1000:1000 --workdir /app --ipc private --cgroupns private --init=false --pids-limit 64 --memory 512m \
+  --no-healthcheck --log-driver none \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m,uid=1000,gid=1000,mode=0700 \
+  --tmpfs /mnt:rw,noexec,nosuid,nodev,size=32m,uid=1000,gid=1000,mode=0700 \
+  --env-file "$w/storage.env" --entrypoint /bin/sleep "$storagepin" 600)
+[[ $sid =~ ^[a-f0-9]{64}$ && $sid != "$cid" && $sid != "$mid" ]]
+rm -- "$w/storage.env"
+inspect_storage_config(){
+  docker inspect "$sid" | python3 -c '
+import hashlib,json,sys
+o=json.load(sys.stdin)[0]; h=o["HostConfig"]; c=o["Config"]; n=sys.argv[2]
+assert o["Image"]==sys.argv[1] and c["User"]=="1000:1000" and c["WorkingDir"]=="/app"
+assert o["Name"]=="/"+sys.argv[5] and c["Labels"]["hypou.probe"]==sys.argv[6] and o["Id"]==sys.argv[7]
+if sys.argv[8]=="migrate": assert c["Entrypoint"]==["/bin/sleep"] and c["Cmd"]==["600"]
+else:
+ assert sys.argv[8]=="runtime" and c["Entrypoint"]==["/bin/sh"] and c["Cmd"]==["-ec",sys.argv[9]]
+assert h["Memory"]==536870912 and h["PidsLimit"]==64
+assert h["NetworkMode"]==n and set(o["NetworkSettings"]["Networks"])=={n}
+r=o["NetworkSettings"]["Networks"][n]; assert r["IPAMConfig"]["IPv4Address"]==sys.argv[3]
+if o["State"]["Running"]: assert r["IPAddress"]==sys.argv[3] and not r["GlobalIPv6Address"]
+assert not h["Privileged"] and not h.get("CapAdd") and h["CapDrop"]==["ALL"] and h["ReadonlyRootfs"]
+assert h["IpcMode"]=="private" and h["CgroupnsMode"]=="private" and not h["PidMode"] and h.get("Init") is False
+assert not h.get("Devices") and not h.get("DeviceRequests") and not h.get("Binds") and not h.get("VolumesFrom")
+assert not h.get("PortBindings") and not h.get("PublishAllPorts") and not h.get("ExtraHosts")
+assert h["Dns"]==["127.0.0.1"] and h["SecurityOpt"] in (["no-new-privileges"],["no-new-privileges=true"])
+assert c["Healthcheck"]["Test"]==["NONE"] and h["LogConfig"]["Type"]=="none"
+assert all(not v for v in (o["NetworkSettings"].get("Ports") or {}).values())
+assert set(h.get("Tmpfs") or {})=={"/tmp","/mnt"}
+assert all(m["Type"]=="tmpfs" and m["Destination"] in {"/tmp","/mnt"} for m in o.get("Mounts",[]))
+for path in ("/tmp","/mnt"):
+ opts=h["Tmpfs"][path].split(","); assert len(opts)==len(set(opts))
+ assert set(opts)=={"rw","nosuid","nodev","noexec","size=32m","uid=1000","gid=1000","mode=0700"}
+pairs=[x.split("=",1) for x in c["Env"]]; assert all(len(x)==2 for x in pairs)
+e=dict(pairs); assert len(e)==len(pairs)
+assert hashlib.sha256(json.dumps(e,sort_keys=True,separators=(",",":")).encode()).hexdigest()==sys.argv[4]
+' "$storageimageid" "$net" "$storageip" "$storage_env_digest" "$sname" "$mark" "$sid" "$storage_phase" "$storage_gate" 2>/dev/null
+}
+stage=storage_migrator_pre_config
+inspect_storage_config
+[[ $(docker inspect -f '{{.State.Running}}' "$sid") = false ]]
+check_filter; inspect_network storage_migrator_pre "$cid" "$mid"; verify_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+stage=storage_migrator_start_inert
+docker start "$sid" >/dev/null 2>&1
+stage=storage_migrator_post_config
+inspect_storage_config; storage_config=true
+spid=$(docker inspect -f '{{.State.Pid}}' "$sid")
+[[ $spid =~ ^[1-9][0-9]*$ && $spid != "$pid" && $spid != "$mpid" ]]
+storage_inode=$(sudo -n stat -Lc %i "/proc/$spid/ns/net")
+storage_pid_inode=$(sudo -n stat -Lc %i "/proc/$spid/ns/pid")
+[[ $storage_inode =~ ^[0-9]+$ && $storage_inode != "$probe_inode" && $storage_inode != "$mail_inode" && $storage_inode != "$host_inode" ]]
+[[ $storage_pid_inode =~ ^[0-9]+$ && $storage_pid_inode != "$host_pid_inode" && $storage_pid_inode != "$db_pid_inode" && $storage_pid_inode != "$mail_pid_inode" ]]
+verify_storage_members(){
+  docker network inspect "$netid" | python3 -c '
+import json,sys
+m=json.load(sys.stdin)[0]["Containers"]
+assert set(m)==set(sys.argv[1::3]) and len(m)==3
+for i,n,ip in zip(sys.argv[1::3],sys.argv[2::3],sys.argv[3::3]):
+ a=m[i]; assert (a["Name"],a["IPv4Address"])==(n,ip+"/29") and not a["IPv6Address"]
+' "$cid" "$cname" "$dbip" "$mid" "$mname" "$mailip" "$sid" "$sname" "$storageip" 2>/dev/null
+}
+stage=storage_three_member_network
+check_filter; inspect_network storage_post "$cid" "$mid" "$sid"; verify_storage_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$sid" "$spid" "$storage_inode" "$storageip"
+storage_three_members=true
+verify_storage_inert_identity(){
+  local inside host proc_exe sleep_exe expected=${1:-/bin/sleep}
+  [[ $expected = /bin/sleep || $expected = /bin/sh || $expected = /usr/local/bin/node ]] || return 1
+  stage=storage_inert_container_exe_read
+  inside=$(bounded_exec 5s "$sid" /bin/sh -ec '
+    a=$(stat -Lc "%d:%i" /proc/1/exe) || exit 1
+    b=$(stat -Lc "%d:%i" "$1") || exit 1
+    printf "%s %s" "$a" "$b"
+  ' -- "$expected" 2>/dev/null) || return 1
+  stage=storage_inert_container_exe_match
+  [[ $inside =~ ^([0-9]+:[1-9][0-9]*)[[:space:]]([0-9]+:[1-9][0-9]*)$ ]] || return 1
+  proc_exe=${BASH_REMATCH[1]}; sleep_exe=${BASH_REMATCH[2]}
+  [[ $proc_exe = "$sleep_exe" ]] || return 1
+  stage=storage_inert_host_exe_match
+  host=$(sudo -n stat -Lc '%d:%i' "/proc/$spid/exe" 2>/dev/null) || return 1
+  [[ $host =~ ^[0-9]+:[1-9][0-9]*$ && $host = "$proc_exe" ]] || return 1
+  stage=storage_inert_container_uid
+  bounded_exec 5s "$sid" /bin/sh -ec '
+    test "$(id -u)" = 1000
+    test "$(id -g)" = 1000
+    awk '"'"'/^Uid:/{if($2==1000 && $3==1000 && $4==1000 && $5==1000)ok++} END{exit !(ok==1)}'"'"' /proc/1/status
+  ' >/dev/null 2>&1 || return 1
+  stage=storage_inert_host_uid
+  sudo -n awk '/^Uid:/{if($2==1000 && $3==1000 && $4==1000 && $5==1000)ok++} END{exit !(ok==1)}' "/proc/$spid/status" >/dev/null 2>&1 || return 1
+  stage=storage_inert_namespace_recheck
+  assert_private_namespace "$sid" "$spid" "$storage_inode" "$storageip" || return 1
+  [[ $(sudo -n stat -Lc %i "/proc/$spid/ns/pid" 2>/dev/null) = "$storage_pid_inode" ]] || return 1
+}
+verify_storage_inert_identity; storage_process=true
+stage=storage_migrator_input_files
+# Inspect only fixed paths inside the immutable owned image. No Node code runs
+# here; .env and unexpected migration count fail closed before the one-shot.
+bounded_exec 8s "$sid" /bin/sh -ec '
+  test "$(pwd)" = /app
+  test -f /usr/local/bin/node && test -x /usr/local/bin/node
+  test -f /app/dist/scripts/migrate-call.js && test -r /app/dist/scripts/migrate-call.js
+  test ! -e /app/.env && test ! -L /app/.env
+  test -d /app/migrations/tenant
+  set -- /app/migrations/tenant/*.sql
+  test "$#" = 83
+  for f do test -f "$f" && test -r "$f" || exit 1; done
+  test -f /app/migrations/tenant/0082-inline-path-helper-functions.sql
+  test -f /app/migrations/tenant/0083-restore-storage-rls.sql
+' >/dev/null 2>&1
+verify_storage_empty_mnt(){
+  bounded_exec 5s "$sid" /bin/sh -ec '
+    test -d /mnt && test ! -L /mnt
+    test "$(stat -c "%a:%u:%g" /mnt)" = 700:1000:1000
+    test -r /mnt && test -x /mnt
+    # Shell glob enumeration preserves newline names and includes hidden entries
+    # and dangling symlinks; do not infer emptiness from captured ls output.
+    for entry in /mnt/* /mnt/.[!.]* /mnt/..?*; do
+      if test -e "$entry" || test -L "$entry"; then exit 1; fi
+    done
+  ' >/dev/null 2>&1
+}
+verify_storage_empty_mnt
+stage=storage_inert_listener_check
+storage_tcp_signature=$(inspect_peer_sockets "$spid" db tcp "$storageip")
+storage_udp_signature=$(inspect_peer_sockets "$spid" db udp "$storageip")
+# Namespace-only DB egress, no provider/SMTP/DNS. Install before any official
+# migration code executes; the holder remains inert, and no service listens.
+stage=storage_egress_restrict
+sudo -n nsenter -t "$spid" -n iptables -w 4 -I OUTPUT 1 -m comment --comment "$mark" -j DROP >/dev/null
+sudo -n nsenter -t "$spid" -n iptables -w 4 -I OUTPUT 1 -p tcp -d "$dbip/32" --dport 5432 -m comment --comment "$mark" -j ACCEPT >/dev/null
+sudo -n nsenter -t "$spid" -n ip6tables -w 4 -I OUTPUT 1 -m comment --comment "$mark" -j DROP >/dev/null
+verify_storage_egress(){
+  local a b
+  a=$(sudo -n nsenter -t "$spid" -n iptables -w 4 -S OUTPUT | grep '^-A ' | head -2) || return 1
+  b=$(sudo -n nsenter -t "$spid" -n ip6tables -w 4 -S OUTPUT | grep '^-A ' | head -1) || return 1
+  [[ "$a" = "-A OUTPUT -d $dbip/32 -p tcp -m tcp --dport 5432 -m comment --comment $mark -j ACCEPT"$'\n'"-A OUTPUT -m comment --comment $mark -j DROP" ]] || return 1
+  [[ "$b" = "-A OUTPUT -m comment --comment $mark -j DROP" ]]
+}
+verify_storage_egress; storage_egress=true
+stage=storage_migrate_preflight
+check_filter; inspect_network storage_migrate_pre "$cid" "$mid" "$sid"; verify_storage_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$sid" "$spid" "$storage_inode" "$storageip"
+verify_storage_egress; inspect_storage_config; verify_storage_inert_identity
+verify_storage_empty_mnt
+[[ $(inspect_peer_sockets "$spid" db tcp "$storageip") = "$storage_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$spid" db udp "$storageip") = "$storage_udp_signature" ]]
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+verify_db_auth_config; verify_storage_role; verify_rest_role
+[[ $(storage_role_fingerprint) = "$storage_role_before" ]]
+# Only the pinned, official migration entry point. No runtime process, API,
+# outbound host or provider calls, or application SQL.
+stage=storage_platform_migrate
+bounded_exec 120s --workdir /app "$sid" /usr/local/bin/node /app/dist/scripts/migrate-call.js >/dev/null 2>&1
+storage_migrated=true
+verify_storage_history(){
+  local value
+  value=$(dbread "select count(*)=84 and count(distinct id)=84 and min(id)=0 and max(id)=83 and count(*) filter(where id=0 and name='create-migrations-table')=1 and count(*) filter(where id=82 and name='inline-path-helper-functions')=1 and count(*) filter(where id=83 and name='restore-storage-rls')=1 and count(distinct name)=84 and coalesce(bool_and(hash ~ '^[0-9a-f]{40}$'),false) from storage.migrations") || return 1
+  [[ $value = t ]]
+}
+verify_storage_empty_tables(){
+  local value
+  value=$(dbread "select (select count(*) from storage.buckets)=0 and (select count(*) from storage.objects)=0 and (select count(*) from auth.users)=0 and (select count(*) from auth.identities)=0 and (select count(*) from auth.sessions)=0 and (select count(*) from auth.refresh_tokens)=0 and to_regclass('public.items') is null") || return 1
+  [[ $value = t ]]
+}
+stage=storage_migration_history
+verify_storage_history; storage_history=true
+stage=storage_migration_tables_empty
+verify_storage_empty_tables; storage_table=true
+verify_storage_empty_mnt; storage_empty=true
+stage=storage_post_migrate_isolation
+check_filter; inspect_network storage_post_migrate "$cid" "$mid" "$sid"; verify_storage_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$sid" "$spid" "$storage_inode" "$storageip"
+verify_storage_egress; inspect_storage_config; verify_storage_inert_identity
+[[ $(inspect_peer_sockets "$spid" db tcp "$storageip") = "$storage_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$spid" db udp "$storageip") = "$storage_udp_signature" ]]
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]]
+verify_db_auth_config; verify_storage_role; verify_rest_role
+[[ $(role_fingerprint) = "$role_before" ]]
+[[ $(rest_role_fingerprint) = "$rest_role_before" ]]
+[[ $(storage_role_fingerprint) = "$storage_role_before" ]]
+[[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text,'[]')) from auth.schema_migrations m") = "$history_before" ]]
+verify_storage_history; verify_storage_empty_tables; verify_storage_empty_mnt
+stage=storage_runtime_env_recover
+# Recover only the owned, exact migrator env; image defaults are removed after
+# digest verification. The service fixture token is passed privately on stdin.
+docker inspect "$sid" | python3 -c '
+import hashlib,json,sys
+o=json.load(sys.stdin)[0]; assert o["Id"]==sys.argv[1] and o["Config"]["Labels"]["hypou.probe"]==sys.argv[2]
+pairs=[v.split("=",1) for v in o["Config"]["Env"]]; assert all(len(x)==2 for x in pairs)
+e=dict(pairs); assert len(e)==len(pairs)
+assert hashlib.sha256(json.dumps(e,sort_keys=True,separators=(",",":")).encode()).hexdigest()==sys.argv[3]
+for k in ("PATH","NODE_VERSION","VERSION"): del e[k]
+assert all(chr(10) not in v and chr(13) not in v for v in e.values())
+for k,v in sorted(e.items()): print(k+"="+v)
+' "$sid" "$mark" "$storage_env_digest" >"$w/storage-runtime.env" 2>/dev/null
+stage=storage_history_fingerprint
+storage_history_before=$(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by id)::text,'[]')) from storage.migrations m")
+[[ $storage_history_before =~ ^[a-f0-9]{32}$ ]]
+stage=storage_migrator_remove
+[[ "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$sid")" = "$mark" ]]
+docker rm -fv "$sid" >/dev/null 2>&1
+sid=''; storage_removed=true
+stage=storage_migration_final_isolation
+check_filter; inspect_network storage_migration_final "$cid" "$mid"; verify_members
+inspect_config; inspect_mail_config
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]]
+verify_db_auth_config; verify_storage_role; verify_rest_role
+[[ $(role_fingerprint) = "$role_before" ]]
+[[ $(rest_role_fingerprint) = "$rest_role_before" ]]
+[[ $(storage_role_fingerprint) = "$storage_role_before" ]]
+[[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text,'[]')) from auth.schema_migrations m") = "$history_before" ]]
+verify_storage_history; verify_storage_empty_tables
+v=$(dbread "select current_setting('listen_addresses')='$dbip' and current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where backend_type ~* 'pg_net|pg_cron') and to_regclass('public.items') is null")
+[[ $v = t ]]
+stage=storage_migration_final_mail
+mail_count=null; peer_get empty; mail_count=0
+
+# Runtime is separate from the one-shot and only starts after a new, exactly
+# verified private namespace at the same reserved address. The exact ephemeral
+# environment is reused; the service fixture JWT is never an argument or log.
+stage=storage_health_token_prepare
+python3 -c '
+import base64,hashlib,hmac,json,re,sys,time
+pairs=[v.rstrip(chr(10)).split("=",1) for v in open(sys.argv[1])]; e=dict(pairs)
+assert len(e)==len(pairs)
+s=e["AUTH_JWT_SECRET"]; assert re.fullmatch("[a-f0-9]{64}",s)
+t=e["SERVICE_KEY"]; assert re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",t)
+h,p,signature=t.split(".")
+def dec(x):return base64.urlsafe_b64decode(x+"="*((4-len(x)%4)%4))
+assert json.loads(dec(h))=={"alg":"HS256","typ":"JWT"}
+v=json.loads(dec(p)); assert v["role"]=="service_role" and v["aud"]=="authenticated" and v["exp"]>int(time.time())
+assert hmac.compare_digest(dec(signature),hmac.new(s.encode(),(h+"."+p).encode(),hashlib.sha256).digest())
+print(t)
+' "$w/storage-runtime.env" >"$w/storage-health.jwt" 2>/dev/null
+stage=storage_runtime_create
+storage_phase=runtime
+storage_gate='
+umask 077
+for _ in $(seq 1 120); do
+  if [ -f /tmp/hypou-storage-release ]; then
+    [ "$(cat /tmp/hypou-storage-release)" = ready ] || exit 1
+    rm /tmp/hypou-storage-release
+    exec /usr/local/bin/node /app/dist/start/server.js
+  fi
+  sleep 1
+done
+exit 1'
+[[ -z $(docker ps -aq --filter "name=^/${sname}$") ]]
+sid=$(docker create --pull never --platform linux/amd64 --name "$sname" --label "hypou.probe=$mark" \
+  --network "$net" --ip "$storageip" --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --user 1000:1000 --workdir /app --ipc private --cgroupns private --init=false --pids-limit 64 --memory 512m \
+  --no-healthcheck --log-driver none \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m,uid=1000,gid=1000,mode=0700 \
+  --tmpfs /mnt:rw,noexec,nosuid,nodev,size=32m,uid=1000,gid=1000,mode=0700 \
+  --env-file "$w/storage-runtime.env" --entrypoint /bin/sh "$storagepin" -ec "$storage_gate")
+[[ $sid =~ ^[a-f0-9]{64}$ && $sid != "$cid" && $sid != "$mid" ]]
+rm -- "$w/storage-runtime.env"
+inspect_storage_config
+[[ $(docker inspect -f '{{.State.Running}}' "$sid") = false ]]
+stage=storage_runtime_pre_filter
+check_filter; inspect_network storage_runtime_pre "$cid" "$mid"; verify_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+stage=storage_runtime_inert_start
+docker start "$sid" >/dev/null 2>&1
+inspect_storage_config; storage_runtime_config=true
+spid=$(docker inspect -f '{{.State.Pid}}' "$sid")
+[[ $spid =~ ^[1-9][0-9]*$ && $spid != "$pid" && $spid != "$mpid" ]]
+storage_inode=$(sudo -n stat -Lc %i "/proc/$spid/ns/net")
+storage_pid_inode=$(sudo -n stat -Lc %i "/proc/$spid/ns/pid")
+[[ $storage_inode =~ ^[0-9]+$ && $storage_inode != "$probe_inode" && $storage_inode != "$mail_inode" && $storage_inode != "$host_inode" ]]
+[[ $storage_pid_inode =~ ^[0-9]+$ && $storage_pid_inode != "$host_pid_inode" && $storage_pid_inode != "$db_pid_inode" && $storage_pid_inode != "$mail_pid_inode" ]]
+stage=storage_runtime_gate_identity
+check_filter; inspect_network storage_runtime_post "$cid" "$mid" "$sid"; verify_storage_members
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+assert_private_namespace "$sid" "$spid" "$storage_inode" "$storageip"
+verify_storage_inert_identity /bin/sh
+bounded_exec 5s "$sid" /bin/sh -ec '
+ test ! -e /tmp/hypou-storage-release && test ! -L /tmp/hypou-storage-release
+ test ! -e /tmp/hypou-storage-release.tmp && test ! -L /tmp/hypou-storage-release.tmp
+ test "$(pwd)" = /app
+ test -f /usr/local/bin/node && test -x /usr/local/bin/node
+ test -f /app/dist/start/server.js && test -r /app/dist/start/server.js
+ test ! -e /app/.env && test ! -L /app/.env
+' >/dev/null 2>&1
+verify_storage_empty_mnt
+storage_runtime_inert_tcp=$(inspect_peer_sockets "$spid" db tcp "$storageip")
+storage_runtime_inert_udp=$(inspect_peer_sockets "$spid" db udp "$storageip")
+# Strict namespace-local rules before any server execution: outbound to DB
+# only, replies to the verified DB peer health connection, no Mailpit, S3 or
+# provider routes, and IPv6 deny. The shared bridge filters stay in place.
+stage=storage_runtime_filters
+storage_rt_rule(){
+  local bin=$1 op=$2 chain=$3; shift 3
+  local args=("$@") n=$# target
+  (( n>=3 )) || return 1
+  [[ ${args[n-2]} = -j ]] || return 1
+  target=${args[n-1]}; [[ $target = ACCEPT || $target = DROP ]] || return 1
+  sudo -n nsenter -t "$spid" -n "$bin" -w 4 "$op" "$chain" "${args[@]:0:n-2}" -m comment --comment "$mark" -j "$target" >/dev/null
+}
+storage_rt_rule iptables -I OUTPUT 1 -j DROP
+storage_rt_rule iptables -I OUTPUT 1 -p tcp -s "$storageip/32" --sport 5000 -d "$dbip/32" -m conntrack --ctstate ESTABLISHED -j ACCEPT
+storage_rt_rule iptables -I OUTPUT 1 -p tcp -s "$storageip/32" -d "$dbip/32" --dport 5432 -j ACCEPT
+storage_rt_rule iptables -I INPUT 1 -j DROP
+storage_rt_rule iptables -I INPUT 1 -p tcp -s "$dbip/32" --sport 5432 -d "$storageip/32" -m conntrack --ctstate ESTABLISHED -j ACCEPT
+storage_rt_rule iptables -I INPUT 1 -p tcp -s "$dbip/32" -d "$storageip/32" --dport 5000 -j ACCEPT
+storage_rt_rule ip6tables -I OUTPUT 1 -j DROP
+storage_rt_rule ip6tables -I INPUT 1 -j DROP
+verify_storage_runtime_filters(){
+  local chain bin listing
+  for bin in iptables ip6tables; do
+    for chain in INPUT OUTPUT; do
+      listing=$(sudo -n nsenter -t "$spid" -n "$bin" -w 4 -S "$chain" 2>/dev/null) || return 1
+      printf '%s\n' "$listing" | python3 -c '
+import sys,shlex
+bin,chain,db,storage,mark=sys.argv[1:]
+rows=[shlex.split(l) for l in sys.stdin if l.startswith("-A ")]
+def row(src=None,dst=None,sport=None,dport=None,ct=False,accept=False):
+ p=["-A",chain,"-m","comment","--comment",mark,"-j","ACCEPT" if accept else "DROP"]
+ if src: p+=["-s",src+"/32"]
+ if dst: p+=["-d",dst+"/32"]
+ if sport or dport: p+=["-p","tcp","-m","tcp"]
+ if sport: p+=["--sport",str(sport)]
+ if dport: p+=["--dport",str(dport)]
+ if ct:p+=["-m","conntrack","--ctstate","ESTABLISHED"]
+ return p
+expected=[row()]
+if bin=="iptables":
+ if chain=="INPUT": expected=[row(db,storage,dport=5000,accept=True),row(db,storage,sport=5432,ct=True,accept=True),row()]
+ else: expected=[row(storage,db,dport=5432,accept=True),row(storage,db,sport=5000,ct=True,accept=True),row()]
+def norm(r):
+ assert len(r)%2==0
+ return sorted(zip(r[::2],r[1::2]))
+assert len(rows)>=len(expected) and all(norm(a)==norm(b) for a,b in zip(rows,expected))
+' "$bin" "$chain" "$dbip" "$storageip" "$mark" 2>/dev/null || return 1
+    done
+  done
+}
+verify_storage_runtime_filters
+stage=storage_runtime_release_preflight
+check_filter; inspect_network storage_runtime_release "$cid" "$mid" "$sid"; verify_storage_members
+assert_private_namespace "$sid" "$spid" "$storage_inode" "$storageip"
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+inspect_storage_config; verify_storage_runtime_filters; verify_storage_inert_identity /bin/sh
+[[ $(inspect_peer_sockets "$spid" db tcp "$storageip") = "$storage_runtime_inert_tcp" ]]
+[[ $(inspect_peer_sockets "$spid" db udp "$storageip") = "$storage_runtime_inert_udp" ]]
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+verify_db_auth_config; verify_storage_role; verify_rest_role
+verify_storage_history; verify_storage_empty_tables; verify_storage_empty_mnt
+[[ $(storage_role_fingerprint) = "$storage_role_before" ]]
+storage_runtime_isolation=true
+stage=storage_runtime_release
+bounded_exec 5s "$sid" /bin/sh -ec 'umask 077; set -C; printf ready >/tmp/hypou-storage-release.tmp; ln /tmp/hypou-storage-release.tmp /tmp/hypou-storage-release; rm /tmp/hypou-storage-release.tmp' >/dev/null 2>&1
+inspect_storage_runtime_sockets(){
+  local raw parsed kind port owner fd ino field
+  raw=$(sudo -n nsenter -t "$spid" -n ss -H -lntpe 2>/dev/null) || return 1
+  parsed=$(printf '%s\n' "$raw" | python3 -c '
+import re,sys
+ip=sys.argv[1]; hp=sys.argv[2]; seen=set(); result=[]
+for row in sys.stdin.read().splitlines():
+ m=re.fullmatch(r"LISTEN\s+[0-9]+\s+[0-9]+\s+([0-9.]+):([1-9][0-9]{0,4})\s+0[.]0[.]0[.]0:\*\s+users:\(\(\"([^\"\r\n]+)\",pid=([1-9][0-9]*),fd=([0-9]+)\)\)\s+(.+)",row.strip())
+ if not m or not 1<=int(m[2])<=65535: sys.exit(1)
+ addr,port,comm,pid,fd,tail=m.groups()
+ inos=re.findall(r"(?:^|\s)ino:([1-9][0-9]*)(?=\s|$)",tail)
+ if len(inos)!=1 or len(re.findall(r"(?:^|\s)ino:",tail))!=1 or "users:" in tail: sys.exit(1)
+ if addr=="127.0.0.11" and comm=="dockerd": kind="dns"
+ elif addr==ip and port=="5000" and pid==hp: kind="storage"
+ else: sys.exit(1)
+ if kind in seen: sys.exit(1)
+ seen.add(kind); result.append((kind,port,pid,fd,inos[0]))
+if seen not in ({"storage"},{"storage","dns"}): sys.exit(1)
+for r in sorted(result): print(*r)
+' "$storageip" "$spid" 2>/dev/null) || return 1
+  while read -r kind port owner fd ino field; do
+    [[ -z $field && $port =~ ^[1-9][0-9]{0,4}$ && $owner =~ ^[1-9][0-9]*$ && $fd =~ ^[0-9]+$ && $ino =~ ^[1-9][0-9]*$ ]] || return 1
+    case "$kind" in
+      dns) prove_dns_socket "$spid" tcp "$port" "$owner" "$fd" "$ino" || return 1;;
+      storage)
+        [[ $owner = "$spid" && $(sudo -n readlink -- "/proc/$spid/fd/$fd" 2>/dev/null) = "socket:[$ino]" ]] || return 1
+        verify_storage_inert_identity /usr/local/bin/node || return 1;;
+      *) return 1;;
+    esac
+  done <<< "$parsed"
+  printf '%s' "$parsed"
+}
+stage=storage_runtime_wait
+for _ in {1..45}; do
+  if verify_storage_inert_identity /usr/local/bin/node; then
+    storage_runtime_started=true
+    if storage_runtime_tcp=$(inspect_storage_runtime_sockets); then storage_runtime_listener=true; break; fi
+  fi
+  sleep 1
+done
+[[ $storage_runtime_started = true && $storage_runtime_listener = true ]]
+[[ $(inspect_peer_sockets "$spid" db udp "$storageip") = "$storage_runtime_inert_udp" ]]
+storage_health_preflight(){
+  check_filter || return 1
+  inspect_network_meta "$cid" "$mid" "$sid" || return 1
+  verify_storage_members || return 1
+  assert_private_namespace "$sid" "$spid" "$storage_inode" "$storageip" || return 1
+  assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip" || return 1
+  assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip" || return 1
+  inspect_storage_config || return 1
+  verify_storage_runtime_filters || return 1
+  verify_storage_inert_identity /usr/local/bin/node || return 1
+  [[ $(inspect_storage_runtime_sockets) = "$storage_runtime_tcp" ]] || return 1
+  [[ $(inspect_peer_sockets "$spid" db udp "$storageip") = "$storage_runtime_inert_udp" ]] || return 1
+}
+stage=storage_runtime_status_preflight
+storage_health_preflight
+stage=storage_runtime_status_get
+timeout 6s sudo -n nsenter -t "$pid" -n env -i PATH=/usr/bin:/bin python3 -c '
+import http.client,ipaddress,sys
+host=sys.argv[1]; assert ipaddress.ip_address(host).version==4
+c=http.client.HTTPConnection(host,5000,timeout=3)
+try:
+ c.request("GET","/status",headers={"Connection":"close"})
+ r=c.getresponse(); assert r.status==200 and r.read(1)==b""
+finally: c.close()
+' "$storageip" >/dev/null 2>&1
+storage_runtime_status=true
+stage=storage_runtime_health_preflight
+storage_health_preflight
+stage=storage_runtime_authenticated_health_get
+# The fixture service key is confined to the verified DB namespace health
+# request, on stdin; never placed in argv, logs, or the receipt.
+timeout 6s sudo -n nsenter -t "$pid" -n env -i PATH=/usr/bin:/bin python3 -c '
+import http.client,ipaddress,json,re,sys
+host=sys.argv[1]; assert ipaddress.ip_address(host).version==4
+t=sys.stdin.read(4097).strip(); assert len(t)<=4096 and re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",t)
+c=http.client.HTTPConnection(host,5000,timeout=3)
+try:
+ c.request("GET","/health",headers={"Authorization":"Bearer "+t,"Accept":"application/json","Connection":"close"})
+ r=c.getresponse(); assert r.status==200
+ data=r.read(4097); assert len(data)<=4096
+ j=json.loads(data); assert isinstance(j,dict) and j=={"healthy":True} and j["healthy"] is True
+finally: c.close()
+' "$storageip" <"$w/storage-health.jwt" >/dev/null 2>&1
+rm -- "$w/storage-health.jwt"
+storage_runtime_health=true
+stage=storage_runtime_db_connection
+# The runtime must prove a real private DB session, not merely a health-shaped
+# HTTP response. No other service is active on a TCP DB connection in this phase.
+v=$(dbread "select count(*)>0 and bool_and(client_addr='$storageip'::inet and usename='supabase_storage_admin' and datname='postgres') from pg_stat_activity where client_addr is not null")
+[[ $v = t ]]; storage_runtime_db=true
+stage=storage_runtime_history
+verify_storage_history
+[[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by id)::text,'[]')) from storage.migrations m") = "$storage_history_before" ]]
+storage_history_same=true
+verify_storage_empty_tables
+[[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text,'[]')) from auth.schema_migrations m") = "$history_before" ]]
+verify_storage_role; verify_rest_role
+[[ $(role_fingerprint) = "$role_before" ]]
+[[ $(rest_role_fingerprint) = "$rest_role_before" ]]
+[[ $(storage_role_fingerprint) = "$storage_role_before" ]]
+stage=storage_runtime_final_isolation
+storage_health_preflight
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]]
+# TUS FileStore 2.1.2 creates /mnt/stub during route registration; constructor
+# does not write object files. Allow only that exact real empty private directory
+# (or complete absence if its asynchronous mkdir has not run), no other entry.
+verify_storage_runtime_file_store(){
+  local observed
+  observed=$(bounded_exec 5s "$sid" /bin/sh -ec '
+    test -d /mnt && test ! -L /mnt
+    test "$(stat -c "%a:%u:%g" /mnt)" = 700:1000:1000
+    test -r /mnt && test -x /mnt
+    count=0
+    for entry in /mnt/* /mnt/.[!.]* /mnt/..?*; do
+      if test -e "$entry" || test -L "$entry"; then
+        test "$entry" = /mnt/stub || exit 1
+        count=$((count+1))
+        test "$count" = 1 || exit 1
+      fi
+    done
+    if test "$count" = 0; then printf empty; exit 0; fi
+    test -d /mnt/stub && test ! -L /mnt/stub
+    test "$(stat -c "%a:%u:%g" /mnt/stub)" = 700:1000:1000
+    test -r /mnt/stub && test -x /mnt/stub
+    for entry in /mnt/stub/* /mnt/stub/.[!.]* /mnt/stub/..?*; do
+      if test -e "$entry" || test -L "$entry"; then exit 1; fi
+    done
+    printf empty_stub_directory
+  ' 2>/dev/null) || return 1
+  [[ $observed = empty || $observed = empty_stub_directory ]] || return 1
+  storage_runtime_file_state=$observed
+}
+verify_storage_runtime_file_store
+stage=storage_runtime_remove
+[[ "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$sid")" = "$mark" ]]
+docker rm -fv "$sid" >/dev/null 2>&1
+sid=''; storage_runtime_removed=true
+stage=storage_runtime_final_two_members
+check_filter; inspect_network storage_runtime_removed "$cid" "$mid"; verify_members
+inspect_config; inspect_mail_config
+assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip"
+assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip"
+inspect_tcp_listeners; [[ $listener_signature = "$initial_listener_signature" ]]
+[[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]]
+[[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]]
+verify_db_auth_config; verify_storage_role; verify_rest_role
+[[ $(role_fingerprint) = "$role_before" ]]
+[[ $(rest_role_fingerprint) = "$rest_role_before" ]]
+[[ $(storage_role_fingerprint) = "$storage_role_before" ]]
+[[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text,'[]')) from auth.schema_migrations m") = "$history_before" ]]
+[[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by id)::text,'[]')) from storage.migrations m") = "$storage_history_before" ]]
+verify_storage_history; verify_storage_empty_tables
+v=$(dbread "select current_setting('listen_addresses')='$dbip' and current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where backend_type ~* 'pg_net|pg_cron') and to_regclass('public.items') is null")
+[[ $v = t ]]
+stage=storage_runtime_final_mail
+mail_count=null; peer_get empty; mail_count=0
+
+# J44 exact reviewed first sterile tranche. The prior platform gates ran and
+# all Auth/REST/Storage service runtimes and holders have been removed. Only
+# the owned PostgreSQL/Mailpit pair remains, and no application client exists.
+verify_app_sterile_pair(){
+  check_filter || return 1
+  inspect_network_meta "$cid" "$mid" || return 1
+  verify_members || return 1
+  inspect_config || return 1
+  inspect_mail_config || return 1
+  assert_private_namespace "$cid" "$pid" "$probe_inode" "$dbip" || return 1
+  assert_private_namespace "$mid" "$mpid" "$mail_inode" "$mailip" || return 1
+  inspect_tcp_listeners || return 1
+  [[ $listener_signature = "$initial_listener_signature" ]] || return 1
+  [[ $(inspect_peer_sockets "$pid" db udp "$dbip") = "$db_udp_signature" ]] || return 1
+  [[ $(inspect_peer_sockets "$mpid" mail tcp "$mailip") = "$mail_tcp_signature" ]] || return 1
+  [[ $(inspect_peer_sockets "$mpid" mail udp "$mailip") = "$mail_udp_signature" ]] || return 1
+  [[ -z $aid && -z $hid && -z $rid && -z $sid ]] || return 1
+  verify_db_auth_config || return 1
+  verify_storage_role || return 1
+  verify_rest_role || return 1
+  [[ $(role_fingerprint) = "$role_before" && $(rest_role_fingerprint) = "$rest_role_before" && $(storage_role_fingerprint) = "$storage_role_before" ]] || return 1
+}
+# This query checks actual worker state rather than package availability. If
+# either queue catalog already exists, require it empty; never install one here.
+verify_app_workers_off(){
+  local v name present
+  v=$(dbread "select current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where backend_type ~* 'pg_net|pg_cron|logical replication worker' or client_addr is not null) and not exists(select 1 from pg_stat_replication) and not exists(select 1 from pg_stat_subscription where pid is not null)") || return 1
+  [[ $v = t ]] || return 1
+  for name in cron.job net.http_request_queue; do
+    present=$(dbread "select to_regclass('$name') is not null") || return 1
+    [[ $present = t || $present = f ]] || return 1
+    if [[ $present = t ]]; then
+      v=$(dbread "select count(*)=0 from $name") || return 1
+      [[ $v = t ]] || return 1
+    fi
+  done
+}
+verify_app_base_unchanged(){
+  local v
+  [[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text,'[]')) from auth.schema_migrations m") = "$history_before" ]] || return 1
+  [[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by id)::text,'[]')) from storage.migrations m") = "$storage_history_before" ]] || return 1
+  verify_storage_history || return 1
+  v=$(dbread "select (select count(*) from storage.objects)=0 and (select count(*) from auth.users)=0 and (select count(*) from auth.identities)=0 and (select count(*) from auth.sessions)=0 and (select count(*) from auth.refresh_tokens)=0") || return 1
+  [[ $v = t ]]
+}
+# One read-only migration session probe, then exact source bytes via stdin in a
+# distinct psql process. Fixed search_path only on the session (no role change).
+app_psql(){
+  bounded_exec 40s -i --env 'PGOPTIONS=-c search_path=public,extensions' "$cid" psql -X -w -h /var/run/postgresql -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"
+}
+stage=app_tranche_platform_pre
+verify_app_sterile_pair; verify_app_workers_off; verify_app_base_unchanged
+v=$(app_psql -At -c "select current_user='postgres' and session_user='postgres' and current_database()='postgres' and current_schemas(false)=array['public','extensions']::name[] and inet_client_addr() is null and (select not rolsuper and rolcreatedb and rolcreaterole and rolcanlogin and rolreplication and rolbypassrls and rolinherit and rolconnlimit=-1 and rolvaliduntil is null from pg_roles where rolname=current_user) and has_schema_privilege(current_user,'public','USAGE') and has_schema_privilege(current_user,'public','CREATE') and has_schema_privilege(current_user,'extensions','USAGE') and to_regprocedure('gen_random_uuid()') is not null" 2>/dev/null)
+[[ $v = t ]]
+stage=app_tranche_real_helpers
+v=$(dbread "select (select count(*)=2 from pg_attribute where attrelid='auth.users'::regclass and not attisdropped and ((attname='id' and atttypid='uuid'::regtype and attnotnull) or (attname='raw_user_meta_data' and atttypid='jsonb'::regtype))) and exists(select 1 from pg_constraint c join pg_attribute a on a.attrelid=c.conrelid and a.attname='id' where c.conrelid='auth.users'::regclass and c.contype='p' and c.conkey=array[a.attnum]::smallint[]) and (select count(*)=3 from pg_proc p where (p.oid=to_regprocedure('auth.uid()') and p.prorettype='uuid'::regtype) or (p.oid=to_regprocedure('auth.role()') and p.prorettype='text'::regtype) or (p.oid=to_regprocedure('storage.foldername(text)') and p.prorettype='text[]'::regtype)) and to_regclass('storage.buckets') is not null and to_regclass('storage.objects') is not null and (select count(*)=3 from pg_roles where rolname in ('anon','authenticated','service_role')) and exists(select 1 from pg_roles where rolname='authenticator') and (select count(*) from storage.buckets)=0 and pg_has_role('postgres','supabase_storage_admin','USAGE') and has_table_privilege('postgres','storage.buckets','INSERT') and has_table_privilege('postgres','auth.users','TRIGGER')")
+[[ $v = t ]]
+stage=app_tranche_blank_public
+v=$(dbread "select not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname in ('profiles','user_categories','items','item_images','swipes','matches','conversations','messages','idx_items_user_id','idx_items_status','idx_swipes_swiper_id','idx_swipes_item_id','idx_matches_user_a','idx_matches_user_b','idx_messages_conversation','idx_item_images_item')) and not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('handle_new_user','update_updated_at_column','is_item_owner','is_match_participant','is_conversation_participant')) and not exists(select 1 from pg_trigger where tgrelid='auth.users'::regclass and tgname='on_auth_user_created') and not exists(select 1 from pg_policy where polrelid='storage.objects'::regclass and polname in ('Avatar images are publicly accessible','Users can upload own avatar','Users can update own avatar','Users can delete own avatar','Item images are publicly accessible','Users can upload item images','Users can update item images','Users can delete item images'))")
+[[ $v = t ]]
+stage=app_tranche_publication_pre
+# No bootstrap is made here. Only the actual original empty explicit
+# publication is admitted. Ownership and memberships are preserved by DDL.
+v=$(dbread "select count(*)=1 and bool_and(not puballtables and pg_get_userbyid(pubowner)='postgres' and pubinsert and pubupdate and pubdelete and pubtruncate) from pg_publication where pubname='supabase_realtime'")
+[[ $v = t ]]
+v=$(dbread "select not exists(select 1 from pg_publication_rel r join pg_publication p on p.oid=r.prpubid where p.pubname='supabase_realtime') and not exists(select 1 from pg_publication_namespace r join pg_publication p on p.oid=r.pnpubid where p.pubname='supabase_realtime')")
+[[ $v = t ]]
+# Hash only catalog snapshots, never credentials or object data. Base table
+# owners/ACL/RLS, base policies/triggers, publication and default privileges
+# must remain unchanged apart from the explicitly reviewed new policies/triggers.
+app_base_owner_acl_fingerprint(){
+  dbread "select md5(coalesce(jsonb_agg(jsonb_build_object('shape',to_jsonb(c)-'relpages'-'reltuples'-'relallvisible'-'relallfrozen'-'relhastriggers'-'relfrozenxid'-'relminmxid') order by c.oid)::text,'[]')) from pg_class c where c.oid in ('auth.users'::regclass,'storage.buckets'::regclass,'storage.objects'::regclass)"
+}
+app_default_acl_fingerprint(){
+  dbread "select md5(coalesce(jsonb_agg(to_jsonb(a) order by a.oid)::text,'[]')) from pg_default_acl a"
+}
+app_storage_base_policy_fingerprint(){
+  dbread "select md5(coalesce(jsonb_agg(to_jsonb(p) order by p.oid)::text,'[]')) from pg_policy p where p.polrelid='storage.objects'::regclass and p.polname not in ('Avatar images are publicly accessible','Users can upload own avatar','Users can update own avatar','Users can delete own avatar','Item images are publicly accessible','Users can upload item images','Users can update item images','Users can delete item images')"
+}
+app_auth_base_trigger_fingerprint(){
+  dbread "select md5(coalesce(jsonb_agg(to_jsonb(t) order by t.oid)::text,'[]')) from pg_trigger t where t.tgrelid='auth.users'::regclass and not t.tgisinternal and t.tgname<>'on_auth_user_created'"
+}
+app_publication_fingerprint(){
+  dbread "select md5(coalesce(jsonb_agg(to_jsonb(p) order by p.oid)::text,'[]')) from pg_publication p where p.pubname='supabase_realtime'"
+}
+app_base_owner_before=$(app_base_owner_acl_fingerprint); [[ $app_base_owner_before =~ ^[0-9a-f]{32}$ ]]
+app_default_acl_before=$(app_default_acl_fingerprint); [[ $app_default_acl_before =~ ^[0-9a-f]{32}$ ]]
+app_storage_base_policy_before=$(app_storage_base_policy_fingerprint); [[ $app_storage_base_policy_before =~ ^[0-9a-f]{32}$ ]]
+app_auth_base_trigger_before=$(app_auth_base_trigger_fingerprint); [[ $app_auth_base_trigger_before =~ ^[0-9a-f]{32}$ ]]
+app_publication_before=$(app_publication_fingerprint); [[ $app_publication_before =~ ^[0-9a-f]{32}$ ]]
+verify_app_preserved_catalogs(){
+  [[ $(app_base_owner_acl_fingerprint) = "$app_base_owner_before" ]] || return 1
+  [[ $(app_default_acl_fingerprint) = "$app_default_acl_before" ]] || return 1
+  [[ $(app_storage_base_policy_fingerprint) = "$app_storage_base_policy_before" ]] || return 1
+  [[ $(app_auth_base_trigger_fingerprint) = "$app_auth_base_trigger_before" ]] || return 1
+  [[ $(app_publication_fingerprint) = "$app_publication_before" ]]
+}
+stage=app_tranche_exact_base_owners
+v=$(dbread "select (select count(*)=2 and bool_and(pg_get_userbyid(relowner)='supabase_storage_admin') from pg_class where oid in ('storage.buckets'::regclass,'storage.objects'::regclass)) and (select count(*)=1 and bool_and(pg_get_userbyid(relowner)='supabase_auth_admin') from pg_class where oid='auth.users'::regclass) and (select count(*)=3 and bool_and(pg_get_userbyid(proowner)='supabase_auth_admin') from pg_proc where oid in (to_regprocedure('auth.uid()'),to_regprocedure('auth.role()'),to_regprocedure('auth.email()'))) and (select count(*)=1 and bool_and(pg_get_userbyid(proowner)='supabase_storage_admin') from pg_proc where oid=to_regprocedure('storage.foldername(text)'))")
+[[ $v = t ]]
+stage=app_tranche_exact_public_defaults
+v=$(dbread "with owners as (select oid from pg_roles where rolname in ('postgres','supabase_admin')), grantees as (select oid from pg_roles where rolname in ('postgres','anon','authenticated','service_role')), rights(kind,priv) as (values ('r','SELECT'),('r','INSERT'),('r','UPDATE'),('r','DELETE'),('r','TRUNCATE'),('r','REFERENCES'),('r','TRIGGER'),('r','MAINTAIN'),('f','EXECUTE'),('S','USAGE'),('S','SELECT'),('S','UPDATE')), expected as (select o.oid owner,g.oid grantee,kind,priv,false grantable,o.oid grantor from owners o cross join grantees g cross join rights), actual as (select a.defaclrole owner,x.grantee,a.defaclobjtype::text kind,x.privilege_type priv,x.is_grantable grantable,x.grantor from pg_default_acl a cross join lateral aclexplode(a.defaclacl) x where a.defaclnamespace='public'::regnamespace and a.defaclrole in(select oid from owners) and a.defaclobjtype in ('r','f','S') ) select (select count(*) from actual)=96 and not exists((select * from expected except select * from actual) union all (select * from actual except select * from expected))")
+[[ $v = t ]]
+stage=app_tranche_mail_pre
+mail_count=null; peer_get empty; mail_count=0
+app_preflight=true
+
+# Read metadata only, fixed names and bounded response. This sterile tranche
+# verifies stock default ACL, platform fingerprints and new object ownership;
+# it does not claim effective ACL parity for newly created app objects.
+# No catalog data leaves
+# the runner; the helper validates it locally and emits no dynamic diagnostics.
+app_catalog(){
+  app_psql -At -c "
+    with tbl as (
+      select c.oid,c.relname,c.relowner,c.relrowsecurity,c.relforcerowsecurity,c.relkind
+      from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      where n.nspname='public' and c.relname in ('profiles','user_categories','items','item_images','swipes','matches','conversations','messages')
+    ), pol as (
+      select t.relname as \"table\",p.polname name,p.polcmd cmd,p.polpermissive permissive,p.polroles roles,pg_get_expr(p.polqual,p.polrelid) \"using\",pg_get_expr(p.polwithcheck,p.polrelid) \"check\" from pg_policy p join tbl t on t.oid=p.polrelid
+    ), storpol as (
+      select 'objects' as \"table\",p.polname name,p.polcmd cmd,p.polpermissive permissive,p.polroles roles,pg_get_expr(p.polqual,p.polrelid) \"using\",pg_get_expr(p.polwithcheck,p.polrelid) \"check\" from pg_policy p where p.polrelid='storage.objects'::regclass and p.polname in ('Avatar images are publicly accessible','Users can upload own avatar','Users can update own avatar','Users can delete own avatar','Item images are publicly accessible','Users can upload item images','Users can update item images','Users can delete item images')
+    )
+    select jsonb_build_object(
+      'owner',current_user,
+      'tables',coalesce((select jsonb_agg(jsonb_build_object('table',relname,'owner',pg_get_userbyid(relowner),'rls',relrowsecurity,'force',relforcerowsecurity,'kind',relkind)) from tbl),'[]'),
+      'columns',coalesce((select jsonb_agg(jsonb_build_object('table',t.relname,'column',a.attname,'type',format_type(a.atttypid,a.atttypmod),'notnull',a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid))) from tbl t join pg_attribute a on a.attrelid=t.oid left join pg_attrdef d on d.adrelid=t.oid and d.adnum=a.attnum where a.attnum>0 and not a.attisdropped),'[]'),
+      'policies',coalesce((select jsonb_agg(to_jsonb(pol)) from pol),'[]'),
+      'storage_policies',coalesce((select jsonb_agg(to_jsonb(storpol)) from storpol),'[]'),
+      'constraints',coalesce((select jsonb_agg(jsonb_build_object('table',t.relname,'kind',c.contype,'keys',array(select a.attname from unnest(c.conkey) with ordinality k(num,ord) join pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.num order by k.ord),'target_schema',ns.nspname,'target_table',rc.relname,'target_keys',array(select a.attname from unnest(c.confkey) with ordinality k(num,ord) join pg_attribute a on a.attrelid=c.confrelid and a.attnum=k.num order by k.ord),'delete',case when c.contype='f' then c.confdeltype::text end,'valid',c.convalidated,'deferred',c.condeferrable or c.condeferred)) from tbl t join pg_constraint c on c.conrelid=t.oid left join pg_class rc on rc.oid=c.confrelid left join pg_namespace ns on ns.oid=rc.relnamespace),'[]'),
+      'indexes',coalesce((select jsonb_agg(jsonb_build_object('table',t.relname,'name',ic.relname,'valid',i.indisvalid,'ready',i.indisready,'method',am.amname,'simple',i.indexprs is null and i.indpred is null,'unique',i.indisunique,'column_count',i.indnatts,'column',a.attname)) from tbl t join pg_index i on i.indrelid=t.oid join pg_class ic on ic.oid=i.indexrelid join pg_am am on am.oid=ic.relam left join pg_attribute a on a.attrelid=t.oid and a.attnum=i.indkey[0]),'[]'),
+      'functions',coalesce((select jsonb_agg(jsonb_build_object('name',p.proname,'language',l.lanname,'returns',format_type(p.prorettype,null),'nargs',p.pronargs,'security',p.prosecdef,'volatility',p.provolatile,'owner',pg_get_userbyid(p.proowner),'settings',p.proconfig,'args',oidvectortypes(p.proargtypes),'body',p.prosrc)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_language l on l.oid=p.prolang where n.nspname='public' and p.proname in ('handle_new_user','update_updated_at_column','is_item_owner','is_match_participant','is_conversation_participant')),'[]'),
+      'triggers',coalesce((select jsonb_agg(jsonb_build_object('name',g.tgname,'schema',n.nspname,'table',c.relname,'type',g.tgtype,'function',p.proname,'enabled',g.tgenabled,'ordinary',not g.tgisinternal and g.tgconstraint=0 and g.tgqual is null and g.tgnargs=0,'function_schema',pn.nspname)) from pg_trigger g join pg_class c on c.oid=g.tgrelid join pg_namespace n on n.oid=c.relnamespace join pg_proc p on p.oid=g.tgfoid join pg_namespace pn on pn.oid=p.pronamespace where not g.tgisinternal and ((g.tgrelid in (select oid from tbl)) or (g.tgrelid='auth.users'::regclass and g.tgname='on_auth_user_created'))),'[]'),
+      'buckets',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',name,'public',public) order by id) from storage.buckets),'[]'),
+      'publication',coalesce((select jsonb_agg(n.nspname||'.'||c.relname order by n.nspname,c.relname) from pg_publication_rel r join pg_publication p on p.oid=r.prpubid join pg_class c on c.oid=r.prrelid join pg_namespace n on n.oid=c.relnamespace where p.pubname='supabase_realtime'),'[]')
+    )" 2>/dev/null
+}
+verify_app_post(){
+  local phase="$1" v
+  verify_app_sterile_pair || return 1
+  verify_app_workers_off || return 1
+  verify_app_base_unchanged || return 1
+  verify_app_preserved_catalogs || return 1
+  app_catalog | python3 -I -B .github/hypou-disposable-backend/j44-app-check.py metadata "$phase" >/dev/null 2>&1 || return 1
+  if [[ $phase = 1 ]]; then
+    v=$(dbread "select count(*)=0 from public.profiles") || return 1
+  elif [[ $phase = 3 ]]; then
+    v=$(dbread "select (select count(*) from public.profiles)=0 and (select count(*) from public.user_categories)=0 and (select count(*) from public.items)=0 and (select count(*) from public.item_images)=0 and (select count(*) from public.swipes)=0 and (select count(*) from public.matches)=0 and (select count(*) from public.conversations)=0 and (select count(*) from public.messages)=0") || return 1
+  else return 1; fi
+  [[ $v = t ]] || return 1
+  mail_count=null; peer_get empty || return 1; mail_count=0
+}
+# For exactly reviewed ordinals without source transaction boundaries, use
+# one transaction per file; never a combined or cross-file transaction.
+stage=app_ordinal1_exact_file
+python3 -I -B .github/hypou-disposable-backend/j44-app-check.py sources >/dev/null 2>&1
+app_replay_attempted=true
+app_psql --single-transaction -f - < supabase/migrations/20260222031506_.sql >/dev/null 2>&1
+app_any=true; app_1_applied=true
+stage=app_ordinal1_metadata
+verify_app_post 1
+app_1_post=true; app_2_omitted=true
+stage=app_ordinal3_exact_file
+python3 -I -B .github/hypou-disposable-backend/j44-app-check.py sources >/dev/null 2>&1
+app_psql --single-transaction -f - < supabase/migrations/20260222065619_.sql >/dev/null 2>&1
+app_3_applied=true
+stage=app_ordinal3_metadata
+verify_app_post 3
+app_3_post=true; app_4_omitted=true; app_tranche_verified=true
+probe_ok=true; stage=passed
