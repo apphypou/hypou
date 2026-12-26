@@ -67,9 +67,9 @@
   },
   {
     "path": "native-ios/Features/Comms/Sources/HypouComms/CommsRootView.swift",
-    "sha256": "dd47fa85b8350542c27c48ded0b877faad86d9a79baa6bf2c5d48bff46c0e361",
+    "sha256": "faef7ff4f2423dc47e0c0382dfbc20290098997464e02b30cab0c18f07a66810",
     "mode": "0o644",
-    "size": 10290
+    "size": 10334
   },
   {
     "path": "native-ios/Features/Comms/Sources/HypouComms/Contracts.swift",
@@ -193,21 +193,21 @@
   },
   {
     "path": "native-ios/Features/Market/Package.swift",
-    "sha256": "006b05656888c8530c1e58692461650853021cf625601014131e493401967012",
+    "sha256": "e93893a2a456d12c8353b7fb6cb5790820ac8310073d0c204eebfe0788adce52",
     "mode": "0o644",
-    "size": 505
+    "size": 519
   },
   {
     "path": "native-ios/Features/Market/Sources/HypouMarket/Market.swift",
-    "sha256": "b22db93b6ed0072ea086669e3e231bab75a300df7c147e952fdfcd215e219a14",
+    "sha256": "772527ec0b27beb75d99aa361715938fa7aced46249c317a5997ade100ada548",
     "mode": "0o644",
-    "size": 10724
+    "size": 11675
   },
   {
     "path": "native-ios/Features/Market/Sources/HypouMarket/MarketLegacyComposers.swift",
-    "sha256": "514a38580342f3c823f68519a529aa4947fe5ec09967728bf9da4c83cb80be12",
+    "sha256": "6701eb989e0984ddb310384778b3a3f7136b16b395bd120aa2ddedc778e989d1",
     "mode": "0o644",
-    "size": 35558
+    "size": 36057
   },
   {
     "path": "native-ios/Features/Market/Sources/HypouMarket/MarketPhotoBatch.swift",
@@ -229,9 +229,9 @@
   },
   {
     "path": "native-ios/Features/Market/Sources/HypouMarket/MarketViews.swift",
-    "sha256": "1a4447a7b40706aa680dc89cbc3b2c0d3c68feb4f58ca07eafad8156d0fa3852",
+    "sha256": "00250e30e8d1f4e6ffebeb3954b691ced0d81ebd1542de3d4b59e166f328383c",
     "mode": "0o644",
-    "size": 35658
+    "size": 37014
   },
   {
     "path": "native-ios/Features/Market/Sources/HypouMarket/SupabaseMarketplace.swift",
@@ -259,9 +259,9 @@
   },
   {
     "path": "native-ios/Features/Market/Tests/HypouMarketTests/MarketTests.swift",
-    "sha256": "47f4c1c2b639e40afeeefd187f9faec628278ac39ebf9c481b904ac828449be3",
+    "sha256": "0b42813008368110c5bfa190bf78af2d2dce228456ddbb509b51878524ed0573",
     "mode": "0o644",
-    "size": 5927
+    "size": 7410
   },
   {
     "path": "native-ios/Package.swift",
@@ -403,9 +403,9 @@
   },
   {
     "path": "native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt",
-    "sha256": "d076c2cee5dedcb0b754c4b2d09bc0d1d09dc8ed694562210708c35fed293f10",
+    "sha256": "e3ae3b20bfc2893c50a22fdca1080fe9ef11c7756b7d79e7e632c11fe35a2147",
     "mode": "0o644",
-    "size": 7089
+    "size": 7575
   },
   {
     "path": "native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/HostPolicy.kt",
@@ -583,9 +583,9 @@
   },
   {
     "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/ProfileStats.kt",
-    "sha256": "1446a07304040bbc5161cf6a556468e83ad2ea5f491850da742bf0957d4e0fd4",
+    "sha256": "829ffc96acebf696c5d1a1dce0b6910bb15f44bd6d8ad401319ba0ad15fbf1dd",
     "mode": "0o644",
-    "size": 2865
+    "size": 5917
   },
   {
     "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/SettingsBridge.kt",
@@ -625,9 +625,9 @@
   },
   {
     "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/ProfileStatsTest.kt",
-    "sha256": "1e26d624c05d07fbbbf1df044ced1c0a6b83fefc3e173579377cb38193fe49df",
+    "sha256": "12adfbe660010321015254fd9395ddc78f8cc261fedb6b07b78c3c0a033bd440",
     "mode": "0o644",
-    "size": 3424
+    "size": 6321
   },
   {
     "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/SettingsLinksTest.kt",
@@ -919,15 +919,15 @@
   },
   {
     "path": "native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/Explore.kt",
-    "sha256": "ab97bebb6fcd7fe6a81a7cfe0991ff2c7f6ed70a0accb41c9d5519814c414eca",
+    "sha256": "6c793ee0e495bc07ffb64ab503e0054af667d0fbbc5d14095e4b5888e7d5e963",
     "mode": "0o644",
-    "size": 26457
+    "size": 26592
   },
   {
     "path": "native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/ExploreReadPort.kt",
-    "sha256": "0c4a8a8569858b5beb71ca2099852b9d91d17c6fdbf60f997e8df3764fa94853",
+    "sha256": "89c06d844af5b12b0ff5ec3f87effaff0a0c878b2de4014aff0f5f98377b6eec",
     "mode": "0o644",
-    "size": 17867
+    "size": 18564
   },
   {
     "path": "native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/ExploreSavedStore.kt",
@@ -991,9 +991,9 @@
   },
   {
     "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExploreSavedTest.kt",
-    "sha256": "982c1d5495b6de405c9d5fa24a39a537e5ed5577fa54cdced18777e7ef2fd529",
+    "sha256": "88be516f2c2b990aa171fc257cc5a5db8d293f1205b4e8be0df6f4ef176b7518",
     "mode": "0o644",
-    "size": 9692
+    "size": 10961
   },
   {
     "path": "native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/ExploreSharedListingTest.kt",
@@ -1075,9 +1075,9 @@
   },
   {
     "path": "native-kmp/feature-market/qa/ios-review-pilot/MarketReviewPilot.swift",
-    "sha256": "b6006261a7914b2a39b16fa6d01a550d6ce1b74e7a52f5d5e3df56d09f2aab5e",
+    "sha256": "8bc0698913382875a854410cf98951e4eddbc8ebc812f44a86040a323bb7f594",
     "mode": "0o644",
-    "size": 1351
+    "size": 1867
   },
   {
     "path": "native-kmp/feature-market/qa/jvm/MarketA1WireTest.kt",
@@ -1273,9 +1273,9 @@
   },
   {
     "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketTradeDetailTest.kt",
-    "sha256": "888f875935ce26d1796099f15a72ad7127887f2dfc4e19931feb9cc9b76191db",
+    "sha256": "0efdccb528aab0d2aa8a07178d2debabedf02f370be08eea74481efcd7f82f06",
     "mode": "0o644",
-    "size": 4396
+    "size": 5393
   },
   {
     "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketWishesTest.kt",
@@ -1327,9 +1327,9 @@
   },
   {
     "path": "native-kmp/iosApp/AuthenticatedHost.swift",
-    "sha256": "a6c93f985f94b78945ebba552be9c29a6f10ea45a1ed392d44775832a2a7cb86",
+    "sha256": "ead5c0f9dc9be9303220e6c8af8a8d46241412fd9a918986e3280c7cadb442b4",
     "mode": "0o644",
-    "size": 22702
+    "size": 24076
   },
   {
     "path": "native-kmp/iosApp/BrandAssets.xcassets/AuthMarketplaceBackground.imageset/Contents.json",
@@ -1441,9 +1441,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Account/AccountScreen.swift",
-    "sha256": "14b6055052f59d603881b7468810b8c82337fd4fba17229a3f5a1c700b5d09de",
+    "sha256": "47ddb64c3574ad2489787704ec42835a9753f3eb63b2d1048a049632465570d7",
     "mode": "0o644",
-    "size": 81542
+    "size": 94732
   },
   {
     "path": "native-kmp/iosApp/Features/Account/NativeAccountSocial.swift",
@@ -1519,9 +1519,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Comms/CommsScreen.swift",
-    "sha256": "4244a612aeae6782a7f41202053cf7e8b57827360d0c7bb92a31757b590fc9c0",
+    "sha256": "4b2ef9e89d5784359bc7e5d8bb05d1300aac454a3aebe07033fe56c4a70fc98b",
     "mode": "0o644",
-    "size": 51489
+    "size": 52621
   },
   {
     "path": "native-kmp/iosApp/Features/Explore/ExplorePresentation.swift",
@@ -1531,9 +1531,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Explore/ExploreScreen.swift",
-    "sha256": "10bf358474550ef5ade218eb871cc580f7f4c07e4f61951fde2a9c6eec19b506",
+    "sha256": "2453ca2cdb84d7997f643d823a51fafda6b853214662b1e8ab4d404dedb22587",
     "mode": "0o644",
-    "size": 94072
+    "size": 98319
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketDeviceSession.swift",
@@ -1555,15 +1555,15 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketReviewContent.swift",
-    "sha256": "706af781e672571958352f65e29f5a0c5992530dae5345b3a5d35055d3911967",
+    "sha256": "b67e09c3529b3e53c34cad69abb2ada54f3c41306ebdb1db254ee2b98465c003",
     "mode": "0o644",
-    "size": 947
+    "size": 2366
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketScreen.swift",
-    "sha256": "10123efcfb38dec2450767947f6f2214fa857ec59aad6231b59aeaa1f3df80f2",
+    "sha256": "1da52ef1666dc5ba3bcb786ed5d08379aea138d7c4d33c9439f30ff432f8b136",
     "mode": "0o644",
-    "size": 31999
+    "size": 33987
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketWishesContent.swift",
@@ -1609,9 +1609,9 @@
   },
   {
     "path": "native-kmp/iosApp/HypouKMPApp.swift",
-    "sha256": "d2e38dc7a6dfe9647c50417bdca03731ee071f50965319a93fb9a870b4946acd",
+    "sha256": "ebb55a4d0e00f7828c987791be64dff36ba16bbedf09582648affe94258de596",
     "mode": "0o644",
-    "size": 3945
+    "size": 4748
   },
   {
     "path": "native-kmp/iosApp/HypouPreviewWelcome.swift",
@@ -1735,15 +1735,15 @@
   },
   {
     "path": "native-kmp/iosApp/UITests/HostSmokeTests.swift",
-    "sha256": "12cf91001c207ffca924a7d98a09ba014e579434186c80367dbb8e172b8b8efe",
+    "sha256": "4b1f1e636a9c6178c3e08c395ebbd75a6514fbacae1e42c3b86ae48ccda5e500",
     "mode": "0o644",
-    "size": 30970
+    "size": 34419
   },
   {
     "path": "native-kmp/iosApp/check-on-mac.sh",
-    "sha256": "143d1b91e37f7ed082dcd006ee551c70ae40bf928350dfbff2098ac97a009e22",
+    "sha256": "35288590fff892aa445c06d16cf5575e93acfb69e5a7497aa69622635d39059c",
     "mode": "0o755",
-    "size": 4685
+    "size": 4793
   },
   {
     "path": "native-kmp/iosApp/plus-jakarta-sans-variable.ttf",
@@ -1771,13 +1771,13 @@
   },
   {
     "path": "native-kmp/iosApp/qa/apple-receipt.py",
-    "sha256": "26c3a83b3639ff6c52dd95a371d1591b84554d46f384db938c37c0666499e0c4",
+    "sha256": "317ae421c2c2c26caf9be8e1af535567b7b8bba017962fd0e47b512d13741155",
     "mode": "0o644",
-    "size": 4669
+    "size": 4670
   },
   {
     "path": "native-kmp/iosApp/qa/test-apple-receipt.py",
-    "sha256": "bde4521abee305b7f969735056f83d58d6412f6b87f31f506c4407f84aa9db20",
+    "sha256": "674632131e7606132cb44b934471c74daf04c37ce1c2936a710b176ce6ef4779",
     "mode": "0o644",
     "size": 4361
   },
@@ -1858,5 +1858,35 @@
     "sha256": "18ea2f767aacf411597e660be46e951a64bf03fae380e509798701e168bd2f6f",
     "mode": "0o644",
     "size": 4505
+  },
+  {
+    "path": "native-kmp/iosApp/BrandAssets.xcassets/ExploreFixtureBike.imageset/Contents.json",
+    "sha256": "1ca04f79b49775a78bc9ab3f21327b6d0f7caa92cc4c37df27df401fecf0a1ff",
+    "mode": "0o644",
+    "size": 153
+  },
+  {
+    "path": "native-kmp/iosApp/BrandAssets.xcassets/ExploreFixtureBike.imageset/bike-hero.png",
+    "sha256": "56414180365aa5a9bd77851f78356ca73da802a9213096ef3e9d09afb200e58c",
+    "mode": "0o644",
+    "size": 224415
+  },
+  {
+    "path": "native-kmp/iosApp/qa/STAGING-READINESS.md",
+    "sha256": "9a3b00c1b2be056d106638e7161465c47d01dfd1fef07d9f58ba3f5c7cac09e5",
+    "mode": "0o644",
+    "size": 4096
+  },
+  {
+    "path": "native-kmp/iosApp/qa/staging-preflight.py",
+    "sha256": "0ac805a9f002b3700248533e64b56964aa58588f9eb4f7e9985b690761217f22",
+    "mode": "0o644",
+    "size": 4398
+  },
+  {
+    "path": "native-kmp/iosApp/qa/test-staging-preflight.py",
+    "sha256": "7e1e6f133b36f645a69dcebbaab975359db2da62c94e0f5963abb7578d3ce755",
+    "mode": "0o644",
+    "size": 8180
   }
 ]

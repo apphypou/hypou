@@ -105,7 +105,16 @@ class HostMember internal constructor(internal val lease:MemberLease, private va
         if (closed.value) throw InactiveSession()
         response
     }
-    val explore=ExploreController(ExploreReadPort(api,userID,scope,listOf(config.origin)))
+    private val exploreRead=ExploreReadPort(api,userID,scope,listOf(config.origin))
+    val explore=ExploreController(exploreRead)
+    /** Profile uses the same guarded catalog without replacing Explore's observer or mutating bookmarks. */
+    @Throws(Exception::class)
+    suspend fun profileSavedCatalog(expectedOwner:String):List<ExploreAd>{
+        if(closed.value || expectedOwner.lowercase()!=userID.lowercase())throw InactiveSession()
+        val rows=exploreRead.readSavedCatalog(expectedOwner)
+        if(closed.value)throw InactiveSession()
+        return rows
+    }
     val profileStats=ProfileStatsReader(userID,api)
     val navigationBadges=NavigationBadgeReader(userID,api)
     @Throws(Exception::class)

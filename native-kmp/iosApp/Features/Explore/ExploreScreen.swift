@@ -23,6 +23,8 @@ public struct ExploreScreen: View {
     private let onGuestSeller:((ExploreAd)->Void)?
     private let onGuestOffer: ((ExploreAd)->Void)?
     private let onOffer: ((ExploreAd) -> Void)?
+    private let onCreateListing: (() -> Void)?
+    private let onGuestAccount: ((Bool) -> Void)?
     @State private var state: ExploreState
     @State private var term = ""
     @State private var filters = false
@@ -39,21 +41,29 @@ public struct ExploreScreen: View {
     }
     #if DEBUG
     /// Dedicated UI tests only. Readable demo data, no persisted filters, token, socket or network adapter.
-    public init(fixturePageSize: Int32, brandFixture:Bool = false, filteredEmpty:Bool = false) {
-        let controller = ExploreController(port: ExploreFixturePort(pageSize: fixturePageSize))
+    public init(fixturePageSize: Int32, brandFixture:Bool = false, filteredEmpty:Bool = false,
+                emptyCatalog:Bool = false, onCreateListing:(()->Void)?=nil,onGuestAccount:((Bool)->Void)?=nil) {
+        let port=ExploreFixturePort(pageSize:fixturePageSize)
+        if emptyCatalog {port.emptyForPreview()}
+        let controller = ExploreController(port:port)
         // Synthetic term cannot match any current fixture. Both normal and empty
         // flow exercise the real branded view, without a live transport.
         if brandFixture && filteredEmpty {
             _ = controller.filters(term:"qa-fixture-no-results",categories:[],minimum:"",maximum:"",condition:"",order:"recent")
         }
-        self.init(controller: controller, demo: true, brandFixture:brandFixture, onGuestSeller:nil,onGuestOffer:nil, onOffer:nil)
+        self.init(controller: controller, demo: true, brandFixture:brandFixture, onGuestSeller:nil,onGuestOffer:nil, onOffer:nil,
+            onCreateListing:onCreateListing,onGuestAccount:onGuestAccount)
     }
     #endif
-    public init(controller: ExploreController, onGuestSeller:((ExploreAd)->Void)? = nil,onGuestOffer: ((ExploreAd)->Void)? = nil, onOffer: ((ExploreAd) -> Void)? = nil) {
-        self.init(controller: controller, demo: false, onGuestSeller:onGuestSeller,onGuestOffer:onGuestOffer, onOffer: onOffer)
+    public init(controller: ExploreController, onGuestSeller:((ExploreAd)->Void)? = nil,onGuestOffer: ((ExploreAd)->Void)? = nil,
+                onOffer: ((ExploreAd) -> Void)? = nil,onCreateListing:(()->Void)?=nil,onGuestAccount:((Bool)->Void)?=nil) {
+        self.init(controller: controller, demo: false, onGuestSeller:onGuestSeller,onGuestOffer:onGuestOffer, onOffer: onOffer,
+            onCreateListing:onCreateListing,onGuestAccount:onGuestAccount)
     }
-    private init(controller: ExploreController, demo: Bool, brandFixture:Bool = false, onGuestSeller:((ExploreAd)->Void)?,onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?) {
+    private init(controller: ExploreController, demo: Bool, brandFixture:Bool = false, onGuestSeller:((ExploreAd)->Void)?,onGuestOffer:((ExploreAd)->Void)?, onOffer: ((ExploreAd) -> Void)?,
+                 onCreateListing:(()->Void)?=nil,onGuestAccount:((Bool)->Void)?=nil) {
         self.controller = controller; self.demo = demo; self.brandFixture = brandFixture; self.onOffer = onOffer; self.onGuestOffer=onGuestOffer;self.onGuestSeller=onGuestSeller
+        self.onCreateListing=onCreateListing;self.onGuestAccount=onGuestAccount
         _state = State(initialValue: controller.state)
         _bookmarks=State(initialValue:controller.savedItems.state)
         _matches=State(initialValue:controller.wishMatches.state)
@@ -93,8 +103,12 @@ public struct ExploreScreen: View {
                 if next.accessDenied {
                     filters=false;pendingSavedFromFilters=false;loginPrompt=false;inlineDetailID=nil;showingWishMatches=false
                 }
-                if let open=shareSheet, ExploreItemSharing.shared.current(controller:controller,id:open.id)?.text != open.text {
-                    shareSheet=nil
+                if let open=shareSheet {
+                    if next.accessDenied || (open.invite
+                        ? !emptyFeedReady(next,unfiltered:true)
+                        : ExploreItemSharing.shared.current(controller:controller,id:open.id)?.text != open.text) {
+                        shareSheet=nil
+                    }
                 }
                 guard !demo, next.feedPhase != .idle else { return }
                 let q=next.criteria
@@ -290,6 +304,23 @@ public struct ExploreScreen: View {
         controller.anchor(id:id,offset:0)
         controller.openListing(id:id)
     }
+    // Re-check the controller at tap time; an old render or retired scope is not permission.
+    private func emptyFeedReady(_ current:ExploreState,unfiltered:Bool)->Bool {
+        let q=current.criteria
+        return !current.accessDenied && current.surface == .feed && current.feedPhase == .ready &&
+            current.rows.isEmpty && current.cursor == nil &&
+            (!unfiltered || (q.categories.isEmpty && q.min == 0 && q.max < 0 && q.term.isEmpty && q.condition.isEmpty))
+    }
+    private var emptyActionCurrent:Bool {
+        scenePhase == .active && emptyFeedReady(controller.state,unfiltered:true) && !filters &&
+            !showingSaved && !showingWishMatches && shareSheet == nil && !loginPrompt
+    }
+    private func inviteFriends() {
+        guard emptyActionCurrent,onCreateListing != nil,let link=URL(string:"https://app.hypou.app") else{return}
+        controller.cancelFeedOffer()
+        shareSheet=ExploreSystemShare(id:"hypou-invite",title:"Hypou — Troque seus itens",
+            text:"Conheça o Hypou, o app de trocas inteligentes!",url:link,invite:true)
+    }
     private var brandStage: some View {
         GeometryReader { geo in
             // Record the container insets before constructing the edge-to-edge stage.
@@ -323,7 +354,9 @@ public struct ExploreScreen: View {
                             }
                     }.id(photoAttempt)
                 } else {
-                    stageArt(ad:ad,phase:phase,photo:nil,top:top,bottom:bottom,pages:number,video:useVideo)
+                    let fixturePhoto=brandPreviewPhoto(ad:ad)
+                    stageArt(ad:ad,phase:phase,photo:fixturePhoto,top:top,bottom:bottom,
+                        pages:fixturePhoto == nil ? number : max(1,number),video:useVideo)
                 }
             }
             .frame(width:geo.size.width,height:height)
@@ -349,7 +382,8 @@ public struct ExploreScreen: View {
         let favorites=ad.map{bookmarks.ids.contains($0.id)} ?? false
         let q = state.criteria
         let activeFilters = !q.categories.isEmpty || q.min>0 || q.max>=0 || !q.term.isEmpty || !q.condition.isEmpty
-        let emptyControls=ExploreEmptyControls(activeFilters:activeFilters,hasMore:state.cursor != nil)
+        let emptyControls=ExploreEmptyControls(activeFilters:activeFilters,hasMore:state.cursor != nil,
+            audience:onCreateListing != nil ? .member : onGuestAccount != nil ? .guest : .unspecified)
         let clip:AnyView?
         if video && phase == .expanded,let movie=ad?.video {clip=AnyView(NativeExploreVideo(clip:movie,visible:scenePhase == .active))}
         else {clip=nil}
@@ -406,7 +440,11 @@ public struct ExploreScreen: View {
             secondary:{
                 let current=controller.state
                 if current.surface == .detail {controller.back()}
-                else if current.surface == .feed && !current.accessDenied {
+                else if phase == .empty && emptyControls.offersAccountAction {
+                    guard emptyActionCurrent else{return}
+                    if let onCreateListing {onCreateListing()}
+                    else if let onGuestAccount {onGuestAccount(true)}
+                } else if current.surface == .feed && !current.accessDenied {
                     if phase == .empty && current.rows.isEmpty && current.cursor != nil {controller.more()}
                     else if phase != .empty || current.rows.isEmpty {filters=true}
                 }
@@ -418,12 +456,28 @@ public struct ExploreScreen: View {
                 guard current.surface == .feed, current.feedPhase == .ready, current.rows.isEmpty, current.cursor == nil, !current.accessDenied else{return}
                 _ = controller.filters(term:"",categories:[],minimum:"",maximum:"",condition:"",order:"recent")
             } : nil,
+            emptyAlternateTitle:phase == .empty && emptyControls.offersAccountAction ? emptyControls.alternate : nil,
+            emptyAlternate:{
+                guard emptyActionCurrent else{return}
+                if onCreateListing != nil {inviteFriends()}
+                else if let onGuestAccount {onGuestAccount(false)}
+            },
             showTrade:phase == .expanded && (onOffer != nil || onGuestOffer != nil), offerEnabled:state.offerPhase != .loading,
             tradeTitle:state.offerPhase == .loading ? "Verificando anúncio…" : "Fazer proposta",
             footer:phase == .error && state.surface == .detail ? "Não foi possível abrir este anúncio." : "",
             actionError: (phase == .compact || phase == .expanded) && state.offerPhase == .failed ? "Não foi possível verificar o anúncio. Tente fazer a proposta novamente." : phase == .compact && state.offerPhase == .loading ? "Verificando anúncio…" : bookmarks.message,
             compactRetry: phase == .compact && state.feedPhase == .failed,
             videoOverlay:clip,photoIdentity:photoIdentity)
+    }
+    // Only the explicit DEBUG fixture can use this repository-owned marketing
+    // image. Missing live listing media must remain missing, never substituted.
+    private func brandPreviewPhoto(ad:ExploreAd?)->Image? {
+        #if DEBUG
+        guard demo,brandFixture,ad?.id=="bike",let image=UIImage(named:"ExploreFixtureBike") else{return nil}
+        return Image(uiImage:image)
+        #else
+        return nil
+        #endif
     }
     private var brandEmptyAsset:Image? {
         guard let ui=UIImage(named:"ExploreEmptyChest") else{return nil}
@@ -747,6 +801,7 @@ private struct ExploreSystemShare: Identifiable {
     let title:String
     let text:String
     let url:URL
+    var invite:Bool=false
 }
 /// Only when tapped, never chooses a recipient or sends automatically; cancel dismisses normally.
 private struct NativeExploreShareSheet: UIViewControllerRepresentable {
@@ -780,13 +835,23 @@ enum ExploreVisualState:Equatable { case compact, expanded, loading, empty, erro
 
 // BEGIN empty controls policy (pure, separately checkable on Linux)
 struct ExploreEmptyControls {
+    enum Audience {case unspecified,guest,member}
     let activeFilters:Bool
     let hasMore:Bool
-    var title:String {hasMore ? "Ver mais anúncios" : "Ajustar filtros"}
+    var audience:Audience = .unspecified
+    var offersAccountAction:Bool {!activeFilters && !hasMore && audience != .unspecified}
+    var title:String {
+        if hasMore {return "Ver mais anúncios"}
+        if offersAccountAction {return audience == .member ? "Cadastrar meu item" : "Criar conta grátis"}
+        return "Ajustar filtros"
+    }
+    var alternate:String {audience == .member ? "Convidar amigos" : "Já tenho conta"}
     var canClear:Bool {activeFilters && !hasMore}
     var help:String {
         if hasMore {return "Confira mais anúncios disponíveis."}
-        if activeFilters {return "Não encontramos itens com esses filtros. Ajuste ou limpe os filtros."}
+        if activeFilters {return "Não encontramos itens com esses filtros. Ajuste interesses ou faixa de valor."}
+        if audience == .member {return "Seja o primeiro a cadastrar um item ou convide amigos!"}
+        if audience == .guest {return "Crie sua conta e seja o primeiro a cadastrar um item!"}
         // Never promise registration or sharing that this surface cannot perform.
         return "Não encontramos outros itens para exibir. Você pode ajustar os filtros."
     }
@@ -823,6 +888,8 @@ struct ExploreLegacyArt: View {
     var secondaryTitle:String=""
     var emptyHelp:String="Não encontramos outros itens para exibir."
     var emptyClear:(()->Void)?=nil
+    var emptyAlternateTitle:String?=nil
+    var emptyAlternate:()->Void={}
     var showTrade:Bool=false
     var offerEnabled:Bool=true
     var tradeTitle:String="Fazer proposta"
@@ -897,8 +964,11 @@ struct ExploreLegacyArt: View {
                             .padding(.horizontal,12).padding(.bottom,bottom+72)
                     }
                 } else {
-                    message.frame(maxWidth:.infinity,maxHeight:.infinity)
-                        .padding(.top,top).padding(.bottom,bottom+96).padding(.horizontal,24)
+                    ScrollView {
+                        message.frame(maxWidth:.infinity)
+                            .frame(minHeight:max(0,geo.size.height-top-bottom-96))
+                            .padding(.horizontal,24)
+                    }.padding(.top,top).padding(.bottom,bottom+96)
                 }
             }
             .clipped()
@@ -1296,6 +1366,9 @@ struct ExploreLegacyArt: View {
                 if phase == .empty, let emptyClear {
                     captionButton("Limpar filtros",filled:false,perform:emptyClear)
                         .accessibilityIdentifier("explore.empty.clear")
+                }
+                if phase == .empty, let emptyAlternateTitle {
+                    captionButton(emptyAlternateTitle,filled:false,perform:emptyAlternate)
                 }
             }
         }.frame(maxWidth:320)

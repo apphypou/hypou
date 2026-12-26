@@ -21,7 +21,7 @@ class AppleReceiptTests(unittest.TestCase):
         for invalid in ["18.6","fixture","26.0 hacked",""]:
             with self.subTest(version=invalid),self.assertRaises(ValueError):r.sdk_major(invalid)
     def test_no_vacuous_or_skipped_result(self):
-        good={"passedTests":12,"failedTests":0,"skippedTests":0,"totalTestCount":12}
+        good={"passedTests":13,"failedTests":0,"skippedTests":0,"totalTestCount":13}
         self.assertEqual(r.test_counts(good),good)
         for k,v in [("passedTests",0),("passedTests",1),("totalTestCount",1),("failedTests",1),("skippedTests",1),("totalTestCount",0),("passedTests",True)]:
             with self.subTest(k=k,v=v),self.assertRaises(ValueError):r.test_counts({**good,k:v})
@@ -30,7 +30,7 @@ class AppleReceiptTests(unittest.TestCase):
         base=Path(__file__).resolve().parent.parent
         declared=re.findall(r"\bfunc (test\w+)\s*\(",(base/"UITests/HostSmokeTests.swift").read_text())
         selected=re.findall(r"-only-testing:HypouHostUITests/HostSmokeTests/(test\w+)",(base/"check-on-mac.sh").read_text())
-        self.assertEqual(len(declared),12);self.assertEqual(len(set(selected)),12);self.assertEqual(set(declared),set(selected))
+        self.assertEqual(len(declared),13);self.assertEqual(len(set(selected)),13);self.assertEqual(set(declared),set(selected))
     def test_offline_app_only(self):
         r.app_plist(self.base)
         for key,val in [("CFBundleSupportedPlatforms",["iPhoneOS"]),("HypouStagingEnabled","YES"),("HypouStagingPublicKey","x"),("HypouStagingHost","x"),("CFBundleURLTypes",[{}]),("NSMicrophoneUsageDescription","")]:
@@ -46,7 +46,7 @@ class AppleReceiptTests(unittest.TestCase):
             (p/"Result.xcresult").mkdir();r.finish(p,"build",app,p/"framework","arm64")
             data=json.loads((p/"receipt.json").read_text())
             self.assertIsNone(data["testCounts"]);self.assertFalse(data["simulatorUiTestExecuted"])
-            (p/"runtime.txt").write_text(self.key);(p/"test-summary.json").write_text(json.dumps({"passedTests":12,"failedTests":0,"skippedTests":0,"totalTestCount":12}))
+            (p/"runtime.txt").write_text(self.key);(p/"test-summary.json").write_text(json.dumps({"passedTests":13,"failedTests":0,"skippedTests":0,"totalTestCount":13}))
             r.finish(p,"test",app,p/"framework","arm64");self.assertTrue(json.loads((p/"receipt.json").read_text())["simulatorUiTestExecuted"])
 
 if __name__=="__main__":unittest.main()

@@ -369,7 +369,7 @@ class ExploreController(private val port: ExplorePort) {
 /** Deliberately explicit, deterministic smoke fixture; never substitute this for a live transport. */
 class ExploreFixturePort(private val pageSize:Int=2) : ExplorePort {
     private val seller = Advertiser("fixture-author","Perfil de demonstração","Minas Gerais")
-    private val rows = listOf(
+    private var rows = listOf(
         ExploreAd("bike",seller.id,"Bicicleta de passeio","Esportes",78000,location=seller.location,condition="used"),
         ExploreAd("guitar",seller.id,"Guitarra azul","Instrumentos",125000,location=seller.location,condition="used"),
         ExploreAd("books",seller.id,"Coleção de livros","Livros",9000,location=seller.location,condition="like_new")
@@ -378,6 +378,8 @@ class ExploreFixturePort(private val pageSize:Int=2) : ExplorePort {
         ExploreAd("fixture-${index + 4}", seller.id, name, ExploreRules.categories[index], 150_000L + index * 10000L,
             description="Anúncio fictício para validar a navegação em listas longas.", location=seller.location, condition="used")
     }
+    /** Synthetic no-catalog case only; never use this fixture for real account data. */
+    fun emptyForPreview(){ rows=emptyList() }
     override fun page(criteria:ExploreCriteria, after:ExplorePageKey?, success:(ExploreBatch)->Unit, failure:()->Unit) {
         var all=rows.filter { ExploreRules.accepts(it,criteria) }
         all=when(criteria.order) { "price_asc" -> all.sortedBy{it.cents}; "price_desc" -> all.sortedByDescending{it.cents}; else -> all }

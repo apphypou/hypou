@@ -202,19 +202,21 @@ public struct AccountScreen: View {
     private let social: NativeAccountSocial?
     private let settings: SettingsBridge?
     private let incomingURL: Binding<URL?>?
+    private let initialGuestRegistration:Bool
+    private let onGuestRegistrationConsumed:(()->Void)?
     private let onOnboardingDestination: ((String, AccountNextDestination)->Void)?
     private let onOpenWishes: (() -> Void)?
     private let onCreateListing: ((String) -> Void)?
     private let portfolioRefreshID:UUID?
     private let portfolio: AccountProfilePortfolio?
-    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, incomingURL: Binding<URL?>? = nil, onOnboardingDestination: ((String, AccountNextDestination)->Void)? = nil, onOpenWishes: (() -> Void)? = nil, onCreateListing: ((String) -> Void)? = nil, portfolioRefreshID:UUID?=nil, portfolio:AccountProfilePortfolio?=nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
-        self.bridge = bridge; self.social = social; self.settings = settings; self.incomingURL = incomingURL; self.onOnboardingDestination=onOnboardingDestination; self.onOpenWishes=onOpenWishes;self.onCreateListing=onCreateListing;self.portfolioRefreshID=portfolioRefreshID;self.portfolio=portfolio; self.onIdentityChanged = onIdentityChanged
+    public init(bridge: AccountBridge, social: NativeAccountSocial? = nil, settings: SettingsBridge? = nil, incomingURL: Binding<URL?>? = nil, initialGuestRegistration:Bool=false,onGuestRegistrationConsumed:(()->Void)?=nil,onOnboardingDestination: ((String, AccountNextDestination)->Void)? = nil, onOpenWishes: (() -> Void)? = nil, onCreateListing: ((String) -> Void)? = nil, portfolioRefreshID:UUID?=nil, portfolio:AccountProfilePortfolio?=nil, onIdentityChanged: @escaping (String?) -> Void = { _ in }) {
+        self.bridge = bridge; self.social = social; self.settings = settings; self.incomingURL = incomingURL; self.initialGuestRegistration=initialGuestRegistration;self.onGuestRegistrationConsumed=onGuestRegistrationConsumed; self.onOnboardingDestination=onOnboardingDestination; self.onOpenWishes=onOpenWishes;self.onCreateListing=onCreateListing;self.portfolioRefreshID=portfolioRefreshID;self.portfolio=portfolio; self.onIdentityChanged = onIdentityChanged
     }
     #endif
     private let onIdentityChanged: (String?) -> Void
     public init() {
         #if canImport(HypouShared)
-        bridge = nil; social = nil; settings = nil; incomingURL = nil; onOnboardingDestination=nil; onOpenWishes=nil; onCreateListing=nil; portfolioRefreshID=nil; portfolio=nil
+        bridge = nil; social = nil; settings = nil; incomingURL = nil;initialGuestRegistration=false;onGuestRegistrationConsumed=nil; onOnboardingDestination=nil; onOpenWishes=nil; onCreateListing=nil; portfolioRefreshID=nil; portfolio=nil
         #endif
         onIdentityChanged = { _ in }
     }
@@ -269,26 +271,11 @@ public struct AccountScreen: View {
                             callback(completedOwner,destination)
                         },hasDestinations:true) }
                         else {
-                            VStack(spacing:24){
-                                AccountProfileSummary(name:name,email:email,location:location,bio:bio)
-                                AccountEditProfileButton {Task{await run("EDIT",bridge)}}
-                            }.padding(.bottom,10)
-                            if let owner,let portfolio,portfolio.permits(owner) {
-                                if portfolio.hasStats {
-                                    AccountProfileStatsView(source:portfolio,owner:owner).id(portfolio.scope)
-                                }
-                                if let onCreateListing {
-                                    AccountCreateListingButton {
-                                        guard self.owner==owner,page=="HOME",handoff.pendingOwner==nil,!busy,portfolio.permits(owner) else{return}
-                                        onCreateListing(owner)
-                                    }
-                                }
-                                AccountPortfolioView(source:portfolio,owner:owner).id(portfolioRefreshID).id(portfolio.scope)
-                            }
-                            if owner != nil,let onOpenWishes {
-                                Button(portfolio == nil ? "Meus desejos" : "Gerenciar meus desejos",action:onOpenWishes)
-                                    .buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.wishes")
-                            }
+                            AccountMemberProfileContent(name:name,email:email,location:location,bio:bio,
+                                owner:owner,source:portfolio,refreshID:portfolioRefreshID,
+                                onEdit:{Task{await run("EDIT",bridge)}},
+                                onCreate:profileCreateAction(expected:owner,source:portfolio),
+                                onWishes:owner != nil ? onOpenWishes : nil)
                         }
                     }
                     if !status.isEmpty { AccountStatusBanner(text:status) }
@@ -330,6 +317,14 @@ public struct AccountScreen: View {
                 await run("RESTORE",bridge)
                 guard !Task.isCancelled else { return }
                 restored=true
+                // A guest's explicit create-account selection is only a local navigation
+                // command. Never replace a restored owner, pending callback or another page.
+                if initialGuestRegistration {
+                    onGuestRegistrationConsumed?()
+                    if page=="LOGIN",owner==nil,(incomingURL != nil ? incomingURL?.wrappedValue : standaloneURL)==nil {
+                        await run("REGISTER",bridge)
+                    }
+                }
                 await drainCallback(bridge)
             }
             .onChange(of: incomingURL?.wrappedValue) { _ in Task { await drainCallback(bridge) } }
@@ -350,6 +345,13 @@ public struct AccountScreen: View {
     private var preview: some View { AccountEntryPreview() }
     private var title: String { ["LOGIN":"Entre no Hypou","REGISTER":"Crie sua conta","SIGNUP_CODE":"Confirme seu e-mail","RECOVER":"Recupere o acesso","RECOVERY_CODE":"Código de recuperação","RESET_PASSWORD":"Nova senha","LOAD_PROFILE":"Carregar perfil","EDIT_PROFILE":"Seu perfil","INTERESTS":"Seus interesses","HOME":"Minha conta","CHANGE_PASSWORD":"Alterar senha","DELETE_CONFIRM":"Excluir conta"][page] ?? "Conta" }
     #if canImport(HypouShared)
+    @MainActor private func profileCreateAction(expected:String?,source:AccountProfilePortfolio?)->(()->Void)? {
+        guard let expected,let callback=onCreateListing,let source else{return nil}
+        return {
+            guard self.owner==expected,page=="HOME",handoff.pendingOwner==nil,!busy,source.permits(expected) else{return}
+            callback(expected)
+        }
+    }
     /// A non-nil host binding owns delivery; the standalone listener never consumes the same URL.
     /// Wait for restore and other commands before claiming. Clear *before* awaiting the one-shot exchange.
     @MainActor private func drainCallback(_ bridge: AccountBridge) async {
@@ -911,9 +913,17 @@ public struct AccountEntryPreview: View {
     @State private var demoInterests=Set<String>()
     @State private var demoResend:Date?
     public init(initialStage:String="LOGIN") {
-        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD","PROFILE","EDIT_PROFILE","ONBOARD_PROFILE","SETTINGS","CHANGE_PASSWORD","DELETE_CONFIRM","DELETE_APPLE","INTERESTS","WELCOME","RESEND_ACK","RESEND_OFFLINE","PROFILE_RETRY"].contains(initialStage) ? initialStage:"LOGIN")
+        _stage=State(initialValue:["LOGIN","REGISTER","RECOVER","SIGNUP_CODE","RECOVERY_CODE","RESET_PASSWORD","PROFILE","EDIT_PROFILE","ONBOARD_PROFILE","SETTINGS","CHANGE_PASSWORD","DELETE_CONFIRM","DELETE_APPLE","INTERESTS","WELCOME","RESEND_ACK","RESEND_OFFLINE","PROFILE_RETRY","MEMBER_PROFILE"].contains(initialStage) ? initialStage:"LOGIN")
     }
     public var body: some View {
+        #if DEBUG && canImport(HypouShared)
+        if stage=="MEMBER_PROFILE" {AccountMemberProfileFixture()}
+        else {entry}
+        #else
+        entry
+        #endif
+    }
+    private var entry:some View {
         AccountLookCanvas(page:stage) {
             if AccountLook.authImage(stage){AccountAuthHeading(compact:stage=="REGISTER")}
             else if stage=="RECOVER" { AccountRecoveryHeading() }
@@ -987,6 +997,54 @@ public struct AccountEntryPreview: View {
 import PhotosUI
 import ImageIO
 import UniformTypeIdentifiers
+/// Shared by the authenticated host and the deterministic, explicitly offline fixture.
+@MainActor private struct AccountMemberProfileContent:View {
+    let name:String,email:String,location:String,bio:String
+    let owner:String?
+    let source:AccountProfilePortfolio?
+    let refreshID:UUID?
+    let onEdit:()->Void
+    let onCreate:(()->Void)?
+    let onWishes:(()->Void)?
+    var body:some View {
+        VStack(alignment:.leading,spacing:14) {
+            VStack(spacing:24){
+                AccountProfileSummary(name:name,email:email,location:location,bio:bio)
+                AccountEditProfileButton(action:onEdit)
+            }.padding(.bottom,10)
+            if let owner,let source,source.permits(owner) {
+                if source.hasStats { AccountProfileStatsView(source:source,owner:owner).id(source.scope) }
+                if let onCreate { AccountCreateListingButton(action:onCreate) }
+                AccountPortfolioView(source:source,owner:owner,onWishes:onWishes).id(refreshID).id(source.scope)
+            } else if source==nil,let onWishes {
+                Button("Meus desejos",action:onWishes).buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.wishes")
+            }
+        }
+    }
+}
+#if DEBUG
+@MainActor private struct AccountMemberProfileFixture:View {
+    @State private var data=AccountProfilePortfolio.fixture()
+    @State private var notice=""
+    var body:some View {
+        AccountLookCanvas(page:"HOME",profileHome:true) {
+            HStack(spacing:12) {
+                Text("Perfil").font(HypouBrand.font(size:28,weight:.bold)).tracking(-0.7).accessibilityAddTraits(.isHeader)
+                Spacer(minLength:0)
+                AccountSettingsNavigationButton {notice="Prévia local: configurações não alteradas."}
+            }.frame(minHeight:56)
+            AccountMemberProfileContent(name:"Pessoa de teste",email:"fixture@example.invalid",location:"Cidade de teste",bio:"Bio de demonstração",
+                owner:AccountProfilePortfolio.fixtureOwner,source:data,refreshID:nil,
+                onEdit:{notice="Prévia local: perfil não alterado."},
+                onCreate:{notice="Prévia local: nenhum item foi cadastrado."},
+                onWishes:{notice="Prévia local: nenhum desejo foi modificado."})
+            if !notice.isEmpty {AccountStatusBanner(text:notice)}
+            Text("Prévia local • sem conexão").font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity)
+        }
+    }
+}
+#endif
+
 /// The host may opt in only with the DurableMarketplace from the same verified MemberViews.
 /// It passes that view's stable scope ID and a closure checking whether that member is still current.
 /// All profile reads remain within this member scope; no write command or public profile stats are used here.
@@ -994,16 +1052,37 @@ import UniformTypeIdentifiers
 public final class AccountProfilePortfolio {
     public let scope:UUID
     private let owner:UUID?
-    private let market:DurableMarketplace
+    private let market:DurableMarketplace?
     private let stats:ProfileStatsReader?
-    fileprivate var hasStats:Bool {stats != nil}
+    private let member:HostMember?
+    private let onOpenSaved:((String)->Void)?
+    #if DEBUG
+    private var isFixture=false
+    fileprivate static let fixtureOwner="aaaaaaaa-0000-0000-0000-000000000001"
+    fileprivate static func fixture()->AccountProfilePortfolio { AccountProfilePortfolio() }
+    private init(){
+        owner=UUID(uuidString:Self.fixtureOwner);scope=UUID();market=nil;stats=nil;member=nil;onOpenSaved=nil
+        stillCurrent={true};isFixture=true
+    }
+    #endif
+    fileprivate var hasStats:Bool {
+        #if DEBUG
+        if isFixture{return true}
+        #endif
+        return stats != nil
+    }
     private let stillCurrent:@MainActor ()->Bool
-    public init(owner:String,scope:UUID,market:DurableMarketplace,stats:ProfileStatsReader?=nil,stillCurrent:@escaping @MainActor ()->Bool){
-        self.owner=UUID(uuidString:owner);self.scope=scope;self.market=market;self.stats=stats;self.stillCurrent=stillCurrent
+    public init(owner:String,scope:UUID,market:DurableMarketplace,stats:ProfileStatsReader?=nil,
+                member:HostMember?=nil,onOpenSaved:((String)->Void)?=nil,stillCurrent:@escaping @MainActor ()->Bool){
+        self.owner=UUID(uuidString:owner);self.scope=scope;self.market=market;self.stats=stats;self.member=member;self.onOpenSaved=onOpenSaved;self.stillCurrent=stillCurrent
     }
     private enum NotAvailable:Error{case stale}
     fileprivate func permits(_ expected:String)->Bool {
         guard let owner,UUID(uuidString:expected)==owner,stillCurrent() else{return false}
+        #if DEBUG
+        if isFixture{return true}
+        #endif
+        guard let market else{return false}
         do{try market.requireActiveOwner(expectedOwner:owner.uuidString.lowercased());return true}
         catch{return false}
     }
@@ -1013,13 +1092,45 @@ public final class AccountProfilePortfolio {
     }
     fileprivate func readStats(expected:String) async throws -> ProfileStats {
         try requireContext(expected)
+        #if DEBUG
+        if isFixture{return ProfileStats(totalTrades:3,totalProposals:7,ratingCount:2,ratingTenths:45)}
+        #endif
         guard let stats else{throw NotAvailable.stale}
         let result=try await stats.load(expectedOwner:expected)
         try requireContext(expected)
         return result
     }
+    fileprivate func openSaved(expected:String,id:UUID){
+        guard permits(expected) else{return}
+        onOpenSaved?(id.uuidString.lowercased())
+    }
+    fileprivate func readRatings(expected:String,before:ProfileRatingCursor?) async throws -> AccountRatingsPage {
+        try requireContext(expected)
+        #if DEBUG
+        if isFixture {
+            return AccountRatingsPage(rows:[
+                AccountRatingRow(id:"fixture-rating-1",name:"Pessoa de teste 1",score:5,comment:"Ótima troca!",itemName:"Violão"),
+                AccountRatingRow(id:"fixture-rating-2",name:"Pessoa de teste 2",score:4,comment:"Tudo certo.",itemName:nil)
+            ],next:nil)
+        }
+        #endif
+        guard let stats else{throw NotAvailable.stale}
+        let page=try await stats.receivedRatings(expectedOwner:expected,before:before)
+        try requireContext(expected)
+        return AccountRatingsPage(rows:page.rows.map{row in AccountRatingRow(id:row.id,name:row.raterName ?? "Usuário",score:Int(row.score),comment:row.comment,itemName:row.itemName)},next:page.next)
+    }
     fileprivate func read(expected:String,kind:AccountPortfolioKind,before:MarketCursor?) async throws -> AccountPortfolioPage {
         try requireContext(expected)
+        #if DEBUG
+        if isFixture {
+            switch kind {
+            case .items:return AccountPortfolioPage(rows:[AccountPortfolioRow(id:UUID(uuidString:"aaaaaaaa-0000-0000-0000-000000000002")!,title:"Violão de estudo",detail:"Instrumentos",value:"R$ 250,00")],next:nil)
+            case .saved:return AccountPortfolioPage(rows:[AccountPortfolioRow(id:UUID(uuidString:"aaaaaaaa-0000-0000-0000-000000000003")!,title:"Bicicleta",detail:"Esportes",value:"R$ 780,00")],next:nil)
+            case .wishes:return AccountPortfolioPage(rows:[AccountPortfolioRow(id:UUID(uuidString:"aaaaaaaa-0000-0000-0000-000000000004")!,title:"Fone de ouvido",detail:"Eletrônicos",value:"Ativo")],next:nil)
+            }
+        }
+        #endif
+        guard let market else{throw NotAvailable.stale}
         let out:AccountPortfolioPage
         switch kind {
         case .items:
@@ -1029,6 +1140,14 @@ public final class AccountProfilePortfolio {
                 let price=Decimal(Int(row.priceCents))/Decimal(100)
                 return AccountPortfolioRow(id:id,title:row.name,detail:row.category,
                     value:row.priceCents>=0 ? price.formatted(.currency(code:"BRL").locale(Locale(identifier:"pt_BR"))) : nil)
+            },next:nil)
+        case .saved:
+            guard let member else{throw NotAvailable.stale}
+            let source=try await member.profileSavedCatalog(expectedOwner:expected)
+            out=AccountPortfolioPage(rows:source.compactMap {row in
+                guard let id=UUID(uuidString:row.id),!row.name.isEmpty else{return nil}
+                return AccountPortfolioRow(id:id,title:row.name,detail:row.category,
+                    value:ExploreRules.shared.formatCents(cents:row.cents),imageURL:row.imageUrls.first)
             },next:nil)
         case .wishes:
             let page=try await market.wishPage(before:before)
@@ -1046,6 +1165,7 @@ public final class AccountProfilePortfolio {
     let source:AccountProfilePortfolio
     let owner:String
     @State private var metrics:ProfileStats?
+    @State private var showingRatings=false
     @State private var loading=false
     @State private var failed=false
     @State private var generation=UUID()
@@ -1066,7 +1186,10 @@ public final class AccountProfilePortfolio {
                 VStack(spacing:8){
                     HStack(spacing:8){
                         statistic(metrics.map{String($0.totalTrades)} ?? "—","Trocas")
-                        statistic(rating,metrics?.ratingCount == 0 ? "Sem avaliações" : "Avaliações")
+                        Button {
+                            if source.permits(owner){showingRatings=true}
+                        } label:{statistic(rating,"Avaliações")}
+                        .buttonStyle(.plain).accessibilityIdentifier("account.profile.ratings")
                         statistic(metrics.map{String($0.totalProposals)} ?? "—","Propostas")
                     }.padding(.vertical,12).overlay(alignment:.top){Rectangle().fill(.white.opacity(0.1)).frame(height:1)}
                      .overlay(alignment:.bottom){Rectangle().fill(.white.opacity(0.1)).frame(height:1)}
@@ -1075,10 +1198,17 @@ public final class AccountProfilePortfolio {
                         Text("Não foi possível carregar as estatísticas.").foregroundStyle(AccountLook.muted)
                         Button("Tentar novamente"){Task{await load()}}.frame(minHeight:44)
                     }
-                }.accessibilityIdentifier("account.profile.stats")
+                } // Do not propagate a parent accessibility ID to the actionable ratings button.
             }
         }.task{await load()}
-         .onDisappear{generation=UUID();metrics=nil;loading=false;failed=false}
+         .sheet(isPresented:$showingRatings){
+            if source.permits(owner){
+                if #available(iOS 16.0,*) {
+                    AccountRatingsPanel(source:source,owner:owner).presentationDetents([.large]).presentationDragIndicator(.visible)
+                } else {AccountRatingsPanel(source:source,owner:owner)}
+            }
+         }
+         .onDisappear{generation=UUID();metrics=nil;showingRatings=false;loading=false;failed=false}
     }
     private func load() async {
         guard !loading,source.permits(owner) else{return}
@@ -1096,11 +1226,98 @@ public final class AccountProfilePortfolio {
     }
 }
 
+private struct AccountRatingRow:Identifiable {
+    let id:String,name:String,score:Int
+    let comment:String?,itemName:String?
+}
+private struct AccountRatingsPage {
+    let rows:[AccountRatingRow]
+    let next:ProfileRatingCursor?
+}
+@MainActor private struct AccountRatingsPanel:View {
+    let source:AccountProfilePortfolio
+    let owner:String
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows:[AccountRatingRow]=[]
+    @State private var next:ProfileRatingCursor?
+    @State private var loaded=false
+    @State private var waiting=false
+    @State private var error=false
+    @State private var generation=UUID()
+    var body:some View {
+        NavigationView {
+            ScrollView {
+                if source.permits(owner) {
+                    VStack(alignment:.leading,spacing:12) {
+                        if waiting {ProgressView("Carregando avaliações…")}
+                        if error {
+                            Text("Não foi possível carregar as avaliações.").foregroundStyle(AccountLook.muted)
+                            Button("Tentar novamente"){Task{await load(older:!rows.isEmpty && next != nil)}}.frame(minHeight:44)
+                        }
+                        if loaded && rows.isEmpty && !error {Text("Você ainda não recebeu avaliações.").foregroundStyle(AccountLook.muted).frame(maxWidth:.infinity)}
+                        ForEach(rows){row in
+                            VStack(alignment:.leading,spacing:8){
+                                HStack {
+                                    Text(row.name.isEmpty ? "Usuário" : row.name).font(HypouBrand.font(size:16,weight:.semibold))
+                                    Spacer()
+                                    Label(String(row.score)+",0",systemImage:"star.fill").foregroundStyle(AccountLook.cyan)
+                                }
+                                if let comment=row.comment,!comment.isEmpty {Text(comment).foregroundStyle(AccountLook.muted)}
+                                if let item=row.itemName,!item.isEmpty {Text("Troca envolvendo "+item).font(.caption).foregroundStyle(AccountLook.muted)}
+                            }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
+                              .background(AccountLook.card,in:RoundedRectangle(cornerRadius:20))
+                              .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(.white.opacity(0.10),lineWidth:1))
+                        }
+                        if next != nil && !error {
+                            Button("Carregar mais avaliações"){Task{await load(older:true)}}.disabled(waiting).frame(minHeight:44)
+                        }
+                    }.padding(20)
+                }
+            }.background(AccountLook.backdrop).foregroundStyle(.white).tint(AccountLook.cyan)
+                .navigationTitle("Avaliações recebidas").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.cancellationAction){Button("Fechar"){dismiss()}} }
+        }.navigationViewStyle(.stack).environment(\.colorScheme,.dark)
+            .task {await load(older:false)}
+            .onDisappear{generation=UUID();rows=[];next=nil;loaded=false;waiting=false;error=false}
+    }
+    private func load(older:Bool) async {
+        guard !waiting,source.permits(owner),!older || next != nil else{return}
+        waiting=true;error=false
+        let stamp=generation
+        defer{if generation==stamp{waiting=false}}
+        do {
+            let page=try await source.readRatings(expected:owner,before:older ? next : nil)
+            guard !Task.isCancelled,generation==stamp,source.permits(owner) else{return}
+            var known=Set(older ? rows.map(\.id):[])
+            let added=page.rows.filter{known.insert($0.id).inserted}
+            guard !older || !added.isEmpty || (page.rows.isEmpty && page.next==nil) else{error=true;next=nil;return}
+            rows=(older ? rows:[])+added;next=page.next;loaded=true
+        } catch {
+            guard !Task.isCancelled,generation==stamp,source.permits(owner) else{return}
+            self.error=true
+        }
+    }
+}
+
 private enum AccountPortfolioKind:String,CaseIterable,Hashable {
     case items="Meus Itens"
+    case saved="Itens Salvos"
     case wishes="Meus desejos"
-    var empty:String {
-        switch self {case .items:return "Você ainda não tem itens cadastrados.";case .wishes:return "Você ainda não tem desejos cadastrados."}
+    var identifier:String {
+        switch self {case .items:return "items";case .saved:return "saved";case .wishes:return "wishes"}
+    }
+    var loadingMessage:String {
+        switch self {case .items:return "Carregando seus itens";case .saved:return "Carregando itens salvos";case .wishes:return "Carregando seus desejos"}
+    }
+    var emptyTitle:String {
+        switch self {case .items:return "Seu primeiro item muda tudo";case .saved:return "Nenhum item salvo";case .wishes:return "O que você procura?"}
+    }
+    var emptyDetail:String {
+        switch self {
+        case .items:return "Cadastre algo parado em casa para aparecer no Explorar e receber propostas."
+        case .saved:return "Salve itens no Explorar para voltar a eles depois."
+        case .wishes:return "Adicione um desejo para encontrar anúncios em Explorar e receber avisos de novos matches."
+        }
     }
 }
 
@@ -1109,6 +1326,7 @@ private struct AccountPortfolioRow:Identifiable {
     let title:String
     let detail:String
     let value:String?
+    var imageURL:String?=nil
 }
 
 private struct AccountPortfolioPage {
@@ -1120,10 +1338,12 @@ private struct AccountPortfolioPage {
 private struct AccountPortfolioView:View {
     let source:AccountProfilePortfolio
     let owner:String
+    let onWishes:(()->Void)?
     @State private var mode:AccountPortfolioKind = .items
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            HStack(alignment:.top,spacing:16) {
+            ScrollView(.horizontal,showsIndicators:false) {
+              HStack(alignment:.top,spacing:16) {
                 ForEach(AccountPortfolioKind.allCases,id:\.self){part in
                     Button {mode=part} label:{
                         VStack(spacing:0){
@@ -1132,9 +1352,14 @@ private struct AccountPortfolioView:View {
                             Rectangle().fill(mode==part ? AccountLook.cyan : Color.clear).frame(height:2)
                         }.fixedSize(horizontal:true,vertical:false)
                     }.buttonStyle(.plain).accessibilityAddTraits(mode==part ? .isSelected : [])
+                     .accessibilityIdentifier("account.portfolio."+part.identifier)
                 }
-            }.padding(.horizontal,4).frame(maxWidth:.infinity,alignment:.leading)
+              }.padding(.horizontal,4)
+            }.frame(maxWidth:.infinity,alignment:.leading)
                 .overlay(alignment:.bottom){Rectangle().fill(Color.white.opacity(0.10)).frame(height:1)}
+            if mode == .wishes,let onWishes {
+                Button("Adicionar desejo",action:onWishes).buttonStyle(AccountLookRowStyle()).accessibilityIdentifier("account.wishes")
+            }
             AccountPortfolioRows(source:source,owner:owner,kind:mode).id(mode)
         }
     }
@@ -1154,15 +1379,15 @@ private struct AccountPortfolioRows:View {
     var body:some View {
         Group {
             if source.permits(owner) {
-                if waiting {ProgressView(kind == .items ? "Carregando seus itens" : "Carregando seus desejos")}
+                if waiting {ProgressView(kind.loadingMessage)}
                 if error {
                     Text("Não foi possível carregar esta lista.").foregroundStyle(AccountLook.muted)
                     Button("Tentar novamente"){Task{await load(older:false)}}
                 } else if loaded && rows.isEmpty {
                     VStack(spacing:10) {
-                        Text(kind == .items ? "Seu primeiro item muda tudo" : "O que você procura?")
+                        Text(kind.emptyTitle)
                             .font(HypouBrand.font(size:16,weight:.bold))
-                        Text(kind == .items ? "Cadastre algo parado em casa para aparecer no Explorar e receber propostas." : "Adicione um desejo para encontrar anúncios em Explorar e receber avisos de novos matches.")
+                        Text(kind.emptyDetail)
                             .font(HypouBrand.font(size:14,weight:.regular)).foregroundStyle(AccountLook.muted)
                             .frame(maxWidth:280)
                     }.multilineTextAlignment(.center).padding(20).frame(maxWidth:.infinity)
@@ -1171,23 +1396,42 @@ private struct AccountPortfolioRows:View {
                 }
                 LazyVStack(alignment:.leading,spacing:10){
                     ForEach(rows){row in
-                        VStack(alignment:.leading,spacing:6){
-                            Text(row.title).font(HypouBrand.font(size:16,weight:.semibold))
-                            if !row.detail.isEmpty {
-                                Text(row.detail).font(HypouBrand.font(size:13,weight:.regular)).foregroundStyle(AccountLook.muted).lineLimit(2)
-                            }
-                            if let value=row.value {
-                                Text(value).font(HypouBrand.font(size:14,weight:.semibold))
-                            }
-                        }.frame(maxWidth:.infinity,alignment:.leading).padding(12)
-                        .background(Color.white.opacity(0.025),in:RoundedRectangle(cornerRadius:20))
-                        .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(.white.opacity(0.10),lineWidth:1))
+                        if kind == .saved {
+                            Button {source.openSaved(expected:owner,id:row.id)} label:{portfolioRow(row)}
+                                .buttonStyle(.plain).accessibilityLabel("Abrir anúncio "+row.title)
+                                .accessibilityIdentifier("account.saved."+row.id.uuidString.lowercased())
+                        } else {portfolioRow(row)}
                     }
                 }
                 if next != nil {Button("Ver mais desejos"){Task{await load(older:true)}}.disabled(waiting)}
             }
         }.task {await load(older:false)}
         .onDisappear {generation=UUID();rows=[];next=nil;loaded=false;waiting=false;error=false}
+    }
+    private func portfolioRow(_ row:AccountPortfolioRow)->some View {
+        HStack(spacing:12){
+            if kind == .saved {
+                Group {
+                    if let raw=row.imageURL,let url=URL(string:raw),url.scheme=="https",url.host != nil {
+                        AsyncImage(url:url){phase in
+                            if let image=phase.image {image.resizable().scaledToFill()}
+                            else {Text("Sem foto").font(.caption2).foregroundStyle(AccountLook.muted)}
+                        }
+                    } else {Text("Sem foto").font(.caption2).foregroundStyle(AccountLook.muted)}
+                }.frame(width:80,height:80).background(AccountLook.card).clipShape(RoundedRectangle(cornerRadius:12))
+                 .accessibilityHidden(true)
+            }
+            VStack(alignment:.leading,spacing:6){
+                Text(row.title).font(HypouBrand.font(size:16,weight:.semibold))
+                if !row.detail.isEmpty {
+                    Text(row.detail).font(HypouBrand.font(size:13,weight:.regular)).foregroundStyle(AccountLook.muted).lineLimit(2)
+                }
+                if let value=row.value {Text(value).font(HypouBrand.font(size:14,weight:.semibold))}
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if kind == .saved {Image(systemName:"chevron.right").foregroundStyle(AccountLook.muted).accessibilityHidden(true)}
+        }.padding(12).frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+         .background(Color.white.opacity(0.025),in:RoundedRectangle(cornerRadius:20))
+         .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(.white.opacity(0.10),lineWidth:1))
     }
     private func load(older:Bool) async {
         guard !waiting,source.permits(owner),!older || next != nil else{return}

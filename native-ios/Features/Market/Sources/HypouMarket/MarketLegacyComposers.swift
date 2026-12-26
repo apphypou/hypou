@@ -71,6 +71,7 @@ public struct MarketLegacyOfferPanel:View {
     public let onToggle:(UUID)->Void,onQuantity:(UUID,Int)->Void
     public let onCreate:()->Void,onReload:()->Void,onPrimary:()->Void,onCancel:()->Void
     public let onClear:(()->Void)?
+    public let notice:String?
     #if os(iOS) && compiler(>=6.2) && !HYPOU_ISIM
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var schemeContrast
@@ -79,11 +80,11 @@ public struct MarketLegacyOfferPanel:View {
                 total:MarketOfferVisualTotal?,selectedCount:Int,canSelectMore:Bool,busy:Bool=false,primaryEnabled:Bool,
                 primaryTitle:String="Revisar proposta",cashEnabled:Binding<Bool>,cash:Binding<String>,cashRequired:Bool=false,
                 onToggle:@escaping(UUID)->Void,onQuantity:@escaping(UUID,Int)->Void,onCreate:@escaping()->Void,
-                onReload:@escaping()->Void,onPrimary:@escaping()->Void,onCancel:@escaping()->Void,onClear:(()->Void)?=nil) {
+                onReload:@escaping()->Void,onPrimary:@escaping()->Void,onCancel:@escaping()->Void,onClear:(()->Void)?=nil,notice:String?=nil) {
         self.style=style;self.targetTitle=targetTitle;self.targetPrice=targetPrice;self.inventory=inventory;self.total=total
         self.selectedCount=selectedCount;self.canSelectMore=canSelectMore;self.busy=busy;self.primaryEnabled=primaryEnabled
         self.primaryTitle=primaryTitle;self._cashEnabled=cashEnabled;self._cash=cash;self.cashRequired=cashRequired
-        self.onToggle=onToggle;self.onQuantity=onQuantity;self.onCreate=onCreate;self.onReload=onReload;self.onPrimary=onPrimary;self.onCancel=onCancel;self.onClear=onClear
+        self.onToggle=onToggle;self.onQuantity=onQuantity;self.onCreate=onCreate;self.onReload=onReload;self.onPrimary=onPrimary;self.onCancel=onCancel;self.onClear=onClear;self.notice=notice
     }
     public var body:some View {
         VStack(spacing:0) {
@@ -100,6 +101,7 @@ public struct MarketLegacyOfferPanel:View {
                         }
                     }.multilineTextAlignment(.center).frame(maxWidth:.infinity)
                     rows
+                    if let notice {Text(notice).font(style.font(13,.medium)).foregroundColor(style.foreground).accessibilityIdentifier("market.offer.notice")}
                     if selectedCount>0,let onClear{
                         Button("Limpar seleção",action:onClear).font(style.font(14,.semibold)).foregroundColor(style.primary).frame(minHeight:44).disabled(busy)
                     }
@@ -229,7 +231,7 @@ public struct MarketLegacyOfferPanel:View {
             }
             if cashRequired || cashEnabled {
                 TextField("R$ 0,00",text:$cash).font(style.font(16,.semibold)).foregroundColor(style.foreground)
-                    .keyboardType(.decimalPad).padding(.horizontal,16).frame(minHeight:48).background(style.surface())
+                    .keyboardType(.decimalPad).padding(.horizontal,16).frame(minHeight:48).background(style.surface()).disabled(busy)
                     .accessibilityLabel("Valor da oferta em dinheiro").accessibilityIdentifier("market.offer.cash.amount")
                 Text("O Hypou não processa pagamentos. Esse valor fica registrado como combinado entre vocês.")
                     .font(style.font(12,.regular)).foregroundColor(style.muted)
@@ -265,11 +267,12 @@ public struct MarketListingVisualChoice:Identifiable {
 }
 public struct MarketListingVisualPhoto:Identifiable {
     public let id:UUID,image:Image?
+    public let previewURL:URL?
     public let canAdjust:Bool
-    /// A local preview is a read-only affordance, not an advertised crop or media upload.
+    /// A preview is a read-only affordance, not an advertised crop or media upload.
     public let canPreview:Bool
-    public init(id:UUID,image:Image?=nil,canAdjust:Bool=true,canPreview:Bool=false){
-        self.id=id;self.image=image;self.canAdjust=canAdjust;self.canPreview=canPreview
+    public init(id:UUID,image:Image?=nil,canAdjust:Bool=true,canPreview:Bool=false,previewURL:URL?=nil){
+        self.id=id;self.image=image;self.previewURL=previewURL;self.canAdjust=canAdjust;self.canPreview=canPreview
     }
 }
 /// Only binds rendered values. The host owns all validation, unsaved-changes confirmation,
@@ -421,6 +424,8 @@ public struct MarketLegacyListingEditor:View {
                     RoundedRectangle(cornerRadius:16).fill(style.secondary)
                     if let image=photo.image {
                         image.resizable().scaledToFill()
+                    } else if let url=photo.previewURL {
+                        AsyncImage(url:url){image in image.resizable().scaledToFill()} placeholder:{ existingPhotoPlaceholder }
                     } else {
                         existingPhotoPlaceholder
                     }

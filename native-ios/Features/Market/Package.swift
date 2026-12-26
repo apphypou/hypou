@@ -1,7 +1,7 @@
 // swift-tools-version: 5.9
 import PackageDescription
 let package = Package(
-    name: "HypouMarket", platforms: [.iOS(.v15)],
+    name: "HypouMarket", platforms: [.iOS(.v15), .macOS(.v12)],
     products: [.library(name: "HypouMarket", targets: ["HypouMarket"])],
     dependencies: [.package(path: "../..")],
     targets: [

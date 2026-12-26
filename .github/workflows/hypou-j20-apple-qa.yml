@@ -1,4 +1,4 @@
-name: Hypou J26 Apple QA - chat test selector
+name: Hypou J27 Apple QA - profile, explore, market and unit QA
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,9 +10,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'd335406b761ccf332dd593efb9966e6494c0da88' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '896fbfa6a0a171cb51998188b97323958ab53075' && github.run_attempt == 1
     runs-on: macos-15-intel
-    timeout-minutes: 70
+    timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
       HYPOU_STAGING_ENABLED: 'NO'
@@ -23,6 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify exact candidate and select iPhone 17
+        id: candidate
         timeout-minutes: 8
         shell: bash
         run: |
@@ -39,7 +40,7 @@ jobs:
           python3 - <<'PY'
           import json, hashlib, pathlib, subprocess
           m=json.load(open('.github/hypou-j20-apple-manifest.json'))
-          assert len(m)==310
+          assert len(m)==315
           expected={x['path'] for x in m}
           actual={p.as_posix() for root in ('native-ios','native-kmp') for p in pathlib.Path(root).rglob('*') if p.is_file()}
           assert actual==expected, (actual-expected,expected-actual)
@@ -53,7 +54,7 @@ jobs:
               expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
               assert p.read_bytes()==expected_worktree,x['path']
               assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
-          print('Verified all 310 J26 source files')
+          print('Verified all 315 J27 source files')
           PY
           evidence="$RUNNER_TEMP/hypou-j20-evidence"
           mkdir -p "$evidence"
@@ -65,6 +66,7 @@ jobs:
           xcrun simctl bootstatus "$sim" -b
           printf 'HYPOU_QA_SIM=%s\n' "$sim" >> "$GITHUB_ENV"
       - name: Prepare pinned Gradle distribution with bounded network retries
+        id: gradle_dist
         timeout-minutes: 6
         shell: bash
         run: |
@@ -87,7 +89,7 @@ jobs:
           curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 85 --retry 2 --retry-all-errors --retry-delay 3 --retry-max-time 270 --output "$zip_path.part" https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip
           printf '%s  %s\n' 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' "$zip_path.part" | shasum -a 256 -c -
           mv "$zip_path.part" "$zip_path"
-      - name: Build and test J26 on real iOS Simulator
+      - name: Build and test J27 on real iOS Simulator
         timeout-minutes: 55
         shell: bash
         working-directory: native-kmp
@@ -115,6 +117,117 @@ jobs:
             fi
           done
           rm -f "$evidence/available.json"
+      - name: Prepare exact offline source copy for unit tests
+        id: unit_source
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          units="$RUNNER_TEMP/hypou-j27-unit-source"
+          mkdir "$units"
+          mkdir -p "$RUNNER_TEMP/hypou-j27-unit-scratch" "$RUNNER_TEMP/hypou-j20-evidence"
+          git archive --format=tar HEAD native-ios native-kmp | tar -xf - -C "$units"
+          test -f "$units/native-ios/Package.swift"
+          test -x "$units/native-kmp/gradlew"
+          git rev-parse HEAD > "$RUNNER_TEMP/hypou-j20-evidence/unit-source.txt"
+      - name: Run all three SwiftPM unit suites on Mac
+        if: ${{ !cancelled() && steps.unit_source.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset XCODE_XCCONFIG_FILE
+          units="$RUNNER_TEMP/hypou-j27-unit-source"
+          scratch="$RUNNER_TEMP/hypou-j27-unit-scratch"
+          evidence="$RUNNER_TEMP/hypou-j20-evidence"
+          swift --version
+          printf '' > "$scratch/swift-status.tsv"
+          for entry in 'Core:native-ios' 'Market:native-ios/Features/Market' 'Comms:native-ios/Features/Comms'; do
+            key="${entry%%:*}"
+            package="$units/${entry#*:}"
+            echo "::group::SwiftPM $key"
+            if swift test --package-path "$package" --scratch-path "$scratch/swift-$key" --jobs 2 2>&1 | tee "$scratch/swift-$key.log"; then
+              rc=0
+            else
+              rc=$?
+            fi
+            printf '%s\t%s\t%s\n' "$key" "$rc" "$package" >> "$scratch/swift-status.tsv"
+            echo "::endgroup::"
+          done
+          python3 - "$scratch" "$evidence/swift-unit-receipt.json" <<'PY'
+          import json,pathlib,re,sys
+          scratch,out=map(pathlib.Path,sys.argv[1:])
+          mins={'Core':4,'Market':21,'Comms':59}
+          result={}
+          for line in (scratch/'swift-status.tsv').read_text().splitlines():
+              key,rc,package=line.split('\t',2)
+              path=pathlib.Path(package)
+              declared=sum(len(re.findall(r'\bfunc\s+test\w+\s*\(',p.read_text())) for p in (path/'Tests').rglob('*.swift'))
+              log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',(scratch/f'swift-{key}.log').read_text(errors='replace'))
+              # Select the final aggregate XCTest result, never one successful class or Swift Testing's separate zero-test line.
+              pattern=(r"Test Suite 'All tests' (passed|failed)[^\n]*\n\s*Executed (\d+) tests?, with "
+                       r'(?:(\d+) tests? skipped and )?(\d+) failures? \((\d+) unexpected\)')
+              matches=re.findall(pattern,log)
+              outcome,executed,skips,failures,unexpected=matches[-1] if len(matches)==1 else ('missing','0','0','0','0')
+              executed,skips,failures,unexpected=int(executed),int(skips or 0),int(failures),int(unexpected)
+              skipped_case=bool(re.search(r'^Test Case .* skipped',log,re.M))
+              ok=(int(rc)==0 and outcome=='passed' and declared>=mins[key] and executed==declared and
+                  not any((skips,failures,unexpected,skipped_case)))
+              result[key]={'exitCode':int(rc),'declared':declared,'executed':executed,'skipped':skips,
+                           'failures':failures,'unexpected':unexpected,'aggregate':outcome,'passed':ok}
+          ok=set(result)==set(mins) and all(r['passed'] for r in result.values())
+          report={'gate':'swift-package-unit-tests-macos','packages':result,'passed':ok}
+          out.write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report,indent=2))
+          sys.exit(0 if ok else 1)
+          PY
+      - name: Run all six KMP JVM unit suites
+        if: ${{ !cancelled() && steps.unit_source.outcome == 'success' && steps.gradle_dist.outcome == 'success' }}
+        timeout-minutes: 22
+        shell: bash
+        run: |
+          set -euo pipefail
+          units="$RUNNER_TEMP/hypou-j27-unit-source"
+          scratch="$RUNNER_TEMP/hypou-j27-unit-scratch"
+          evidence="$RUNNER_TEMP/hypou-j20-evidence"
+          cd "$units/native-kmp"
+          if ./gradlew -PjvmOnly=true --no-daemon --console=plain --continue --rerun-tasks --project-cache-dir "$scratch/gradle-project-cache" \
+            :shared:jvmTest :feature-account:jvmTest :feature-explore:jvmTest :feature-market:jvmTest :feature-comms:jvmTest :bridge:jvmTest \
+            2>&1 | tee "$scratch/kmp-jvm.log"; then
+            rc=0
+          else
+            rc=$?
+          fi
+          python3 - "$units/native-kmp" "$evidence/kmp-jvm-unit-receipt.json" "$rc" <<'PY'
+          import json,pathlib,re,sys,xml.etree.ElementTree as ET
+          source,out=map(pathlib.Path,sys.argv[1:3])
+          rc=int(sys.argv[3])
+          mins={'shared':10,'feature-account':82,'feature-explore':89,'feature-market':76,'feature-comms':44,'bridge':19}
+          result={}
+          for module,minimum in mins.items():
+              path=source/module
+              expected=sum(len(re.findall(r'@Test\b',p.read_text())) for platform in ('commonTest','jvmTest') for p in (path/'src'/platform).rglob('*.kt'))
+              cases=0; counts={'tests':0,'failures':0,'errors':0,'skipped':0}; broken=False
+              reports=sorted((path/'build/test-results/jvmTest').glob('TEST-*.xml'))
+              for report in reports:
+                  try:
+                      suite=ET.parse(report).getroot()
+                      if suite.tag!='testsuite':raise ValueError('unexpected XML test result')
+                      for name in counts: counts[name]+=int(suite.attrib[name])
+                      cases+=len(suite.findall('testcase'))
+                  except (ET.ParseError,ValueError,KeyError):
+                      broken=True
+              ok=(not broken and bool(reports) and expected>=minimum and cases==counts['tests']==expected and
+                  not any(counts[n] for n in ('failures','errors','skipped')))
+              result[module]={'declared':expected,'xmlSuites':len(reports),'testCases':cases,**counts,
+                              'malformedReport':broken,'passed':ok}
+          ok=(rc==0 and all(r['passed'] for r in result.values()))
+          receipt={'gate':'kmp-jvm-unit-tests','gradleExitCode':rc,'modules':result,'passed':ok}
+          out.write_text(json.dumps(receipt,indent=2)+'\n')
+          print(json.dumps(receipt,indent=2))
+          sys.exit(0 if ok else 1)
+          PY
       - name: Upload offline QA evidence only
         if: always()
         timeout-minutes: 2

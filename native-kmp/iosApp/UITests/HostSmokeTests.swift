@@ -96,6 +96,35 @@ final class HostSmokeTests:XCTestCase {
         XCTAssertTrue(app.buttons["explore.open-detail"].waitForExistence(timeout:5))
         XCTAssertFalse(clear.exists)
         capture(app,"Explore-After-Clear")
+        // Same branded stage, now exercising empty unfiltered member and guest routes
+        // with no backend or real account. No extra suite/test count required.
+        app.terminate()
+        app.launchArguments=["--qa-offline-fixtures","--qa-brand-explore","--qa-brand-explore-member-empty","-AppleLanguages","(pt-BR)","-AppleLocale","pt_BR"]
+        app.launch()
+        XCTAssertTrue(start.waitForExistence(timeout:10));start.tap()
+        let create=app.buttons["Cadastrar meu item"]
+        XCTAssertTrue(create.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Convidar amigos"].exists)
+        XCTAssertFalse(app.buttons["explore.empty.clear"].exists)
+        capture(app,"Explore-Member-Empty")
+        XCTAssertTrue(create.isHittable)
+        create.tap()
+        let heading=app.staticTexts["market.editor.heading"]
+        XCTAssertTrue(heading.waitForExistence(timeout:5));XCTAssertEqual(heading.label,"Cadastrar Item")
+        capture(app,"Explore-Member-Create")
+        app.terminate()
+        app.launchArguments=["--qa-offline-fixtures","--qa-brand-explore","--qa-brand-explore-guest-empty","-AppleLanguages","(pt-BR)","-AppleLocale","pt_BR"]
+        app.launch()
+        XCTAssertTrue(start.waitForExistence(timeout:10));start.tap()
+        let guest=app.buttons["Criar conta grátis"]
+        XCTAssertTrue(guest.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Já tenho conta"].exists)
+        capture(app,"Explore-Guest-Empty")
+        XCTAssertTrue(guest.isHittable)
+        guest.tap()
+        XCTAssertTrue(app.buttons["account.submit"].waitForExistence(timeout:5))
+        XCTAssertEqual(app.buttons["account.submit"].label,"Criar conta")
+        capture(app,"Explore-Guest-Register")
     }
     // MAC QA ONLY: AccountEntryPreview is the exact local native form, not a signed-in account.
     // These arguments must both be present. Never execute these tests against an authenticated backend.
@@ -187,6 +216,33 @@ final class HostSmokeTests:XCTestCase {
         XCTAssertTrue(app.buttons["account.delete.request"].exists)
         capture(app,"Settings-Security-Entry")
         return app
+    }
+
+    // Same member layout and portfolio controls as the real host, immutable DEBUG fixture source.
+    func testOfflineMemberProfileUsesActualPortfolioAndRatings() {
+        let app=launchAccountFixture("MEMBER_PROFILE")
+        XCTAssertTrue(app.staticTexts["account.profile.name"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["account.profile.createListing"].exists)
+        XCTAssertTrue(app.staticTexts["Violão de estudo"].waitForExistence(timeout:5))
+        capture(app,"Profile-Member-Items")
+        let ratings=app.buttons.matching(identifier:"account.profile.ratings")
+        XCTAssertTrue(ratings.firstMatch.waitForExistence(timeout:5));XCTAssertEqual(ratings.count,1)
+        tapVisible(ratings.firstMatch,in:app)
+        XCTAssertTrue(app.staticTexts["Pessoa de teste 1"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.staticTexts["Ótima troca!"].exists)
+        XCTAssertTrue(app.staticTexts["Troca envolvendo Violão"].exists)
+        capture(app,"Profile-Member-Ratings")
+        tapVisible(app.buttons["Fechar"],in:app)
+        XCTAssertTrue(app.staticTexts["account.profile.name"].exists)
+        tapVisible(app.buttons["account.portfolio.saved"],in:app)
+        let listing=app.buttons["account.saved.aaaaaaaa-0000-0000-0000-000000000003"]
+        XCTAssertTrue(listing.waitForExistence(timeout:5))
+        XCTAssertFalse(app.staticTexts["Violão de estudo"].exists)
+        capture(app,"Profile-Member-Saved")
+        tapVisible(app.buttons["account.portfolio.wishes"],in:app)
+        XCTAssertTrue(app.staticTexts["Fone de ouvido"].waitForExistence(timeout:5))
+        XCTAssertFalse(listing.exists)
+        capture(app,"Profile-Member-Wishes")
     }
 
     func testOfflineSettingsLogoutCancellationAndDeletionConsentNeverSubmit() {

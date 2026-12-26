@@ -131,8 +131,16 @@ import HypouShared
                             newHypeShelf(fresh)
                                 .padding(.bottom,12)
                         }
-                        if !ordinary.isEmpty {
-                            inboxSectionHeader(state.engine.archived ? "ARQUIVADAS":"CONVERSAS",count:ordinary.count)
+                        // Even when all rows are new Hypes, the real inbox retains
+                        // the ordinary conversations section and its empty-state hint.
+                        inboxSectionHeader(state.engine.archived ? "ARQUIVADAS":"CONVERSAS",count:ordinary.count)
+                        if ordinary.isEmpty {
+                            Text(state.engine.archived ? "Nenhuma conversa arquivada." :
+                                "Mande a primeira mensagem para algum dos seus novos hypes.")
+                                .font(LegacyChatStyle.f(12)).foregroundStyle(.white.opacity(0.65))
+                                .fixedSize(horizontal:false,vertical:true)
+                                .padding(.horizontal,4).frame(maxWidth:.infinity,alignment:.leading)
+                        } else {
                             ForEach(ordinary,id:\.id){row in inboxCard(row,isNewHype:false)}
                         }
                     }
@@ -182,8 +190,16 @@ import HypouShared
         }.foregroundStyle(.white.opacity(0.65)).padding(.horizontal,4).padding(.bottom,4)
     }
     private func inboxCard(_ r:CommsThread,isNewHype:Bool)->some View {
-        LegacyChatCard(name:r.name,subtitle:isNewHype ? "Comece a conversa" : state.inboxPreviews[r.id] ?? "Conversa ativa",
-                       timestamp:LegacyChatStyle.stamp(r.lastStamp,relative:true),caption:state.inboxTrades[r.id].map{$0.myItem+" ↔ "+$0.otherItem},unread:Int(r.unread),
+        // The production chat uses a trade summary if there is no last message
+        // and only shows a relative timestamp when there is a message preview.
+        // These names come solely from the authorized inbox result; do not
+        // fabricate cash details, images, or attempt a separate public read.
+        let trade=state.inboxTrades[r.id].map{$0.myItem+" ↔ "+$0.otherItem}
+        let preview=state.inboxPreviews[r.id]
+        return LegacyChatCard(name:r.name,subtitle:isNewHype ? "Comece a conversa" :
+                            preview ?? trade.map{"Troca: "+$0} ?? "Conversa ativa",
+                       timestamp:preview == nil ? "" : LegacyChatStyle.stamp(r.lastStamp,relative:true),
+                       caption:trade,unread:Int(r.unread),
                        archived:state.engine.archived,open:{state.open(r.id)},
                        restore:state.engine.archived ? {Task{await state.toggleRow(r.id)}}:nil)
             .contextMenu{

@@ -41,6 +41,8 @@ import HypouShared
 private struct HypouDemoHost: View {
     @State private var enabled = false
     @State private var selected = 0
+    @State private var qaGuestAccountStage:String?
+    @State private var qaEmptyComposer=false
     // This fixture is only reachable after the explicit offline launch argument
     // prevented LiveHostState from creating any account services (DEBUG only).
     private var qaAccountStage:String? {
@@ -49,19 +51,24 @@ private struct HypouDemoHost: View {
         let prefix="--qa-account-stage="
         guard let argument=args.first(where:{$0.hasPrefix(prefix)}) else{return nil}
         let stage=String(argument.dropFirst(prefix.count))
-        return ["SIGNUP_CODE","RECOVERY_CODE","PROFILE","DELETE_APPLE"].contains(stage) ? stage : nil
+        return ["SIGNUP_CODE","RECOVERY_CODE","PROFILE","DELETE_APPLE","MEMBER_PROFILE"].contains(stage) ? stage : nil
     }
     var body: some View {
-        if enabled,let qaAccountStage {
-            AccountEntryPreview(initialStage:qaAccountStage)
+        if enabled,let stage=qaGuestAccountStage ?? qaAccountStage {
+            AccountEntryPreview(initialStage:stage)
                 // No public links can leave the isolated fixture during automation.
                 .environment(\.openURL,OpenURLAction { _ in .discarded })
         } else if enabled {
             HypouTabShell(selection:$selected) {
                 if ProcessInfo.processInfo.arguments.contains("--qa-offline-fixtures") &&
                     ProcessInfo.processInfo.arguments.contains("--qa-brand-explore") {
+                    let memberEmpty=ProcessInfo.processInfo.arguments.contains("--qa-brand-explore-member-empty")
+                    let guestEmpty=ProcessInfo.processInfo.arguments.contains("--qa-brand-explore-guest-empty")
                     ExploreScreen(fixturePageSize:2,brandFixture:true,
-                        filteredEmpty:ProcessInfo.processInfo.arguments.contains("--qa-brand-explore-empty"))
+                        filteredEmpty:ProcessInfo.processInfo.arguments.contains("--qa-brand-explore-empty"),
+                        emptyCatalog:memberEmpty || guestEmpty,
+                        onCreateListing:memberEmpty ? {qaEmptyComposer=true} : nil,
+                        onGuestAccount:guestEmpty ? {register in qaGuestAccountStage=register ? "REGISTER":"LOGIN"} : nil)
                 } else { ExploreScreen() }
             } market: {
                 VStack(spacing:0) {
@@ -75,6 +82,8 @@ private struct HypouDemoHost: View {
                 CommsScreen()
             } account: {
                 AccountScreen()
+            }.sheet(isPresented:$qaEmptyComposer) {
+                MarketCreateListingScreen(repository:MarketFixture(),stagePhoto:{_,_ in},visual:HypouBrand.marketVisual)
             }
         } else {
             HypouPreviewWelcome { enabled = true }

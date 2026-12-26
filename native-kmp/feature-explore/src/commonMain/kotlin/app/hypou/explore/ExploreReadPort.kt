@@ -179,18 +179,30 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         }while(page.size==500)
         ids.toSet()
     }
-    override fun savedCatalog(ok:(List<ExploreAd>)->Unit,fail:()->Unit)=dispatch(ok,fail){
+    override fun savedCatalog(ok:(List<ExploreAd>)->Unit,fail:()->Unit)=dispatch(ok,fail){ readSavedCatalog() }
+    /** Read-only catalog shared with the member profile, independent of the feed's single UI observer.
+     * The owning HostMember fences the call against logout/account changes. */
+    @Throws(Exception::class)
+    suspend fun readSavedCatalog(expectedOwner:String):List<ExploreAd> {
+        require(viewerId!=null && expectedOwner.lowercase()==viewerId.lowercase())
+        return withTimeout(8000) { readSavedCatalog() }
+    }
+    private suspend fun readSavedCatalog():List<ExploreAd>{
         check(viewerId!=null)
         val blocked=blocks();val out=mutableListOf<ExploreAd>()
         val fields=available().getValue("select")
         var cursor:String?=null;val visited=mutableSetOf<String>()
         do {
-            val q=mutableMapOf("select" to "id,created_at,items!inner($fields)",
+            val q=mutableMapOf("select" to "id,user_id,created_at,items!inner($fields)",
                 "items.status" to "eq.active","items.available_quantity" to "gt.0","items.deleted_at" to "is.null",
                 "order" to "created_at.desc,id.desc","limit" to "500")
             cursor?.let{q["or"]=it}
             val page=savedRead(q);require(page.size<=500)
-            val ads=page.map{decode(it.jsonObject.getValue("items").jsonObject)}.filter{it.sellerId !in blocked}
+            val ads=page.map{entry->
+                val row=entry.jsonObject
+                require(row.getValue("user_id").jsonPrimitive.content==viewerId){"Conta inválida."}
+                decode(row.getValue("items").jsonObject)
+            }.filter{it.sellerId !in blocked}
             val allowed=mutableSetOf<String>()
             for(chunk in ads.map{it.sellerId}.distinct().chunked(100)){
                 val r=read(listOf("public_profiles"),mapOf("select" to "user_id","user_id" to "in."+inIds(chunk))).jsonArray
@@ -204,7 +216,7 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
                 cursor="(created_at.lt.$time,and(created_at.eq.$time,id.lt.$id))"
             }
         }while(page.size==500)
-        out.distinctBy{it.id}
+        return out.distinctBy{it.id}
     }
     override fun setSaved(id:String,wanted:Boolean,ok:()->Unit,fail:()->Unit)=dispatch({_:Unit->ok()},fail) {
         val owner=requireNotNull(viewerId);require(uuid.matches(id))

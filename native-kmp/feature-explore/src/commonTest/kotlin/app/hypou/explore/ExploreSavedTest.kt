@@ -85,7 +85,7 @@ class ExploreSavedTest {
     }
     @Test fun catalogFiltersActiveStockDeletionAndBothBlockedAndInvisibleProfiles(){
         val blocked="10000000-0000-4000-8000-000000000004";val hidden="10000000-0000-4000-8000-000000000005"
-        fun row(n:Int,who:String)="""{"id":"$id","created_at":"2026-01-01T00:00:00Z","items":{"id":"20000000-0000-4000-8000-00000000000$n","user_id":"$who","name":"Item $n","category":"Casa","market_value":10,"item_images":[]}}"""
+        fun row(n:Int,who:String)="""{"id":"$id","user_id":"$viewer","created_at":"2026-01-01T00:00:00Z","items":{"id":"20000000-0000-4000-8000-00000000000$n","user_id":"$who","name":"Item $n","category":"Casa","market_value":10,"item_images":[]}}"""
         val p=port{q->when(q.path.last()){
             "blocked_users"->ApiResponse(200,"[{\"blocked_id\":\"$blocked\"}]")
             "favorites"->{assertEquals("eq.$viewer",q.query["user_id"]);assertEquals("eq.active",q.query["items.status"]);assertEquals("gt.0",q.query["items.available_quantity"]);assertEquals("is.null",q.query["items.deleted_at"]);ApiResponse(200,listOf(row(1,seller),row(2,blocked),row(3,hidden)).joinToString(",","[","]"))}
@@ -114,5 +114,30 @@ class ExploreSavedTest {
         val p=Delayed(item);val c=ExploreController(p);c.start();c.savedItems.openCatalog()
         val old=p.onCatalog!!;c.disposeSession();val other=ExploreController(Delayed(item));other.start();other.savedItems.refresh()
         old(listOf(item));assertTrue(c.savedItems.state.catalog.isEmpty());assertTrue(other.savedItems.state.ids.isEmpty());assertEquals(0,p.writes)
+    }
+
+    @Test fun profileReadsSameCatalogWithoutMutatingFeedObserverOrAcceptingAnotherOwner()=kotlinx.coroutines.test.runTest{
+        val requests=mutableListOf<ApiRequest>()
+        val p=port{q->
+            requests+=q;assertTrue(q.authenticated);assertEquals("GET",q.method)
+            when(q.path.last()){
+                "blocked_users"->ApiResponse(200,"[]")
+                "favorites"->{assertEquals("eq.$viewer",q.query["user_id"]);ApiResponse(200,"[]")}
+                else->error("unexpected read")
+            }
+        }
+        assertFailsWith<IllegalArgumentException>{p.readSavedCatalog(seller)}
+        assertTrue(requests.isEmpty())
+        assertTrue(p.readSavedCatalog(viewer).isEmpty())
+        assertEquals(listOf("blocked_users","favorites"),requests.map{it.path.last()})
+    }
+
+    @Test fun catalogRejectsForeignMembershipRow()=kotlinx.coroutines.test.runTest{
+        val p=port{q->when(q.path.last()){
+            "blocked_users"->ApiResponse(200,"[]")
+            "favorites"->ApiResponse(200,"""[{"id":"$id","user_id":"$seller","created_at":"2026-01-01T00:00:00Z","items":{}}]""")
+            else->error("unexpected read")
+        }}
+        assertFailsWith<IllegalArgumentException>{p.readSavedCatalog(viewer)}
     }
 }

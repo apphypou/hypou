@@ -168,6 +168,7 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
     @State private var chatID=UUID()
     @State private var conversation:UUID?
     @State private var guest:GuestExplore?
+    @State private var guestRegistrationRequested=false
     init(installation:InstalledHost,settings:SettingsBridge?,acceptsLinks:Bool,callbacks:HostSceneCallbacks) {
         self.installation=installation;self.settings=settings;self.acceptsLinks=acceptsLinks;self.callbacks=callbacks
         _state=StateObject(wrappedValue:SignedHostState(installation:installation,route:callbacks.route))
@@ -182,6 +183,13 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
                     retryBadge:{raw in retryNavigationBadge(raw:raw,key:badgeKey)}) {
                     ExploreScreen(controller:current.member.explore, onOffer: { ad in
                         if let t=current.member.proposalFor(ad:ad),let id=UUID(uuidString:t.listingID),let seller=UUID(uuidString:t.sellerID){if state.current === current && selected == 0 {offer=MemberSheet(scope:current.id,kind:.offer(id,seller))}}
+                    },onCreateListing:{
+                        guard state.current === current,selected == 0,callbacks.route.accepts(renderedRoute),
+                              offer == nil,badgeScenePhase == .active else{return}
+                        guard let owner=UUID(uuidString:current.member.userID) else{return}
+                        do {try current.market.service.requireActiveOwner(expectedOwner:owner.uuidString.lowercased())}
+                        catch {return}
+                        offer=MemberSheet(scope:current.id,kind:.create)
                     })
                 } market: {
                     MarketScreen(session:current.market,visual:HypouBrand.marketVisual,onExplore:{if state.current === current && selected == 1 { selected=0 }})
@@ -203,7 +211,12 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
                                 offer=MemberSheet(scope:current.id,kind:.create)
                             },portfolioRefreshID:profilePortfolioRefresh,
                             portfolio:AccountProfilePortfolio(owner:current.member.userID,scope:current.id,
-                                market:current.market.service,stats:current.member.profileStats,stillCurrent:{
+                                market:current.market.service,stats:current.member.profileStats,member:current.member,
+                                onOpenSaved:{ listing in
+                                    guard state.current === current,selected==3,callbacks.route.accepts(renderedRoute),offer==nil else{return}
+                                    current.ingress.cancelPending()
+                                    if current.member.explore.openSharedListing(id:listing){selected=0}
+                                },stillCurrent:{
                                     state.current === current && selected == 3 && callbacks.route.accepts(renderedRoute)
                                 }),
                             onIdentityChanged:{ hint in if state.current === current {state.identityChanged(hint)} })
@@ -241,19 +254,21 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
             } else if let visitor=guest {
                 VStack {
                     Button("Voltar para entrar"){leaveGuest(visitor)}.padding()
-                    ExploreScreen(controller:visitor.controller,onGuestSeller:{ _ in leaveGuest(visitor) },onGuestOffer:{ _ in leaveGuest(visitor) })
+                    ExploreScreen(controller:visitor.controller,onGuestSeller:{ _ in leaveGuest(visitor) },
+                        onGuestOffer:{ _ in leaveGuest(visitor) },onGuestAccount:{ register in leaveGuest(visitor,register:register) })
                 }.onContinueUserActivity(NSUserActivityTypeBrowsingWeb){ activity in
                     guard let url=activity.webpageURL,let id=HostPublicItemLink.id(url),guest === visitor else{return};_=visitor.controller.openSharedListing(id:id)
                 }
             } else {
                 VStack {
                     if let error=state.error {Text(error).foregroundStyle(.secondary)}
-                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $callbacks.url : .constant(nil),onOnboardingDestination:{ owner,destination in
+                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $callbacks.url : .constant(nil),
+                        initialGuestRegistration:guestRegistrationRequested, onGuestRegistrationConsumed:{guestRegistrationRequested=false},onOnboardingDestination:{ owner,destination in
                         guard callbacks.route.accepts(renderedRoute),state.current==nil,let choice=HostJourneyChoice(owner:owner,create:destination == .createItem) else{return}
                         state.refresh(owner,choice:choice)
                     },onIdentityChanged:{ hint in if callbacks.route.accepts(renderedRoute),state.current == nil {state.identityChanged(hint)} })
                     Button("Continuar com a sessão atual"){if callbacks.route.accepts(renderedRoute){state.refresh(nil,explicitRetry:true)}}.padding()
-                    Button("Explorar sem entrar"){if state.current == nil,callbacks.route.accepts(renderedRoute){state.chooseGuest();guest=installation.graph.guest()}}.padding()
+                    Button("Explorar sem entrar"){if state.current == nil,callbacks.route.accepts(renderedRoute){guestRegistrationRequested=false;state.chooseGuest();guest=installation.graph.guest()}}.padding()
                 }
             }
         }.onAppear {state.start();if callbacks.url != nil {openCallback()}}
@@ -325,8 +340,9 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
             badgeState.finish(ticket,receipt:.unavailable)
         }
     }
-    private func leaveGuest(_ visitor:GuestExplore){
+    private func leaveGuest(_ visitor:GuestExplore,register:Bool=false){
         guard guest === visitor,callbacks.route.isGuest else{return}
+        guestRegistrationRequested=register
         callbacks.route.selectAccount();visitor.close();guest=nil
     }
     private func openCallback() {

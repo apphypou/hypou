@@ -45,6 +45,7 @@ if [[ "$mode" == test ]]; then
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineSignupOTPRequiresSixDigitsAndExplicitConfirmation \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineRecoveryOTPRequiresSixDigitsAndExplicitConfirmation \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineSettingsLogoutCancellationAndDeletionConsentNeverSubmit \
+      -only-testing:HypouHostUITests/HostSmokeTests/testOfflineMemberProfileUsesActualPortfolioAndRatings \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineSettingsPasswordNavigationChecksConfirmationWithoutSaving \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineAppleDeletionUnavailableRemainsDisabledAfterConsent \
       -only-testing:HypouHostUITests/HostSmokeTests/testOfflineCommsConsentAndMessageRoundTrip \

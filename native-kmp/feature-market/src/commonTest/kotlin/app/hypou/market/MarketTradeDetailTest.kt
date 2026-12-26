@@ -18,6 +18,22 @@ class MarketTradeDetailTest {
         assertEquals("3 × Jogo · R$ 40,00 por unidade no anúncio",d.describe(d.theirs.first()));assertTrue(d.theirs.last().unavailable);assertEquals("Subtotal identificado: R$ 150,00",d.subtotalText(true));assertTrue(d.subtotalText(false).contains("indisponível"))
         assertFalse(d.mineConfirmed);assertTrue(d.otherConfirmed);assertEquals(2,calls.size)
     }
+    @Test fun deliveryFlagsAreMemberRelativeForAllFourAcceptedStates()=runBlocking{
+        for (aConfirmed in listOf(false,true)) for (bConfirmed in listOf(false,true)) {
+            val state=row()+mapOf("confirmed_by_a" to aConfirmed,"confirmed_by_b" to bConfirmed)
+            var reads=0
+            val transport=MarketTransport{q->
+                assertEquals("GET",q.method);reads++
+                if(q.path.endsWith("/matches"))MarketReply(200,listOf(state))else MarketReply(200)
+            }
+            val a=RemoteMarketplace(A,"https://m.invalid",transport).tradeDetail(M)!!
+            val b=RemoteMarketplace(B,"https://m.invalid",transport).tradeDetail(M)!!
+            assertEquals("accepted",a.status);assertEquals("accepted",b.status)
+            assertEquals(aConfirmed,a.mineConfirmed);assertEquals(bConfirmed,a.otherConfirmed)
+            assertEquals(bConfirmed,b.mineConfirmed);assertEquals(aConfirmed,b.otherConfirmed)
+            assertEquals(4,reads)
+        }
+    }
     @Test fun cashOnlyLegacyFallbackNoFakeItemOrPayer()=runBlocking{
         var state=row()+mapOf("item_a" to null,"cash_payer_user_id" to null,"status" to "cancelled","cancellation_reason" to "withdrawn_proposal")
         val r=RemoteMarketplace(A,"https://m.invalid",MarketTransport{q->if(q.path.endsWith("/matches"))MarketReply(200,listOf(state))else MarketReply(200)})

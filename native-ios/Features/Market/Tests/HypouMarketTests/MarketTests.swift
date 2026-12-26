@@ -21,6 +21,26 @@ final class MarketTests: XCTestCase {
             XCTAssertThrowsError(try MarketOffer(target:target,lines:lines))
         }
     }
+    func testProposalCashIsNeverIncludedWhileHidden() {
+        XCTAssertFalse(MarketOfferDraftProjection.includesCash(enabled:false,required:false))
+        XCTAssertTrue(MarketOfferDraftProjection.includesCash(enabled:true,required:false))
+        XCTAssertTrue(MarketOfferDraftProjection.includesCash(enabled:false,required:true))
+    }
+    func testReloadRejectsMissingOrReducedInventoryRatherThanAdjustingOffer() {
+        XCTAssertTrue(MarketOfferDraftProjection.selectionIsCurrent(["a":2],available:["a":2]))
+        XCTAssertFalse(MarketOfferDraftProjection.selectionIsCurrent(["a":2],available:["a":1]))
+        XCTAssertFalse(MarketOfferDraftProjection.selectionIsCurrent(["a":1],available:[:]))
+        XCTAssertTrue(MarketOfferDraftProjection.selectionIsCurrent([:],available:[:]))
+    }
+    func testSignedPhotoPreviewsAreLimitedToPublishedPhotosInCurrentDraft() throws {
+        let kept=UUID(), replaced=UUID(), absent=UUID(), insecure=UUID()
+        let signed=try XCTUnwrap(URL(string:"https://example.invalid/preview"))
+        let insecureURL=try XCTUnwrap(URL(string:"http://example.invalid/preview"))
+        let photos=[ListingPhoto(id:kept,remoteURL:"photo"),ListingPhoto(id:replaced,jpeg:Data([1])),
+                    ListingPhoto(id:insecure,remoteURL:"photo")]
+        let result=MarketOfferDraftProjection.matchingPreviews([kept:signed,replaced:signed,absent:signed,insecure:insecureURL],photos:photos)
+        XCTAssertEqual(result,[kept:signed])
+    }
     func testActionsAreScopedToParticipantAndStatus() {
         var t=Trade(title:"Item",status:"proposal",sideA:false)
         XCTAssertEqual(t.actions,[.accept,.reject]); t.sideA=true; XCTAssertEqual(t.actions,[.cancel])

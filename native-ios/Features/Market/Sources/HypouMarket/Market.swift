@@ -40,6 +40,22 @@ public struct ListingDraft: Identifiable, Equatable {
         guard !requireConsent || consent else { throw MarketError("Autorize o envio dos dados do anúncio para análise por IA.") }
     }
 }
+/// Presentation gating mirrors SelectItemDialog.tsx: hidden cash must contribute zero.
+public enum MarketOfferDraftProjection {
+    public static func includesCash(enabled:Bool,required:Bool)->Bool { enabled || required }
+    /// Avoid silently reducing the quantity after a reload; require deliberate reselection.
+    public static func selectionIsCurrent(_ selected:[String:Int],available:[String:Int])->Bool {
+        selected.count<=3 && selected.allSatisfy{ id,quantity in
+            guard let stock=available[id] else{return false}
+            return quantity>0 && quantity<=stock
+        }
+    }
+    /// Never surface a signed preview for a photo that is absent or locally replaced.
+    public static func matchingPreviews(_ previews:[UUID:URL],photos:[ListingPhoto])->[UUID:URL] {
+        let published=Set(photos.filter{$0.jpeg==nil}.map(\.id))
+        return previews.filter{published.contains($0.key) && $0.value.scheme=="https"}
+    }
+}
 public struct OfferLine: Equatable, Hashable { public let id: UUID; public let quantity: Int
     public init(_ id: UUID, _ quantity: Int = 1) { self.id = id; self.quantity = quantity }
 }

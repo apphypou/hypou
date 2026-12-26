@@ -261,8 +261,10 @@ private struct ListingEditor: View {
     private func brandedEditor(_ style:MarketComposerVisualStyle)->some View {
         let photos=d.photos.map{ p in
             let decoded=p.jpeg.flatMap{UIImage(data:$0)}
-            // Branded gallery only displays local bytes already in this draft.
-            return MarketListingVisualPhoto(id:p.id,image:decoded.map{Image(uiImage:$0)},canAdjust:false,canPreview:decoded != nil)
+            // Use only current editor photos and the existing owner-scoped signed preview read.
+            let signed=p.jpeg==nil ? photoURLs[p.id] : nil
+            return MarketListingVisualPhoto(id:p.id,image:decoded.map{Image(uiImage:$0)},canAdjust:false,
+                                            canPreview:decoded != nil || signed != nil,previewURL:signed)
         }
         let extras=VStack(alignment:.leading,spacing:12) {
             Group {
@@ -291,7 +293,8 @@ private struct ListingEditor: View {
             onRemove:{id in if !locked && !reading && !completed{d.photos.removeAll{$0.id==id}}},
             onSubmit:{Task{await submit(check:!locked)}},
             fieldsLocked:locked || completed,minimumStock:d.minimumEditableStock,extraFields:AnyView(extras),onPreview:{id in
-                guard !busy,!reading,let _=localPhoto(id) else{return}
+                guard !busy,!reading,d.photos.contains(where:{$0.id==id}),
+                      localPhoto(id) != nil || photoURLs[id] != nil else{return}
                 localPreview=LocalListingPhotoPreview(id:id)
             },isEditing:d.isEdit)
             .interactiveDismissDisabled(busy || reading || hasUnsavedBrandEdits).sheet(isPresented:$picker){pickerSheet}
@@ -300,7 +303,9 @@ private struct ListingEditor: View {
                 Button("Sair sem editar",role:.destructive){dismiss()}
             } message:{Text(locked ? "Um envio não confirmado pode permanecer em Envios neste aparelho." : "Se sair agora, as alterações deste formulário não serão salvas.")}
             .sheet(item:$localPreview){selected in localPreviewSheet(id:selected.id,style:style)}
-            .onDisappear{localPreview=nil;cancelImport()}.onChange(of:d){_ in warning=nil}.onChange(of:price){_ in warning=nil}
+            .task {await loadPreviews()}
+            .onDisappear{localPreview=nil;photoURLs=[:];cancelImport()}
+            .onChange(of:d){_ in warning=nil;photoURLs=MarketOfferDraftProjection.matchingPreviews(photoURLs,photos:d.photos)}.onChange(of:price){_ in warning=nil}
     }
     private func localPhoto(_ id:UUID)->UIImage? {
         // Resolve within the current draft, never from a stored URL or another session.
@@ -318,6 +323,14 @@ private struct ListingEditor: View {
             if let image=localPhoto(id) {
                 Image(uiImage:image).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
                     .accessibilityLabel("Prévia local da foto").accessibilityIdentifier("market.editor.photo.localPreview")
+            }else if d.photos.contains(where:{$0.id==id && $0.jpeg==nil}),let signed=photoURLs[id]{
+                AsyncImage(url:signed){phase in
+                    switch phase {
+                    case .success(let image):image.resizable().scaledToFit().accessibilityLabel("Prévia da foto publicada")
+                    case .failure:Text("Não foi possível carregar a foto.").foregroundColor(style.muted)
+                    default:ProgressView("Carregando foto…")
+                    }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity).accessibilityIdentifier("market.editor.photo.remotePreview")
             }else{
                 Text("Esta foto não está mais disponível no rascunho.")
                     .foregroundColor(style.muted).frame(maxWidth:.infinity,maxHeight:.infinity).padding(.horizontal,20)
@@ -448,8 +461,17 @@ private struct ListingEditor: View {
                 })
     }
     @MainActor private func loadPreviews() async {
+                photoURLs=[:]
                 guard d.isEdit,let provider=service as? any MarketPhotoPreviewProviding else {return}
-                do { photoURLs=try await provider.previews(for:d.id) } catch { if !Task.isCancelled { message="Não foi possível carregar as prévias das fotos." } }
+                let item=d.id
+                do {
+                    let signed=try await provider.previews(for:item)
+                    try Task.checkCancellation()
+                    guard d.id==item else{return}
+                    photoURLs=MarketOfferDraftProjection.matchingPreviews(signed,photos:d.photos)
+                } catch {
+                    if !Task.isCancelled,d.id==item { message="Não foi possível carregar as prévias das fotos." }
+                }
     }
     private func cancelImport(){let stop=abortImport;importID=nil;abortImport=nil;reading=false;stop?()}
     @MainActor private func submit(check: Bool) async {

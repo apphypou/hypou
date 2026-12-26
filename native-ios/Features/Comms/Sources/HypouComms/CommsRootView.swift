@@ -69,7 +69,10 @@ import SwiftUI
             .onChange(of: selected) { id in if id == nil { Task { await state.refresh() } } }
             .onChange(of: deepLink) { id in if let id { selected = id } }
             .onChange(of: phase) { phase in if phase == .active { Task { await state.refresh() } } }
-        }.navigationViewStyle(.stack)
+        }
+        #if os(iOS)
+        .navigationViewStyle(.stack)
+        #endif
     }
 }
 

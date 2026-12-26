@@ -108,9 +108,12 @@ private struct MarketContractSheet:View {
             if rows.isEmpty {rows.append("Nenhum item ou valor identificado.")}
             rows.append(d.subtotalText(isMine:mine));return rows
         }
-        var notices=[d.confirmations,d.closure].compactMap{$0}
+        // React shows two separate participant indicators for accepted trades. Use only
+        // the booleans from the current, scoped contract; no identity or status inference.
+        let delivery=d.status=="accepted" ? MarketReviewConfirmation(mine:d.mineConfirmed,theirs:d.otherConfirmed):nil
+        var notices=[d.status=="accepted" ? nil:d.confirmations,d.closure].compactMap{$0}
         if d.unassignedCash>0 {notices.append("Valor sem pagador identificado: "+d.money(cents:Int64(d.unassignedCash)))}
-        return MarketReviewPresentation(status:d.statusText,mine:side(d.mine,d.myCash,true),theirs:side(d.theirs,d.theirCash,false),notices:notices)
+        return MarketReviewPresentation(status:d.statusText,mine:side(d.mine,d.myCash,true),theirs:side(d.theirs,d.theirCash,false),notices:notices,delivery:delivery)
     }
     @MainActor private func load()async {detail=nil;message="Carregando negociação…"
         guard canPresent else{message="Negociação indisponível.";return}
@@ -247,7 +250,9 @@ private struct MarketProposalSession: View {
     }
     private func money(_ cents:Int64)->String { String(format:"R$ %lld,%02lld",cents/100,cents%100) }
     private var lines:[HypouShared.MarketOfferLine] {quantities.sorted{$0.key<$1.key}.map{HypouShared.MarketOfferLine(id:$0.key,quantity:Int32($0.value))}}
-    private var cents:Int32 {if cash.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return 0};return MarketRules.shared.cents(text:cash)?.int32Value ?? -1}
+    private var cents:Int32 {
+        if visual != nil,let review,!MarketOfferDraftProjection.includesCash(enabled:cashEnabled,required:!review.inventoryAvailable || review.inventory.isEmpty){return 0}
+        if cash.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return 0};return MarketRules.shared.cents(text:cash)?.int32Value ?? -1}
     var body:some View {
         Group {
             if let style=visual?.composers,flow.phase == .draft,let review {brandedDraft(review,style)}
@@ -308,7 +313,7 @@ private struct MarketProposalSession: View {
     private func brandedDraft(_ context:MarketProposalContext,_ style:MarketComposerVisualStyle)->some View {
         let sum=context.assess(lines:lines,cashCents:cents)
         let data:MarketOfferVisualInventory = !context.inventoryAvailable ? .failure :
-            context.inventory.isEmpty ? .empty(firstTime:true) : .rows(context.inventory.compactMap{ item in
+            context.inventory.isEmpty ? .empty(firstTime:false) : .rows(context.inventory.compactMap{ item in
                 guard let id=UUID(uuidString:item.id) else{return nil}
                 let idx=selectedOrder.firstIndex(of:item.id).map{$0+1}
                 return MarketOfferVisualItem(id:id,name:item.name,pricePerUnit:money(Int64(item.unitCents))+" por unidade",
@@ -348,7 +353,7 @@ private struct MarketProposalSession: View {
             onPrimary:{openReview(context)},onCancel:{dismiss()},onClear:{
                 guard !busy,flow.phase == .draft else{return}
                 quantities.removeAll();selectedOrder.removeAll();attempt=UUID()
-            })
+            },notice:message)
     }
     private func openReview(_ context:MarketProposalContext){
         let summary=context.assess(lines:lines,cashCents:cents)
@@ -360,10 +365,36 @@ private struct MarketProposalSession: View {
         if cents>0{recap.append("Dinheiro combinado: "+money(Int64(cents)))}
         flow.open(MarketProposalTicket(id:attempt,target:target,seller:context.target.seller,buyer:context.buyer,quantities:quantities,cash:cents,itemTitle:context.target.name,lines:recap,total:money(summary.totalCents)))
     }
-    @MainActor private func load()async {guard !busy,flow.phase == .draft else{return};busy=true;review=nil;defer{busy=false}
+    @MainActor private func load()async {
+        guard !busy,flow.phase == .draft else{return};busy=true;let previous=review;review=nil;defer{busy=false}
         guard let source else{message="Entre na sua conta para fazer uma proposta.";return}
-        do{let context=try await source.reviewedTarget(target:target.uuidString.lowercased(),expectedSeller:expectedSeller?.uuidString.lowercased() ?? checkedSeller);try Task.checkCancellation();checkedSeller=context.target.seller;review=context;message=nil}
-        catch{if !Task.isCancelled{message=error.localizedDescription}}
+        do{
+            let context=try await source.reviewedTarget(target:target.uuidString.lowercased(),expectedSeller:expectedSeller?.uuidString.lowercased() ?? checkedSeller)
+            try Task.checkCancellation()
+            // On changed membership, fail closed rather than carry the previous account's draft.
+            if let previous,previous.buyer != context.buyer{
+                quantities.removeAll();selectedOrder.removeAll();cash="";cashEnabled=false;attempt=UUID()
+                message="Sua conta mudou. Volte ao Explorar.";return
+            }
+            let stock=Dictionary(context.inventory.map{($0.id,Int($0.available))},uniquingKeysWith:{_,_ in 0})
+            message=nil
+            if !MarketOfferDraftProjection.selectionIsCurrent(quantities,available:stock) {
+                quantities.removeAll();selectedOrder.removeAll();attempt=UUID()
+                message="Seu estoque mudou. Selecione os itens novamente."
+            }
+            // If cash was required and visible before, preserve its explicit entry as a visible choice.
+            // Otherwise reset any hidden amount; it must never contribute to a new review.
+            if visual != nil && context.inventoryAvailable && !context.inventory.isEmpty && !cashEnabled {
+                if let previous,(!previous.inventoryAvailable || previous.inventory.isEmpty),!cash.isEmpty {cashEnabled=true}
+                else {cash="";attempt=UUID()}
+            }
+            checkedSeller=context.target.seller;review=context
+        }catch{
+            if !Task.isCancelled{
+                quantities.removeAll();selectedOrder.removeAll();cash="";cashEnabled=false;attempt=UUID()
+                message=error.localizedDescription
+            }
+        }
     }
     @MainActor private func confirm() async {
         guard !busy,let review,let source,let ticket=flow.begin() else{return};busy=true;defer{busy=false}
