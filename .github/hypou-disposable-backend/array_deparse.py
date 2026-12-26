@@ -45,6 +45,6 @@ class Parser:
   self.take(col);self.take('=');self.take('any');self.take('(')
   labels=self.array();self.take(')');return labels
 def exact(expr,column,labels):
- require(column in ('side','kind','status') and type(labels) is list and len(labels)>=2 and all(type(x) is str for x in labels))
+ require(column in ('side','kind','status','platform') and type(labels) is list and len(labels)>=2 and all(type(x) is str for x in labels))
  p=Parser(tokens(expr));actual=p.expr(column);require(p.i==len(p.t) and actual==labels)
  return True
