@@ -1,4 +1,4 @@
-name: Hypou J44 · sterile first exact app schema tranche
+name: Hypou J44b · read-only app helper diagnostic
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '7a861e9f3b665b3b451d6aa0405d70df750bcc4b' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '893e7496633c375eeb73fab96ce59ebbd508e221' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -19,20 +19,20 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/hypou-disposable-backend/j44-app-tranche.sh
+            /.github/hypou-disposable-backend/j44b-app-helper-diagnostic.sh
             /.github/hypou-disposable-backend/j44-app-check.py
             /supabase/migrations/20260222031506_.sql
             /supabase/migrations/20260222031508_0d24b62e-2e3f-40e2-adf6-b24eb50404df.sql
             /supabase/migrations/20260222065619_.sql
             /supabase/migrations/20260222065621_5a84a063-6121-4846-b095-d757e7f55378.sql
-      - name: Verify isolated platform and exact sterile app schema tranche
+      - name: Verify isolated platform and read-only helper gates
         timeout-minutes: 13
-        run: bash .github/hypou-disposable-backend/j44-app-tranche.sh
+        run: bash .github/hypou-disposable-backend/j44b-app-helper-diagnostic.sh
       - name: Upload only fixed-field receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j44-app-tranche
-          path: ${{ runner.temp }}/hypou-j44-receipt/status.json
+          name: hypou-j44b-app-helper-diagnostic
+          path: ${{ runner.temp }}/hypou-j44b-receipt/status.json
           retention-days: 2
           if-no-files-found: error
