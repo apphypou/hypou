@@ -407,7 +407,7 @@ private struct MarketProposalSession: View {
         }catch{flow.failed(ticket.id);if !Task.isCancelled{message=error.localizedDescription}}
     }
 }
-private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarket.MarketPhotoPreviewProviding, HypouMarket.MarketOwnedListingService {
+private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarket.MarketPhotoPreviewProviding, HypouMarket.MarketOwnedListingService, HypouMarket.MarketVideoPreviewProviding {
     var supportsOwnedListingRemoval:Bool {repository is any MarketOwnedListingActions}
     func removeOwnedListing(_ id:UUID,userConfirmed:Bool) async throws {
         guard let actions=repository as? any MarketOwnedListingActions else{throw HypouMarket.MarketError("Remoção indisponível.")}
@@ -417,6 +417,13 @@ private final class KmpMarketAdapter: HypouMarket.MarketplaceService, HypouMarke
         guard let actions=repository as? any MarketOwnedListingActions else{throw HypouMarket.MarketError("Verificação indisponível.")}
         let value=try await actions.isOwnedListingRemoved(id:id.uuidString.lowercased())
         return value.removed
+    }
+    var supportsOwnedVideoPreview:Bool {repository is any MarketVideoPreviewSource}
+    func videoPreview(for item:UUID) async throws -> URL? {
+        guard let source=repository as? any MarketVideoPreviewSource else {throw HypouMarket.MarketError("Prévia indisponível.")}
+        guard let raw=try await source.videoPreview(itemId:item.uuidString.lowercased()) else{return nil}
+        guard let url=URL(string:raw),url.scheme=="https" else{throw HypouMarket.MarketError("Prévia inválida.")}
+        return url
     }
     func previews(for item:UUID) async throws -> [UUID:URL] {
         guard let source=repository as? any MarketPreviewSource else {return [:]}

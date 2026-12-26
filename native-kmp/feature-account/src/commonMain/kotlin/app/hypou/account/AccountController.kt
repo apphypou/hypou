@@ -65,9 +65,13 @@ class AccountController(private val service:AccountService) {
     /** Security settings actions are scoped to the account that opened the settings sheet. */
     suspend fun performSettings(action:AccountAction,expectedOwner:String):AccountSnapshot =
         performInternal(action,AccountFields(),expectedOwner)
-    private suspend fun performInternal(action:AccountAction,fields:AccountFields,expectedSettingsOwner:String?):AccountSnapshot {
+    suspend fun confirmDeletion(expectedOwner:String,accepted:Boolean,appleCode:String?):AccountSnapshot =
+        performInternal(AccountAction.SUBMIT,AccountFields(accepted=accepted,appleCode=appleCode),null,expectedOwner)
+    private suspend fun performInternal(action:AccountAction,fields:AccountFields,expectedSettingsOwner:String?,deletionOwner:String?=null):AccountSnapshot {
         if(!guard.tryLock()) return snapshot("Aguarde a operação em andamento.")
         try {
+            if(deletionOwner!=null && (action!=AccountAction.SUBMIT || page!=AccountPage.DELETE_CONFIRM ||
+                    owner?.userId!=deletionOwner || !fields.accepted)) return snapshot("Confirme novamente na conta atual.")
             if(expectedSettingsOwner!=null) {
                 if(action !in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.LOGOUT,AccountAction.REQUEST_DELETE) ||
                    page!=AccountPage.HOME || owner?.userId!=expectedSettingsOwner)

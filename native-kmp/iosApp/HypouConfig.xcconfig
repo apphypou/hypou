@@ -1,8 +1,11 @@
 // Default: no cloud access. A separate file supplies only the staging host and publishable key.
 HYPOU_STAGING_ENABLED = NO
+HYPOU_STAGING_PUSH_ENABLED = NO
 HYPOU_STAGING_HOST =
 HYPOU_STAGING_PUBLIC_KEY =
-#include? "HypouConfig.local.xcconfig"
 
 // Debug only. Set Info-PreviewLinks.plist AFTER a separate staging project has all exact redirect URLs allowlisted.
 HYPOU_PREVIEW_INFO_PLIST = Info.plist
+
+// Apply staging-only overrides AFTER the defaults above.
+#include? "HypouConfig.local.xcconfig"

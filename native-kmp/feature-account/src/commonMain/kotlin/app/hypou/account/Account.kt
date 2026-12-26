@@ -80,6 +80,47 @@ private fun decode(raw: String): Session {
  * A recovery OTP is never exposed to other features before a password change returns an owner-matching receipt. */
 class AccountService(private val wire: AccountWire, private val vault: AccountVault, private val life: AccountLifecycle) : AccessTokenProvider {
     private val mutex = Mutex()
+    // A distinct per-project Keychain slot, installed by the staging host before auth UI.
+    private var pushVault: AccountVault? = null
+    @Throws(Exception::class)
+    suspend fun configurePushJournal(journal:AccountVault) = mutex.withLock {
+        require(pushVault == null || pushVault === journal)
+        pushVault=journal
+    }
+    private fun checkedPushRecord():Pair<String,String>? {
+        val raw=pushVault?.load() ?: return null
+        val parts=raw.split(':',limit=2)
+        if(parts.size!=2 || !userID.matches(parts[0]) || !validPushHex(parts[1]))
+            fail(AccountIssue.UNCONFIRMED_WRITE)
+        return parts[0] to parts[1]
+    }
+    private fun validPushHex(value:String)=value.length in 2..256 && value.length%2==0 &&
+        value.all { it in '0'..'9' || it in 'a'..'f' }
+    // Supabase types declare both existing RPCs void: accept only a normal empty/null receipt.
+    private fun requireVoidPushReceipt(raw:String) {
+        if(raw.trim() !in setOf("","null"))fail(AccountIssue.UNCONFIRMED_WRITE)
+    }
+    private suspend fun removePush(s:Session) {
+        val record=checkedPushRecord() ?: return
+        if(record.first!=s.account.userId) return // never unregister another owner's device
+        requireVoidPushReceipt(call("POST","rest/v1/rpc/unregister_device_token",obj("p_token" to record.second),s.access))
+        guardedRequest(s.access){pushVault!!.store(null)}
+    }
+    @Throws(Exception::class)
+    suspend fun disableNativePush(expectedOwner:String) = mutex.withLock {removePush(active(expectedOwner))}
+    @Throws(Exception::class)
+    suspend fun registerNativePush(expectedOwner:String,tokenHex:String) = mutex.withLock {
+        val slot=pushVault ?: fail(AccountIssue.UNAVAILABLE)
+        if(!validPushHex(tokenHex))fail(AccountIssue.UNCONFIRMED_WRITE)
+        val s=active(expectedOwner)
+        val prior=checkedPushRecord()
+        if(prior!=null && prior.first!=s.account.userId)fail(AccountIssue.UNAUTHORIZED)
+        if(prior!=null && prior.second!=tokenHex)removePush(s)
+        // Write before sending: a lost HTTP acknowledgement must still allow cleanup on logout.
+        guardedRequest(s.access){slot.store(s.account.userId+":"+tokenHex)}
+        requireVoidPushReceipt(call("POST","rest/v1/rpc/register_device_token",obj("p_platform" to "ios","p_token" to tokenHex),s.access))
+        Unit
+    }
     private var recovery: Session? = null
     private var recoveryOwner: String? = null
     private var links: AccountEmailLinks? = null
@@ -113,6 +154,10 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     private suspend fun install(old: String?, next: Session?) {
         // Fail closed: never expose next credentials before clearing the prior identity's state.
         if(saved()?.account?.userId!=old)fail(AccountIssue.UNAUTHORIZED)
+        if(old!=null && next!=null && old!=next.account.userId && checkedPushRecord()?.first==old){
+            // Never silently abandon a registered device during an explicit account switch.
+            removePush(saved() ?: fail(AccountIssue.UNAUTHORIZED))
+        }
         if (next == null || old != next.account.userId) { vault.store(null); whileCurrent(null){life.clearPrivateData(old)} }
         vault.store(next?.wire); recovery = null;recoveryOwner=null;links?.forget()
     }
@@ -225,6 +270,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     suspend fun logout() = logoutFor(null)
     internal suspend fun logoutFor(expected:String?) = mutex.withLock {
         val s=active(expected)
+        removePush(s)
         guardedRequest(s.access){life.devicePushToken()}?.let {
             call("POST","rest/v1/rpc/unregister_device_token",obj("p_token" to it),s.access)
             guardedRequest(s.access){life.forgetDevicePushToken()}
@@ -239,7 +285,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         if(s.account.appleLinked && appleCode.isNullOrBlank()) fail(AccountIssue.NEED_APPLE)
         val b=if(s.account.appleLinked) obj("apple_authorization_code" to appleCode.orEmpty()) else obj()
         if (parsed(call("POST","functions/v1/delete-account",b,s.access))["success"] != JsonPrimitive(true)) fail(AccountIssue.UNCONFIRMED_WRITE)
-        guardedRequest(s.access){life.forgetDevicePushToken()}; install(s.account.userId,null)
+        guardedRequest(s.access){if(checkedPushRecord()?.first==s.account.userId)pushVault?.store(null);life.forgetDevicePushToken()}; install(s.account.userId,null)
     }
     private fun profiles(raw:String,id:String):List<AccountProfile> {
         val rows=runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrElse { fail(AccountIssue.UNCONFIRMED_WRITE) }

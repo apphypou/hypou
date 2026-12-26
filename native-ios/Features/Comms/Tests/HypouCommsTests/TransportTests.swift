@@ -112,12 +112,25 @@ final class TransportTests:XCTestCase {
         let rows=try await svc.messages(in:thread,before:.init(timestamp:tm,id:id));XCTAssertTrue(rows.isEmpty)
     }
     func testUnacceptedTermsPreventSendRPC() async throws {
-        let svc=try make(user){r in XCTAssertEqual(r.url?.path,"/rest/v1/profiles");return(200,Data(#"[{"chat_terms_accepted_at":null}]"#.utf8))}
+        let svc=try make(user){[user] r in XCTAssertEqual(r.url?.path,"/rest/v1/profiles");return(200,try JSONSerialization.data(withJSONObject:[["user_id":user.uuidString,"chat_terms_accepted_at":NSNull()]]))}
         do{_=try await svc.send(ChatDraft(conversation:thread,text:"Oi"));XCTFail("terms")}catch{XCTAssertEqual(error as? CommsError,.forbidden)}
     }
+    func testForeignOrMalformedTermsReceiptStopsBeforeSendRPC() async throws {
+        for (identity, date) in [(other,"2026-12-21T00:00:00Z"),(user,"not-a-timestamp")] {
+            let svc=try make(user){[user] r in
+                XCTAssertEqual(r.url?.path,"/rest/v1/profiles")
+                let q=URLComponents(url:r.url!,resolvingAgainstBaseURL:false)?.queryItems
+                XCTAssertEqual(q?.first{$0.name=="select"}?.value,"user_id,chat_terms_accepted_at")
+                XCTAssertEqual(q?.first{$0.name=="user_id"}?.value,"eq."+user.uuidString)
+                return(200,try JSONSerialization.data(withJSONObject:[["user_id":identity.uuidString,"chat_terms_accepted_at":date]]))
+            }
+            do { _=try await svc.send(ChatDraft(conversation:thread,text:"Oi"));XCTFail("Unverified consent") }
+            catch { XCTAssertEqual(error as? CommsError,.invalidReceipt) }
+        }
+    }
     func testReceiptForWrongUserIsNotAccepted() async throws {
-        let d=try ChatDraft(conversation:thread,text:"Oi");let svc=try make(user){[other,thread] r in
-            if r.url?.path=="/rest/v1/profiles" {return(200,Data(#"[{"chat_terms_accepted_at":"now"}]"#.utf8))}
+        let d=try ChatDraft(conversation:thread,text:"Oi");let svc=try make(user){[user,other,thread] r in
+            if r.url?.path=="/rest/v1/profiles" {return(200,try JSONSerialization.data(withJSONObject:[["user_id":user.uuidString,"chat_terms_accepted_at":"2026-12-21T00:00:00.123456+00:00"]]))}
             XCTAssertEqual(r.url?.path,"/rest/v1/rpc/send_message");XCTAssertEqual(r.httpMethod,"POST")
             let row:[String:Any]=["id":UUID().uuidString,"conversation_id":thread.uuidString,"sender_id":other.uuidString,"created_at":"2026-01-01T12:00:00Z","request_id":d.requestID.uuidString,"content":"Oi","message_type":"text"]
             return(200,try JSONSerialization.data(withJSONObject:row))

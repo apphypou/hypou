@@ -18,6 +18,14 @@ class ExploreHydrationParityTest {
     }
     private fun prefs(c:ExploreController)=c.restorePreferences(listOf("Livros"),"","10,00","","recent")
     private fun assertDetail(c:ExploreController) {assertEquals(ExploreSurface.DETAIL,c.state.surface);assertEquals(target,c.state.active);assertEquals(ExplorePhase.READY,c.state.surfacePhase)}
+    @Test fun openingFeedMatchKeepsHintOnlyForSameSellerAndNeverForPublicLink(){
+        val p=Deferred();val c=ExploreController(p);c.start()
+        val hint=ExploreCompatibility("Bicicleta",2,null)
+        p.pages.single()(ExploreBatch(listOf(target.copy(compatibility=hint)),null,adaptive=true))
+        c.openListing(id);p.details.last()(target);assertEquals("Compatível com Bicicleta e +1 item seu",c.state.active?.compatibility?.label)
+        c.back();c.openListing(id);p.details.last()(target.copy(sellerId="changed"));assertNull(c.state.active?.compatibility)
+        c.back();assertTrue(c.openSharedListing(id));p.details.last()(target);assertNull(c.state.active?.compatibility)
+    }
     @Test fun hydratedPriceAndCategoryMustStillMatchOnLaterPage(){
         val p=Deferred();val c=ExploreController(p);prefs(c)
         p.pages.single()(ExploreBatch(listOf(good),ExplorePageKey(seen=listOf("book")),adaptive=true));c.more()

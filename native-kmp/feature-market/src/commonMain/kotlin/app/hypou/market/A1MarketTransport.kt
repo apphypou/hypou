@@ -44,6 +44,12 @@ class A1MarketTransport(owner:String,private val api:ApiTransport,private val me
             val version=request.query["updated_at"]?.takeIf{it.startsWith("eq.")}?.drop(3) ?:error("Versão obrigatória.")
             MarketCursor(version,id)
         }
+        val videoSign=p==listOf("storage","v1","object","sign","item-videos")
+        if(videoSign){
+            val path=(request.body["paths"] as? List<*>)?.singleOrNull() as? String
+            require(m=="POST" && request.query.isEmpty() && request.headers.isEmpty() && request.uploadPhotoID==null &&
+                request.body.keys==setOf("expiresIn","paths") && request.body["expiresIn"]==600 && path!=null && validVideoPath(user,path))
+        }
         val storage=p.size==7 && p.take(4)==listOf("storage","v1","object","item-images") && p[4]==user && p[6].endsWith(".jpg")
         var upload:OwnedMarketUpload?=null
         if(storage) {
@@ -56,7 +62,7 @@ class A1MarketTransport(owner:String,private val api:ApiTransport,private val me
                 catch(e:SignInRequired){throw e} catch(e:ApiHttpException){MarketReply(e.status)}
         }
         require(m in setOf("GET","POST","PATCH","DELETE","HEAD") && (request.headers.isEmpty() || request.headers==mapOf("Prefer" to "return=representation")))
-        require(storage && m=="HEAD" || p.size==3 && p.take(2)==listOf("rest","v1") && m in tables[p[2]].orEmpty() ||
+        require(videoSign || storage && m=="HEAD" || p.size==3 && p.take(2)==listOf("rest","v1") && m in tables[p[2]].orEmpty() ||
             p.size==4 && p.take(3)==listOf("rest","v1","rpc") && p[3] in rpc && m=="POST" ||
             p.size==3 && p.take(2)==listOf("functions","v1") && p[2] in setOf("moderate-item","validate-item-price") && m=="POST" ||
             p==listOf("storage","v1","object","sign","item-images") && m=="POST") { "Rota de mercado inválida." }

@@ -35,6 +35,20 @@ class ExploreReadTest {
         assertEquals(listOf("adaptive_feed","items"),requests.map{it.path.last()});assertTrue(requests.all{it.authenticated})
         assertEquals(listOf(id),result!!.next!!.seen); assertEquals(id,result!!.items.first().id)
     }
+    @Test fun adaptiveCompatibilityIsOwnerBoundAndKeepsAllowedThumbnailOnly() {
+        val own="10000000-0000-4000-8000-000000000009"
+        fun one(sellerInRank:String,photo:String,matched:String=own,uid:String?=viewer): ExploreAd {
+            val rank="""{"id":"$id","user_id":"$sellerInRank","matched_item_id":"$matched","matched_item_name":"Bicicleta","matched_items_count":3,"matched_item_image":"$photo"}"""
+            val r=port(uid){q->if(q.method=="POST") ApiResponse(200,"""{"has_more":false,"items":[$rank]}""") else ApiResponse(200,"[$row]")}
+            var result:ExploreBatch?=null;r.page(ExploreCriteria(),null,{result=it},{fail()});return result!!.items.single()
+        }
+        assertEquals(ExploreCompatibility("Bicicleta",3,"https://media.example/mine"),one(seller,"https://media.example/mine").compatibility)
+        assertEquals("Compatível com Bicicleta e +2 itens seus",one(seller,"https://other/mine").compatibility?.label)
+        assertNull(one(seller,"https://other/mine").compatibility?.thumbnail)
+        assertNull(one(viewer,"https://media.example/mine").compatibility)
+        assertNull(one(seller,"https://media.example/mine",matched=id).compatibility)
+        assertNull(one(seller,"https://media.example/mine",uid=null).compatibility)
+    }
     @Test fun detailNotFoundDoesNotFabricateSellerAndFailurePreservesDistinction() {
         var missing=false
         port { ApiResponse(200,"[]") }.listing(id,{missing=it==null},{fail()})

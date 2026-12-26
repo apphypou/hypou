@@ -16,6 +16,8 @@ class AccountBridge(private val controller:AccountController) {
         val command=AccountAction.entries.firstOrNull{it.name==action && it in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.LOGOUT,AccountAction.REQUEST_DELETE)} ?: throw IllegalArgumentException("Ação indisponível")
         return export(controller.performSettings(command,expectedOwner))
     }
+    suspend fun confirmDeletion(expectedOwner:String,accepted:Boolean,appleCode:String?):NativeAccountState =
+        export(controller.confirmDeletion(expectedOwner,accepted,appleCode))
     suspend fun submit(action:String,email:String,password:String,confirm:String,code:String,accepted:Boolean,name:String,location:String,bio:String,interests:List<String>,appleCode:String?):NativeAccountState {
         val command=AccountAction.entries.firstOrNull{it.name==action} ?: return NativeAccountState("LOGIN","","","","","Ação indisponível.",null)
         val r=controller.perform(command,AccountFields(email,password,confirm,code,accepted,name,location,bio,interests,appleCode))

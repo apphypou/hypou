@@ -1,0 +1,14 @@
+import Foundation
+// swiftc Features/Account/NativeAccountSocial.swift <copy-of-this-as-main.swift> -o /tmp/social-checks
+let ios = "12345-synthetic.apps.googleusercontent.com"
+let audience = "45678-synthetic.apps.googleusercontent.com"
+let scheme = "com.googleusercontent.apps.12345-synthetic"
+let base:[String:Any] = ["GIDClientID":ios,"GIDServerClientID":audience,"CFBundleURLTypes":[["CFBundleURLSchemes":["other",scheme]]]]
+precondition(AccountSocialConfiguration.googleScheme(base)==scheme)
+for key in base.keys { var info=base;info[key]=nil;precondition(AccountSocialConfiguration.googleScheme(info)==nil) }
+for bad in ["",ios+".test", "bad-value.example", "a/b.apps.googleusercontent.com","$(CLIENT_ID)"] {
+    var info=base;info["GIDClientID"]=bad;precondition(AccountSocialConfiguration.googleScheme(info)==nil)
+}
+var same=base;same["GIDServerClientID"]=ios;precondition(AccountSocialConfiguration.googleScheme(same)==nil)
+var missing=base;missing["CFBundleURLTypes"]=[["CFBundleURLSchemes":["hypou-preview","wrong"]]];precondition(AccountSocialConfiguration.googleScheme(missing)==nil)
+print("11/11 Google staging configuration checks; no provider or network used.")

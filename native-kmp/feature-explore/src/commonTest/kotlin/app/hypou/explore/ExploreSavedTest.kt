@@ -62,6 +62,53 @@ class ExploreSavedTest {
         var confirmed=false;p.setSaved(id,true,{confirmed=true},{fail()})
         assertTrue(confirmed);assertEquals(listOf("POST","GET"),qs.map{it.method})
     }
+    private suspend fun receiptScenario(scope:CoroutineScope,wanted:Boolean,mutation:suspend ()->ApiResponse,
+                                        receipts:List<() -> ApiResponse>,expectedReads:Int,expectedDenied:Int=0):Boolean {
+        var reads=0;var writes=0;var denied=0
+        val port=ExploreReadPort(ApiTransport { q->
+            assertEquals(listOf("rest","v1","favorites"),q.path);assertTrue(q.authenticated)
+            if(q.method=="GET"){
+                assertEquals(mapOf("user_id" to "eq.$viewer","item_id" to "eq.$id","select" to "item_id","limit" to "1"),q.query)
+                receipts[reads++]()
+            }else{
+                assertEquals(if(wanted)"POST" else "DELETE",q.method);writes++
+                mutation()
+            }
+        },viewer,scope)
+        port.onAccessDenied{denied++}
+        val result=CompletableDeferred<Boolean>();port.setSaved(id,wanted,{result.complete(true)},{result.complete(false)})
+        return result.await().also{assertEquals(1,writes);assertEquals(expectedReads,reads);assertEquals(expectedDenied,denied)}
+    }
+    @Test fun ambiguousAddConfirmsLateVisibilityWithoutResending()=kotlinx.coroutines.test.runTest {
+        val found=ApiResponse(200,"""[{"item_id":"$id"}]""")
+        assertTrue(receiptScenario(this,true,{ApiResponse(503,"")},listOf({ApiResponse(200,"[]")},{ApiResponse(503,"")},{found}),3))
+    }
+    @Test fun ambiguousRemovalRetriesNetworkFailureThenConfirmsAbsence()=kotlinx.coroutines.test.runTest {
+        assertTrue(receiptScenario(this,false,{error("lost mutation response")},listOf({error("network")},{ApiResponse(200,"[]")}),2))
+    }
+    @Test fun ambiguousAddNeverAcceptsOppositeState()=kotlinx.coroutines.test.runTest {
+        assertFalse(receiptScenario(this,true,{ApiResponse(502,"")},List(4){{ApiResponse(200,"[]")}},4))
+    }
+    @Test fun ambiguousAddStopsWhenReceiptDeniesAccess()=kotlinx.coroutines.test.runTest {
+        assertFalse(receiptScenario(this,true,{ApiResponse(502,"")},listOf({throw ApiHttpException(403)}),1,1))
+    }
+    @Test fun ambiguousAddRejectsForeignReceiptWithoutRetries()=kotlinx.coroutines.test.runTest {
+        assertFalse(receiptScenario(this,true,{ApiResponse(502,"")},listOf({ApiResponse(200,"""[{"item_id":"$seller"}]""")}),1))
+    }
+    @Test fun timedOutWriteStillGetsSeparateProofWindow()=kotlinx.coroutines.test.runTest {
+        assertTrue(receiptScenario(this,true,{delay(9000);ApiResponse(201,"")},listOf({ApiResponse(200,"""[{"item_id":"$id"}]""")}),1))
+    }
+    @Test fun ownerScopeCancelledDuringBackoffDoesNotReadOrNotifyAgain()=kotlinx.coroutines.test.runTest {
+        val ownerScope=CoroutineScope(coroutineContext+Job());val oneRead=CompletableDeferred<Unit>()
+        var writes=0;var reads=0;var callbacks=0
+        val p=ExploreReadPort(ApiTransport { q->
+            if(q.method=="POST"){writes++;ApiResponse(503,"")}
+            else {reads++;oneRead.complete(Unit);ApiResponse(200,"[]")}
+        },viewer,ownerScope)
+        p.setSaved(id,true,{callbacks++},{callbacks++});oneRead.await()
+        ownerScope.cancel();delay(2500)
+        assertEquals(1,writes);assertEquals(1,reads);assertEquals(0,callbacks)
+    }
     @Test fun removeUsesDoubleScopedDeleteAndRejectsSilentNoOp(){
         val qs=mutableListOf<ApiRequest>();val p=port { q->
             qs+=q;assertEquals("eq.$viewer",q.query["user_id"]);assertEquals("eq.$id",q.query["item_id"])

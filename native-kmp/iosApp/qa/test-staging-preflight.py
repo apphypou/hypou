@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).with_name("staging-preflight.py")
 spec = importlib.util.spec_from_file_location("staging_preflight", SCRIPT)
@@ -142,6 +143,105 @@ class StagingPreflightTests(unittest.TestCase):
                 self.assertEqual(run.returncode, 1)
                 self.assertNotIn(marker, run.stdout + run.stderr)
                 self.assertNotIn("Traceback", run.stderr)
+
+class DeviceSignatureTests(unittest.TestCase):
+    team = "TEAMTEST01"
+    bid = "app.hypou.kmp.dev"
+    aid = "APPTEST001." + bid   # legacy app prefix need not equal Team ID
+    host = "links.sandbox.example"
+    core = {"application-identifier": aid, "com.apple.developer.team-identifier": team,
+            "get-task-allow": True, "keychain-access-groups": [aid]}
+    apns = {"aps-environment": "development"}
+    apple = {"com.apple.developer.applesignin": ["Default"]}
+    links = {"com.apple.developer.associated-domains": ["applinks:" + host]}
+
+    def check(self, ent, caps=("push",), hosts=(), **overrides):
+        params = dict(bundle=self.bid, team=self.team, app_id=self.aid, hosts=list(hosts))
+        gate.check_device_entitlements({**self.core, **ent}, caps=caps, **{**params, **overrides})
+
+    def test_exact_independent_and_combined_capabilities(self):
+        self.check(self.apns)
+        self.check(self.apple, ["apple-login"])
+        self.check(self.links, ["universal-links"], [self.host])
+        self.check({**self.apple, **self.links, **self.apns},
+                   ["push", "apple-login", "universal-links"], [self.host])
+
+    def test_unsigned_release_other_team_and_groups_blocked(self):
+        for ent in [{"application-identifier": self.aid + ".other"}, {"get-task-allow": 1},
+                    {"com.apple.developer.team-identifier": "OTHER12345"},
+                    {"keychain-access-groups": [self.aid, self.team + ".shared"]}]:
+            with self.subTest(ent=ent), self.assertRaises(ValueError):
+                self.check({**self.apns, **ent})
+        for override in [dict(team=None), dict(app_id=None), dict(bundle="app.hypou.mobile")]:
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                self.check(self.apns, **override)
+
+    def test_missing_extra_or_production_capabilities_blocked(self):
+        for ent, caps, hosts in [
+            ({}, [], []), ({}, ["apple-login"], []), ({}, ["other"], []),
+            ({"aps-environment": "production"}, ["push"], []),
+            ({**self.apns, **self.apple}, ["push"], []),
+            (self.links, ["universal-links"], [self.host, self.host]),
+            (self.links, ["universal-links"], []),
+            (self.links, ["universal-links"], ["another.sandbox.example"]),
+            ({**self.apns, **self.links}, ["push"], []),
+            ({"com.apple.developer.associated-domains":["applinks:app.hypou.app"]},
+             ["universal-links"], ["app.hypou.app"])
+        ]:
+            with self.subTest(ent=ent, caps=caps), self.assertRaises(ValueError):
+                self.check(ent, caps, hosts)
+
+    def test_cli_refuses_device_checks_on_simulator(self):
+        fixture = StagingPreflightTests()
+        fixture.setUp()
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "Info.plist").write_bytes(plistlib.dumps(fixture.base))
+            args = [sys.executable, str(SCRIPT), tmp, "--approved-host", fixture.host,
+                    "--platform", "iPhoneSimulator"]
+            for extra in [["--require-capability", "push"], ["--approved-team-id", self.team]]:
+                r = subprocess.run(args + extra, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 1)
+                self.assertNotIn(fixture.key, r.stderr)
+
+    def test_cli_only_accepts_explicit_staging_push_opt_in(self):
+        fixture = StagingPreflightTests()
+        fixture.setUp()
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            device = {**fixture.base, "CFBundleSupportedPlatforms":["iPhoneOS"]}
+            opts = [tmp, "--approved-host", fixture.host, "--platform", "iPhoneOS",
+                    "--require-capability","push","--approved-team-id",self.team,
+                    "--approved-app-id",self.aid]
+            with patch.object(gate, "signed_entitlements", return_value={**self.core, **self.apns}) as read:
+                for delta in [{}, {"HypouStagingPushEnabled":"NO"}, {"HypouStagingPushEnabled":True}]:
+                    (Path(tmp) / "Info.plist").write_bytes(plistlib.dumps({**device, **delta}))
+                    self.assertEqual(gate.main(opts), 1)
+                read.assert_not_called()
+                (Path(tmp) / "Info.plist").write_bytes(plistlib.dumps({**device, "HypouStagingPushEnabled":"YES"}))
+                self.assertEqual(gate.main(opts), 0)
+                read.assert_called_once_with(Path(tmp))
+
+    def test_codesign_uses_exact_artifact_and_no_input_plist(self):
+        app = Path("/synthetic/Debug.app")
+        r = subprocess.CompletedProcess([], 0, plistlib.dumps(self.core))
+        with patch.object(gate.sys, "platform", "darwin"), patch.object(gate.subprocess, "run", return_value=r) as run:
+            self.assertEqual(gate.signed_entitlements(app), self.core)
+            self.assertEqual([call.args[0] for call in run.call_args_list],
+                             [["/usr/bin/codesign","--verify","--strict",str(app.resolve())],
+                              ["/usr/bin/codesign","--display","--entitlements","-",str(app.resolve())]])
+        for result in [subprocess.CompletedProcess([], 1, b"fixture"), subprocess.CompletedProcess([], 0, b"fixture")]:
+            with patch.object(gate.sys, "platform", "darwin"), patch.object(gate.subprocess, "run", return_value=result):
+                with self.assertRaises(ValueError) as caught:
+                    gate.signed_entitlements(app)
+                self.assertNotIn("fixture", str(caught.exception))
+
+    def test_private_overrides_apply_after_all_default_assignments(self):
+        # Read only tracked public defaults, not the private override.
+        lines = (SCRIPT.parent.parent / "HypouConfig.xcconfig").read_text().splitlines()
+        settings = [line.strip() for line in lines if line.strip() and not line.strip().startswith("//")]
+        self.assertEqual(settings[-1], '#include? "HypouConfig.local.xcconfig"')
+        self.assertIn("HYPOU_STAGING_ENABLED = NO", settings)
+        self.assertIn("HYPOU_PREVIEW_INFO_PLIST = Info.plist", settings)
 
 if __name__ == "__main__":
     unittest.main()

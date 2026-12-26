@@ -58,7 +58,7 @@ private fun offerKey(o:MarketOffer)="o-"+MarketRules.uuid(o.target)+"-"+o.cash+o
 
 /** Only save/submit/resume send requests. Constructing this object, listing attempts, stage or acknowledge never does. */
 class DurableMarketplace(owner:String,private val api:MarketRepository,private val replay:MarketReplay,
-    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions {
+    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions, MarketVideoPreviewSource {
     /** No fallback to challenge data when a host did not supply an authenticated account. */
     private val lifetime=kotlinx.coroutines.flow.MutableStateFlow(true)
     private fun checkLease(){check(lifetime.value){"Sua sessão mudou. Reabra o Mercado."}}
@@ -97,6 +97,10 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     }
     /** Closing only invalidates this account's view. Does not delete its journal or transfer it to another owner. */
     fun closeProposalSession(){lifetime.value=false;(api as? ScopedProposalMarket)?.invalidate()}
+    override suspend fun videoPreview(itemId:String):String?=whileOpen{
+        val source=api as? MarketVideoPreviewSource ?:error("Prévia de vídeo indisponível.")
+        source.videoPreview(itemId)
+    }
     override suspend fun previews(itemId:String):Map<String,String> = whileOpen{(api as? MarketPreviewSource)?.previews(itemId) ?: emptyMap()}
     private val owner=MarketRules.uuid(owner);private val writes=Mutex()
     private fun record(key:String)=if(key==WishAttempts.KEY)null else store.read(owner,key)?.let(Record::decode)

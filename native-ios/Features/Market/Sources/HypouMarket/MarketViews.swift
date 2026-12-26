@@ -1,5 +1,7 @@
 #if os(iOS)
 import SwiftUI
+import AVKit
+import Combine
 import PhotosUI
 import ImageIO
 import UIKit
@@ -225,6 +227,45 @@ public struct MarketNewListingView: View {
     public init(service:any MarketplaceService,visual:MarketComposerVisualStyle?=nil){self.service=service;self.visual=visual}
     public var body:some View {ListingEditor(initial:ListingDraft(),service:service,visual:visual)}
 }
+/// Fetch on the explicit viewer action only. Each reopen/retry obtains a fresh signature.
+private struct MarketOwnedVideoSheet:View {
+    let item:UUID
+    let source:any MarketVideoPreviewProviding
+    @Environment(\.dismiss) private var dismiss
+    @State private var player:AVPlayer?
+    @State private var status="Carregando vídeo…"
+    @State private var retry=false
+    @State private var generation=UUID()
+    var body:some View {
+        VStack(spacing:16) {
+            HStack { Text("Vídeo do anúncio").font(.headline);Spacer();Button("Fechar"){dismiss()}.frame(minHeight:44) }
+            if let player,let current=player.currentItem {
+                VideoPlayer(player:player)
+                    .onReceive(current.publisher(for:\.status).receive(on:RunLoop.main)) { state in
+                        if state == .failed {playbackFailed()}
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for:.AVPlayerItemFailedToPlayToEndTime,object:current).receive(on:RunLoop.main)){_ in playbackFailed()}
+                    .accessibilityIdentifier("market.editor.ownedVideo.player")
+            } else {
+                Text(status)
+                if retry {Button("Tentar novamente"){generation=UUID()}.frame(minHeight:44)}
+            }
+        }.padding()
+        .task(id:generation){
+            let request=generation
+            status="Carregando vídeo…";retry=false
+            do {
+                let url=try await source.videoPreview(for:item)
+                guard !Task.isCancelled,generation==request else{return}
+                if let url {player=AVPlayer(url:url)} else {status="Este anúncio não tem vídeo."}
+            } catch {
+                guard !Task.isCancelled,generation==request else{return}
+                status="Não foi possível carregar o vídeo.";retry=true
+            }
+        }.onDisappear{player?.pause();player?.replaceCurrentItem(with:nil);player=nil}
+    }
+    private func playbackFailed(){player?.pause();player=nil;status="Não foi possível reproduzir o vídeo.";retry=true}
+}
 private struct LocalListingPhotoPreview:Identifiable { let id:UUID }
 private struct ListingEditor: View {
     @Environment(\.dismiss) private var dismiss
@@ -256,7 +297,20 @@ private struct ListingEditor: View {
         _d=State(initialValue:initialDraft);_price=State(initialValue:formatted)
     }
     var body: some View {
-        if let visual {brandedEditor(visual)} else {nativeForm}
+        Group { if let visual {brandedEditor(visual)} else {nativeForm} }
+            .sheet(isPresented:$showOwnedVideo) {
+                if d.isEdit,let media=service as? any MarketVideoPreviewProviding,media.supportsOwnedVideoPreview {
+                    MarketOwnedVideoSheet(item:d.id,source:media)
+                }
+            }
+    }
+    @State private var showOwnedVideo=false
+    @ViewBuilder private var ownedVideoButton:some View {
+        if d.isEdit,let media=service as? any MarketVideoPreviewProviding,media.supportsOwnedVideoPreview {
+            Button {showOwnedVideo=true} label:{Label("Ver vídeo do anúncio",systemImage:"play.rectangle")}
+                .frame(minHeight:44).disabled(busy || locked || reading)
+                .accessibilityIdentifier("market.editor.ownedVideo")
+        }
     }
     private func brandedEditor(_ style:MarketComposerVisualStyle)->some View {
         let photos=d.photos.map{ p in
@@ -267,6 +321,7 @@ private struct ListingEditor: View {
                                             canPreview:decoded != nil || signed != nil,previewURL:signed)
         }
         let extras=VStack(alignment:.leading,spacing:12) {
+            ownedVideoButton
             Group {
                 if d.isRestockingEmptyListing {
                     Text("O anúncio está sem estoque. Salvar a reposição exige nova análise; voltar não altera a vitrine.").font(.caption)
@@ -340,7 +395,7 @@ private struct ListingEditor: View {
     private var nativeForm:some View {
         NavigationView {
             Form {
-                Group { listingFields; marginFields; photoFields
+                Group { listingFields; marginFields; photoFields; ownedVideoButton
                     Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent).accessibilityIdentifier("market.listing.consent")
                 }.disabled(busy || locked || completed)
                 actions

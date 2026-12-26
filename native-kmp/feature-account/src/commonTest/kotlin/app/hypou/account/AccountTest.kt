@@ -25,6 +25,56 @@ class AccountTest {
         run.startCoroutine(object:Continuation<Unit>{override val context=EmptyCoroutineContext;override fun resumeWith(result:Result<Unit>){completed=true;failure=result.exceptionOrNull()}})
         assertTrue(completed,"Fixture failed to complete");failure?.let{throw it}
     }
+    private class PushSlot:AccountVault {
+        var raw:String?=null
+        override fun load()=raw
+        override fun store(session:String?){raw=session}
+    }
+    @Test fun pushOptInRefusesInvalidInputOrMissingSecureSlot()=testNow {
+        val f=Fixture();f.raw=session()
+        assertFailsWith<AccountProblem>{f.svc.registerNativePush(a,"aabb")}
+        val slot=PushSlot();f.svc.configurePushJournal(slot)
+        for(bad in listOf("","a","AA","a:b","01".repeat(129)))assertFailsWith<AccountProblem>{f.svc.registerNativePush(a,bad)}
+        assertFailsWith<AccountProblem>{f.svc.registerNativePush(b,"aabb")}
+        assertNull(slot.raw);assertTrue(f.calls.isEmpty())
+    }
+    @Test fun pushRetryStoresBeforeRpcAndLogoutRemovesFirst()=testNow {
+        val f=Fixture();val slot=PushSlot();f.raw=session();f.svc.configurePushJournal(slot)
+        f.reply("{}",503)
+        assertFailsWith<AccountProblem>{f.svc.registerNativePush(a,"00af")}
+        assertEquals("$a:00af",slot.raw)
+        val registration=f.calls.single()
+        assertEquals("rest/v1/rpc/register_device_token",registration.path)
+        assertEquals(mapOf("p_platform" to "ios","p_token" to "00af"),Json.parseToJsonElement(registration.payload!!).jsonObject.mapValues{it.value.jsonPrimitive.content})
+        assertEquals("fixture-access",registration.bearer)
+        f.reply("null");f.svc.registerNativePush(a,"00af")
+        f.reply("",204);f.reply();f.svc.logout()
+        assertEquals(listOf("rest/v1/rpc/unregister_device_token","auth/v1/logout"),f.calls.takeLast(2).map{it.path})
+        assertNull(slot.raw);assertNull(f.raw)
+    }
+    @Test fun pushRotationRejectsInconclusiveReceiptAndPreservesOldSlot()=testNow {
+        val f=Fixture();val slot=PushSlot();f.raw=session();slot.raw="$a:aa";f.svc.configurePushJournal(slot)
+        f.reply("{}");assertFailsWith<AccountProblem>{f.svc.registerNativePush(a,"bb")}
+        assertEquals("$a:aa",slot.raw);assertEquals(1,f.calls.size)
+        f.reply("");f.reply("");f.svc.registerNativePush(a,"bb")
+        assertEquals("$a:bb",slot.raw)
+        assertEquals(listOf("rest/v1/rpc/unregister_device_token","rest/v1/rpc/register_device_token"),f.calls.takeLast(2).map{it.path})
+        f.reply("",503);assertFailsWith<AccountProblem>{f.svc.logout()}
+        assertNotNull(f.raw);assertEquals("$a:bb",slot.raw);assertTrue(f.calls.none{it.path=="auth/v1/logout"})
+    }
+    @Test fun pushJournalNeverReboundOrClearedByForeignMember()=testNow{
+        val f=Fixture();val slot=PushSlot();f.raw=session(b);slot.raw="$a:aa";f.svc.configurePushJournal(slot)
+        assertFailsWith<AccountProblem>{f.svc.registerNativePush(b,"bb")}
+        f.svc.disableNativePush(b);assertEquals("$a:aa",slot.raw);assertTrue(f.calls.isEmpty())
+        f.reply();f.svc.logout();assertEquals("$a:aa",slot.raw)
+        assertEquals(listOf("auth/v1/logout"),f.calls.map{it.path})
+    }
+    @Test fun pushMalformedStoredRecordFailsBeforeAnyRequest()=testNow{
+        val f=Fixture();val slot=PushSlot();f.raw=session();slot.raw="bad";f.svc.configurePushJournal(slot)
+        assertFailsWith<AccountProblem>{f.svc.registerNativePush(a,"aa")}
+        assertFailsWith<AccountProblem>{f.svc.logout()}
+        assertNotNull(f.raw);assertEquals("bad",slot.raw);assertTrue(f.calls.isEmpty())
+    }
     @Test fun passwordRulesAndOtpMatchSource() { assertFailsWith<AccountProblem>{AccountRules.password("letterswithoutdigits")};AccountRules.password("abcdefghijk1");assertFailsWith<AccountProblem>{AccountRules.code("１２３４５６")};AccountRules.code("012345") }
     @Test fun signupReservedDomainsMatchLegacyAndNeverTouchTransport()=testNow {val f=Fixture();for(domain in listOf("test","EXAMPLE","invalid","localhost")){assertEquals(AccountIssue.INVALID_EMAIL,assertFailsWith<AccountProblem>{f.svc.signup("fixture@sub."+domain,pw,true)}.issue)};assertTrue(f.calls.isEmpty())}
     @Test fun resendAcknowledgementIsNotSetOnFailureOrUnrelatedActions()=testNow {
@@ -45,6 +95,24 @@ class AccountTest {
     @Test fun failedDeviceDetachRetainsSessionAndDoesNotRevoke()=testNow{val f=Fixture();f.raw=session();f.push="fixture-device";f.reply("{}",503);assertFailsWith<AccountProblem>{f.svc.logout()};assertNotNull(f.raw);assertEquals("fixture-device",f.push);assertEquals(listOf("rest/v1/rpc/unregister_device_token"),f.calls.map{it.path})}
     @Test fun logoutDetachesBeforeRevokingThenClears()=testNow{val f=Fixture();f.raw=session();f.push="fixture-device";f.reply();f.reply();f.svc.logout();assertNull(f.raw);assertNull(f.push);assertEquals(listOf("rest/v1/rpc/unregister_device_token","auth/v1/logout"),f.calls.map{it.path});assertEquals(listOf<String?>(a),f.clears)}
     @Test fun deletionRequiresAppleCodeAndSuccessReceipt()=testNow{val f=Fixture();f.raw=session(provider="apple");assertEquals(AccountIssue.NEED_APPLE,assertFailsWith<AccountProblem>{f.svc.deleteAccount(null,a)}.issue);f.reply("""{"success":false}""");assertFailsWith<AccountProblem>{f.svc.deleteAccount("test-code",a)};assertNotNull(f.raw);f.reply("""{"success":true}""");f.svc.deleteAccount("test-code",a);assertNull(f.raw)}
+    @Test fun appleDeletionReceiptIsBoundToOwnerPageAndExplicitConsent()=testNow {
+        val f=Fixture();f.raw=session(a,provider="apple");f.reply(profile());val ui=AccountController(f.svc);val bridge=AccountBridge(ui)
+        ui.perform(AccountAction.RESTORE,AccountFields());val before=f.calls.size
+        assertEquals("HOME",bridge.confirmDeletion(a,true,"fixture-code").page)
+        ui.performSettings(AccountAction.REQUEST_DELETE,a)
+        assertEquals("DELETE_CONFIRM",bridge.confirmDeletion(b,true,"fixture-code").page)
+        assertEquals("DELETE_CONFIRM",bridge.confirmDeletion(a,false,"fixture-code").page)
+        assertEquals("DELETE_CONFIRM",bridge.confirmDeletion(a,true,null).page)
+        assertEquals(before,f.calls.size)
+        f.reply("""{"success":true}""");assertEquals("LOGIN",bridge.confirmDeletion(a,true,"fixture-code").page)
+        assertEquals(1,f.calls.size-before);assertEquals("functions/v1/delete-account",f.calls.last().path)
+    }
+    @Test fun lateAppleReceiptCannotDeleteAnotherOwnersPendingAccount()=testNow {
+        val f=Fixture();val ui=AccountController(f.svc);val bridge=AccountBridge(ui)
+        for(id in listOf(a,b)){f.raw=session(id,provider="apple");f.reply(profile(id));ui.perform(AccountAction.RESTORE,AccountFields());ui.performSettings(AccountAction.REQUEST_DELETE,id)}
+        val before=f.calls.size;val state=bridge.confirmDeletion(a,true,"old-code")
+        assertEquals("DELETE_CONFIRM",state.page);assertEquals(b,state.userId);assertEquals(before,f.calls.size)
+    }
     @Test fun foreignProfileFailsClosed()=testNow{val f=Fixture();f.raw=session();f.reply(profile(b));assertFailsWith<AccountProblem>{f.svc.profile()}}
     @Test fun onboardingDoesNotCompleteAfterInterestFailure()=testNow{val f=Fixture();f.raw=session();f.reply("{}",503);assertFailsWith<AccountProblem>{f.svc.onboard(listOf("Moda"))};assertEquals("rest/v1/rpc/replace_user_categories",f.calls.single().path)}
     @Test fun completeOnboardingChecksConfirmedProfileReceipt()=testNow{val f=Fixture();f.raw=session();f.reply();f.reply(profile());f.svc.onboard(listOf("Moda","Moda"));assertEquals(2,f.calls.size);assertEquals("eq."+a,f.calls.last().query["user_id"]);assertEquals(listOf("Moda"),Json.parseToJsonElement(f.calls.first().payload!!).jsonObject["p_categories"]!!.jsonArray.map{it.jsonPrimitive.content})}

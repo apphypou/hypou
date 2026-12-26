@@ -68,9 +68,15 @@ public struct SupabaseChatService: ChatService, ChatInboxInvalidations {
         return try JSONDecoder().decode([ChatMessage].self, from: await data("rest/v1/messages", "GET", query))
     }
     public func acceptedTerms() async throws -> Bool {
-        struct Receipt: Decodable { let chat_terms_accepted_at: String? }
-        let result = try JSONDecoder().decode([Receipt].self, from: await data("rest/v1/profiles", "GET", [.init(name:"user_id", value:"eq." + userID.uuidString), .init(name:"select", value:"chat_terms_accepted_at")]))
-        guard result.count == 1 else { throw CommsError.invalidReceipt }; return result[0].chat_terms_accepted_at != nil
+        struct Receipt: Decodable { let user_id: UUID; let chat_terms_accepted_at: String? }
+        let result = try JSONDecoder().decode([Receipt].self, from: await data("rest/v1/profiles", "GET", [.init(name:"user_id", value:"eq." + userID.uuidString), .init(name:"select", value:"user_id,chat_terms_accepted_at")]))
+        guard result.count == 1, result[0].user_id == userID else { throw CommsError.invalidReceipt }
+        guard let timestamp = result[0].chat_terms_accepted_at else { return false }
+        let parser = ISO8601DateFormatter()
+        if parser.date(from: timestamp) != nil { return true }
+        parser.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        guard parser.date(from: timestamp) != nil else { throw CommsError.invalidReceipt }
+        return true
     }
     public func acceptTerms() async throws {
         _ = try await data("rest/v1/profiles", "PATCH", [.init(name:"user_id", value:"eq." + userID.uuidString)], body:["chat_terms_accepted_at":ISO8601DateFormatter().string(from: Date())])

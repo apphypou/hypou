@@ -1,7 +1,9 @@
 package app.hypou.explore
 
+import app.hypou.shared.ApiResponse
 import app.hypou.shared.ApiRequest
 import app.hypou.shared.ApiTransport
+import app.hypou.shared.SignInRequired
 import app.hypou.shared.ApiHttpException
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -21,9 +23,9 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         require(viewerId==null || uuid.matches(viewerId)); require(pageSize in 1..100)
         require(origins.all { Regex("""https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?""").matches(it) })
     }
-    private fun <T> dispatch(success:(T)->Unit,failure:()->Unit,work:suspend ()->T) {
+    private fun <T> dispatch(success:(T)->Unit,failure:()->Unit,budgetMs:Long=8000,work:suspend ()->T) {
         scope.launch {
-            val value=try { withTimeout(8000) { work() } }
+            val value=try { withTimeout(budgetMs) { work() } }
             catch(e:TimeoutCancellationException) { if(isActive) failure(); return@launch }
             catch(e:CancellationException) { throw e }
             catch(e:Exception) { if(isActive) failure(); return@launch }
@@ -55,6 +57,17 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
             row.getValue("category").jsonPrimitive.content,row.getValue("market_value").jsonPrimitive.long,
             row.text("description").orEmpty(),row.text("location").orEmpty(),row.text("condition").orEmpty(),images,video)
     }
+    private fun recommendation(rank:JsonObject,ad:ExploreAd):ExploreCompatibility? {
+        // Optional metadata from the authenticated RPC; never infer it from public item rows.
+        fun field(k:String)=(rank[k] as? JsonPrimitive)?.takeIf{it.isString}?.content
+        val own=field("matched_item_id") ?: return null
+        if(!uuid.matches(own) || own.equals(ad.id,true) || !ad.sellerId.equals(field("user_id"),true) ||
+            ad.sellerId.equals(viewerId,true))return null
+        val name=field("matched_item_name")?.trim()?.takeIf{it.isNotEmpty() && it.length<=300 && it.none(Char::isISOControl)} ?: return null
+        val count=(rank["matched_items_count"] as? JsonPrimitive)?.intOrNull?.coerceAtLeast(1) ?: 1
+        val thumb=field("matched_item_image")?.takeIf{url->origins.any{url.startsWith(it+"/")} && url.none(Char::isISOControl)}
+        return ExploreCompatibility(name,count,thumb)
+    }
     private fun inIds(values:List<String>):String { require(values.all(uuid::matches)); return values.joinToString(",","(",")") }
     private fun quoted(s:String)=JsonPrimitive(s).toString()
     private suspend fun blocks():Set<String> {
@@ -83,13 +96,15 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
                     })
                 }
                 val feed=read(listOf("rpc","adaptive_feed"),emptyMap(),body).jsonObject
-                val fresh=feed.getValue("items").jsonArray.map{it.jsonObject.getValue("id").jsonPrimitive.content}.distinct().filterNot{it in old}
+                val ranks=feed.getValue("items").jsonArray.map{it.jsonObject}.distinctBy{it.getValue("id").jsonPrimitive.content}
+                    .associateBy{it.getValue("id").jsonPrimitive.content}
+                val fresh=ranks.keys.filterNot{it in old}
                 val more=feed.getValue("has_more").jsonPrimitive.boolean
                 if(fresh.isEmpty()) ExploreBatch(emptyList(),null,absent,true) else {
                     val params=available().apply { put("id","in."+inIds(fresh)) }
                     val byId=read(listOf("items"),params).jsonArray.map { decode(it.jsonObject) }.associateBy{it.id}
                     val seen=previous+fresh
-                    ExploreBatch(fresh.mapNotNull(byId::get),if(more && seen.size<2000) ExplorePageKey(seen=seen,revisit=after?.revisit==true) else null,absent,true)
+                    ExploreBatch(fresh.mapNotNull{id->byId[id]?.let{ad->ad.copy(compatibility=recommendation(ranks.getValue(id),ad))}},if(more && seen.size<2000) ExplorePageKey(seen=seen,revisit=after?.revisit==true) else null,absent,true)
                 }
             } else {
                 val params=available()
@@ -218,23 +233,44 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         }while(page.size==500)
         return out.distinctBy{it.id}
     }
-    override fun setSaved(id:String,wanted:Boolean,ok:()->Unit,fail:()->Unit)=dispatch({_:Unit->ok()},fail) {
+    /** A transport failure gives no receipt. Only retry reads; cancellation and expired sessions are terminal. */
+    private suspend fun favoriteResponse(request:ApiRequest):ApiResponse? {
+        return try { api.execute(request) }
+        catch(e:CancellationException){throw e}
+        catch(e:SignInRequired){deniedListener?.invoke();throw e}
+        catch(e:ApiHttpException){ApiResponse(e.status,"")}
+        catch(_:Exception){null}
+    }
+    private fun checkFavoriteAccess(status:Int?) {
+        if(status==null)return
+        if(status==401 || status==403){deniedListener?.invoke(); throw ApiHttpException(status)}
+    }
+    override fun setSaved(id:String,wanted:Boolean,ok:()->Unit,fail:()->Unit)=dispatch({_:Unit->ok()},fail,13000) {
         val owner=requireNotNull(viewerId);require(uuid.matches(id))
         val scoped=mapOf("user_id" to "eq.$owner","item_id" to "eq.$id")
-        val request=if(wanted)ApiRequest("POST",listOf("rest","v1","favorites"),body=buildJsonObject{put("user_id",owner);put("item_id",id)}.toString(),authenticated=true)
-            else ApiRequest("DELETE",listOf("rest","v1","favorites"),query=scoped,authenticated=true)
-        // A mutation can commit even if its response is lost. Never resend: reconcile by reading exactly this membership.
-        try{
-            val response=api.execute(request)
-            if(response.status !in 200..299) throw ApiHttpException(response.status)
-        }catch(e:CancellationException){throw e}
-        catch(e:ApiHttpException){
-            if(e.status==401||e.status==403){deniedListener?.invoke();throw e}
-            if(e.status !in 500..599 && !(wanted&&e.status==409))throw e
-        }catch(_:Exception){ /* transport ambiguity: authoritative GET below */ }
-        val proof=savedRead(mapOf("select" to "item_id","item_id" to "eq.$id","limit" to "1"))
-        require(proof.size<=1 && proof.all{it.jsonObject.getValue("item_id").jsonPrimitive.content==id})
-        check(proof.isNotEmpty()==wanted)
+        val favorites=listOf("rest","v1","favorites")
+        val request=if(wanted)ApiRequest("POST",favorites,body=buildJsonObject{put("user_id",owner);put("item_id",id)}.toString(),authenticated=true)
+            else ApiRequest("DELETE",favorites,query=scoped,authenticated=true)
+        val status=withTimeoutOrNull(8000){favoriteResponse(request)}?.status
+        checkFavoriteAccess(status)
+        val ambiguous=status==null || status==0 || status in 500..599
+        if(status!=null && !ambiguous && status !in 200..299 && !(wanted && status==409)) throw ApiHttpException(status)
+        val receipt=ApiRequest("GET",favorites,query=scoped+mapOf("select" to "item_id","limit" to "1"),authenticated=true)
+        val delays=if(ambiguous) listOf(0L,400L,800L,1200L) else listOf(0L)
+        // The write is never repeated. Match the app's 5s receipt window; a known write still requires one proof.
+        withTimeout(5000) {
+            for(wait in delays){
+                delay(wait)
+                val response=favoriteResponse(receipt)
+                checkFavoriteAccess(response?.status)
+                if(response==null || response.status==0 || response.status in 500..599)continue
+                if(response.status !in 200..299)throw ApiHttpException(response.status)
+                val proof=Json.parseToJsonElement(response.body).jsonArray
+                require(proof.size<=1 && proof.all{it.jsonObject.getValue("item_id").jsonPrimitive.content==id})
+                if(proof.isNotEmpty()==wanted)return@withTimeout
+            }
+            error("Favorito não confirmado.")
+        }
     }
 
     override val supportsWishMatches:Boolean get()=signedIn

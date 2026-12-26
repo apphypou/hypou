@@ -224,6 +224,7 @@ public struct AccountScreen: View {
     @State private var restored = false
     @State private var handoff=AccountOnboardingHandoff()
     @State private var resendUntil:Date?
+    @State private var authorizationEpoch=UUID()
     @State private var busy = false
     @State private var page = "LOGIN"
     @State private var status = ""
@@ -327,6 +328,7 @@ public struct AccountScreen: View {
                 }
                 await drainCallback(bridge)
             }
+            .onDisappear {authorizationEpoch=UUID()}
             .onChange(of: incomingURL?.wrappedValue) { _ in Task { await drainCallback(bridge) } }
             .onChange(of: busy) { isBusy in if !isBusy { Task { await drainCallback(bridge) } } }
             .sheet(item:$settingsTicket) {ticket in
@@ -375,16 +377,37 @@ public struct AccountScreen: View {
     @MainActor private func run(_ action:String,_ bridge:AccountBridge) async {
         guard !busy else { return };busy = true;defer { busy = false }
         do {
-            let appleCode: String?
-            if action == "SUBMIT", page == "DELETE_CONFIRM", accepted, needsApple, let social { appleCode = try await social.authorize("apple").authorizationCode } else { appleCode = nil }
-            let result = try await bridge.submit(action:action,email:email,password:password,confirm:confirmation,code:code,accepted:accepted,name:name,location:location,bio:bio,interests:Array(interests),appleCode:appleCode)
+            if action=="SUBMIT",page=="DELETE_CONFIRM" {
+                guard restored,accepted,let expected=owner else{return}
+                let epoch=authorizationEpoch
+                var appleCode:String?
+                if needsApple {
+                    guard let social,social.providers.contains("apple") else {status="Autorize com a Apple para continuar.";return}
+                    appleCode=try await social.authorize("apple").authorizationCode
+                    guard let appleCode,!appleCode.isEmpty else {status="A Apple não confirmou a autorização.";return}
+                }
+                guard !Task.isCancelled,epoch==authorizationEpoch,owner==expected,page=="DELETE_CONFIRM",accepted,
+                      (incomingURL != nil ? incomingURL?.wrappedValue : standaloneURL)==nil else{return}
+                apply(try await bridge.confirmDeletion(expectedOwner:expected,accepted:true,appleCode:appleCode))
+                return
+            }
+            let result = try await bridge.submit(action:action,email:email,password:password,confirm:confirmation,code:code,accepted:accepted,name:name,location:location,bio:bio,interests:Array(interests),appleCode:nil)
             apply(result)
         } catch { if !Task.isCancelled {status = "Não foi possível confirmar a operação."} }
     }
     @MainActor private func runSocial(_ provider:String,_ social:NativeAccountSocial,_ bridge:AccountBridge) async {
-        guard !busy else {return};busy=true;defer {busy=false}
-        do { let c=try await social.authorize(provider);let result=try await bridge.social(provider:provider,idToken:c.idToken,nonce:c.nonce,providerAccess:c.accessToken);apply(result) }
-        catch { if !Task.isCancelled {status="Autorização indisponível."} }
+        guard restored,!busy,owner==nil,page=="LOGIN" || page=="REGISTER",
+              (incomingURL != nil ? incomingURL?.wrappedValue : standaloneURL)==nil else{return}
+        let epoch=authorizationEpoch,startPage=page
+        busy=true;defer{busy=false}
+        do {
+            let receipt=try await social.authorize(provider)
+            guard !Task.isCancelled,epoch==authorizationEpoch,page==startPage,owner==nil,
+                  (incomingURL != nil ? incomingURL?.wrappedValue : standaloneURL)==nil else{return}
+            let result=try await bridge.social(provider:provider,idToken:receipt.idToken,nonce:receipt.nonce,providerAccess:receipt.accessToken)
+            guard epoch==authorizationEpoch,!Task.isCancelled else{return}
+            apply(result)
+        } catch {if epoch==authorizationEpoch,!Task.isCancelled {status="Autorização indisponível."}}
     }
     @MainActor private func apply(_ result:NativeAccountState) {
             let notifyHost=handoff.receive(previousPage:page,previousOwner:owner,page:result.page,owner:result.userId,status:result.status,hasDestinations:onOnboardingDestination != nil)
@@ -1465,7 +1488,24 @@ private struct AccountAboutPanel: View {
     }
 }
 
+private struct HostPushEnabledKey:EnvironmentKey {static let defaultValue=false}
+private struct HostPushActionKey:EnvironmentKey {
+    static let defaultValue:(@MainActor (String,Bool) async throws -> Void)?=nil
+}
+extension EnvironmentValues {
+    var hostPushEnabled:Bool {
+        get {self[HostPushEnabledKey.self]} set {self[HostPushEnabledKey.self]=newValue}
+    }
+    var hostPushAction:(@MainActor (String,Bool) async throws -> Void)? {
+        get {self[HostPushActionKey.self]} set {self[HostPushActionKey.self]=newValue}
+    }
+}
 private struct NativeAccountSettingsPanel: View {
+    @Environment(\.hostPushAction) private var hostPushAction
+    @Environment(\.hostPushEnabled) private var pushEnabled
+    @State private var pushBusy=false
+    @State private var pushMessage=""
+
     let bridge:SettingsBridge
     let owner:String
     let onSecurityAction:(AccountSettingsAction)->Void
@@ -1503,6 +1543,15 @@ private struct NativeAccountSettingsPanel: View {
                 NavigationLink(destination:AccountBlockedPeoplePanel(bridge:bridge,owner:owner).id(owner)) {
                     HStack{ Text("Pessoas bloqueadas");Spacer();Image(systemName:"chevron.right").foregroundStyle(AccountLook.muted) }
                 }.buttonStyle(AccountLookRowStyle())
+            }
+            if pushEnabled,let action=hostPushAction {
+                AccountSettingsCard("Notificações deste iPhone") {
+                    Button("Ativar ou atualizar notificações"){setPush(true,action)}
+                        .accessibilityIdentifier("account.settings.push.enable")
+                    Button("Desativar notificações"){setPush(false,action)}
+                        .accessibilityIdentifier("account.settings.push.disable")
+                    if !pushMessage.isEmpty {Text(pushMessage).font(.footnote)}
+                }.disabled(pushBusy)
             }
             AccountSettingsCard("Preferências") {
                 if let reminder {
@@ -1545,6 +1594,15 @@ private struct NativeAccountSettingsPanel: View {
             let k=KotlinByteArray(size:Int32(bytes.count));for(i,b) in bytes.enumerated(){k.set(index:Int32(i),value:Int8(bitPattern:b))}
             Task {await savePhoto(k)}
         } }
+    }
+    @MainActor private func setPush(_ enable:Bool,_ action:@escaping @MainActor (String,Bool) async throws->Void) {
+        guard !pushBusy else{return}
+        pushBusy=true;pushMessage=""
+        Task { @MainActor in
+            defer {pushBusy=false}
+            do {try await action(owner,enable);pushMessage=enable ? "Notificações ativadas." : "Notificações desativadas."}
+            catch {pushMessage="Não foi possível confirmar a alteração. Confira a permissão em Ajustes e tente novamente."}
+        }
     }
     @MainActor private func updateReminder(_ value:Bool?) async {
         guard !reminderBusy else{return};reminderBusy=true;defer{reminderBusy=false}

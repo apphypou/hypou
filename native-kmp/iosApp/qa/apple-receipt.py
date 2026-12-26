@@ -31,6 +31,7 @@ def app_plist(p):
     require(p.get("CFBundleExecutable") == "HypouKMP" and p.get("CFBundleIdentifier") == "app.hypou.kmp.dev", "App Debug inesperado.")
     require(p.get("CFBundleSupportedPlatforms") == ["iPhoneSimulator"], "Não é um aplicativo de simulador iOS.")
     require(p.get("HypouStagingEnabled") == "NO" and not p.get("HypouStagingHost") and not p.get("HypouStagingPublicKey"), "Esse app não está isolado da homologação.")
+    require(p.get("HypouStagingPushEnabled", "NO") == "NO", "Push não deve estar habilitado no gate offline.")
     require(not p.get("CFBundleURLTypes") and not p.get("HypouPreviewEmailLinks"), "Callbacks não devem estar registrados neste gate offline.")
     require(bool(p.get("NSMicrophoneUsageDescription")), "Falta a justificativa localizada para a ação explícita de áudio.")
 

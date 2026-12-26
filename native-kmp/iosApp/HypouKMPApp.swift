@@ -1,7 +1,61 @@
 import SwiftUI
 import HypouShared
+import UIKit
+import UserNotifications
+
+// Enrollment is explicit and only reachable through staging Settings. APNs is
+// process-scoped: never replace an in-flight request with another member's attempt.
+@MainActor private final class NativePushDelegate:NSObject, UIApplicationDelegate {
+    func application(_ application:UIApplication,didRegisterForRemoteNotificationsWithDeviceToken data:Data) {
+        NativePushEnrollment.shared.finish(.success(data))
+    }
+    func application(_ application:UIApplication,didFailToRegisterForRemoteNotificationsWithError error:Error) {
+        NativePushEnrollment.shared.finish(.failure(PushEnrollmentIssue.unavailable))
+    }
+}
+private enum PushEnrollmentIssue:Error {case unavailable}
+@MainActor final class NativePushEnrollment {
+    static let shared=NativePushEnrollment()
+    private var reservation:UUID?
+    private var waiting:CheckedContinuation<Data,Error>?
+    private var timeout:Task<Void,Never>?
+    func token(stillCurrent:@escaping @MainActor ()->Bool) async throws -> Data {
+        guard reservation==nil,stillCurrent() else {throw PushEnrollmentIssue.unavailable}
+        let ticket=UUID();reservation=ticket
+        let center=UNUserNotificationCenter.current()
+        do {
+            let settings=await center.notificationSettings()
+            guard stillCurrent() else {throw PushEnrollmentIssue.unavailable}
+            switch settings.authorizationStatus {
+            case .notDetermined:
+                guard try await center.requestAuthorization(options:[.alert,.badge,.sound]) else{throw PushEnrollmentIssue.unavailable}
+            case .authorized,.provisional,.ephemeral:break
+            default:throw PushEnrollmentIssue.unavailable
+            }
+            guard stillCurrent(),!Task.isCancelled else {throw PushEnrollmentIssue.unavailable}
+        } catch {reservation=nil;throw error}
+        return try await withCheckedThrowingContinuation { continuation in
+            waiting=continuation
+            timeout=Task { @MainActor [weak self] in
+                do {try await Task.sleep(nanoseconds:25_000_000_000)} catch{return}
+                guard let self,self.reservation==ticket else{return}
+                let pending=self.waiting;self.waiting=nil
+                // The callback has no request id. Retain the slot until it drains or the app restarts.
+                pending?.resume(throwing:PushEnrollmentIssue.unavailable)
+            }
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+    }
+    func finish(_ result:Result<Data,Error>) {
+        // Ignore unsolicited OS callbacks, including during the permission prompt.
+        guard waiting != nil || timeout != nil else{return}
+        timeout?.cancel();timeout=nil;reservation=nil
+        let pending=waiting;waiting=nil;pending?.resume(with:result)
+    }
+}
 
 @main struct HypouKMPApp: App {
+    @UIApplicationDelegateAdaptor(NativePushDelegate.self) private var pushDelegate
     @StateObject private var live = LiveHostState()
     var body: some Scene { WindowGroup { HypouHostScene(live:live) } }
 }
@@ -11,18 +65,21 @@ import HypouShared
 @MainActor private struct HypouHostScene:View {
     @ObservedObject var live:LiveHostState
     @StateObject private var callbacks=HostSceneCallbacks()
+    @State private var social=NativeAccountSocial.staging()
     var body: some View {
         if let installation=live.installation {
             Group {
-                if live.ready {
+                if live.setupFailed {Text("Não foi possível preparar o armazenamento seguro. Feche e abra o app para tentar novamente.")}
+                else if live.ready {
                     VStack(spacing:0) {
                         if live.linkIssue {Text("Link de acesso indisponível. Use o código por e-mail.").font(.footnote)}
                         AuthenticatedHostView(installation:installation,settings:live.settings,
-                            acceptsLinks:live.linksRequested && !live.linkIssue,callbacks:callbacks)
-                    }
+                            acceptsLinks:live.linksRequested && !live.linkIssue,callbacks:callbacks,social:social)
+                    }.environment(\.hostPushEnabled,live.pushEnabled)
                 } else {ProgressView("Preparando acesso").task {await live.prepare()} }
             }.onChange(of:live.linkIssue) { failed in if failed {callbacks.url=nil} }
             .onOpenURL { url in
+                if social?.handleGoogle(url)==true{return}
                 guard live.linksRequested,!live.linkIssue,callbacks.url == nil,
                       installation.graph.accountBridge.acceptsCallback(url:url.absoluteString) else{return}
                 callbacks.receive(url)

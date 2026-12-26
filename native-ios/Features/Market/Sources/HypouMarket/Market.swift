@@ -103,6 +103,10 @@ public protocol MarketOwnedListingService {
     func removeOwnedListing(_ id:UUID,userConfirmed:Bool) async throws
     func isOwnedListingRemoved(_ id:UUID) async throws->Bool
 }
+public protocol MarketVideoPreviewProviding {
+    var supportsOwnedVideoPreview:Bool {get}
+    func videoPreview(for item:UUID) async throws -> URL?
+}
 public protocol MarketPhotoPreviewProviding {
     func previews(for item:UUID) async throws -> [UUID:URL]
 }

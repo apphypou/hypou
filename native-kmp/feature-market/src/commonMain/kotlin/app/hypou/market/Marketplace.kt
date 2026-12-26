@@ -29,7 +29,7 @@ interface MarketRepository {
 }
 
 /** Readback uses both stable IDs and owner filters. Session/RLS remains authoritative. */
-class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions {
+class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions, MarketVideoPreviewSource {
     private val owner=MarketRules.uuid(owner)
     init { require(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(origin)) }
     private val repr=mapOf("Prefer" to "return=representation")
@@ -306,6 +306,35 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
             journal?.record("moderation")
         }
         return moderate(id)
+    }
+    override suspend fun videoPreview(itemId:String):String? {
+        val id=MarketRules.uuid(itemId)
+        val q=ownerFilter(id)+mapOf("select" to "id,user_id,status,deleted_at,item_videos(id,user_id,item_id,video_url)","deleted_at" to "is.null","status" to "neq.deleted")
+        val r=send("GET",items,q);r.requireSuccess()
+        val row=r.rows.singleOrNull() ?: error("Anúncio indisponível.")
+        ownedListingIdentity(row,id)
+        check("item_videos" in row){"Não foi possível conferir o vídeo."}
+        // PostgREST one-to-one can be an object/null; retain legacy array parity without silently dropping duplicates.
+        val video:Map<*,*> = when(val embedded=row["item_videos"]){
+            null->return null
+            is Map<*,*>->embedded
+            is List<*>->if(embedded.isEmpty())return null else embedded.singleOrNull() as? Map<*,*> ?:error("Vídeo indisponível.")
+            else->error("Vídeo indisponível.")
+        }
+        MarketRules.uuid(video["id"] as? String ?:error("Vídeo inválido."))
+        check(eqUUID(video["user_id"],owner) && eqUUID(video["item_id"],id)){"Vídeo de outro anúncio."}
+        val raw=video["video_url"] as? String ?:error("Vídeo sem endereço.")
+        val prefix=listOf("/functions/v1/item-media/","/storage/v1/object/public/").map{origin+it+"item-videos/"}.firstOrNull{raw.startsWith(it)}
+            ?:error("Endereço de vídeo não reconhecido.")
+        val path=raw.removePrefix(prefix)
+        check(validVideoPath(owner,path,id)){"Endereço de vídeo inválido."}
+        val signed=send("POST","storage/v1/object/sign/item-videos",body=mapOf("expiresIn" to 600,"paths" to listOf(path)))
+        signed.requireSuccess()
+        val entry=signed.rows.singleOrNull() ?:error("Prévia indisponível.")
+        val url=entry["signedURL"] as? String ?:error("Prévia indisponível.")
+        val expected="/object/sign/item-videos/"+path+"?token="
+        check(entry["path"]==path && url.startsWith(expected) && Regex("[A-Za-z0-9._~-]{1,8192}").matches(url.removePrefix(expected))){"Prévia inválida."}
+        return origin+"/storage/v1"+url
     }
     override suspend fun previews(itemId:String):Map<String,String> {
         val id=MarketRules.uuid(itemId);val r=send("GET",items,ownerFilter(id)+mapOf("select" to "id,user_id,status,deleted_at,item_images(id,item_id,image_url)","deleted_at" to "is.null","status" to "neq.deleted"));r.requireSuccess()

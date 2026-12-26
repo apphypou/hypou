@@ -13,6 +13,7 @@
 <key>NSMicrophoneUsageDescription</key><string>O Hypou usa o microfone quando você escolhe gravar uma mensagem de voz no chat.</string>
 <key>UILaunchScreen</key><dict/>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+<key>HypouStagingPushEnabled</key><string>$(HYPOU_STAGING_PUSH_ENABLED)</string>
 <key>HypouStagingEnabled</key><string>$(HYPOU_STAGING_ENABLED)</string>
 <key>HypouStagingHost</key><string>$(HYPOU_STAGING_HOST)</string>
 <key>HypouStagingPublicKey</key><string>$(HYPOU_STAGING_PUBLIC_KEY)</string>

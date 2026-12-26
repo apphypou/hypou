@@ -2,9 +2,14 @@ package app.hypou.explore
 
 /** All values are integer centavos, including filter boundaries. IDs are opaque backend identities. */
 data class ExploreVideo(val source:String,val poster:String?)
+/** Authenticated recommendation, never input to a proposal or write. */
+data class ExploreCompatibility(val name:String,val count:Int,val thumbnail:String?) {
+    val label:String get()="Compatível com $name"+if(count>1) " e +${count-1} "+if(count==2) "item seu" else "itens seus" else ""
+}
 data class ExploreAd(val id: String, val sellerId: String, val name: String, val category: String,
                      val cents: Long, val description: String = "", val location: String = "",
-                     val condition: String = "", val imageUrls: List<String> = emptyList(), val video:ExploreVideo?=null) { val bodyText: String get() = description }
+                     val condition: String = "", val imageUrls: List<String> = emptyList(), val video:ExploreVideo?=null,
+                     val compatibility:ExploreCompatibility?=null) { val bodyText: String get() = description }
 data class Advertiser(val id: String, val name: String, val location: String = "", val bio: String = "")
 data class ExploreCriteria(val term: String = "", val categories: Set<String> = emptySet(),
                            val min: Long = 0, val max: Long = -1, val condition: String = "", val order: String = "recent")
@@ -318,7 +323,13 @@ class ExploreController(private val port: ExplorePort) {
                 when {
                     row==null->{ apply(state.copy(active=known,surfacePhase=ExplorePhase.MISSING)); wishMatches.confirmedUnavailable(id) }
                     !row.id.equals(id,true)->apply(state.copy(active=null,surfacePhase=ExplorePhase.FAILED))
-                    else->apply(state.copy(active=row,surfacePhase=ExplorePhase.READY))
+                    else->{
+                        // Fresh listing reads are public fields only. Keep a recommendation solely from
+                        // this session's same, already-visible feed row, never from a deep link or new owner.
+                        val detail=if(known!=null && known.id==row.id && known.sellerId==row.sellerId)
+                            row.copy(compatibility=known.compatibility) else row
+                        apply(state.copy(active=detail,surfacePhase=ExplorePhase.READY))
+                    }
                 }
             }
         }, { if(!ended && token==surfaceEpoch && requestedDetailID==id){++surfaceEpoch; apply(state.copy(surfacePhase=ExplorePhase.FAILED))} })

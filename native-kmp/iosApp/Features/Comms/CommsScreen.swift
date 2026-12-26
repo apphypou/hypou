@@ -375,7 +375,7 @@ import HypouShared
         HStack(spacing:4){
             if calls.available,state.view.terms?.boolValue==true,let thread=state.view.thread.flatMap(UUID.init(uuidString:)){
                 LegacyChatIcon(symbol:"phone",title:"Ligar",fill:.clear,border:0){Task{await calls.begin(thread:thread,video:false)}}.disabled(calls.showing)
-                LegacyChatIcon(symbol:"video",title:"Vídeo",fill:.clear,border:0){Task{await calls.begin(thread:thread,video:true)}}.disabled(calls.showing)
+                if calls.videoAvailable {LegacyChatIcon(symbol:"video",title:"Vídeo",fill:.clear,border:0){Task{await calls.begin(thread:thread,video:true)}}.disabled(calls.showing)}
             }
             if state.service is any ChatAdministrationTransport{
                 Menu{

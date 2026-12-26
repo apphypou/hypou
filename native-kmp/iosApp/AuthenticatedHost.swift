@@ -7,13 +7,22 @@ import HypouMarket
 @MainActor final class LiveHostState: ObservableObject {
     let installation: InstalledHost?
     private(set) var settings: SettingsBridge?
+    @Published private(set) var setupFailed=false
+    private var preparing=false
+    private var pushJournal:NativeAccountVault?
+    private(set) var pushEnabled=false
     private var pendingVault: NativeAccountVault?
     private(set) var linksRequested=false
     @Published private(set) var ready=false
     @Published private(set) var linkIssue=false
     let issue: String?
     func prepare() async {
-        guard !ready else{return}
+        guard !ready,!preparing else{return};preparing=true;defer{preparing=false}
+        if let installation,let pushJournal {
+            // Install the journal for logout cleanup even when new enrollment is switched off.
+            do {try await installation.graph.account.configurePushJournal(journal:AccountVaultFromCallbacks(callbacks:pushJournal))}
+            catch {pushEnabled=false;setupFailed=true;return} // never expose auth UI if cleanup cannot be installed
+        }
         if let installation, let pendingVault,linksRequested {
             do {try await installation.graph.enablePreviewLinks(pending:AccountVaultFromCallbacks(callbacks:pendingVault),factory:NativeAccountPKCE())}
             catch {linkIssue=true}
@@ -33,6 +42,10 @@ import HypouMarket
             guard let host=bundle.object(forInfoDictionaryKey:"HypouStagingHost") as? String,
                   let key=bundle.object(forInfoDictionaryKey:"HypouStagingPublicKey") as? String else {throw HostSetup.invalid}
             let vault=try NativeAccountVault(namespace:host.replacingOccurrences(of:".",with:"_"))
+            pushJournal=try NativeAccountVault(namespace:host.replacingOccurrences(of:".",with:"_"),pushJournal:true)
+            #if DEBUG
+            pushEnabled=bundle.object(forInfoDictionaryKey:"HypouStagingPushEnabled") as? String == "YES"
+            #endif
             guard let suite=UserDefaults(suiteName:"app.hypou.preview."+host) else {throw HostSetup.invalid}
             #if DEBUG
             linksRequested=bundle.object(forInfoDictionaryKey:"HypouPreviewEmailLinks") as? Bool == true
@@ -155,6 +168,7 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
 @MainActor struct AuthenticatedHostView:View {
     let installation:InstalledHost
     let settings:SettingsBridge?
+    let social:NativeAccountSocial?
     let acceptsLinks:Bool
     @ObservedObject private var callbacks:HostSceneCallbacks
     @StateObject private var state:SignedHostState
@@ -169,7 +183,8 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
     @State private var conversation:UUID?
     @State private var guest:GuestExplore?
     @State private var guestRegistrationRequested=false
-    init(installation:InstalledHost,settings:SettingsBridge?,acceptsLinks:Bool,callbacks:HostSceneCallbacks) {
+    init(installation:InstalledHost,settings:SettingsBridge?,acceptsLinks:Bool,callbacks:HostSceneCallbacks,social:NativeAccountSocial?=nil) {
+        self.social=social
         self.installation=installation;self.settings=settings;self.acceptsLinks=acceptsLinks;self.callbacks=callbacks
         _state=StateObject(wrappedValue:SignedHostState(installation:installation,route:callbacks.route))
     }
@@ -202,7 +217,11 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
                                                      match:target.receipt.match,isCurrent:target.isCurrent))
                     }).id(chatID)
                 } account: {
-                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $callbacks.url : .constant(nil),onOpenWishes:{ if state.current === current {offer=MemberSheet(scope:current.id,kind:.wishes)} },
+                    AccountScreen(bridge:installation.graph.accountBridge,social:social,settings:settings,incomingURL:acceptsLinks ? $callbacks.url : .constant(nil),onOpenWishes:{
+                        guard state.current === current,selected==3,callbacks.route.accepts(renderedRoute),offer==nil else{return}
+                        do {try current.market.service.requireActiveOwner(expectedOwner:current.member.userID.lowercased())} catch {return}
+                        offer=MemberSheet(scope:current.id,kind:.wishes)
+                    },
                             onCreateListing:{ owner in
                                 guard let id=HostProfileCreateGate.authorizedOwner(requested:owner,member:current.member.userID,
                                     sameMember:state.current === current,selectedTab:selected,routeCurrent:callbacks.route.accepts(renderedRoute),sheetOccupied:offer != nil) else{return}
@@ -220,7 +239,22 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
                                     state.current === current && selected == 3 && callbacks.route.accepts(renderedRoute)
                                 }),
                             onIdentityChanged:{ hint in if state.current === current {state.identityChanged(hint)} })
-                }.id(current.id).sheet(item:$offer,onDismiss:{
+                }.environment(\.hostPushAction, { owner,enable in
+                    let isCurrent: @MainActor ()->Bool = {
+                        state.current === current && current.member.userID == owner &&
+                        callbacks.route.accepts(renderedRoute) && selected == 3
+                    }
+                    guard isCurrent() else{throw HostSetup.invalid}
+                    if enable {
+                        let data=try await NativePushEnrollment.shared.token(stillCurrent:isCurrent)
+                        guard isCurrent(),!data.isEmpty,data.count<=128 else{throw HostSetup.invalid}
+                        let hex=data.map{String(format:"%02x",$0)}.joined()
+                        try await installation.graph.account.registerNativePush(expectedOwner:owner,tokenHex:hex)
+                    } else {
+                        try await installation.graph.account.disableNativePush(expectedOwner:owner)
+                    }
+                    guard isCurrent() else{throw HostSetup.invalid}
+                }).id(current.id).sheet(item:$offer,onDismiss:{
                     guard profileCreateScope==current.id else{return}
                     profileCreateScope=nil
                     if state.current === current && callbacks.route.accepts(renderedRoute) {
@@ -262,7 +296,7 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
             } else {
                 VStack {
                     if let error=state.error {Text(error).foregroundStyle(.secondary)}
-                    AccountScreen(bridge:installation.graph.accountBridge,settings:settings,incomingURL:acceptsLinks ? $callbacks.url : .constant(nil),
+                    AccountScreen(bridge:installation.graph.accountBridge,social:social,settings:settings,incomingURL:acceptsLinks ? $callbacks.url : .constant(nil),
                         initialGuestRegistration:guestRegistrationRequested, onGuestRegistrationConsumed:{guestRegistrationRequested=false},onOnboardingDestination:{ owner,destination in
                         guard callbacks.route.accepts(renderedRoute),state.current==nil,let choice=HostJourneyChoice(owner:owner,create:destination == .createItem) else{return}
                         state.refresh(owner,choice:choice)
@@ -271,7 +305,8 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
                     Button("Explorar sem entrar"){if state.current == nil,callbacks.route.accepts(renderedRoute){guestRegistrationRequested=false;state.chooseGuest();guest=installation.graph.guest()}}.padding()
                 }
             }
-        }.onAppear {state.start();if callbacks.url != nil {openCallback()}}
+        }.background { if let social {AccountSocialWindowReader(social:social).frame(width:0,height:0).accessibilityHidden(true)} }
+        .onAppear {state.start();if callbacks.url != nil {openCallback()}}
         .onDisappear {badgeRetryTask?.cancel();badgeRetryTask=nil;badgeState.bind(nil)
             state.stop();guest?.close();guest=nil;offer=nil}
         .task(id:badgeKey) {await refreshNavigationBadges(key:badgeKey)}

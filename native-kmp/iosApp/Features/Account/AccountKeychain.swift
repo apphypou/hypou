@@ -15,9 +15,9 @@ import Security
 /// Project-scoped Keychain entry. No sync, backup migration, UserDefaults or logging.
 public final class NativeAccountVault: NSObject {
     private let service: String
-    public init(namespace: String) throws {
+    public init(namespace: String, pushJournal:Bool=false) throws {
         guard AccountKeychainName.valid(namespace) else { throw VaultFailure.invalidConfiguration }
-        service = "app.hypou.native." + namespace
+        service = (pushJournal ? "app.hypou.native.push." : "app.hypou.native.") + namespace
     }
     private enum VaultFailure: Error { case invalidConfiguration, unavailable }
     private var query: [String:Any] { [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:"session",kSecAttrSynchronizable as String:false] }

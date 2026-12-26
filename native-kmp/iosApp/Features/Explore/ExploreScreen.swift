@@ -377,7 +377,8 @@ public struct ExploreScreen: View {
     private func stageArt(ad:ExploreAd?,phase:ExploreVisualState,photo:Image?,top:CGFloat,bottom:CGFloat,pages:Int,video:Bool,photoIdentity:String?=nil)->some View {
         let info=ad.map { row in
             ExploreVisualItem(title:row.name,money:ExploreRules.shared.formatCents(cents:row.cents),category:row.category,
-                condition:brandCondition(row.condition),location:row.location,description:row.bodyText)
+                condition:brandCondition(row.condition),location:row.location,description:row.bodyText,
+                matchLabel:row.compatibility?.label,matchImage:(row.compatibility?.thumbnail).flatMap { URL(string:$0) })
         }
         let favorites=ad.map{bookmarks.ids.contains($0.id)} ?? false
         let q = state.criteria
@@ -830,6 +831,8 @@ struct ExploreVisualItem {
     let location:String
     let description:String
     var sellerName:String?=nil
+    var matchLabel:String?=nil
+    var matchImage:URL?=nil
 }
 
 enum ExploreVisualState:Equatable { case compact, expanded, loading, empty, error, missing }
@@ -1089,9 +1092,25 @@ struct ExploreLegacyArt: View {
         }.buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.6 : 1)
             .accessibilityLabel(title).accessibilityIdentifier(id)
     }
+    @ViewBuilder private func compatibilityLine(_ value:ExploreVisualItem)->some View {
+        if let label=value.matchLabel {
+            HStack(spacing:6) {
+                Image(systemName:"arrow.triangle.2.circlepath").accessibilityHidden(true)
+                if let url=value.matchImage {
+                    AsyncImage(url:url){ phase in
+                        if let image=phase.image {image.resizable().scaledToFill()}
+                        else {Image(systemName:"shippingbox")}
+                    }.frame(width:18,height:18).clipShape(Circle()).accessibilityHidden(true)
+                } else {Image(systemName:"shippingbox").accessibilityHidden(true)}
+                Text(label).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            }.font(.caption.weight(.semibold)).foregroundColor(primary)
+                .accessibilityElement(children:.combine).accessibilityIdentifier("explore.compatibility")
+        }
+    }
     private func compactInfo(_ value:ExploreVisualItem)->some View {
         Button(action:compactAction){
             VStack(alignment:.leading,spacing:0){
+                if value.matchLabel != nil {compatibilityLine(value).padding(.bottom,6)}
                 Text(value.title).font(HypouBrand.font(size:compactTitleSize,weight:.bold))
                     .tracking(-0.025*compactTitleSize).lineLimit(2).multilineTextAlignment(.leading)
                     .padding(.bottom,6)
@@ -1099,7 +1118,7 @@ struct ExploreLegacyArt: View {
                 chips(value,location:true)
             }.frame(maxWidth:.infinity,alignment:.leading)
              .fixedSize(horizontal:false,vertical:true)
-        }.buttonStyle(.plain).accessibilityLabel("Ver detalhes do item: "+value.title).accessibilityIdentifier("explore.open-detail")
+        }.buttonStyle(.plain).accessibilityLabel(["Ver detalhes do item: "+value.title,value.matchLabel].compactMap{$0}.joined(separator:". ")).accessibilityIdentifier("explore.open-detail")
     }
     @ViewBuilder private func compactPriceLine(_ money:String)->some View {
         if #available(iOS 16.0,*) {
@@ -1284,6 +1303,7 @@ struct ExploreLegacyArt: View {
                 VStack(alignment:.leading,spacing:16){
                     Text(value.title).font(HypouBrand.font(size:20,weight:.bold))
                         .accessibilityIdentifier("explore.detail.title")
+                    compatibilityLine(value)
                     detailPriceAndChips(value)
                     Label(value.location.isEmpty ? "Local não informado" : value.location,systemImage:"mappin")
                         .font(HypouBrand.font(size:14,weight:.regular))
