@@ -15,7 +15,7 @@ FILES = [
     ("supabase/migrations/20260222065619_.sql", 9090, "f831e5748963a59d9cf61aa855df3b9723784be0e6be0566bc324ec07e4f4f89", "execute"),
     ("supabase/migrations/20260222065621_5a84a063-6121-4846-b095-d757e7f55378.sql", 9088, "c39ab80b021900a1fcdec92fa339e8c66e70a8e35c0a1d0221463cf9515493a8", "omit_duplicate_3"),
 ]
-TOOLS = {".github/hypou-disposable-backend/j44c-app-tranche.sh", ".github/hypou-disposable-backend/j44-app-check.py"}
+TOOLS = {".github/hypou-disposable-backend/j44d-app-tranche.sh", ".github/hypou-disposable-backend/j44-app-check.py"}
 
 def verify_sources(root: Path):
     """Exact sparse checkout only: no extra app files, config/seeds or symlinks."""
@@ -107,14 +107,19 @@ TRIGGERS={"on_auth_user_created":("auth","users",5,"handle_new_user"),"update_pr
 
 # Compare exact fixed metadata shape. All rows returned by bounded read-only
 # catalog query, not user data. Caller checks underlying source bytes separately.
+metadata_stage="metadata_input"
 def verify_metadata(metadata, phase):
+    global metadata_stage
+    metadata_stage="metadata_owner"
     first=phase==1
     tables={"profiles"} if first else set(COLUMNS)
     assert metadata["owner"]=="postgres"
     owner=metadata["owner"]
+    metadata_stage="metadata_tables"
     rows=metadata["tables"]; assert len(rows)==len(tables)
     assert {r["table"] for r in rows}==tables
     assert all(r["owner"]==owner and r["rls"] is True and r["force"] is False and r["kind"]=="r" for r in rows)
+    metadata_stage="metadata_columns"
     actual={}
     for r in metadata["columns"]:
         key=(r["table"],r["column"]); assert key not in actual
@@ -126,11 +131,14 @@ def verify_metadata(metadata, phase):
     def check_policies(rows,expected):
         actual={}
         for r in rows:
-            key=(r["table"],r["name"]); assert key not in actual and r["permissive"] is True and r["roles"]==[0]
+            key=(r["table"],r["name"]); assert key not in actual and r["permissive"] is True and r["roles"]==[0] and type(r["roles"][0]) is int
             actual[key]=(r["cmd"],norm(r["using"]),norm(r["check"]))
         assert actual=={(t,n):v for t,p in expected.items() for n,v in p.items()}
+    metadata_stage="metadata_public_policies"
     check_policies(metadata["policies"], {t:POLICIES[t] for t in tables})
+    metadata_stage="metadata_storage_policies"
     check_policies(metadata["storage_policies"], {} if first else {"objects":STORAGE_POLICIES})
+    metadata_stage="metadata_constraints"
     expected=set()
     for t in tables:
         expected.add((t,"p",("id",),None,None,(),None))
@@ -139,10 +147,12 @@ def verify_metadata(metadata, phase):
     actual=[(r["table"],r["kind"],tuple(r["keys"]),r["target_schema"],r["target_table"],tuple(r["target_keys"]),r["delete"]) for r in metadata["constraints"]]
     assert len(actual)==len(expected) and set(actual)==expected
     assert all(r["valid"] is True and r["deferred"] is False for r in metadata["constraints"])
+    metadata_stage="metadata_indexes"
     indexes=metadata["indexes"]; assert len(indexes)==(2 if first else 20)
     assert all(r["valid"] is True and r["ready"] is True and r["method"]=="btree" and r["simple"] is True for r in indexes)
     assert {r["name"]:(r["table"],r["column"]) for r in indexes if not r["unique"]}==({} if first else APP_INDEXES)
     assert all(r["column_count"]==1 for r in indexes if not r["unique"])
+    metadata_stage="metadata_functions"
     funcs=metadata["functions"]; expected_funcs=set(list(FUNCS)[:2]) if first else set(FUNCS)
     assert len(funcs)==len(expected_funcs) and {r["name"] for r in funcs}==expected_funcs
     for r in funcs:
@@ -152,11 +162,14 @@ def verify_metadata(metadata, phase):
         matched=re.search(r"CREATE OR REPLACE FUNCTION public\."+re.escape(r["name"])+r"\([^)]*\).*?AS \$\$(.*?)\$\$",source_text,re.S)
         assert matched and r["body"]==matched.group(1)
         assert r["owner"]==owner and r["settings"]==["search_path=public"] and r["args"]==("uuid" if n else "")
+    metadata_stage="metadata_triggers"
     triggers=metadata["triggers"]; expected_triggers=set(list(TRIGGERS)[:2]) if first else set(TRIGGERS)
     assert len(triggers)==len(expected_triggers) and {r["name"] for r in triggers}==expected_triggers
     for r in triggers:
         assert (r["schema"],r["table"],r["type"],r["function"])==TRIGGERS[r["name"]] and r["enabled"]=="O" and r["ordinary"] is True and r["function_schema"]=="public"
+    metadata_stage="metadata_buckets"
     assert metadata["buckets"]==([] if first else [{"id":"avatars","name":"avatars","public":True},{"id":"item-images","name":"item-images","public":True}])
+    metadata_stage="metadata_publication"
     assert metadata["publication"]==([] if first else ["public.matches","public.messages"])
 
 if __name__ == '__main__':
@@ -164,7 +177,11 @@ if __name__ == '__main__':
         verify_sources(Path.cwd())
     elif len(sys.argv)==3 and sys.argv[1]=='metadata' and sys.argv[2] in ('1','3'):
         # Bound expected metadata transfer; no unexpected catalog content logged.
-        payload=sys.stdin.read(131073); assert len(payload)<=131072
-        verify_metadata(json.loads(payload),int(sys.argv[2]))
+        try:
+            payload=sys.stdin.read(131073); assert len(payload)<=131072
+            verify_metadata(json.loads(payload),int(sys.argv[2]))
+        except Exception:
+            print(metadata_stage)
+            raise SystemExit(1)
     else:
         raise SystemExit(1)
