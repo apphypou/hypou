@@ -1,4 +1,4 @@
-name: Hypou J36 · inert isolated network probe
+name: Hypou J37 · inert isolated network probe
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   isolated-network-probe:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'a05bf9127a26993876c6c2149956a84333978afd' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'c526ecc15e9ddd1b6504a3c56d4def331d1ff170' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -19,15 +19,15 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/hypou-disposable-backend/j36-isolation.sh
+            /.github/hypou-disposable-backend/j37-isolation.sh
       - name: Verify isolated network with inert process only
         timeout-minutes: 7
-        run: bash .github/hypou-disposable-backend/j36-isolation.sh
+        run: bash .github/hypou-disposable-backend/j37-isolation.sh
       - name: Upload only fixed-field receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j36-isolation-probe
-          path: ${{ runner.temp }}/hypou-j36-receipt/status.json
+          name: hypou-j37-isolation-probe
+          path: ${{ runner.temp }}/hypou-j37-receipt/status.json
           retention-days: 2
           if-no-files-found: error
