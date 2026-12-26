@@ -1,4 +1,4 @@
-name: Hypou J41 · blank DB and private mail sink proof
+name: Hypou J42A · blank private DB listener and mail sink proof
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'fcd599dc23d455426aaf507609d5e06071922471' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'f0ae3104a33d4d7eb9e91c351bf06f9e7999b51e' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -19,15 +19,15 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/hypou-disposable-backend/j41-db-mailpit.sh
-      - name: Verify isolated blank DB and mail sink only
+            /.github/hypou-disposable-backend/j42a-db-private-tcp.sh
+      - name: Verify isolated private database listener and mail sink only
         timeout-minutes: 7
-        run: bash .github/hypou-disposable-backend/j41-db-mailpit.sh
+        run: bash .github/hypou-disposable-backend/j42a-db-private-tcp.sh
       - name: Upload only fixed-field receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j41-base-db
-          path: ${{ runner.temp }}/hypou-j41-receipt/status.json
+          name: hypou-j42a-base-db
+          path: ${{ runner.temp }}/hypou-j42a-receipt/status.json
           retention-days: 2
           if-no-files-found: error
