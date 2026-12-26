@@ -1,4 +1,4 @@
-name: Hypou J31b Apple QA - OTP one-tap focus
+name: Hypou J32 Apple QA - optional SDK lock resolution only
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -9,10 +9,10 @@ concurrency:
   group: hypou-j20-apple-qa-once
   cancel-in-progress: false
 jobs:
-  apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'dde66252d4b66d18e1038a3fbd8b0f011836326b' && github.run_attempt == 1
+  sdk-resolution:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'f900cd2dd3252003f605ef96397af36f8e3e70aa' && github.run_attempt == 1
     runs-on: macos-15-intel
-    timeout-minutes: 120
+    timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
       HYPOU_STAGING_ENABLED: 'NO'
@@ -21,241 +21,129 @@ jobs:
       HYPOU_STAGING_LIVEKIT_HOST: ''
       HYPOU_STAGING_HOST: ''
       HYPOU_STAGING_PUBLIC_KEY: ''
+      GIT_TERMINAL_PROMPT: '0'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Verify exact candidate and select iPhone 17
+          fetch-depth: 2
+      - name: Verify unchanged J31b offline native source
         id: candidate
-        timeout-minutes: 16
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = x86_64
           test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.0.1'
           test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '26.0'
-          java_home="$(/usr/libexec/java_home -v 21 -a x86_64)"
-          printf 'JAVA_HOME=%s\n' "$java_home" >> "$GITHUB_ENV"
-          printf '%s/bin\n' "$java_home" >> "$GITHUB_PATH"
-          "$java_home/bin/java" -version
           test ! -e native-kmp/iosApp/HypouConfig.local.xcconfig
           test ! -e native-kmp/local.properties
           python3 - <<'PY'
-          import json, hashlib, pathlib, subprocess
-          m=json.load(open('.github/hypou-j20-apple-manifest.json'))
+          import hashlib, json, pathlib, subprocess
+          p=pathlib.Path('.github/hypou-j20-apple-manifest.json')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='a52d3cf9ed2ba7d8e120f5ed92a0921a3951b73a72715966c6fc63055e0310cc'
+          m=json.loads(p.read_bytes())
           assert len(m)==335
-          expected={x['path'] for x in m}
-          actual={p.as_posix() for root in ('native-ios','native-kmp') for p in pathlib.Path(root).rglob('*') if p.is_file()}
-          assert actual==expected, (actual-expected,expected-actual)
+          actual={x.as_posix() for root in ('native-ios','native-kmp') for x in pathlib.Path(root).rglob('*') if x.is_file()}
+          assert actual=={x['path'] for x in m}
           for x in m:
-              p=pathlib.Path(x['path'])
-              assert not p.is_symlink()
+              f=pathlib.Path(x['path'])
+              assert not f.is_symlink()
               blob=subprocess.check_output(['git','cat-file','blob','HEAD:'+x['path']])
-              assert hashlib.sha256(blob).hexdigest()==x['sha256'],x['path']
-              assert len(blob)==x['size'],x['path']
-              # Git attributes deliberately convert Windows batch files to CRLF on checkout.
-              expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
-              assert p.read_bytes()==expected_worktree,x['path']
-              assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
-          print('Verified all 335 J31b source files')
+              assert len(blob)==x['size'] and hashlib.sha256(blob).hexdigest()==x['sha256'],x['path']
+              expected=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
+              assert f.read_bytes()==expected,x['path']
+              assert (f.stat().st_mode&0o111)==(int(x['mode'],8)&0o111)
           PY
-          evidence="$RUNNER_TEMP/hypou-j20-evidence"
-          mkdir -p "$evidence"
-          git rev-parse HEAD
-          git rev-parse 'HEAD^{tree}'
-          xcrun simctl list devices available --json > "$evidence/available.json"
-          sim="$(python3 -c 'import json,sys; ds=json.load(open(sys.argv[1]))["devices"].get("com.apple.CoreSimulator.SimRuntime.iOS-26-0",[]); ids=[d["udid"] for d in ds if d["name"]=="iPhone 17" and d.get("isAvailable") is True]; assert len(ids)==1,ids; print(ids[0])' "$evidence/available.json")"
-          xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -F "$sim"
-          xcrun simctl bootstatus "$sim" -b
-          printf 'HYPOU_QA_SIM=%s\n' "$sim" >> "$GITHUB_ENV"
-      - name: Prepare pinned Gradle distribution with bounded network retries
-        id: gradle_dist
-        timeout-minutes: 6
-        shell: bash
-        run: |
-          set -euo pipefail
-          gradle_home="$RUNNER_TEMP/hypou-j22-gradle"
-          printf 'GRADLE_USER_HOME=%s\n' "$gradle_home" >> "$GITHUB_ENV"
-          zip_path="$(python3 - "$gradle_home" <<'PY'
-          import hashlib, pathlib, sys
-          url="https://services.gradle.org/distributions/gradle-8.11.1-bin.zip"
-          n=int.from_bytes(hashlib.md5(url.encode()).digest(),"big")
-          digits="0123456789abcdefghijklmnopqrstuvwxyz"
-          key=""
-          while n:
-              n,remainder=divmod(n,36)
-              key=digits[remainder]+key
-          print(pathlib.Path(sys.argv[1])/"wrapper/dists/gradle-8.11.1-bin"/key/"gradle-8.11.1-bin.zip")
-          PY
-          )"
-          mkdir -p "$(dirname "$zip_path")"
-          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 85 --retry 2 --retry-all-errors --retry-delay 3 --retry-max-time 270 --output "$zip_path.part" https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip
-          printf '%s  %s\n' 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' "$zip_path.part" | shasum -a 256 -c -
-          mv "$zip_path.part" "$zip_path"
-      - name: Build and test J31b on real iOS Simulator
-        timeout-minutes: 55
-        shell: bash
-        working-directory: native-kmp
-        run: |
-          set -euo pipefail
-          unset XCODE_XCCONFIG_FILE
-          mkdir -p "$RUNNER_TEMP/hypou-j20-build"
-          export TMPDIR="$RUNNER_TEMP/hypou-j20-build"
-          bash iosApp/check-on-mac.sh "$HYPOU_QA_SIM"
-      - name: Collect offline QA receipts and fixture screenshots
-        if: always()
-        timeout-minutes: 3
-        shell: bash
-        run: |
-          set -euo pipefail
-          evidence="$RUNNER_TEMP/hypou-j20-evidence"
-          mkdir -p "$evidence"
-          shopt -s nullglob
-          for p in "$RUNNER_TEMP"/hypou-j20-build/hypou-xcode.*; do
-            for f in receipt.json test-summary.json source.txt xcode.txt sdk.txt runtime.txt; do
-              if test -f "$p/$f"; then cp "$p/$f" "$evidence/"; fi
-            done
-            if test -d "$p/Result.xcresult"; then
-              xcrun xcresulttool export attachments --path "$p/Result.xcresult" --output-path "$evidence/test-screenshots" || true
-            fi
-          done
-          rm -f "$evidence/available.json"
-      - name: Prepare exact offline source copy for unit tests
-        id: unit_source
-        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
-        timeout-minutes: 2
-        shell: bash
-        run: |
-          set -euo pipefail
-          units="$RUNNER_TEMP/hypou-j31-unit-source"
-          mkdir "$units"
-          mkdir -p "$RUNNER_TEMP/hypou-j31-unit-scratch" "$RUNNER_TEMP/hypou-j20-evidence"
-          git archive --format=tar HEAD native-ios native-kmp | tar -xf - -C "$units"
-          test -f "$units/native-ios/Package.swift"
-          test -x "$units/native-kmp/gradlew"
-          git rev-parse HEAD > "$RUNNER_TEMP/hypou-j20-evidence/unit-source.txt"
-      - name: Run offline native configuration gates
-        if: ${{ !cancelled() && steps.unit_source.outcome == 'success' }}
-        timeout-minutes: 3
-        shell: bash
-        run: |
-          set -euo pipefail
-          units="$RUNNER_TEMP/hypou-j31-unit-source/native-kmp/iosApp"
-          scratch="$RUNNER_TEMP/hypou-j31-unit-scratch"
-          evidence="$RUNNER_TEMP/hypou-j20-evidence"
-          export PYTHONDONTWRITEBYTECODE=1
-          {
-            python3 "$units/qa/test-staging-preflight.py" -v
-            python3 "$units/qa/test-push-contract.py" -v
-            python3 "$units/qa/test-apple-receipt.py" -v
-            python3 "$units/qa/test-google-staging-project.py" -v
-            cp "$units/qa/AccountSocialConfigChecks.swift.fixture" "$scratch/main.swift"
-            swiftc "$units/Features/Account/NativeAccountSocial.swift" "$scratch/main.swift" -o "$scratch/social-checks"
-            "$scratch/social-checks"
-          } 2>&1 | tee "$evidence/native-config-gates.log"
-      - name: Run all three SwiftPM unit suites on Mac
-        if: ${{ !cancelled() && steps.unit_source.outcome == 'success' }}
+          git diff --exit-code 'f900cd2dd3252003f605ef96397af36f8e3e70aa' HEAD -- native-ios native-kmp .github/hypou-j20-apple-manifest.json
+          mkdir -p "$RUNNER_TEMP/hypou-j32-locks"
+          git rev-parse HEAD > "$RUNNER_TEMP/hypou-j32-locks/source.txt"
+          xcodebuild -version > "$RUNNER_TEMP/hypou-j32-locks/xcode.txt"
+      - name: Resolve Google SDK separately without building or signing
+        id: google
         timeout-minutes: 15
+        working-directory: native-kmp/iosApp
         shell: bash
         run: |
           set -euo pipefail
           unset XCODE_XCCONFIG_FILE
-          units="$RUNNER_TEMP/hypou-j31-unit-source"
-          scratch="$RUNNER_TEMP/hypou-j31-unit-scratch"
-          evidence="$RUNNER_TEMP/hypou-j20-evidence"
-          swift --version
-          printf '' > "$scratch/swift-status.tsv"
-          for entry in 'Core:native-ios' 'Market:native-ios/Features/Market' 'Comms:native-ios/Features/Comms'; do
-            key="${entry%%:*}"
-            package="$units/${entry#*:}"
-            echo "::group::SwiftPM $key"
-            if swift test --package-path "$package" --scratch-path "$scratch/swift-$key" --jobs 2 2>&1 | tee "$scratch/swift-$key.log"; then
-              rc=0
-            else
-              rc=$?
-            fi
-            printf '%s\t%s\t%s\n' "$key" "$rc" "$package" >> "$scratch/swift-status.tsv"
-            echo "::endgroup::"
-          done
-          python3 - "$scratch" "$evidence/swift-unit-receipt.json" <<'PY'
-          import json,pathlib,re,sys
-          scratch,out=map(pathlib.Path,sys.argv[1:])
-          mins={'Core':4,'Market':29,'Comms':71}
-          result={}
-          for line in (scratch/'swift-status.tsv').read_text().splitlines():
-              key,rc,package=line.split('\t',2)
-              path=pathlib.Path(package)
-              declared=sum(len(re.findall(r'\bfunc\s+test\w+\s*\(',p.read_text())) for p in (path/'Tests').rglob('*.swift'))
-              log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',(scratch/f'swift-{key}.log').read_text(errors='replace'))
-              # Select the final aggregate XCTest result, never one successful class or Swift Testing's separate zero-test line.
-              pattern=(r"Test Suite 'All tests' (passed|failed)[^\n]*\n\s*Executed (\d+) tests?, with "
-                       r'(?:(\d+) tests? skipped and )?(\d+) failures? \((\d+) unexpected\)')
-              matches=re.findall(pattern,log)
-              outcome,executed,skips,failures,unexpected=matches[-1] if len(matches)==1 else ('missing','0','0','0','0')
-              executed,skips,failures,unexpected=int(executed),int(skips or 0),int(failures),int(unexpected)
-              skipped_case=bool(re.search(r'^Test Case .* skipped',log,re.M))
-              ok=(int(rc)==0 and outcome=='passed' and declared>=mins[key] and executed==declared and
-                  not any((skips,failures,unexpected,skipped_case)))
-              result[key]={'exitCode':int(rc),'declared':declared,'executed':executed,'skipped':skips,
-                           'failures':failures,'unexpected':unexpected,'aggregate':outcome,'passed':ok}
-          ok=set(result)==set(mins) and all(r['passed'] for r in result.values())
-          report={'gate':'swift-package-unit-tests-macos','packages':result,'passed':ok}
-          out.write_text(json.dumps(report,indent=2)+'\n')
-          print(json.dumps(report,indent=2))
-          sys.exit(0 if ok else 1)
-          PY
-      - name: Run all six KMP JVM unit suites
-        if: ${{ !cancelled() && steps.unit_source.outcome == 'success' && steps.gradle_dist.outcome == 'success' }}
-        timeout-minutes: 22
+          export PYTHONDONTWRITEBYTECODE=1
+          evidence="$RUNNER_TEMP/hypou-j32-locks"
+          python3 qa/test-google-staging-project.py
+          python3 qa/google-staging-project.py --create
+          xcodebuild -resolvePackageDependencies -project HypouKMP-GoogleStaging.xcodeproj -scheme HypouKMP -clonedSourcePackagesDirPath "$RUNNER_TEMP/hypou-j32-google-packages"
+          resolved=HypouKMP-GoogleStaging.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          test -s "$resolved"
+          python3 qa/google-staging-project.py --check-lock "$resolved"
+          cp "$resolved" "$evidence/Google-Package.resolved"
+      - name: Resolve LiveKit SDK separately without building or signing
+        id: voice
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        timeout-minutes: 15
+        working-directory: native-kmp/iosApp
         shell: bash
         run: |
           set -euo pipefail
-          units="$RUNNER_TEMP/hypou-j31-unit-source"
-          scratch="$RUNNER_TEMP/hypou-j31-unit-scratch"
-          evidence="$RUNNER_TEMP/hypou-j20-evidence"
-          cd "$units/native-kmp"
-          if ./gradlew -PjvmOnly=true --no-daemon --console=plain --continue --rerun-tasks --project-cache-dir "$scratch/gradle-project-cache" \
-            :shared:jvmTest :feature-account:jvmTest :feature-explore:jvmTest :feature-market:jvmTest :feature-comms:jvmTest :bridge:jvmTest \
-            2>&1 | tee "$scratch/kmp-jvm.log"; then
-            rc=0
-          else
-            rc=$?
-          fi
-          python3 - "$units/native-kmp" "$evidence/kmp-jvm-unit-receipt.json" "$rc" <<'PY'
-          import json,pathlib,re,sys,xml.etree.ElementTree as ET
-          source,out=map(pathlib.Path,sys.argv[1:3])
-          rc=int(sys.argv[3])
-          mins={'shared':10,'feature-account':92,'feature-explore':101,'feature-market':82,'feature-comms':44,'bridge':23}
+          unset XCODE_XCCONFIG_FILE
+          evidence="$RUNNER_TEMP/hypou-j32-locks"
+          python3 qa/prepare-voice-staging-project.py
+          xcodebuild -resolvePackageDependencies -project HypouKMP-VoiceStaging.xcodeproj -scheme HypouKMP -clonedSourcePackagesDirPath "$RUNNER_TEMP/hypou-j32-voice-packages"
+          resolved=HypouKMP-VoiceStaging.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          test -s "$resolved"
+          cp "$resolved" "$evidence/Voice-Package.resolved"
+      - name: Check direct pins and lock structure for independent review
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/hypou-j32-locks" <<'PY'
+          import hashlib,json,pathlib,re,sys
+          from urllib.parse import urlsplit
+          evidence=pathlib.Path(sys.argv[1])
+          requirements={
+              "Google":{"googlesignin-ios":("https://github.com/google/GoogleSignIn-iOS.git","10.1.0","bfaebbc04a4d13ed7a89b0fc1fb8ad66b362cc1c")},
+              "Voice":{"client-sdk-swift":("https://github.com/livekit/client-sdk-swift.git","2.21.0","d7fa66c27009e15b04ccec7807fbd928a2e473ff"),
+                       "webrtc-xcframework":("https://github.com/livekit/webrtc-xcframework.git","150.7871.10","0aeab84526aa1ab982ecf67378a3b4ef967b8fbe"),
+                       "livekit-ffi-xcframework":("https://github.com/livekit/livekit-ffi-xcframework.git","0.13.4","e26f5ea129b7dd6f63e6887e845494a24cb1cd32")}}
           result={}
-          for module,minimum in mins.items():
-              path=source/module
-              expected=sum(len(re.findall(r'@Test\b',p.read_text())) for platform in ('commonTest','jvmTest') for p in (path/'src'/platform).rglob('*.kt'))
-              cases=0; counts={'tests':0,'failures':0,'errors':0,'skipped':0}; broken=False
-              reports=sorted((path/'build/test-results/jvmTest').glob('TEST-*.xml'))
-              for report in reports:
-                  try:
-                      suite=ET.parse(report).getroot()
-                      if suite.tag!='testsuite':raise ValueError('unexpected XML test result')
-                      for name in counts: counts[name]+=int(suite.attrib[name])
-                      cases+=len(suite.findall('testcase'))
-                  except (ET.ParseError,ValueError,KeyError):
-                      broken=True
-              ok=(not broken and bool(reports) and expected>=minimum and cases==counts['tests']==expected and
-                  not any(counts[n] for n in ('failures','errors','skipped')))
-              result[module]={'declared':expected,'xmlSuites':len(reports),'testCases':cases,**counts,
-                              'malformedReport':broken,'passed':ok}
-          ok=(rc==0 and all(r['passed'] for r in result.values()))
-          receipt={'gate':'kmp-jvm-unit-tests','gradleExitCode':rc,'modules':result,'passed':ok}
-          out.write_text(json.dumps(receipt,indent=2)+'\n')
-          print(json.dumps(receipt,indent=2))
-          sys.exit(0 if ok else 1)
+          for name,required in requirements.items():
+              path=evidence/(name+"-Package.resolved")
+              if not path.is_file():
+                  result[name]={"structurePassed":False,"reason":"lock unavailable"}
+                  continue
+              try:
+                  raw=path.read_bytes()
+                  pins=json.loads(raw)["pins"]
+                  assert isinstance(pins,list) and pins
+                  seen={}
+                  for pin in pins:
+                      ident=pin["identity"]
+                      assert ident==ident.lower() and ident not in seen
+                      assert pin["kind"]=="remoteSourceControl"
+                      loc=pin["location"]
+                      url=urlsplit(loc)
+                      assert url.scheme=="https" and url.netloc=="github.com" and not url.query and not url.fragment
+                      assert re.fullmatch(r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",url.path)
+                      state=pin["state"]
+                      assert re.fullmatch(r"[a-f0-9]{40}",state["revision"])
+                      assert not state.get("branch")
+                      seen[ident]=(loc,state.get("version"),state["revision"])
+                  for ident,expected in required.items():
+                      actual=seen[ident]
+                      # GitHub canonical HTTPS with optional .git suffix; no other mirror.
+                      assert actual[0].removesuffix(".git")==expected[0].removesuffix(".git") and actual[1:]==expected[1:],ident
+                  result[name]={"structurePassed":True,"lockSHA256":hashlib.sha256(raw).hexdigest(),"pinCount":len(pins),"directPinsMatched":list(required)}
+              except (AssertionError,KeyError,ValueError,TypeError) as e:
+                  result[name]={"structurePassed":False,"reason":str(e) or type(e).__name__}
+          report={"gate":"resolution-only","transitiveReviewComplete":False,"sdkBuildExecuted":False,"providerCallsExecuted":False,"projects":result}
+          (evidence/"resolution-receipt.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report,indent=2))
+          sys.exit(0 if all(x["structurePassed"] for x in result.values()) else 1)
           PY
-      - name: Upload offline QA evidence only
+      - name: Upload package lock evidence only
         if: always()
-        timeout-minutes: 2
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j20-apple-qa-evidence
-          path: ${{ runner.temp }}/hypou-j20-evidence
+          name: hypou-j32-sdk-locks
+          path: ${{ runner.temp }}/hypou-j32-locks
           retention-days: 1
           if-no-files-found: warn
