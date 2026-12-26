@@ -51,7 +51,7 @@ def j51_deparse_module():
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     return module
 
-J53_DEPARSE_SHA='2549c79532f2cb932fc63e559c65a8e3c033588252e62dbc01fc676f7fd8a993'
+J53_DEPARSE_SHA='8ec380778cfc215f4cb4015335b3af32b673d74179ca3ebd71bdff277c5d354b'
 def j53_deparse_module():
     path=Path(__file__).with_name('j53_exact_deparse.py')
     need(digest(path.read_bytes())==J53_DEPARSE_SHA)

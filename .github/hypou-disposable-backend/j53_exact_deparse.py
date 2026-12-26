@@ -59,8 +59,12 @@ class Hype(prev.Parser):
         allowed=[('m','id'),('c','match_id')] if scope=='join' else [('c','id'),('m','user_a_id'),('m','user_b_id')]
         require(ref in allowed);return ref
 HYPE_AST=('and',('eq',('outer','user_id'),('auth_uid',)),('exists_hype_join',('eq',('m','id'),('c','match_id')),('and',('eq',('c','id'),('outer','conversation_id')),('membership',('auth_uid',),('m','user_a_id'),('m','user_b_id')))))
+# PostgreSQL 17.12 transformAExprIn treats both source right-hand row
+# Vars as ordered equality OR branches. Accept ONLY the complete alternate
+# source AST, never flatten/reorder/normalize arbitrary OR or other nodes.
+HYPE_VAR_OR_AST=('and',('eq',('outer','user_id'),('auth_uid',)),('exists_hype_join',('eq',('m','id'),('c','match_id')),('and',('eq',('c','id'),('outer','conversation_id')),('or',('eq',('auth_uid',),('m','user_a_id')),('eq',('auth_uid',),('m','user_b_id'))))))
 def hype_exact(raw):
-    p=Hype(raw);v=p.expr('outer');p.end();require(v==HYPE_AST);return True
+    p=Hype(raw);v=p.expr('outer');p.end();require(v in (HYPE_AST,HYPE_VAR_OR_AST));return True
 class Blocked(prev.Parser):
     def cast(self,scope):return self.atom(scope)
     def cmp(self,scope):

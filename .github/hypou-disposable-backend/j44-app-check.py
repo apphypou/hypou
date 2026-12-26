@@ -15,7 +15,7 @@ FILES = [
     ("supabase/migrations/20260222065619_.sql", 9090, "f831e5748963a59d9cf61aa855df3b9723784be0e6be0566bc324ec07e4f4f89", "execute"),
     ("supabase/migrations/20260222065621_5a84a063-6121-4846-b095-d757e7f55378.sql", 9088, "c39ab80b021900a1fcdec92fa339e8c66e70a8e35c0a1d0221463cf9515493a8", "omit_duplicate_3"),
 ]
-TOOLS = {".github/hypou-disposable-backend/j53-app-prefix.sh", ".github/hypou-disposable-backend/j44-app-check.py"}
+TOOLS = {".github/hypou-disposable-backend/j53b-app-prefix.sh", ".github/hypou-disposable-backend/j44-app-check.py"}
 
 def verify_sources(root: Path):
     """Exact sparse checkout only: no extra app files, config/seeds or symlinks."""
