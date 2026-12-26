@@ -1735,9 +1735,9 @@
   },
   {
     "path": "native-kmp/iosApp/UITests/HostSmokeTests.swift",
-    "sha256": "9a31f5fdf18b4bfbc69838eb1093371bbd99200aa67f0f67e7e543b01d5d3ed5",
+    "sha256": "12cf91001c207ffca924a7d98a09ba014e579434186c80367dbb8e172b8b8efe",
     "mode": "0o644",
-    "size": 29599
+    "size": 30970
   },
   {
     "path": "native-kmp/iosApp/check-on-mac.sh",

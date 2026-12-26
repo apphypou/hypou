@@ -282,7 +282,7 @@ extension HostSmokeTests {
         let composer=app.textFields.matching(NSPredicate(format:"label == %@","Digite sua mensagem...")).firstMatch
         let send=app.buttons["Enviar"]
         let terms=app.staticTexts.matching(NSPredicate(format:"identifier == %@ OR label == %@","comms.consent.title","Termos de uso do chat")).firstMatch
-        let accept=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","comms.consent.accept","Li e aceito os termos do chat")).firstMatch
+        let accept=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","comms.consent.accept","Aceitar e Continuar")).firstMatch
         let messages=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@ OR (identifier == %@ AND value == %@)",message,"comms.message.body",message))
         func waitEnabled(_ element:XCUIElement,_ enabled:Bool,_ explanation:String) {
             let result=XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == %@",NSNumber(value:enabled)),object:element)
@@ -295,7 +295,7 @@ extension HostSmokeTests {
             }
         }
         let safetyContinue=app.buttons["comms.consent.continue"]
-        let checkbox=app.buttons["comms.consent.checkbox"]
+        let checkbox=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","comms.consent.checkbox","Li e aceito os termos de uso")).firstMatch
         func assertUnconsented() {
             XCTAssertTrue(safetyContinue.waitForExistence(timeout:5))
             XCTAssertFalse(composer.exists,"Compositor oculto antes do aceite local.")
@@ -308,25 +308,46 @@ extension HostSmokeTests {
         capture(app,"Chat-Offline-Inbox")
         openFixtureConversation();assertUnconsented()
         capture(app,"Chat-Offline-Before-Consent")
-        let threadScroll=app.scrollViews["comms.thread.messages"]
-        XCTAssertTrue(threadScroll.waitForExistence(timeout:3))
+        // In iOS 26, SwiftUI propagates the parent comms-screen identifier onto
+        // the single native ScrollView (verified in the J25 XCTest hierarchy).
+        // Scope the fallback to that exact view, not an arbitrary scroll target.
+        let identifiedScroll=app.scrollViews.matching(identifier:"comms.thread.messages")
+        let inheritedScroll=app.scrollViews.matching(identifier:"comms-screen")
+        let threadScroll:XCUIElement
+        if identifiedScroll.firstMatch.exists {
+            XCTAssertEqual(identifiedScroll.count,1)
+            threadScroll=identifiedScroll.firstMatch
+        } else {
+            XCTAssertTrue(inheritedScroll.firstMatch.waitForExistence(timeout:3))
+            XCTAssertEqual(inheritedScroll.count,1)
+            XCTAssertEqual(app.scrollViews.count,1)
+            threadScroll=inheritedScroll.firstMatch
+        }
+        XCTAssertTrue(threadScroll.exists)
+        XCTAssertTrue(threadScroll.isHittable)
         func reveal(_ control:XCUIElement) {
             for _ in 0..<8 {
                 if control.exists,control.isHittable {break}
-                threadScroll.swipeUp()
+                // The terms body may extend below the screen. After scrolling
+                // to the confirmation, the checkbox can be above the viewport.
+                if control.exists,!control.frame.isEmpty,control.frame.midY < threadScroll.frame.minY {
+                    threadScroll.swipeDown()
+                } else { threadScroll.swipeUp() }
             }
             XCTAssertTrue(control.waitForExistence(timeout:5));XCTAssertTrue(control.isHittable)
         }
         reveal(safetyContinue);safetyContinue.tap()
         XCTAssertTrue(terms.waitForExistence(timeout:5))
         XCTAssertFalse(composer.exists);XCTAssertFalse(send.exists)
-        reveal(checkbox);reveal(accept)
+        reveal(checkbox)
+        XCTAssertTrue(accept.waitForExistence(timeout:5))
         waitEnabled(accept,false,"Aceite explícito necessário.")
         checkbox.tap();waitEnabled(accept,true,"Checkbox habilita apenas a confirmação.")
         XCTAssertFalse(composer.exists);XCTAssertFalse(send.exists)
-        checkbox.tap();waitEnabled(accept,false,"Desmarcar impede confirmação.")
-        checkbox.tap();waitEnabled(accept,true,"Marcar não envia por si só.")
-        XCTAssertFalse(composer.exists)
+        reveal(checkbox);checkbox.tap();waitEnabled(accept,false,"Desmarcar impede confirmação.")
+        reveal(checkbox);checkbox.tap();waitEnabled(accept,true,"Marcar não envia por si só.")
+        XCTAssertFalse(composer.exists);XCTAssertFalse(send.exists)
+        reveal(accept)
         capture(app,"Chat-Offline-Terms-Checked")
         accept.tap()
         XCTAssertTrue(composer.waitForExistence(timeout:5))
