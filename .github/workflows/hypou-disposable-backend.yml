@@ -1,4 +1,4 @@
-name: Hypou J42B1b · official blank Auth migration proof
+name: Hypou J42B2 · official blank Auth service health proof
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'e123b23a1d656a47fa5e18470c71019f29845bd1' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '93b86b3bed21e7587701a0ad3f955242917cf085' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -19,15 +19,15 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/hypou-disposable-backend/j42b1b-auth-migrate.sh
-      - name: Verify isolated blank Auth migrations only
+            /.github/hypou-disposable-backend/j42b2-auth-serve.sh
+      - name: Verify isolated blank Auth migrations and service health
         timeout-minutes: 9
-        run: bash .github/hypou-disposable-backend/j42b1b-auth-migrate.sh
+        run: bash .github/hypou-disposable-backend/j42b2-auth-serve.sh
       - name: Upload only fixed-field receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j42b1b-auth
-          path: ${{ runner.temp }}/hypou-j42b1b-receipt/status.json
+          name: hypou-j42b2-auth
+          path: ${{ runner.temp }}/hypou-j42b2-receipt/status.json
           retention-days: 2
           if-no-files-found: error
