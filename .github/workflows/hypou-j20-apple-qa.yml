@@ -1,4 +1,4 @@
-name: Hypou J32 Apple QA - optional SDK lock resolution only
+name: Hypou J33 Apple QA - frozen SDK compilation only
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -9,10 +9,10 @@ concurrency:
   group: hypou-j20-apple-qa-once
   cancel-in-progress: false
 jobs:
-  sdk-resolution:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'f900cd2dd3252003f605ef96397af36f8e3e70aa' && github.run_attempt == 1
+  sdk-compilation:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '815f526e41ee519ca474b526a210388967221e0f' && github.run_attempt == 1
     runs-on: macos-15-intel
-    timeout-minutes: 40
+    timeout-minutes: 70
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
       HYPOU_STAGING_ENABLED: 'NO'
@@ -54,96 +54,70 @@ jobs:
               assert f.read_bytes()==expected,x['path']
               assert (f.stat().st_mode&0o111)==(int(x['mode'],8)&0o111)
           PY
-          git diff --exit-code 'f900cd2dd3252003f605ef96397af36f8e3e70aa' HEAD -- native-ios native-kmp .github/hypou-j20-apple-manifest.json
-          mkdir -p "$RUNNER_TEMP/hypou-j32-locks"
-          git rev-parse HEAD > "$RUNNER_TEMP/hypou-j32-locks/source.txt"
-          xcodebuild -version > "$RUNNER_TEMP/hypou-j32-locks/xcode.txt"
-      - name: Resolve Google SDK separately without building or signing
-        id: google
-        timeout-minutes: 15
-        working-directory: native-kmp/iosApp
+          git diff --exit-code '815f526e41ee519ca474b526a210388967221e0f' HEAD -- native-ios native-kmp .github/hypou-j20-apple-manifest.json
+          mkdir -p "$RUNNER_TEMP/hypou-j33-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/hypou-j33-evidence/source.txt"
+          xcodebuild -version > "$RUNNER_TEMP/hypou-j33-evidence/xcode.txt"
+      - name: Select JDK 21
         shell: bash
         run: |
           set -euo pipefail
-          unset XCODE_XCCONFIG_FILE
-          export PYTHONDONTWRITEBYTECODE=1
-          evidence="$RUNNER_TEMP/hypou-j32-locks"
-          python3 qa/test-google-staging-project.py
-          python3 qa/google-staging-project.py --create
-          xcodebuild -resolvePackageDependencies -project HypouKMP-GoogleStaging.xcodeproj -scheme HypouKMP -clonedSourcePackagesDirPath "$RUNNER_TEMP/hypou-j32-google-packages"
-          resolved=HypouKMP-GoogleStaging.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-          test -s "$resolved"
-          python3 qa/google-staging-project.py --check-lock "$resolved"
-          cp "$resolved" "$evidence/Google-Package.resolved"
-      - name: Resolve LiveKit SDK separately without building or signing
-        id: voice
-        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
-        timeout-minutes: 15
-        working-directory: native-kmp/iosApp
+          java_home="$(/usr/libexec/java_home -v 21 -a x86_64)"
+          printf 'JAVA_HOME=%s\n' "$java_home" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$java_home" >> "$GITHUB_PATH"
+          "$java_home/bin/java" -version
+      - name: Prepare pinned Gradle distribution with bounded network retries
+        id: gradle_dist
+        timeout-minutes: 6
         shell: bash
         run: |
           set -euo pipefail
-          unset XCODE_XCCONFIG_FILE
-          evidence="$RUNNER_TEMP/hypou-j32-locks"
-          python3 qa/prepare-voice-staging-project.py
-          xcodebuild -resolvePackageDependencies -project HypouKMP-VoiceStaging.xcodeproj -scheme HypouKMP -clonedSourcePackagesDirPath "$RUNNER_TEMP/hypou-j32-voice-packages"
-          resolved=HypouKMP-VoiceStaging.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-          test -s "$resolved"
-          cp "$resolved" "$evidence/Voice-Package.resolved"
-      - name: Check direct pins and lock structure for independent review
-        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - "$RUNNER_TEMP/hypou-j32-locks" <<'PY'
-          import hashlib,json,pathlib,re,sys
-          from urllib.parse import urlsplit
-          evidence=pathlib.Path(sys.argv[1])
-          requirements={
-              "Google":{"googlesignin-ios":("https://github.com/google/GoogleSignIn-iOS.git","10.1.0","bfaebbc04a4d13ed7a89b0fc1fb8ad66b362cc1c")},
-              "Voice":{"client-sdk-swift":("https://github.com/livekit/client-sdk-swift.git","2.21.0","d7fa66c27009e15b04ccec7807fbd928a2e473ff"),
-                       "webrtc-xcframework":("https://github.com/livekit/webrtc-xcframework.git","150.7871.10","0aeab84526aa1ab982ecf67378a3b4ef967b8fbe"),
-                       "livekit-ffi-xcframework":("https://github.com/livekit/livekit-ffi-xcframework.git","0.13.4","e26f5ea129b7dd6f63e6887e845494a24cb1cd32")}}
-          result={}
-          for name,required in requirements.items():
-              path=evidence/(name+"-Package.resolved")
-              if not path.is_file():
-                  result[name]={"structurePassed":False,"reason":"lock unavailable"}
-                  continue
-              try:
-                  raw=path.read_bytes()
-                  pins=json.loads(raw)["pins"]
-                  assert isinstance(pins,list) and pins
-                  seen={}
-                  for pin in pins:
-                      ident=pin["identity"]
-                      assert ident==ident.lower() and ident not in seen
-                      assert pin["kind"]=="remoteSourceControl"
-                      loc=pin["location"]
-                      url=urlsplit(loc)
-                      assert url.scheme=="https" and url.netloc=="github.com" and not url.query and not url.fragment
-                      assert re.fullmatch(r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",url.path)
-                      state=pin["state"]
-                      assert re.fullmatch(r"[a-f0-9]{40}",state["revision"])
-                      assert not state.get("branch")
-                      seen[ident]=(loc,state.get("version"),state["revision"])
-                  for ident,expected in required.items():
-                      actual=seen[ident]
-                      # GitHub canonical HTTPS with optional .git suffix; no other mirror.
-                      assert actual[0].removesuffix(".git")==expected[0].removesuffix(".git") and actual[1:]==expected[1:],ident
-                  result[name]={"structurePassed":True,"lockSHA256":hashlib.sha256(raw).hexdigest(),"pinCount":len(pins),"directPinsMatched":list(required)}
-              except (AssertionError,KeyError,ValueError,TypeError) as e:
-                  result[name]={"structurePassed":False,"reason":str(e) or type(e).__name__}
-          report={"gate":"resolution-only","transitiveReviewComplete":False,"sdkBuildExecuted":False,"providerCallsExecuted":False,"projects":result}
-          (evidence/"resolution-receipt.json").write_text(json.dumps(report,indent=2)+"\n")
-          print(json.dumps(report,indent=2))
-          sys.exit(0 if all(x["structurePassed"] for x in result.values()) else 1)
+          gradle_home="$RUNNER_TEMP/hypou-j22-gradle"
+          printf 'GRADLE_USER_HOME=%s\n' "$gradle_home" >> "$GITHUB_ENV"
+          zip_path="$(python3 - "$gradle_home" <<'PY'
+          import hashlib, pathlib, sys
+          url="https://services.gradle.org/distributions/gradle-8.11.1-bin.zip"
+          n=int.from_bytes(hashlib.md5(url.encode()).digest(),"big")
+          digits="0123456789abcdefghijklmnopqrstuvwxyz"
+          key=""
+          while n:
+              n,remainder=divmod(n,36)
+              key=digits[remainder]+key
+          print(pathlib.Path(sys.argv[1])/"wrapper/dists/gradle-8.11.1-bin"/key/"gradle-8.11.1-bin.zip")
           PY
-      - name: Upload package lock evidence only
+          )"
+          mkdir -p "$(dirname "$zip_path")"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 85 --retry 2 --retry-all-errors --retry-delay 3 --retry-max-time 270 --output "$zip_path.part" https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip
+          printf '%s  %s\n' 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' "$zip_path.part" | shasum -a 256 -c -
+          mv "$zip_path.part" "$zip_path"
+      - name: Build shared simulator framework
+        id: framework
+        timeout-minutes: 15
+        working-directory: native-kmp
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew -PiosOnly=true :bridge:linkDebugFrameworkIosX64 --no-daemon --console=plain
+          framework=bridge/build/bin/iosX64/debugFramework/HypouShared.framework/HypouShared
+          test -s "$framework"
+          xcrun lipo "$framework" -verify_arch x86_64
+          shasum -a 256 "$framework" > "$RUNNER_TEMP/hypou-j33-evidence/shared-framework.sha256"
+      - name: Compile and link optional Google SDK without provider access
+        id: google
+        timeout-minutes: 20
+        shell: bash
+        run: bash .github/hypou-j33-locks/build-sdk.sh Google
+      - name: Compile and link optional LiveKit SDK without provider access
+        id: voice
+        if: ${{ !cancelled() && steps.framework.outcome == 'success' }}
+        timeout-minutes: 25
+        shell: bash
+        run: bash .github/hypou-j33-locks/build-sdk.sh Voice
+      - name: Upload offline SDK build receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j32-sdk-locks
-          path: ${{ runner.temp }}/hypou-j32-locks
+          name: hypou-j33-sdk-builds
+          path: ${{ runner.temp }}/hypou-j33-evidence
           retention-days: 1
           if-no-files-found: warn
