@@ -1531,9 +1531,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Explore/ExploreScreen.swift",
-    "sha256": "2453ca2cdb84d7997f643d823a51fafda6b853214662b1e8ab4d404dedb22587",
+    "sha256": "efd10087952953c2f46791368da372f2b9bd017a7a536f792c9c50368b692988",
     "mode": "0o644",
-    "size": 98319
+    "size": 98415
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketDeviceSession.swift",
@@ -1861,15 +1861,9 @@
   },
   {
     "path": "native-kmp/iosApp/BrandAssets.xcassets/ExploreFixtureBike.imageset/Contents.json",
-    "sha256": "1ca04f79b49775a78bc9ab3f21327b6d0f7caa92cc4c37df27df401fecf0a1ff",
+    "sha256": "686ea2f8e4d2d7f506d83b7d20f89129b758c2c711061926c2eaa65675b564b4",
     "mode": "0o644",
-    "size": 153
-  },
-  {
-    "path": "native-kmp/iosApp/BrandAssets.xcassets/ExploreFixtureBike.imageset/bike-hero.png",
-    "sha256": "56414180365aa5a9bd77851f78356ca73da802a9213096ef3e9d09afb200e58c",
-    "mode": "0o644",
-    "size": 224415
+    "size": 157
   },
   {
     "path": "native-kmp/iosApp/qa/STAGING-READINESS.md",
@@ -1888,5 +1882,11 @@
     "sha256": "7e1e6f133b36f645a69dcebbaab975359db2da62c94e0f5963abb7578d3ce755",
     "mode": "0o644",
     "size": 8180
+  },
+  {
+    "path": "native-kmp/iosApp/BrandAssets.xcassets/ExploreFixtureBike.imageset/white-bicycle.jpg",
+    "sha256": "3d0682b0f968e4dc8e6f47e584dc4ffdd429042ccc010a13e16b881d275d73e8",
+    "mode": "0o644",
+    "size": 276976
   }
 ]

@@ -469,8 +469,9 @@ public struct ExploreScreen: View {
             compactRetry: phase == .compact && state.feedPhase == .failed,
             videoOverlay:clip,photoIdentity:photoIdentity)
     }
-    // Only the explicit DEBUG fixture can use this repository-owned marketing
-    // image. Missing live listing media must remain missing, never substituted.
+    // Only the explicit DEBUG fixture can use this offline photo: White bicycle.jpg
+    // by Fasalul Abid Shj, CC0 1.0 (https://commons.wikimedia.org/wiki/File:White_bicycle.jpg).
+    // Missing live listing media must remain missing, never substituted.
     private func brandPreviewPhoto(ad:ExploreAd?)->Image? {
         #if DEBUG
         guard demo,brandFixture,ad?.id=="bike",let image=UIImage(named:"ExploreFixtureBike") else{return nil}

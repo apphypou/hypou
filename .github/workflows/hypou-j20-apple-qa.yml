@@ -1,4 +1,4 @@
-name: Hypou J28 Apple QA - transport fixture and regression QA
+name: Hypou J29 Apple QA - real listing photo and regression QA
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '54f76860c2d43ba7d805cd8948fb9b988ccaf3f4' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '12a0fd7acbaa719090fb6d24fd6862cb19704406' && github.run_attempt == 1
     runs-on: macos-15-intel
     timeout-minutes: 120
     env:
@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - name: Verify exact candidate and select iPhone 17
         id: candidate
-        timeout-minutes: 8
+        timeout-minutes: 16
         shell: bash
         run: |
           set -euo pipefail
@@ -54,7 +54,7 @@ jobs:
               expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
               assert p.read_bytes()==expected_worktree,x['path']
               assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
-          print('Verified all 315 J28 source files')
+          print('Verified all 315 J29 source files')
           PY
           evidence="$RUNNER_TEMP/hypou-j20-evidence"
           mkdir -p "$evidence"
@@ -89,7 +89,7 @@ jobs:
           curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 85 --retry 2 --retry-all-errors --retry-delay 3 --retry-max-time 270 --output "$zip_path.part" https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip
           printf '%s  %s\n' 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' "$zip_path.part" | shasum -a 256 -c -
           mv "$zip_path.part" "$zip_path"
-      - name: Build and test J28 on real iOS Simulator
+      - name: Build and test J29 on real iOS Simulator
         timeout-minutes: 55
         shell: bash
         working-directory: native-kmp
@@ -124,9 +124,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          units="$RUNNER_TEMP/hypou-j28-unit-source"
+          units="$RUNNER_TEMP/hypou-j29-unit-source"
           mkdir "$units"
-          mkdir -p "$RUNNER_TEMP/hypou-j28-unit-scratch" "$RUNNER_TEMP/hypou-j20-evidence"
+          mkdir -p "$RUNNER_TEMP/hypou-j29-unit-scratch" "$RUNNER_TEMP/hypou-j20-evidence"
           git archive --format=tar HEAD native-ios native-kmp | tar -xf - -C "$units"
           test -f "$units/native-ios/Package.swift"
           test -x "$units/native-kmp/gradlew"
@@ -138,8 +138,8 @@ jobs:
         run: |
           set -euo pipefail
           unset XCODE_XCCONFIG_FILE
-          units="$RUNNER_TEMP/hypou-j28-unit-source"
-          scratch="$RUNNER_TEMP/hypou-j28-unit-scratch"
+          units="$RUNNER_TEMP/hypou-j29-unit-source"
+          scratch="$RUNNER_TEMP/hypou-j29-unit-scratch"
           evidence="$RUNNER_TEMP/hypou-j20-evidence"
           swift --version
           printf '' > "$scratch/swift-status.tsv"
@@ -188,8 +188,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          units="$RUNNER_TEMP/hypou-j28-unit-source"
-          scratch="$RUNNER_TEMP/hypou-j28-unit-scratch"
+          units="$RUNNER_TEMP/hypou-j29-unit-source"
+          scratch="$RUNNER_TEMP/hypou-j29-unit-scratch"
           evidence="$RUNNER_TEMP/hypou-j20-evidence"
           cd "$units/native-kmp"
           if ./gradlew -PjvmOnly=true --no-daemon --console=plain --continue --rerun-tasks --project-cache-dir "$scratch/gradle-project-cache" \
