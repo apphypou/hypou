@@ -1,4 +1,4 @@
-name: Hypou J44d · sterile app schema tranche granular postconditions
+name: Hypou J45 · sterile exact app prefix 1–35
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,29 +10,63 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '0ed21a79b3247565ca86d560d853fa4e2225bf2b' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'ee619256f43c31be313209ad2a7abcd5679ad7f6' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/hypou-disposable-backend/j44d-app-tranche.sh
+            /.github/hypou-disposable-backend/j45-app-prefix.sh
             /.github/hypou-disposable-backend/j44-app-check.py
+            /.github/hypou-disposable-backend/j45-prefix-check.py
+            /.github/hypou-disposable-backend/j45-observed-adapter.py
+            /.github/hypou-disposable-backend/j45-expected-metadata.json
+            /supabase/migrations/20260222070127_.sql
+            /supabase/migrations/20260222070129_875d446d-aad2-4a98-8847-a4a1960a4938.sql
+            /supabase/migrations/20260222071428_.sql
+            /supabase/migrations/20260222071430_22eb5956-5611-4c8d-b20c-09a4f552ae36.sql
+            /supabase/migrations/20260222081656_.sql
+            /supabase/migrations/20260222081658_de9d260c-2613-4745-a9c6-421c2feb8a9c.sql
+            /supabase/migrations/20260222183825_.sql
+            /supabase/migrations/20260222183828_38edc546-2b99-4517-977e-7f1ca546ba47.sql
+            /supabase/migrations/20260222192549_.sql
+            /supabase/migrations/20260223073147_.sql
+            /supabase/migrations/20260223073151_6ccde6e2-e066-443f-b5d5-b4bf6dc8780f.sql
+            /supabase/migrations/20260225215029_.sql
+            /supabase/migrations/20260225215032_d9b61af4-038c-4cb8-a93d-ece05e88fbce.sql
+            /supabase/migrations/20260303081533_.sql
+            /supabase/migrations/20260303081535_5bc7c881-2163-4c12-a262-79df29d0a29b.sql
+            /supabase/migrations/20260303215959_.sql
+            /supabase/migrations/20260303220002_e2e2969a-6407-4fff-88dd-fec7047c891b.sql
+            /supabase/migrations/20260308203215_.sql
+            /supabase/migrations/20260308203218_03872e17-3760-4ef5-a107-da8857d1af39.sql
+            /supabase/migrations/20260308203712_.sql
+            /supabase/migrations/20260308203714_796fe59c-ae3a-42f9-ae6b-9216aaa58e6a.sql
+            /supabase/migrations/20260308223830_.sql
+            /supabase/migrations/20260308223832_4d0023e7-deb0-492b-89f1-7fff9f749a28.sql
+            /supabase/migrations/20260309071102_.sql
+            /supabase/migrations/20260309071105_9edba4c8-85d8-47f3-8479-f388e0118303.sql
+            /supabase/migrations/20260309073644_.sql
+            /supabase/migrations/20260309073646_9141f2c2-5f91-4e58-9a97-c655d591917f.sql
+            /supabase/migrations/20260310062955_.sql
+            /supabase/migrations/20260310062958_1c08ac46-4947-4b70-9d46-840e83e01ef3.sql
+            /supabase/migrations/20260310063017_.sql
+            /supabase/migrations/20260310063019_541fbe61-0eea-4884-a40f-a55d4955d628.sql
             /supabase/migrations/20260222031506_.sql
             /supabase/migrations/20260222031508_0d24b62e-2e3f-40e2-adf6-b24eb50404df.sql
             /supabase/migrations/20260222065619_.sql
             /supabase/migrations/20260222065621_5a84a063-6121-4846-b095-d757e7f55378.sql
       - name: Verify isolated platform and exact sterile app schema tranche
-        timeout-minutes: 13
-        run: bash .github/hypou-disposable-backend/j44d-app-tranche.sh
+        timeout-minutes: 25
+        run: bash .github/hypou-disposable-backend/j45-app-prefix.sh
       - name: Upload only fixed-field receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j44d-app-tranche
-          path: ${{ runner.temp }}/hypou-j44d-receipt/status.json
+          name: hypou-j45-app-prefix
+          path: ${{ runner.temp }}/hypou-j45-receipt/status.json
           retention-days: 2
           if-no-files-found: error

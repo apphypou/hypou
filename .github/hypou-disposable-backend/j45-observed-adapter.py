@@ -1,0 +1,126 @@
+"""J45 metadata-only verifier for canonical catalog observations (no database/SQL).
+Caller supplies bounded JSON from its independently reviewed read-only catalog query.
+No app-client checks, source mutation, SQL composition, or execution.
+"""
+from pathlib import Path
+import hashlib,json,re,sys
+EXPECTED_SHA='d6672f767fa0d734f60490976f6e0d5ad788820d9f3f27054f6da4cace12dd2e'
+STAGES={'metadata_load','metadata_tables','metadata_columns','metadata_policies','metadata_constraints','metadata_indexes','metadata_functions','metadata_triggers','metadata_buckets','metadata_publication','metadata_exact'}
+stage='metadata_load'
+def need(cond):
+    if cond is not True:raise ValueError('metadata mismatch')
+def same(a,b):
+    # Python equality alone accepts bool==int. Compare type-aware canonical JSON.
+    return json.dumps(a,sort_keys=True,separators=(',',':'))==json.dumps(b,sort_keys=True,separators=(',',':'))
+def digest(data):return hashlib.sha256(data).hexdigest()
+def norm(x):
+    if x is None:return None
+    need(type(x) is str)
+    x=re.sub(r'\bpublic\.(is_item_owner|is_match_participant|is_conversation_participant)\b',r'\1',x)
+    return re.sub(r'[\s()]','',x)
+def unique_insert(d,k,v):
+    need(k not in d);d[k]=v
+def expected(path,ordinal):
+    raw=Path(path).read_bytes(); need(digest(raw)==EXPECTED_SHA)
+    m=json.loads(raw)
+    need(type(ordinal) is int and 1<=ordinal<=35)
+    ck=m['receipts'][ordinal-1]['expectedCheckpoint']
+    return m['checkpoints'][ck]
+def null_default(value):
+    # Semantic explicit NULL is only permitted at the one source-verified
+    # nullable #26 field; don't silently normalize defaults elsewhere.
+    return value is None or (type(value) is str and norm(value).lower() in ('null','null::timestampwithtimezone','null::timestamptz'))
+def default_literals(raw,count,expected):
+    need(type(count) is int and count==len(expected))
+    if not expected:
+        need(raw is None or raw=='');return []
+    # Only nearby_items' three source-pinned defaults; no expression evaluation.
+    need(type(raw) is str)
+    parts=[norm(p).lower() for p in raw.split(',')]
+    need(len(parts)==3)
+    need(parts[0] in {'50','50.0','50::doubleprecision','50.0::doubleprecision',"'50'::doubleprecision","'50.0'::doubleprecision"})
+    need(parts[1] in {'null','null::uuid'})
+    need(parts[2] in {'50','50::integer'})
+    return [{'name':'p_radius_km','type':'double precision','literal':50},{'name':'p_user_id','type':'uuid','literal':None},{'name':'p_limit','type':'integer','literal':50}]
+
+def canonical(raw,want):
+    global stage
+    stage='metadata_tables'
+    out={'owner':raw['owner'],'tables':{},'functions':{},'triggers':{},'storagePolicies':{},'buckets':{},'publicationMembers':[],'views':raw['views']}
+    need(out['owner']=='postgres')
+    for r in raw['tables']:
+        t=r['table']; unique_insert(out['tables'],t,dict(kind=r['kind'],owner=r['owner'],rls=r['rls'],forceRls=r['force'],columns={},policies={},constraints={},indexes={}))
+    need(set(out['tables'])==set(want['tables']))
+    stage='metadata_columns'
+    for r in raw['columns']:
+        t,n=r['table'],r['column']
+        v=dict(type=r['type'],notNull=r['notnull'],default=r['default'])
+        if t=='profiles' and n=='chat_terms_accepted_at':
+            need(null_default(v['default']));v['default']=None;v['defaultSemantic']='NULL'
+        unique_insert(out['tables'][t]['columns'],n,v)
+    stage='metadata_policies'
+    def pol(r):
+        roles=r['roles'];need(type(roles) is list and all(type(x) is str for x in roles))
+        need(len(roles)==len(set(roles)))
+        return dict(cmd=r['cmd'],using=norm(r['using']),withCheck=norm(r['check']),roles=sorted(roles),permissive=r['permissive'])
+    for r in raw['policies']:unique_insert(out['tables'][r['table']]['policies'],r['name'],pol(r))
+    for r in raw['storage_policies']:
+        need(r['table']=='objects');unique_insert(out['storagePolicies'],r['name'],pol(r))
+    stage='metadata_constraints'
+    for r in raw['constraints']:
+        t=r['table'];v=dict(kind=r['kind'],keys=r['keys'],valid=r['valid'],deferrable=r['deferrable'],deferred=r['deferred'])
+        kind=v['kind']
+        if kind=='f':v.update(targetSchema=r['target_schema'],targetTable=r['target_table'],targetKeys=r['target_keys'],delete=r['delete'],update=r['update'],match=r['match'])
+        elif kind=='c':v['expression']=norm(r['expression'])
+        else:need(kind in ('p','u'))
+        if kind!='f':
+            need(r['target_schema'] is None and r['target_table'] is None and r['target_keys']==[] and r['delete'] is None and r['update'] is None and r['match'] is None)
+        if kind!='c':need(r['expression'] is None)
+        unique_insert(out['tables'][t]['constraints'],r['name'],v)
+    stage='metadata_indexes'
+    for r in raw['indexes']:
+        v=dict(method=r['method'],keys=r['keys'],unique=r['unique'],valid=r['valid'],ready=r['ready'],plain=r['simple'])
+        unique_insert(out['tables'][r['table']]['indexes'],r['name'],v)
+    stage='metadata_functions'
+    for r in raw['functions']:
+        name=r['name'];e=want['functions'][name]
+        args=[];outputs=[]
+        for a in r['inputArguments']:
+            mode=a['mode']; val=dict(name=a['name'],type=a['type'])
+            if mode=='i':args.append(val)
+            elif mode=='t':outputs.append(val)
+            else:raise ValueError('unexpected argument mode')
+        need(type(r['body']) is str)
+        # sourceOrdinal is resolved by expected checkpoint; body hash must
+        # independently match observed prosrc.
+        v=dict(sourceOrdinal=e['sourceOrdinal'],bodySHA256=digest(r['body'].encode('utf-8')),language=r['language'],returnType=r['returns'],returnsSet=r['proretset'],inputArguments=args,tableOutput=outputs,defaultArguments=default_literals(r['defaults'],r['defaultCount'],e['defaultArguments']),securityDefiner=r['security'],volatility=r['volatility'],owner=r['owner'],settings=r['settings'])
+        unique_insert(out['functions'],name,v)
+    stage='metadata_triggers'
+    for r in raw['triggers']:
+        v=dict(schema=r['schema'],table=r['table'],type=r['type'],functionSchema=r['function_schema'],function=r['function'],enabled=r['enabled'],ordinary=r['ordinary'])
+        unique_insert(out['triggers'],r['name'],v)
+    stage='metadata_buckets'
+    for r in raw['buckets']:unique_insert(out['buckets'],r['id'],r)
+    stage='metadata_publication'
+    need(type(raw['publication']) is list and len(raw['publication'])==len(set(raw['publication'])))
+    out['publicationMembers']=sorted(raw['publication'])
+    stage='metadata_exact'
+    need(same(out,want))
+    return out
+
+def verify(raw,path,ordinal):
+    global stage
+    stage='metadata_load'
+    want=expected(path,ordinal); canonical(raw,want)
+    return True
+
+if __name__=='__main__':
+    try:
+        if len(sys.argv)!=3:raise ValueError('expected model and ordinal required')
+        payload=sys.stdin.read(1048577);need(len(payload)<=1048576)
+        verify(json.loads(payload),sys.argv[1],int(sys.argv[2]))
+        sys.stdout.write('metadata_exact\n')
+    except Exception:
+        # Fixed enum only, never raw metadata/error/source. Caller must stop.
+        sys.stdout.write((stage if stage in STAGES else 'metadata_load')+'\n')
+        raise SystemExit(1)
