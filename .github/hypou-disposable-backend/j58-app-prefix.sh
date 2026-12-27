@@ -68,6 +68,9 @@ cleanup(){
   if [[ $cleanup_ok = true && ! -e $w ]]; then clean=true; else rc=1; fi
   if [[ $rc = 0 && $clean = true && $stage = passed && $probe_ok = true && $app_prefix_complete = true && ${j59_stock_exact:-false} = true && -n ${j59_result:-} ]]; then
     printf '%s\n' "$j59_result" >"$r/observed.json" || rc=1
+    if [[ $rc = 0 && ${j59_scope_complete:-false} = true ]]; then
+      printf '%s\n' '{"schemaThrough":137,"disposable":true,"baselineObserved":135,"scope":"schema-only","cleanupVerified":true,"providerActions":false}' >"$r/schema-137.json" || rc=1
+    else rc=1; fi
   elif [[ $rc = 0 ]]; then rc=1; fi
   printf '{"stage":"%s","exitCode":%d,"engineSupported":%s,"isolatedBridge":%s,"ownedBridgeIPv6Disabled":%s,"scopedFilterVerified":%s,"databaseConfigVerified":%s,"noDefaultRouteObserved":%s,"isolationVerified":%s,"cleanupVerified":%s,"databaseContainerStarted":%s,"databaseStarted":%s,"databaseReady":%s,"startupObservation":"%s","temporaryPidSeen":%s,"finalPid1Seen":%s,"finalProcessNameCategory":"%s","postgresMajor":%d,"postgresVersionNum":%d,"networkWorkersDisabled":%s,"noTcpListener":%s,"tcpListenerClass":"%s","noApplicationTcpListener":%s,"dockerEmbeddedDnsOnly":%s,"dockerDnsSocketOwnerVerified":%s,"dockerDnsNatVerified":%s,"baseRolesAndExtensionsSchema":%s,"authSchema":%s,"storageSchema":%s,"authUsersTable":%s,"storageObjectsTable":%s,"authUsersCount":%s,"selectedExtensionPackagesAvailable":%s,"databaseIsolationVerified":%s,"twoServiceIsolationVerified":%s,"disjointPrivateSubnetVerified":%s,"databaseUdpListenersVerified":%s,"mailpitContainerStarted":%s,"mailpitConfigVerified":%s,"mailpitSocketsVerified":%s,"twoMemberNetworkVerified":%s,"mailpitReady":%s,"crossPeerHttpReady":%s,"mailpitMessagesCount":%s,"smtpAction":false,"authStarted":%s,"appMigrationsApplied":%s,"appReplayAttempted":%s,"appFullChainApplied":false,"providerActions":false,"databasePrivateTcpListenerVerified":%s,"dbHbaVerified":%s,"bootstrapRoleScramVerified":%s,"authRoleIdentityVerified":%s,"reservedAuthAddressVerified":%s,"authRolePasswordChanged":%s,"authNetworkConnectionProven":%s,"authMigratorConfigVerified":%s,"threeMemberNetworkVerified":%s,"authEgressRestricted":%s,"authRoleAttributesAndMembershipsUnchanged":%s,"authPlatformMigrationVerified":%s,"authHistoryVerified":%s,"authTablesEmpty":%s,"authMigratorRemoved":%s,"authRuntimeConfigVerified":%s,"authRuntimeIsolationVerified":%s,"authRuntimeListenerVerified":%s,"authRuntimeHealthVerified":%s,"authRuntimeDbConnectionVerified":%s,"authHistoryUnchanged":%s,"authRuntimeRemoved":%s,"reservedRestAddressVerified":%s,"restRoleIdentityVerified":%s,"restRoleScramVerified":%s,"restRoleAttributesAndMembershipsUnchanged":%s,"restStarted":%s,"restNetworkConnectionProven":%s,"restHolderConfigVerified":%s,"fourMemberNetworkVerified":%s,"restNamespaceFiltersVerified":%s,"restConfigVerified":%s,"restProcessVerified":%s,"restSocketsVerified":%s,"restLiveVerified":%s,"restReadyVerified":%s,"restRemoved":%s,"restHolderRemoved":%s,"reservedStorageAddressVerified":%s,"storageRoleIdentityVerified":%s,"storageRoleScramVerified":%s,"storageRoleAttributesAndMembershipsUnchanged":%s,"storageStarted":%s,"storageNetworkConnectionProven":%s,"storagePlatformMigrationsApplied":%s,"storageMigratorConfigVerified":%s,"storageMigratorNetworkVerified":%s,"storageMigratorProcessVerified":%s,"storageMigratorEgressVerified":%s,"storageHistoryVerified":%s,"storageBucketsObjectsEmpty":%s,"storageMigratorRemoved":%s,"storageRuntimeConfigVerified":%s,"storageRuntimeIsolationVerified":%s,"storageRuntimeListenerVerified":%s,"storageRuntimeStatusVerified":%s,"storageRuntimeHealthVerified":%s,"storageRuntimeDbConnectionVerified":%s,"storageHistoryUnchanged":%s,"storageRuntimeFileStoreState":"%s","storageRuntimeRemoved":%s,"appPostPairVerified":%s,"appPostWorkersVerified":%s,"appPostBaseVerified":%s,"appPostCatalogsVerified":%s,"appPostMetadataVerified":%s,"appPostRowsVerified":%s,"appPostMailVerified":%s,"appPostTcpEmpty":%s,"appPrefixOrdinalStates":"%s","appPrefixAttemptedAdditional":%d,"appPrefixCommittedAdditional":%d,"appPrefixMetadataVerifiedAdditional":%d,"appPrefixOmittedAdditional":%d,"appPrefixLastVerifiedOrdinal":%d,"appPrefix135Verified":%s,"appPrefix131ExplicitOmissionVerified":%s,"appPrefix131OmittedCandidateSHA256":"%s","appPrefix133MarkerState":"%s","appPrefix133PipelineOk":%s,"appPrefix133CommitOutcome":"%s","appPrefix128DerivativeAttempted":%s,"appPrefix128DerivativeCommitted":%s,"appPrefix128DerivativeMetadataVerified":%s,"appPrefix128DerivativeSourceSHA256":"%s","appPrefix128DerivativeCandidateSHA256":"%s","appPrefix130MarkerState":"%s","appPrefix130PipelineOk":%s,"appPrefix130CommitOutcome":"%s","appPrefix119MarkerState":"%s","appPrefix119PipelineOk":%s,"appPrefix119CommitOutcome":"%s","appPrefixNoPgCronVerified":%s,"appPrefix115DerivativeAttempted":%s,"appPrefix115DerivativeCommitted":%s,"appPrefix115DerivativeMetadataVerified":%s,"appPrefix115DerivativeSourceSHA256":"%s","appPrefix115DerivativeCandidateSHA256":"%s","appPrefix112DerivativeAttempted":%s,"appPrefix112DerivativeCommitted":%s,"appPrefix112DerivativeMetadataVerified":%s,"appPrefix112DerivativeSourceSHA256":"%s","appPrefix112DerivativeCandidateSHA256":"%s","appPrefix109NoListenerPreVerified":%s,"appPrefix109LocalNotifyCommitted":%s,"appPrefix109NoListenerPostVerified":%s,"appPrefix102MarkerState":"%s","appPrefix102PipelineOk":%s,"appPrefix102CommitOutcome":"%s","appPrefixNoPgNetVerified":%s,"appPrefix90DerivativeAttempted":%s,"appPrefix90DerivativeCommitted":%s,"appPrefix90DerivativeMetadataVerified":%s,"appPrefix90DerivativeSourceSHA256":"%s","appPrefix90DerivativeCandidateSHA256":"%s","appPrefix92DerivativeAttempted":%s,"appPrefix92DerivativeCommitted":%s,"appPrefix92DerivativeMetadataVerified":%s,"appPrefix92DerivativeSourceSHA256":"%s","appPrefix92DerivativeCandidateSHA256":"%s","appPrefixDerivativeAttempted":%s,"appPrefixDerivativeCommitted":%s,"appPrefixDerivativeMetadataVerified":%s,"appPrefixDerivativeSourceSHA256":"%s","appPrefixDerivativeCandidateSHA256":"%s","appStockPolicyHookVerified":%s,"appTrancheOriginalBytesVerified":%s,"appTranchePreconditionsVerified":%s,"appOrdinal1Executed":%s,"appOrdinal1MetadataVerified":%s,"appOrdinal2DuplicateOmitted":%s,"appOrdinal3Executed":%s,"appOrdinal3MetadataVerified":%s,"appOrdinal4DuplicateOmitted":%s,"appTranche1Verified":%s}\n' \
     "$stage" "$rc" "$ver_ok" "$network_ok" "$v6_disabled" "$filter_ok" "$config_ok" "$route_ok" "$probe_ok" "$clean" "$container_started" "$db_started" "$db_ready" "$startup_observation" "$temporary_pid_seen" "$final_pid1_seen" "$final_comm" "$pg_major" "$pg_version_num" "$workers_off" "$no_tcp" "$tcp_listener_class" "$no_app_tcp" "$dns_only" "$dns_owner_verified" "$dns_nat_verified" "$base_roles" "$auth_schema" "$storage_schema" "$auth_table" "$storage_table" "$auth_count" "$extension_packages" "$db_isolation_ok" "$two_service_isolation_ok" "$disjoint_subnet" "$db_udp_ok" "$mail_started" "$mail_config_ok" "$mail_sockets_ok" "$two_members" "$mail_ready" "$cross_peer_http" "$mail_count" "$auth_runtime_started" "$app_any" "$app_replay_attempted" "$db_private_listener" "$hba_ok" "$bootstrap_scram" "$auth_role_identity" "$reserved_auth_ip" "$auth_role_password" "$auth_history_ok" "$auth_config_ok" "$auth_three_members" "$auth_egress_ok" "$auth_role_same" "$auth_history_ok" "$auth_history_ok" "$auth_empty" "$auth_removed" "$auth_runtime_config" "$auth_runtime_isolation" "$auth_runtime_listener" "$auth_runtime_health" "$auth_runtime_db" "$auth_history_unchanged" "$auth_runtime_removed" "$rest_reserved" "$rest_role_identity" "$rest_role_scram" "$rest_role_same" "$rest_started" "$rest_db" "$rest_holder_config" "$rest_four_members" "$rest_filters" "$rest_config" "$rest_process" "$rest_sockets" "$rest_live" "$rest_ready" "$rest_removed" "$rest_holder_removed" "$storage_reserved" "$storage_role_identity" "$storage_role_scram" "$storage_role_same" "$storage_runtime_started" "$storage_history" "$storage_history" "$storage_config" "$storage_three_members" "$storage_process" "$storage_egress" "$storage_history" "$storage_empty" "$storage_removed" "$storage_runtime_config" "$storage_runtime_isolation" "$storage_runtime_listener" "$storage_runtime_status" "$storage_runtime_health" "$storage_runtime_db" "$storage_history_same" "$storage_runtime_file_state" "$storage_runtime_removed" "$app_post_pair" "$app_post_workers" "$app_post_base" "$app_post_catalogs" "$app_post_metadata" "$app_post_rows" "$app_post_mail" "$app_post_tcp_empty" "$app_prefix_states" "$app_prefix_attempted" "$app_prefix_committed" "$app_prefix_metadata_verified" "$app_prefix_omitted" "$app_prefix_last_verified" "$app_prefix_complete" "$app_131_omission" "$app_131_candidate_sha" "$app_133_marker_state" "$app_133_pipeline_ok" "$app_133_commit_outcome" "$app_d128_attempted" "$app_d128_committed" "$app_d128_verified" "$app_d128_source_sha" "$app_d128_candidate_sha" "$app_130_marker_state" "$app_130_pipeline_ok" "$app_130_commit_outcome" "$app_119_marker_state" "$app_119_pipeline_ok" "$app_119_commit_outcome" "$app_no_pgcron_verified" "$app_d115_attempted" "$app_d115_committed" "$app_d115_verified" "$app_d115_source_sha" "$app_d115_candidate_sha" "$app_d112_attempted" "$app_d112_committed" "$app_d112_verified" "$app_d112_source_sha" "$app_d112_candidate_sha" "$app_notify109_pre_verified" "$app_notify109_committed" "$app_notify109_post_verified" "$app_102_marker_state" "$app_102_pipeline_ok" "$app_102_commit_outcome" "$app_no_pgnet_verified" "$app_d90_attempted" "$app_d90_committed" "$app_d90_verified" "$app_d90_source_sha" "$app_d90_candidate_sha" "$app_d92_attempted" "$app_d92_committed" "$app_d92_verified" "$app_d92_source_sha" "$app_d92_candidate_sha" "$app_derivative_attempted" "$app_derivative_committed" "$app_derivative_verified" "$app_derivative_source_sha" "$app_derivative_candidate_sha" "$app_stock_policy_hook" "$app_sources_verified" "$app_preflight" "$app_1_applied" "$app_1_post" "$app_2_omitted" "$app_3_applied" "$app_3_post" "$app_4_omitted" "$app_tranche_verified" > "$r/status.json"
@@ -2484,6 +2487,89 @@ v=$(dbread "select to_jsonb(array[0::oid]::bigint[])='[0]'::jsonb")
 stage=app_tranche_mail_pre
 mail_count=null; peer_get empty; mail_count=0
 app_preflight=true
+stage=j59_stock_origin
+[[ ${j59_stock_exact:-false} = true && ${app_preflight:-false} = true ]]
+j59_stock_origin=$(app_psql -qAt -f - 2>/dev/null <<'J59_STOCK_SOURCE'
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path=pg_catalog;
+SET LOCAL statement_timeout='12s';
+SET LOCAL lock_timeout='2s';
+SET LOCAL timezone='UTC';
+WITH b AS (
+  SELECT c.* FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname='storage' AND c.relname='buckets' AND c.relkind='r'
+), attrs AS (
+  SELECT a.*,d.oid AS default_oid,pg_get_expr(d.adbin,d.adrelid,false) AS expr
+  FROM b JOIN pg_attribute a ON a.attrelid=b.oid AND a.attnum>0
+  LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+), expected(pos,n,t,nn,expr) AS (VALUES
+ (1,'id','text',true,NULL::text),(2,'name','text',true,NULL),(3,'owner','uuid',false,NULL),
+ (4,'created_at','timestamp with time zone',false,'now()'),(5,'updated_at','timestamp with time zone',false,'now()'),
+ (6,'public','boolean',false,'false'),(7,'avif_autodetection','boolean',false,'false'),
+ (8,'file_size_limit','bigint',false,NULL),(9,'allowed_mime_types','text[]',false,NULL),(10,'owner_id','text',false,NULL),
+ (11,'type','storage.buckettype',true,'''STANDARD''::storage.buckettype'),
+ (12,'versioning_status','text',true,'''DISABLED''::text'),(13,'lifecycle_configuration','jsonb',false,NULL),
+ (14,'lifecycle_configuration_generation','uuid',false,NULL)
+), tr AS (
+ SELECT t.* FROM b JOIN pg_trigger t ON t.tgrelid=b.oid
+), deps_procs AS (
+ SELECT p.* FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+ WHERE n.nspname='storage' OR p.oid IN (SELECT tgfoid FROM tr)
+), cons AS (
+ SELECT c.* FROM pg_constraint c JOIN b ON b.oid=c.conrelid OR b.oid=c.confrelid
+), ix AS (
+ SELECT i.* FROM pg_index i JOIN b ON b.oid=i.indrelid
+), rules AS (
+ SELECT r.* FROM pg_rewrite r JOIN b ON b.oid=r.ev_class
+), roots(cl,id) AS (
+ SELECT 'pg_class'::regclass,b.oid FROM b
+ UNION SELECT 'pg_attrdef'::regclass,default_oid FROM attrs WHERE default_oid IS NOT NULL
+ UNION SELECT 'pg_trigger'::regclass,oid FROM tr
+ UNION SELECT 'pg_constraint'::regclass,oid FROM cons
+ UNION SELECT 'pg_class'::regclass,indexrelid FROM ix
+ UNION SELECT 'pg_proc'::regclass,oid FROM deps_procs
+ UNION SELECT 'pg_rewrite'::regclass,oid FROM rules
+), deps AS (
+ SELECT d.* FROM pg_depend d WHERE EXISTS(SELECT 1 FROM roots r WHERE r.cl=d.classid AND r.id=d.objid)
+), inventory AS (
+ SELECT jsonb_build_array(
+    -- same disposable cluster only, OID identities intentionally retained
+    (SELECT jsonb_agg(jsonb_build_array(oid,relname,relnamespace,reltype,reloftype,relowner,relam,relpersistence,relkind,relnatts,relchecks,relhasrules,relhastriggers,relrowsecurity,relforcerowsecurity,relreplident,relispartition,relacl,reloptions) ORDER BY oid) FROM b),
+    (SELECT jsonb_agg(to_jsonb(a) ORDER BY attnum) FROM attrs a),
+    (SELECT jsonb_agg(to_jsonb(t) ORDER BY oid) FROM tr t),
+    (SELECT jsonb_agg(to_jsonb(p) ORDER BY oid) FROM deps_procs p),
+    (SELECT jsonb_agg(to_jsonb(c) ORDER BY oid) FROM cons c),
+    (SELECT jsonb_agg(to_jsonb(i) ORDER BY indexrelid) FROM ix i),
+    (SELECT jsonb_agg(to_jsonb(r) ORDER BY oid) FROM rules r),
+    (SELECT jsonb_agg(to_jsonb(d) ORDER BY classid,objid,objsubid,refclassid,refobjid,refobjsubid,deptype) FROM deps d)
+ ) AS doc
+), gate AS (
+ SELECT
+    (SELECT count(*)=1 FROM b)
+    AND (SELECT count(*)=14 FROM attrs)
+    AND NOT EXISTS(SELECT 1 FROM expected e LEFT JOIN attrs a ON a.attnum=e.pos
+                   WHERE a.attnum IS NULL OR a.attisdropped OR a.attname::text<>e.n OR format_type(a.atttypid,a.atttypmod)<>e.t
+                      OR a.attnotnull<>e.nn OR a.attidentity<>'' OR a.attgenerated<>''
+                      OR a.expr IS DISTINCT FROM e.expr)
+    AND EXISTS(SELECT 1 FROM cons c,b WHERE c.conrelid=b.oid AND c.contype='p' AND c.conkey=ARRAY[1]::smallint[] AND c.convalidated)
+    AND EXISTS(SELECT 1 FROM ix i,b WHERE i.indrelid=b.oid AND i.indisunique AND i.indisvalid AND i.indisready
+               AND i.indnkeyatts=1 AND i.indkey[0]=2 AND i.indpred IS NULL AND i.indexprs IS NULL)
+    -- Source anchors 0037 and 0068 are before-row INSERT guards, 0079 adds after-row INSERT handling.
+    -- The inventory verifies the complete actual trigger set AND bound routine definitions.
+    AND EXISTS(SELECT 1 FROM tr WHERE NOT tgisinternal AND tgenabled='O' AND (tgtype::int & 7)=7)
+    AND EXISTS(SELECT 1 FROM tr WHERE NOT tgisinternal AND tgenabled='O' AND (tgtype::int & 7)=5 AND (tgtype::int & 64)=0)
+    AND NOT EXISTS(SELECT 1 FROM rules)
+    AND NOT EXISTS(SELECT 1 FROM tr t LEFT JOIN deps_procs p ON p.oid=t.tgfoid WHERE p.oid IS NULL)
+    AND current_database()='postgres' AND session_user='postgres' AND current_user='postgres'
+    AND inet_client_addr() IS NULL AND current_schemas(false)=ARRAY['pg_catalog']::name[]
+    AND current_setting('server_version_num')='170012' AND current_setting('TimeZone')='UTC'
+    AS ok
+)
+SELECT CASE WHEN gate.ok THEN 'stock:'||encode(sha256(convert_to(inventory.doc::text,'UTF8')),'hex') ELSE 'HOLD' END FROM gate CROSS JOIN inventory;
+ROLLBACK;
+J59_STOCK_SOURCE
+)
+[[ $j59_stock_origin =~ ^stock:[0-9a-f]{64}$ ]]
 
 # Read metadata only, fixed names and bounded response. This sterile tranche
 # verifies stock default ACL, platform fingerprints and new object ownership;
@@ -4935,5 +5021,58 @@ ROLLBACK;
 OBS135_READONLY
 )
 [[ -n $j59_result && ${#j59_result} -le 524287 && $j59_result != *$'\n'* ]]
+j59_storage_stock_fingerprint(){
+  dbread "select md5(coalesce(jsonb_agg(to_jsonb(p) order by p.oid)::text,'[]')) from pg_policy p where p.polrelid='storage.objects'::regclass and p.polname not in ('Participants can read private chat media','Participants can upload own private chat media','Owners can delete private chat media','Anyone can view item videos storage', 'Authenticated users can upload chat media', 'Authenticated users can upload item videos', 'Avatar images are publicly accessible', 'Item images are publicly accessible', 'Public can view chat media', 'Users can delete item images', 'Users can delete own avatar', 'Users can delete own chat media', 'Users can delete own item videos', 'Users can update item images', 'Users can update own avatar', 'Users can update own chat media', 'Users can update own item videos', 'Users can upload item images', 'Users can upload own avatar', 'Users can upload own chat media', 'Users can upload own item videos')"
+}
+j59_other_defaults(){
+  dbread "select md5(coalesce(jsonb_agg(to_jsonb(a) order by a.oid)::text,'[]')) from pg_default_acl a where not (defaclrole='postgres'::regrole and defaclobjtype='f' and defaclnamespace='public'::regnamespace)"
+}
+stage=j59_pre_state
+j59_other_defaults_before="$(j59_other_defaults)"
+[[ $j59_other_defaults_before =~ ^[a-f0-9]{32}$ ]]
+[[ ${j59_stock_exact:-false} = true && ${app_prefix_last_verified:-} = 135 ]]
+[[ "$(printf '%s\n' "$j59_result" | sha256sum | cut -d' ' -f1)" = c2039f7b1879d8a05e076c35ae341f87ebba348ad16ef0617be4cae0b60f225b ]]
+verify_prefix_pre 135
+[[ "$(j59_storage_stock_fingerprint)" = "$app_storage_base_policy_before" ]]
+stage=j59_control
+[[ "$(realpath -e -- "$GITHUB_WORKSPACE")/legacy" = "$PWD" && ! -L "$GITHUB_WORKSPACE/next" && -d "$GITHUB_WORKSPACE/next" ]]
+[[ "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$cid")" = "$mark" ]]
+env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME="$w" python3 -I -B - "$GITHUB_WORKSPACE/next" "$cid" "$w" "$j59_stock_origin" <<'J59_PINNED' >/dev/null 2>&1
+import hashlib,os,sys,stat,importlib.util
+from pathlib import Path
+root=Path(sys.argv[1]);pins={'.github/hypou-j59/array_deparse.py': 'bb5cebd8961e2c3f06abcec9681cc1d367661a3d0effbdd44b0a0fdcf4db8c47', '.github/hypou-j59/bucket_runtime.py': '7f9538ce022368b11be820ba6625d0af24594ea60beb96c48465235ead7f7438', '.github/hypou-j59/control.py': 'b9318218fb59e6b4f99342e52c8c39829d6dce96fe9fe694b31274734ecd4773', '.github/hypou-j59/correlated_deparse.py': '00db0e23e9e1ec0f0119ac7311cdc78be287a324ecbf09a4306d43c87349212f', '.github/hypou-j59/exact_deparse.py': '9e29d4dd2c619aadda443d210e4188c8324f351a31c97b2bae16eaa3fccf20bc', '.github/hypou-j59/j51_exact_deparse.py': '952c7ad6e81c9d1f64a14aa55d9508ea10a4d755efe455e7baef743d1151f0e7', '.github/hypou-j59/j53_exact_deparse.py': '8ec380778cfc215f4cb4015335b3af32b673d74179ca3ebd71bdff277c5d354b', '.github/hypou-j59/j54_exact_deparse.py': 'eae78c2afdd6500ed594c65360ede628d4ea494a9d9147b0ed02840667d51d22', '.github/hypou-j59/j55_exact_deparse.py': '67289ce23c7ce4fa0008ebb2ddf2e7c16d6e29494ac2cc0cb06c1e7ada91a04a', '.github/hypou-j59/j56_exact_deparse.py': '6e5e91f734cc2326d426b06d73b2e360f098cbbcefc78eaebbe55a4d6250dd58', '.github/hypou-j59/j58_exact_deparse.py': '98c4000f51035562bd91be0949ba219dd7af300fb9045fcb06eab567bbac2ae8', '.github/hypou-j59/j59-metadata-draft.json': '19a9159fff43afafc1262cb9312127b87c6c8a50d11314e8801749f11af4b25a', '.github/hypou-j59/j59-observed-adapter.py': 'de98dae31604fa6d844d090fcec6506742dc274aa1a452116739f4c7a52bad48', '.github/hypou-j59/j59_exact_deparse.py': '97e58f14e53f88e4bf03e39aa0f3c5c2999da936df1430980610c7bdbe43058a', '.github/hypou-j59/launch.py': '7b62af618f6da70bddd9deee48467721ac99294be208f8a40d57c6f93192089f', '.github/hypou-j59/logical.py': 'ff514e2250304d9ec2f6b2f861ecb9f0a7b1c948d856e374ca22a3ce6641f107', '.github/hypou-j59/physical.py': '3f4bb0ca95bd05bfbfd2b6707dcbaac3bf0dd132d3f6e5729cae6dfca8305232', '.github/hypou-j59/stock.py': '46ad448598b74dba5852cbe77439f6eb02db084fd2ea887a2061881a321f1c99', '.github/hypou-j59/stock_origin.sql': '6a8ba763ff72b0de3594cb653becea41d4e8bca26ece635e386aaba037936363', 'supabase/migrations/20260905120000_security_hardening.sql': '67829a09b26798ce0e96995e0eb510e68d306c1d60f03ffc4f61eb9d9e3c9809', 'supabase/migrations/20260905130000_fix_send_message_media_validation.sql': '33b368d003e36aea405c07f83c470c3805f1f818830829b19930ddd9d3612d60'}
+def ck(ok):
+ if not ok:raise ValueError('HOLD')
+ck(root.resolve(strict=True)==root)
+dirs={str(d) for p in pins for d in Path(p).parents if str(d)!='.'}
+seen=set()
+def badwalk(e):raise e
+for here,children,files in os.walk(root,followlinks=False,onerror=badwalk):
+ rel=Path(here).relative_to(root)
+ if rel==Path('.') and '.git' in children:
+  ck(not (root/'.git').is_symlink());children.remove('.git')
+ for child in children:
+  d=Path(here)/child; ck(str(d.relative_to(root)) in dirs and not d.is_symlink())
+ for name in files:
+  f=Path(here)/name;p=str(f.relative_to(root));ck(p in pins and p not in seen and stat.S_ISREG(f.lstat().st_mode) and 0<f.stat().st_size<=4194304)
+  ck(hashlib.sha256(f.read_bytes()).hexdigest()==pins[p]);seen.add(p)
+ck(seen==set(pins))
+pkg=root/'.github/hypou-j59'
+sys.path.append(str(pkg))
+spec=importlib.util.spec_from_file_location('j59_start',pkg/'launch.py')
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+out=m.run(root,sys.argv[2],Path(sys.argv[3]),sys.argv[4].encode("ascii")+bytes([10]))
+ck(type(out) is tuple and out==(136,137) and all(type(i) is int for i in out))
+J59_PINNED
+stage=j59_post_isolation
+verify_app_sterile_pair
+verify_app_workers_off
+verify_app_no_pgnet
+verify_app_no_pgcron
+verify_app_base_unchanged
+[[ "$(app_base_owner_acl_fingerprint)" = "$app_base_owner_before" && "$(j59_other_defaults)" = "$j59_other_defaults_before" ]]
+[[ "$(j59_storage_stock_fingerprint)" = "$app_storage_base_policy_before" && "$(app_auth_base_trigger_fingerprint)" = "$app_auth_base_trigger_before" && "$(app_publication_fingerprint)" = "$app_publication_before" ]]
+peer_get empty
+j59_scope_complete=true
 app_prefix_complete=true
 probe_ok=true; stage=passed

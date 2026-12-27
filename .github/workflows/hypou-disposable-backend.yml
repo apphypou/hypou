@@ -1,4 +1,4 @@
-name: Hypou J58b · observe isolated schema at 135
+name: Hypou J59 · validate isolated migrations 136 and 137
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,12 +10,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '925c325a14e17237bbe9ee815b40ce88b369690a' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '701a8e93ce3138c9e7d017a661246743f06f1972' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          path: legacy
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -183,16 +185,46 @@ jobs:
             /supabase/migrations/20260828000000_add_product_tour_completion.sql
             /supabase/migrations/20260902150000_add_beta_tester_platform.sql
             /supabase/migrations/20260902230000_add_beta_tester_name.sql
+      - name: Check out only the two migrations and reviewed checker sources
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: next
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/hypou-j59/array_deparse.py
+            /.github/hypou-j59/bucket_runtime.py
+            /.github/hypou-j59/control.py
+            /.github/hypou-j59/correlated_deparse.py
+            /.github/hypou-j59/exact_deparse.py
+            /.github/hypou-j59/j51_exact_deparse.py
+            /.github/hypou-j59/j53_exact_deparse.py
+            /.github/hypou-j59/j54_exact_deparse.py
+            /.github/hypou-j59/j55_exact_deparse.py
+            /.github/hypou-j59/j56_exact_deparse.py
+            /.github/hypou-j59/j58_exact_deparse.py
+            /.github/hypou-j59/j59-metadata-draft.json
+            /.github/hypou-j59/j59-observed-adapter.py
+            /.github/hypou-j59/j59_exact_deparse.py
+            /.github/hypou-j59/launch.py
+            /.github/hypou-j59/logical.py
+            /.github/hypou-j59/physical.py
+            /.github/hypou-j59/stock.py
+            /.github/hypou-j59/stock_origin.sql
+            /supabase/migrations/20260905120000_security_hardening.sql
+            /supabase/migrations/20260905130000_fix_send_message_media_validation.sql
       - name: Verify isolated platform and exact sterile app schema tranche
+        working-directory: legacy
         timeout-minutes: 37
         run: |
-          echo '454392e60222078515266de2e34c5a4ecb310d5d1502a9be9c0e2d2827ec72c4  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo 'fa1bc09b6d218b9365be0286c6ef8cf07f547d4e33e52f24d29c49f1196179bf  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
-      - name: Upload cleaned schema observation only
+      - name: Upload verified migration receipt after cleanup
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-observed-135
-          path: ${{ runner.temp }}/hypou-j58-receipt/observed.json
+          name: hypou-schema-137
+          path: ${{ runner.temp }}/hypou-j58-receipt/schema-137.json
           retention-days: 2
           if-no-files-found: error

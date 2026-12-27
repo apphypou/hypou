@@ -1,0 +1,135 @@
+"""J59 two-source socket-only transaction controller, to be embedded in verified J58b."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import subprocess
+import time
+
+class Hold(Exception): pass
+def check(ok):
+    if not ok: raise Hold('J59 closed')
+
+DIG=lambda x:hashlib.sha256(x).hexdigest()
+SPECS={
+136:('20260905120000_security_hardening.sql',24040,'67829a09b26798ce0e96995e0eb510e68d306c1d60f03ffc4f61eb9d9e3c9809','52d4fed901e158fea720a29c135f281a14ca0fd497f80d122d0e9dcdd3173ce2',82,24016),
+137:('20260905130000_fix_send_message_media_validation.sql',1672,'33b368d003e36aea405c07f83c470c3805f1f818830829b19930ddd9d3612d60','33b368d003e36aea405c07f83c470c3805f1f818830829b19930ddd9d3612d60',7,1664),
+}
+def parts(root,i):
+    name,size,orig,local,end,start=SPECS[i]
+    root=Path(root).resolve(strict=True); p=root/'supabase'/'migrations'/name
+    check(p.resolve(strict=True)==p and p.is_file() and p.stat().st_size==size)
+    b=p.read_bytes();check(DIG(b)==orig)
+    if i==136:
+        lines=b.splitlines(True)
+        urls=re.findall(rb"https://[^'\s]+",lines[248]); check(len(urls)==1)
+        u=urls[0]; h,sep,tail=u[8:].partition(b'/');check(h and sep and tail)
+        lines[248]=lines[248].replace(u,b'https://hypou-stage.test/'+tail)
+        b=b''.join(lines)
+    check(DIG(b)==local and b[:end].endswith(b'BEGIN;\n') and b[start:]==b'COMMIT;\n')
+    return b[:end],b[end:start],b[start:]
+
+class Session:
+    """A single non-TTY docker exec. No process-visible password, SQL or external URL."""
+    def __init__(self,cid,work):
+        check(isinstance(cid,str) and re.fullmatch('[a-f0-9]{64}',cid))
+        work=str(work);check(re.fullmatch(r'/tmp/h42a\.[A-Za-z0-9]{8}',work) and Path(work).resolve(strict=True)==Path(work))
+        self.deadline=time.monotonic()+100;self.buf=bytearray()
+        self.proc=subprocess.Popen(['docker','--host','unix:///var/run/docker.sock','exec','-i','--env',
+            'PGOPTIONS=-c search_path=public,extensions -c statement_timeout=12000 -c lock_timeout=2000 -c timezone=UTC -c idle_in_transaction_session_timeout=30000',
+            cid,'stdbuf','-o0','psql','-X','-qAt','-w','-h','/var/run/postgresql','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-f','-'],
+            env={'PATH':'/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','HOME':work},
+            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0,start_new_session=True)
+        self.i=self.proc.stdin.fileno();self.o=self.proc.stdout.fileno()
+        os.set_blocking(self.i,False);os.set_blocking(self.o,False)
+    def remain(self):
+        t=self.deadline-time.monotonic();check(t>0);return t
+    def write(self,data):
+        check(type(data) is bytes and len(data)<=1048576 and data.endswith(b'\n')); view=memoryview(data)
+        while view:
+            _,w,_=select.select([], [self.i], [], self.remain());check(w)
+            n=os.write(self.i,view[:65536]);check(n>0);view=view[n:]
+    def line(self,limit):
+        check(type(limit) is int and 1<=limit<=1048576)
+        while True:
+            k=self.buf.find(10)
+            if k>=0:
+                check(k+1<=limit);out=bytes(self.buf[:k+1]);del self.buf[:k+1];return out
+            check(len(self.buf)<limit)
+            r,_,_=select.select([self.o],[],[],self.remain());check(r)
+            x=os.read(self.o,min(32768,limit-len(self.buf)));check(x);self.buf.extend(x)
+    def marker(self,i,phase):
+        label=f'J59:{i}:{phase}'.encode()
+        self.write(b"SELECT '"+label+b"';\n");check(self.line(len(label)+1)==label+b'\n')
+    def finish(self):
+        self.proc.stdin.close();check(not self.buf)
+        r,_,_=select.select([self.o],[],[],self.remain());check(r and os.read(self.o,1)==b'')
+        check(self.proc.wait(timeout=self.remain())==0)
+    def __enter__(self):return self
+    def __exit__(self,exc,_,tb):
+        try:
+            self.proc.stdin.close()
+            if self.proc.poll() is None:
+                try: os.killpg(self.proc.pid,signal.SIGKILL)
+                except ProcessLookupError: pass
+                self.proc.wait(timeout=3)
+        finally:self.proc.stdout.close()
+
+SCOPE=b'SET LOCAL search_path=pg_catalog;\n'
+RESTORE=b'SET LOCAL search_path=public,extensions;\n'
+READONLY=b'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n'
+EMPTY_NAMES=('public.acquisition_attribution', 'public.admin_audit_logs', 'public.ai_validation_throttle', 'public.beta_testers', 'public.blocked_users', 'public.call_sessions', 'public.conversation_archives', 'public.conversation_hype_states', 'public.conversations', 'public.device_tokens', 'public.favorites', 'public.incident_updates', 'public.item_images', 'public.item_videos', 'public.items', 'public.marketing_spend', 'public.match_items', 'public.matches', 'public.messages', 'public.notifications', 'public.nps_responses', 'public.observability_events', 'public.product_events', 'public.profiles', 'public.ratings', 'public.reports', 'public.site_settings', 'public.swipes', 'public.system_incidents', 'public.uptime_checks', 'public.user_app_presence', 'public.user_categories', 'public.user_roles', 'public.user_suspensions', 'public.video_likes', 'public.waitlist', 'auth.audit_log_entries', 'auth.flow_state', 'auth.identities', 'auth.instances', 'auth.mfa_amr_claims', 'auth.mfa_challenges', 'auth.mfa_factors', 'auth.oauth_clients', 'auth.one_time_tokens', 'auth.refresh_tokens', 'auth.saml_providers', 'auth.saml_relay_states', 'auth.sessions', 'auth.sso_domains', 'auth.sso_providers', 'auth.users', 'storage.buckets_analytics', 'storage.objects', 'storage.s3_multipart_uploads', 'storage.s3_multipart_uploads_parts')
+WORKER="current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where pid<>pg_backend_pid() and (backend_type='client backend' or client_addr is not null or backend_type ~* 'pg_net|pg_cron|logical replication worker')) and not exists(select 1 from pg_listening_channels()) and not exists(select 1 from pg_stat_replication) and not exists(select 1 from pg_stat_subscription where pid is not null) and not exists(select 1 from pg_extension where extname in ('pg_net','pg_cron')) and to_regclass('net.http_request_queue') is null and to_regclass('net._http_response') is null and to_regclass('cron.job') is null and to_regclass('cron.job_run_details') is null"
+def sterile(s,phase):
+    newer=phase not in ('base135','pre136')
+    names=EMPTY_NAMES+(('public.profile_directory',) if newer else ())
+    conds=['not exists(select 1 from '+n+')' for n in names]
+    conds.extend(["to_regclass('storage.prefixes') is null",
+     "(to_regclass('public.profile_directory') is not null)="+('true' if newer else 'false'),
+     "current_user='postgres' and session_user='postgres' and current_database()='postgres' and inet_client_addr() is null and current_schemas(false)=array['pg_catalog']::name[]",
+     "current_setting('transaction_read_only')="+("'on'" if phase in ('base135','verify136','verify137') else "'off'"),
+     "current_setting('TimeZone')='UTC' and current_setting('DateStyle') like 'ISO,%' and current_setting('server_version_num')='170012'", WORKER])
+    s.write(("select case when "+' and '.join(conds)+" then 'STERILE' else 'HOLD' end;\n").encode())
+    check(s.line(8)==b'STERILE\n')
+    s.write(b"select case when to_regclass('vault.secrets') is null then 'ABSENT' else 'PRESENT' end;\n")
+    vault=s.line(8);check(vault in (b'ABSENT\n',b'PRESENT\n'))
+    if vault==b'PRESENT\n':
+        s.write(b"select case when not exists(select 1 from vault.secrets) then 'EMPTY' else 'HOLD' end;\n")
+        check(s.line(6)==b'EMPTY\n')
+def assess(s,phase,contract,buckets,physical_buckets):
+    s.write(SCOPE)
+    sterile(s,phase)
+    frames=contract.frames(phase);check(isinstance(frames,tuple) and 0<len(frames)<=32)
+    lines=[]
+    for sql,cap in frames:
+        check(type(cap) is int and 1<=cap<=1048576)
+        s.write(sql); lines.append(s.line(cap))
+    # Do not return normally unless the contract explicitly attests all observations.
+    check(contract.accept(phase,tuple(lines)) is True)
+    s.write(physical_buckets.SQL[phase]);buckets.accept(phase,s.line(152))
+    s.write(RESTORE)
+
+def sequence(sources,connect,contract,physical_buckets):
+    buckets=physical_buckets.BucketDelta()
+    def independent(label):
+        with connect() as s:
+            s.write(READONLY); assess(s,label,contract,buckets,physical_buckets)
+            s.write(b'ROLLBACK;\n');s.finish()
+    independent('base135')
+    for i in (136,137):
+        begin,body,commit=sources[i]
+        with connect() as s:
+            s.write(begin); assess(s,'pre'+str(i),contract,buckets,physical_buckets);s.marker(i,'pre')
+            s.write(body);s.marker(i,'source');assess(s,'post'+str(i),contract,buckets,physical_buckets)
+            s.marker(i,'post');s.write(commit);s.marker(i,'commit');s.finish()
+        independent('verify'+str(i))
+    check(buckets.complete is True)
+    return (136,137)
+def run(root,cid,work,contract,buckets):
+    # Importing does not open a socket. Package must first pin all guard module data/bytes.
+    check(getattr(contract,'components',None)==('physical','logical','stock'))
+    sources={i:parts(root,i) for i in (136,137)}
+    try:return sequence(sources,lambda:Session(cid,work),contract,buckets)
+    except Exception:raise Hold('J59 not verified; dispose without replay') from None
