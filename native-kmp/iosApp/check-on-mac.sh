@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Offline app graph, Simulator only. Does not install runtimes, erase devices, sign, or upload.
 set -euo pipefail
-usage(){ printf 'Uso: bash iosApp/check-on-mac.sh [UDID_de_simulador_iPhone_existente]\n' >&2; }
+usage(){ printf 'Uso: bash iosApp/check-on-mac.sh [UDID_de_simulador_iPhone_existente [--require-iphone17-ios26]]\n' >&2; }
+strict_sim=no
+if [[ $# -eq 2 && $2 == --require-iphone17-ios26 ]]; then
+    strict_sim=yes
+    set -- "$1"
+fi
 [[ $# -le 1 ]] || { usage; exit 2; }
 if [[ $# -eq 1 && ! $1 =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]; then usage; exit 2; fi
 [[ "$(uname -s)" == Darwin ]] || { printf 'Use um Mac com Xcode. O piloto do isim não substitui este gate.\n' >&2; exit 2; }
@@ -23,8 +28,49 @@ python3 iosApp/qa/apple-receipt.py check-sdk <"$proof/sdk.txt" >/dev/null
 cat "$proof/xcode.txt" "$proof/sdk.txt"; java -version
 mode=build;dest="generic/platform=iOS Simulator"
 if [[ $# -eq 1 ]]; then
-    # Only accept an existing, available iPhone Simulator. Never act on a physical device.
-    xcrun simctl list devices available --json | python3 iosApp/qa/apple-receipt.py check-simulator "$1" >"$proof/runtime.txt"
+    # Query once here, after external bootstatus and dependency preparation in CI.
+    # Both the strict CI identity proof and stock receipt parser consume these same bytes.
+    python3 - "$1" "$strict_sim" <<'PY_INVENTORY' | python3 iosApp/qa/apple-receipt.py check-simulator "$1" >"$proof/runtime.txt"
+import json, os, signal, subprocess, sys
+
+def fail(reason):
+    print(reason, file=sys.stderr)
+    raise SystemExit(1)
+
+udid, strict = sys.argv[1:]
+try:
+    p = subprocess.Popen(["xcrun", "simctl", "list", "devices", "available", "--json"],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+except OSError:
+    fail("RECHECK_LIST_FAILED")
+try:
+    raw, _ = p.communicate(timeout=45)
+except subprocess.TimeoutExpired:
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    p.wait(timeout=10)
+    fail("RECHECK_TIMEOUT")
+if p.returncode:
+    fail("RECHECK_LIST_FAILED")
+if strict == "yes":
+    runtime = "com.apple.CoreSimulator.SimRuntime.iOS-26-0"
+    try:
+        devices = json.loads(raw)["devices"]
+        matches = [d for d in devices.get(runtime, [])
+                   if d.get("name") == "iPhone 17" and d.get("isAvailable") is True
+                   and d.get("deviceTypeIdentifier") == "com.apple.CoreSimulator.SimDeviceType.iPhone-17"]
+        if len(matches) != 1 or matches[0]["udid"] != udid or matches[0]["state"] != "Booted":
+            fail("RECHECK_IDENTITY_MISMATCH")
+        ids = [d for rows in devices.values() for d in rows if d["udid"].lower() == udid.lower()]
+        if len(ids) != 1:
+            fail("RECHECK_IDENTITY_MISMATCH")
+    except (ValueError, KeyError, AttributeError, TypeError):
+        fail("RECHECK_INVALID_LIST")
+    print("RECHECK_BOOTED_IPHONE17_IOS26_OK", file=sys.stderr)
+sys.stdout.buffer.write(raw)
+PY_INVENTORY
     mode=test;dest="platform=iOS Simulator,id=$1"
 fi
 stage=framework

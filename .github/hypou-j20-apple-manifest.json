@@ -1825,9 +1825,9 @@
   },
   {
     "path": "native-kmp/iosApp/check-on-mac.sh",
-    "sha256": "81044a3984dbfc7eab8a5dc8ed25f0e009e19e21dbf542d848d56e10595cb75e",
+    "sha256": "591eab210c256fae5ba05ec79dbbba2cc239eea5341166c25f3996be4a99bbb2",
     "mode": "0o755",
-    "size": 4995
+    "size": 6774
   },
   {
     "path": "native-kmp/iosApp/plus-jakarta-sans-variable.ttf",
