@@ -1,0 +1,207 @@
+name: Hypou SDKs - resolve combined lock only
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-sdk-lock-discovery.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-j20-apple-qa-once
+  cancel-in-progress: false
+jobs:
+  lock:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'c3da5a1641ef953c837fc52acea41b440f529464' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+      GIT_TERMINAL_PROMPT: '0'
+      PYTHONDONTWRITEBYTECODE: '1'
+      HYPOU_STAGING_ENABLED: 'NO'
+      HYPOU_STAGING_PUSH_ENABLED: 'NO'
+      HYPOU_STAGING_VOICE_ENABLED: 'NO'
+      HYPOU_STAGING_HOST: ''
+      HYPOU_STAGING_LIVEKIT_HOST: ''
+      HYPOU_STAGING_PUBLIC_KEY: ''
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 0f342ab4c09126fb4a74764949a42b71aa937616
+          persist-credentials: false
+      - name: Verify frozen J33 package locks and J31b native sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 0f342ab4c09126fb4a74764949a42b71aa937616
+          test "$(xcodebuild -version | head -1)" = 'Xcode 26.0.1'
+          test ! -e native-kmp/iosApp/HypouConfig.local.xcconfig
+          python3 - <<'PY'
+          import hashlib, json, pathlib, subprocess
+          p=pathlib.Path('.github/hypou-j20-apple-manifest.json')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='a52d3cf9ed2ba7d8e120f5ed92a0921a3951b73a72715966c6fc63055e0310cc'
+          m=json.loads(p.read_bytes())
+          assert len(m)==335
+          actual={x.as_posix() for root in ('native-ios','native-kmp') for x in pathlib.Path(root).rglob('*') if x.is_file()}
+          assert actual=={x['path'] for x in m}
+          for x in m:
+              f=pathlib.Path(x['path'])
+              assert not f.is_symlink()
+              blob=subprocess.check_output(['git','cat-file','blob','HEAD:'+x['path']])
+              assert len(blob)==x['size'] and hashlib.sha256(blob).hexdigest()==x['sha256'],x['path']
+              expected=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
+              assert f.read_bytes()==expected,x['path']
+              assert (f.stat().st_mode&0o111)==(int(x['mode'],8)&0o111)
+          PY
+          cat > "$RUNNER_TEMP/prepare.py" <<'PYGEN'
+          #!/usr/bin/env python3
+          """Local QA-only project generator. Neither invokes Xcode nor contacts any service."""
+          import argparse, hashlib, json, re, runpy, tempfile
+          from pathlib import Path
+
+          BASE = 'HypouKMP.xcodeproj'
+          DEST = 'HypouKMP-SDKQA.xcodeproj'
+          SCHEME = 'xcshareddata/xcschemes/HypouKMP.xcscheme'
+          PBX = 'project.pbxproj'
+          INPUTS = {'qa/google-staging-project.py':'5089f0def3e2cf1777deb0e6b109bb320609a99cc55970186975db57d4b72ec0',
+                    'qa/prepare-voice-staging-project.py':'db5373e14e3a0a673cf5d536ad95dac32def404bdb19a2b6957e1f4462ab617f',
+                    'HypouConfig.xcconfig':'3589412d0a81d55389ce6ee47eafd4ace200982f39d9987277fe3cb3ca049c73',
+                    'Info.plist':'1cb245505b267c14f00f34a376922ad495e2209947b9d60095c53d52aa91c9d0',
+                    BASE+'/'+SCHEME:'7159720561edd23e529eb79fba226ca78e6aaed50357cb219339676652b5b01d',
+                    BASE+'/'+PBX:'01a00d3ee514d39c30c531ebc1228a9e13042f2aa356f5b790df3454329f4644'}
+          LOCKS = {'Google':'960058ff31b9bb46bd0e9caed6c41f0998df01c8c4667885971c871dc0b64ce9',
+                   'Voice':'553e17ca1789422257cb5c9a6f396eacf92010af15ae34a31f1340d3f3fe67d8'}
+          V = 'HYPOU_STAGING_VOICE_ADAPTER'
+          G = 'HYPOU_GOOGLE_SDK_LINKED'
+          def ensure(ok,msg):
+              if not ok: raise ValueError(msg)
+          def unique_replace(s,a,b):
+              ensure(s.count(a)==1,'Template changed: '+a)
+              return s.replace(a,b)
+          def pinned(path,digest):
+              b=path.read_bytes()
+              ensure(hashlib.sha256(b).hexdigest()==digest,'Unexpected source: '+path.name)
+              return b
+          def graph(root):
+              ensure(not (root/'HypouConfig.local.xcconfig').exists() and not (root/'HypouConfig.local.xcconfig').is_symlink(),'Clean staging configuration required.')
+              for name,digest in INPUTS.items(): pinned(root/name,digest)
+              proj=(root/BASE/PBX).read_text()
+              google=runpy.run_path(str(root/'qa/google-staging-project.py'))
+              voice=runpy.run_path(str(root/'qa/prepare-voice-staging-project.py'))
+              # Compose the independently built J33 target graphs. Assertions remain DEBUG-only.
+              first=voice['prepare'](proj)
+              first=unique_replace(first,'HYPOU_BRAND_VISUAL '+V,'HYPOU_BRAND_VISUAL')
+              both=google['google_project'](first)
+              both=unique_replace(both,'HYPOU_BRAND_VISUAL '+G,'HYPOU_BRAND_VISUAL '+G+' '+V)
+              ensure(all(both.count(x)==1 for x in (G,V)),'Ambiguous compile flags.')
+              ensure(all(x not in both for x in ('HYPOU_STAGING_GOOGLE_LOGIN','HYPOU_STAGING_APPLE_LOGIN')),'Runtime enrollment forbidden.')
+              return both
+          def expected_pins(locks):
+              pins={}
+              for key,digest in LOCKS.items():
+                  data=json.loads(pinned(locks/(key+'-Package.resolved'),digest))
+                  for pin in data['pins']:
+                      ident=pin['identity']
+                      ensure(ident not in pins,'Unexpected duplicate.')
+                      pins[ident]=pin
+              ensure(len(pins)==10,'Incomplete reference set.')
+              return pins
+          def verify_lock(expected, lock):
+              doc=json.loads(lock.read_bytes())
+              ensure(doc.get('version')==3 and re.fullmatch(r'[0-9a-f]{64}',str(doc.get('originHash',''))),'Missing Xcode v3 originHash.')
+              actual=doc.get('pins',[])
+              ensure(isinstance(actual,list) and len(actual)==len(expected) and {p['identity']:p for p in actual}==expected,'Unexpected combined closure.')
+          def create(root,locks):
+              p=root/DEST
+              ensure(not p.exists() and not p.is_symlink(),'Destination already exists.')
+              result=graph(root)
+              expected_pins(locks)
+              original=(root/BASE/SCHEME).read_text()
+              ensure(original.count('container:'+BASE)==5,'Unexpected scheme references.')
+              s=original.replace('container:'+BASE,'container:'+DEST)
+              s=unique_replace(s,'buildForArchiving="YES"','buildForArchiving="NO"')
+              s=unique_replace(s,'buildForProfiling="YES"','buildForProfiling="NO"')
+              # Write only a public PBX and scheme. Never fabricate Package.resolved's originHash.
+              with tempfile.TemporaryDirectory(dir=root) as d:
+                  t=Path(d)/DEST
+                  (t/SCHEME).parent.mkdir(parents=True)
+                  (t/SCHEME).write_text(s)
+                  (t/PBX).write_text(result)
+                  t.rename(p)
+              return p
+          if __name__=='__main__':
+              p=argparse.ArgumentParser(description=__doc__)
+              p.add_argument('--root',type=Path,required=True)
+              p.add_argument('--locks',type=Path,required=True)
+              m=p.add_mutually_exclusive_group(required=True)
+              m.add_argument('--create',action='store_true');m.add_argument('--verify-lock',type=Path)
+              a=p.parse_args()
+              if a.create: print(create(a.root,a.locks))
+              else: verify_lock(expected_pins(a.locks),a.verify_lock);print('10 exact package pins confirmed')
+          PYGEN
+          printf '%s  %s\n' e26b6c18271e1eca5c43081a93a66df443c26065fe95b90376daf9988c317714 "$RUNNER_TEMP/prepare.py" | shasum -a 256 -c -
+          python3 "$RUNNER_TEMP/prepare.py" --root native-kmp/iosApp --locks .github/hypou-j33-locks --create
+          printf '%s  %s\n' 7e1c6ae87609a003fd4c2b032dbfc1067f499de2297a01bf2d9732aa2948b593 native-kmp/iosApp/HypouKMP-SDKQA.xcodeproj/project.pbxproj | shasum -a 256 -c -
+      - name: Resolve reviewed public package releases without building
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          unset XCODE_XCCONFIG_FILE GIT_ASKPASS SSH_AUTH_SOCK
+          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/lock-gitconfig"
+          export GIT_CONFIG_NOSYSTEM=1
+          git config --global credential.helper ''
+          python3 - <<'PYM'
+          import subprocess as sp, os, tempfile, json, pathlib, re
+          base=pathlib.Path(tempfile.mkdtemp(prefix='pinned-mirrors-',dir=os.environ['RUNNER_TEMP']))
+          for lock in sorted(pathlib.Path('.github/hypou-j33-locks').glob('*-Package.resolved')):
+              assert lock.name in ('Google-Package.resolved','Voice-Package.resolved')
+              for pin in json.loads(lock.read_bytes())['pins']:
+                  ident,url,state=pin['identity'],pin['location'],pin['state']
+                  assert re.fullmatch(r'https://github\.com/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.git',url)
+                  assert re.fullmatch(r'[a-z0-9-]+',ident)
+                  tag=('v' if ident=='gtm-session-fetcher' else '')+state['version']
+                  repo=base/(ident+'.git'); sp.run(['git','init','--quiet','--bare',repo],check=True)
+                  ref='refs/tags/'+tag
+                  sp.run(['git','-C',repo,'-c','protocol.allow=never','-c','protocol.https.allow=always','-c','http.followRedirects=false','fetch','--no-tags','--depth=1',url,f'{ref}:{ref}'],check=True)
+                  assert sp.check_output(['git','-C',repo,'rev-parse',ref+'^{commit}'],text=True).strip()==state['revision']
+                  sp.run(['git','-C',repo,'update-ref','refs/heads/qa-pinned',state['revision']],check=True)
+                  sp.run(['git','-C',repo,'symbolic-ref','HEAD','refs/heads/qa-pinned'],check=True)
+                  for alias in {url,url[:-4],url.lower(),url[:-4].lower()}:
+                      sp.run(['git','config','--global','--add','url.'+repo.as_uri()+'.insteadOf',alias],check=True)
+          PYM
+          export GIT_ALLOW_PROTOCOL=file
+          proj=native-kmp/iosApp/HypouKMP-SDKQA.xcodeproj
+          resolved="$proj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+          test ! -e "$resolved"
+          xcodebuild -resolvePackageDependencies -scmProvider system -disablePackageRepositoryCache -project "$proj" -scheme HypouKMP -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO > "$RUNNER_TEMP/xcode-resolve.log" 2>&1
+          python3 "$RUNNER_TEMP/prepare.py" --root native-kmp/iosApp --locks .github/hypou-j33-locks --verify-lock "$resolved"
+          python3 - "$resolved" <<'PYV'
+          import json, os, pathlib, subprocess as sp, hashlib, sys
+          lock=pathlib.Path(sys.argv[1]); b=lock.read_bytes(); assert len(b)<32768 and not lock.is_symlink()
+          d=json.loads(b); assert set(d)=={'originHash','pins','version'}
+          exp={p['identity']:p['state']['revision'] for p in d['pins']}; assert len(exp)==10
+          checkouts=pathlib.Path(os.environ['RUNNER_TEMP'])/'spm/checkouts'; seen={}
+          for p in checkouts.iterdir():
+              assert p.is_dir() and not p.is_symlink() and p.name.lower() not in seen
+              seen[p.name.lower()]=sp.check_output(['git','-C',p,'rev-parse','HEAD'],text=True).strip()
+          assert seen==exp
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'lock-output'; out.mkdir()
+          (out/'Package.resolved').write_bytes(b)
+          (out/'receipt.json').write_text(json.dumps(dict(gate='combined-lock-resolution-only',xcode='26.0.1',source='0f342ab4c09126fb4a74764949a42b71aa937616',nativeManifestSHA256='a52d3cf9ed2ba7d8e120f5ed92a0921a3951b73a72715966c6fc63055e0310cc',pbxSHA256='7e1c6ae87609a003fd4c2b032dbfc1067f499de2297a01bf2d9732aa2948b593',lockSHA256=hashlib.sha256(b).hexdigest(),verifiedCheckoutCount=len(seen),appBuilt=False,appLaunched=False,providerFlowsTested=False,signing=False),sort_keys=True)+'\n')
+          PYV
+          git diff --quiet HEAD -- native-ios native-kmp
+          python3 - <<'PYCLEAN'
+          from pathlib import Path
+          import subprocess
+          files=subprocess.check_output(['git','ls-files','-z','--others','--','native-ios','native-kmp']).split(bytes([0]))
+          assert all(f.startswith(b'native-kmp/iosApp/HypouKMP-SDKQA.xcodeproj/') for f in files if f)
+          PYCLEAN
+      - name: Export verified combined lock and fixed receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-combined-lock-only
+          path: |
+            ${{ runner.temp }}/lock-output/Package.resolved
+            ${{ runner.temp }}/lock-output/receipt.json
+          if-no-files-found: error
+          retention-days: 2
