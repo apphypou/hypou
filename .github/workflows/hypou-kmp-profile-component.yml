@@ -1,0 +1,86 @@
+name: Hypou · KMP signup consent profile component
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-kmp-profile-component.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-disposable-backend-preflight
+  cancel-in-progress: false
+jobs:
+  synthetic-auth:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'bde4feae0a0c9a750225697b3ef835c3ae71d145' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: bde4feae0a0c9a750225697b3ef835c3ae71d145
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/hypou-disposable-backend/auth-kmp-profile-component/
+            /native-kmp/
+      - name: Check pinned KMP fixture package and exact source parent
+        env:
+          SOURCE: bde4feae0a0c9a750225697b3ef835c3ae71d145
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) = "$SOURCE" && $(git rev-parse HEAD^) = 3cde907b0b27356448b7d0e8a07671aa329c0a65 ]]
+          dir=.github/hypou-disposable-backend/auth-kmp-profile-component
+          cd "$dir"
+          python3 -I -B - <<'PY'
+          from pathlib import Path
+          from hashlib import sha256
+          expected={'FixtureMain.kt': '0706daafe9d3f9169e290adc52f3c24b04bb6dfe51861dfaf09a466109f9698d', 'admit.sql': 'd39eb6121c856517754ddc0e85d5fd13ea69be9bf8c26d3172bcd4b75c23c3e2', 'auth_scenario.py': 'd8379749b9c64397af59863205392afbf90da650b4ac2cb90ff421d85e74e9ce', 'broker.py': 'c6e1deb5b114ede2b70fe2a8941bd0f9401cbde40cc8a4072c0ee79762873171', 'candidate.sh': '0871f00010b65a5b7edc4bad35cca5409e88b61e8b48d0336764a54ce353fba9', 'check.sql': '34938ccdf9af6e54b7b951b9181bfbd45030913057e3b9869a326ef4c88b558f', 'component.sql': '4e20f49d774b26b489f2aaa0746f97e8653dde280412edfa304e5e6d54152d48', 'fixture.py': '572ed9326f5852bd4fad7dc0480ef126a91cbde099051fddffa47d0baf9184ce', 'kmp-inputs.json': '75d757b08ce93c6411e274575d1ec1577e7e2238317129cdd419ee7bd6dc5f3f', 'package.jvm.gradle.kts': '007ff947b86bab575fd80c257396913bf30e3aad58ef5ef1e2a653e7b71a8075', 'phase_config.py': 'ffdb144df0c4b58ab7521544fc56165fe64b6a564b8852ac4ee147136ed06c1c', 'policy.sh': '970ca4c06abf134b96cd49ac4d5cb30dadbc382ee9e629d9ec0009697414d9fb', 'provenance.json': '638001e8933133c2a8441b4684cdee2e05ed87829e9731db51c72886c2e4077a', 'run-kmp.sh': 'dc2cec5aac1d9c97e132a8b6414a07401995cfa98a2cea0827c138d9339d6605', 'transport.py': '118fec91b42bf898c5085981825217d832ec2db7c8ce2d133b6969d5fc4906d3', 'verify.py': 'd056a90f4a0a87953bdbbb70dc3269b27c05e9ec9e1d2122b0b40d95d3f83f6f'}
+          files=list(Path('.').iterdir())
+          assert {p.name for p in files}==set(expected)
+          assert all(p.is_file() and not p.is_symlink() and sha256(p.read_bytes()).hexdigest()==expected[p.name] for p in files)
+          PY
+          bash -n candidate.sh
+          bash -n run-kmp.sh
+      - name: Build actual Kotlin AccountService and exercise confined local fixture
+        id: fixture
+        timeout-minutes: 32
+        run: bash .github/hypou-disposable-backend/auth-kmp-profile-component/run-kmp.sh
+      - name: Verify and redact compile and fixture receipts
+        id: summary
+        if: always()
+        env:
+          OUTCOME: ${{ steps.fixture.outcome }}
+        run: |
+          python3 -I -B - <<'PY'
+          import json,os,pathlib
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          def read(src):
+              if not src.is_file() or src.is_symlink(): return None
+              assert src.stat().st_size<=8192
+              return json.loads(src.read_bytes())
+          build=read(root/'hypou-kmp-build-summary.json')
+          raw=read(root/'hypou-auth-fixture-receipt/status.json')
+          built=('nativeKmpCompiled','fixtureInvoked','buildCleanupVerified')
+          keys=('cleanupVerified','fixtureAttempted','fixtureScenarioPassed','isolationVerified','providerActions','appMigrationsApplied','currentSignupTriggerComponentVerified')
+          if build is not None:
+              assert all(type(build[k]) is bool for k in built)
+              assert build['buildStage'] in ('java','inputs','gradle','classpath','fixture') and type(build['exitCode']) is int
+          if raw is not None:
+              assert all(type(raw[k]) is bool for k in keys)
+              assert not raw['providerActions'] and not raw['appMigrationsApplied']
+          passed=os.environ['OUTCOME']=='success'
+          ok=(build is not None and all(build[k] for k in built) and build['buildStage']=='fixture' and build['exitCode']==0 and raw is not None and raw.get('stage')=='passed' and raw['exitCode']==0 and raw['currentSignupTriggerComponentVerified'] and all(raw[k] for k in keys[:4]) and raw.get('authUsersCount')==2 and raw.get('mailpitMessagesCount')==4)
+          assert not passed or ok
+          safe={k:(raw[k] if raw is not None else None) for k in keys}
+          safe.update({k:(build[k] if build is not None else None) for k in built})
+          safe.update({'buildStage':build['buildStage'] if build is not None else None,'result':'passed' if passed and ok else 'failed','confirmedOwners':2 if passed and ok else None,'confirmedMessages':4 if passed and ok else None,'nativeKmpAccountServiceVerified':bool(passed and ok),'linearMigrationAdvance':False,'fullProfileSchemaVerified':False,'iosTransportVerified':False,'iosUiVerified':False})
+          with (root/'hypou-kmp-profile-component-summary.json').open('x') as f: json.dump(safe,f,sort_keys=True)
+          PY
+      - name: Upload fixed receipt only
+        if: always() && steps.summary.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-kmp-profile-component
+          path: ${{ runner.temp }}/hypou-kmp-profile-component-summary.json
+          retention-days: 2
+          if-no-files-found: error
