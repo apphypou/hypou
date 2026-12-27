@@ -1819,15 +1819,15 @@
   },
   {
     "path": "native-kmp/iosApp/UITests/HostSmokeTests.swift",
-    "sha256": "8c973cebc7714f729771d73b6f1e90b73b6485eba97780f58703b82957f9df6d",
+    "sha256": "fbd47d5085dcb74b0e1ad0b0ccb16916b75fa3fb071af49db42bd96cc128125c",
     "mode": "0o644",
-    "size": 35092
+    "size": 38897
   },
   {
     "path": "native-kmp/iosApp/check-on-mac.sh",
-    "sha256": "72b11c666f36528a71494ad40705ffa9d215594192f29c2c982f3c029cdefca7",
+    "sha256": "81044a3984dbfc7eab8a5dc8ed25f0e009e19e21dbf542d848d56e10595cb75e",
     "mode": "0o755",
-    "size": 4882
+    "size": 4995
   },
   {
     "path": "native-kmp/iosApp/plus-jakarta-sans-variable.ttf",
@@ -1885,9 +1885,9 @@
   },
   {
     "path": "native-kmp/iosApp/qa/apple-receipt.py",
-    "sha256": "1d9e501e2d20c3c6fa5c0a5e80f6f508ae136a3b791003f4b86b96cdac63554b",
+    "sha256": "54aa93dace8962bb1dad9889be17ca66af42b8ce76993ceb0588e71223fede65",
     "mode": "0o644",
-    "size": 4935
+    "size": 4938
   },
   {
     "path": "native-kmp/iosApp/qa/google-staging-project.py",
@@ -1909,9 +1909,9 @@
   },
   {
     "path": "native-kmp/iosApp/qa/test-apple-receipt.py",
-    "sha256": "c6d4419d6b5d967621c95e4bbc8c360852dca4ab3757345a81fa5c61169f167c",
+    "sha256": "8deec1217ec7ef5719e755e4fd222fd3668bb83ba7f68e9e3d9a299b2d3db79e",
     "mode": "0o644",
-    "size": 4476
+    "size": 4517
   },
   {
     "path": "native-kmp/iosApp/qa/test-google-staging-project.py",

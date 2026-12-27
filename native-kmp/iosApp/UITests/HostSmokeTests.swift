@@ -498,6 +498,25 @@ extension HostSmokeTests {
         XCTAssertTrue(app.buttons["market.proposals.filter.received"].waitForExistence(timeout:5))
         XCTAssertTrue(app.staticTexts["Demonstração local · dados de exemplo"].exists)
         capture(app,"Market-Branded-Propostas")
+        // One seeded offer belongs to Recebidas; Enviadas must never leak it.
+        let card=app.buttons["market.proposals.card.8accf634-9664-443e-8567-2670a44d0001"]
+        let received=app.buttons["market.proposals.filter.received"]
+        let sent=app.buttons["market.proposals.filter.sent"]
+        XCTAssertTrue(card.waitForExistence(timeout:5))
+        XCTAssertEqual(card.label,"Abrir proposta: Violão ↔ Bicicleta")
+        XCTAssertTrue(received.isHittable);received.tap()
+        XCTAssertTrue(received.isSelected);XCTAssertTrue(card.exists)
+        XCTAssertTrue(sent.isHittable);sent.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label == %@","Nenhuma proposta enviada")).firstMatch.waitForExistence(timeout:5))
+        XCTAssertTrue(sent.isSelected);XCTAssertFalse(received.isSelected);XCTAssertFalse(card.exists)
+        let discover=app.buttons.matching(NSPredicate(format:"label == %@","Explorar itens")).firstMatch
+        XCTAssertTrue(discover.waitForExistence(timeout:5));XCTAssertTrue(discover.isHittable)
+        discover.tap()
+        XCTAssertTrue(app.buttons["explore.open-detail"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["hypou.tab.0"].isSelected)
+        XCTAssertTrue(tab.isHittable);tab.tap()
+        XCTAssertTrue(received.waitForExistence(timeout:5));XCTAssertTrue(received.isHittable);received.tap()
+        XCTAssertTrue(card.waitForExistence(timeout:5));XCTAssertTrue(received.isSelected)
         let tools=app.buttons["market.proposals.tools"]
         XCTAssertTrue(tools.waitForExistence(timeout:5));XCTAssertTrue(tools.isHittable);tools.tap()
         let create=app.buttons["market.listing.create"]
@@ -538,6 +557,45 @@ extension HostSmokeTests {
             XCTAssertFalse(app.buttons["Confirmar entrega"].exists)
         }
         capture(app,"Market-Offline-Trade-Unchanged")
+    }
+
+    /// Actual SwiftUI -> Swift adapter -> KMP MarketFixture -> refreshed UI.
+    /// All state stays in this DEBUG demo's in-memory repository.
+    func testOfflineReceivedOfferAcceptAndSingleParticipantDelivery() {
+        let app=openOfflineMarket()
+        let accept=app.buttons["Aceitar proposta"]
+        let delivery=app.buttons["Confirmar entrega"]
+        let cancel=app.buttons["Cancelar negociação"]
+        let received=app.staticTexts["Proposta recebida"]
+        let accepted=app.staticTexts["Aguardando entrega"]
+        let waiting=app.staticTexts["Aguardando a outra pessoa"]
+        func confirm(_ action:XCUIElement,_ title:String) {
+            revealMarketControl(action,in:app);XCTAssertTrue(action.isHittable);action.tap()
+            let dialog=app.alerts[title]
+            XCTAssertTrue(dialog.waitForExistence(timeout:5))
+            XCTAssertTrue(dialog.staticTexts["Violão ↔ Bicicleta"].exists)
+            let submit=dialog.buttons["Confirmar"]
+            XCTAssertTrue(submit.isHittable);submit.tap()
+        }
+        revealMarketControl(accept,in:app);XCTAssertTrue(received.exists)
+        XCTAssertFalse(delivery.exists)
+        confirm(accept,"Aceitar proposta?")
+        XCTAssertTrue(accepted.waitForExistence(timeout:5))
+        XCTAssertFalse(received.exists);XCTAssertFalse(accept.exists);XCTAssertFalse(app.buttons["Recusar proposta"].exists)
+        confirm(delivery,"Confirmar entrega?")
+        XCTAssertTrue(waiting.waitForExistence(timeout:5))
+        XCTAssertFalse(delivery.exists,"A mesma pessoa não pode confirmar entrega duas vezes.")
+        XCTAssertFalse(app.staticTexts["Concluída"].exists,"Falta a confirmação da outra pessoa.")
+        XCTAssertTrue(cancel.exists)
+        capture(app,"Market-Offline-Delivery-Waits-For-Partner")
+        // A real process restart must seed the original demo again, never persist the local transaction.
+        app.terminate()
+        let relaunched=openOfflineMarket()
+        let freshAccept=relaunched.buttons["Aceitar proposta"]
+        revealMarketControl(freshAccept,in:relaunched)
+        XCTAssertTrue(relaunched.staticTexts["Proposta recebida"].exists)
+        XCTAssertFalse(relaunched.staticTexts["Aguardando a outra pessoa"].exists)
+        XCTAssertFalse(relaunched.buttons["Confirmar entrega"].exists)
     }
 
     func testOfflineMarketIncompleteDraftCannotPublishAndReopensEmpty() {
