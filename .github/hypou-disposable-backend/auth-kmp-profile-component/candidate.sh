@@ -470,8 +470,15 @@ verify_db_auth_config(){
   [[ $value = t ]] || return 1
   auth_role_identity=true
   # A never generates/sets the Auth role password or makes any TCP DB request.
-  stage=db_no_tcp_connections_observed
-  value=$(dbread "select not exists(select 1 from pg_stat_activity where client_addr is not null)") || return 1
+  case "${1:-sterile}" in
+    sterile)
+      stage=db_no_tcp_connections_observed
+      value=$(dbread "select not exists(select 1 from pg_stat_activity where client_addr is not null)") || return 1;;
+    fixture_auth_peer)
+      stage=db_only_auth_connections_observed
+      value=$(dbread "select count(*)>0 and bool_and(client_addr='$authip'::inet and usename='supabase_auth_admin' and datname='postgres') from pg_stat_activity where client_addr is not null") || return 1;;
+    *) return 1;;
+  esac
   [[ $value = t ]] || return 1
 }
 stage=database_auth_config
@@ -1135,7 +1142,7 @@ mail_count=null; peer_get empty; mail_count=0
 stage=profile_projection
 # Sterile phase just removed its Auth service. No clients or owners exist here.
 [[ $(dbread "select count(*)=0 from pg_stat_activity where client_addr is not null") = t ]]
-[[ -f "$assetdir/markers.py" && ! -L "$assetdir/markers.py" && $(sha256sum "$assetdir/markers.py" | cut -d" " -f1) = 5e380ce0146f07384e292f1cc09c0bc9cd0acd3f9138ba31ef78b7e0abbff6b2 ]]
+[[ -f "$assetdir/markers.py" && ! -L "$assetdir/markers.py" && $(sha256sum "$assetdir/markers.py" | cut -d" " -f1) = c50c2825d310a829087aa1425ec44e9d37ec617eab9bb640b99a077ed5340bd3 ]]
 admission=UNCLASSIFIED
 set +e
 python3 -I -B "$assetdir/markers.py" render 2>/dev/null | bounded_exec 15s -i "$cid" psql -XqAt -w -h /var/run/postgresql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 2>/dev/null | python3 -I -B "$assetdir/markers.py" classify > "$w/admission-category" 2>/dev/null
@@ -1143,7 +1150,7 @@ diag_rc=("${PIPESTATUS[@]}")
 set -e
 if [[ ${diag_rc[0]} = 0 && ${diag_rc[2]} = 0 && -f $w/admission-category && ! -L $w/admission-category && $(stat -c %s "$w/admission-category") -le 15 ]]; then
   IFS= read -r tag < "$w/admission-category" || tag=UNCLASSIFIED
-  case "$tag" in PRECONDITION|DDL|OBSERVER|TABLE_ACL|FUNCTION_ACL|POSTCONDITION|ADMITTED|UNCLASSIFIED) admission=$tag ;; esac
+  case "$tag" in PRECONDITION|DDL|DEFAULT_ACL|TABLE_ACL|FUNCTION_ACL|STOCK_ACL|ROLE_GATE|POSTCONDITION|ADMITTED|UNCLASSIFIED) admission=$tag ;; esac
 fi
 if (( diag_rc[1] != 0 )); then
   [[ $admission != ADMITTED ]] || admission=UNCLASSIFIED
@@ -1265,6 +1272,15 @@ auth_runtime_health=true
 stage=auth_runtime_db_connection
 v=$(dbread "select count(*)>0 and bool_and(client_addr='$authip'::inet and usename='supabase_auth_admin' and datname='postgres') from pg_stat_activity where client_addr is not null")
 [[ $v = t ]]; auth_runtime_db=true
+verify_stock_readback(){
+ local q
+ q=$(python3 -I -B "$assetdir/markers.py" readback 2>/dev/null) || return 1
+ [[ -n $q && $(dbread "$q") = t ]] || return 1
+ verify_db_auth_config fixture_auth_peer
+ verify_fixture_filters
+}
+stage=fixture_last_preflight
+verify_stock_readback
 stage=fixture_last_preflight
 verify_fixture_filters
 [[ $(inspect_peer_sockets "$apid" auth tcp "$authip") = "$runtime_tcp_signature" ]]
@@ -1314,6 +1330,7 @@ v=$(dbread "select (select count(*) from auth.users)=2 and (select count(*) from
 [[ $v = t && $(role_fingerprint) = "$role_before" ]]
 [[ $(dbread "select md5(coalesce(jsonb_agg(to_jsonb(m) order by version)::text,'[]')) from auth.schema_migrations m") = "$history_before" ]]
 profile_matches after-recovery
+verify_stock_readback
 fixture_pass=true; mail_count=4; auth_count=2
 # Exit trap verifies removal of only owned three-peer namespace resources and scratch.
 probe_ok=true; stage=passed
