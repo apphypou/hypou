@@ -66,6 +66,9 @@ cleanup(){
     rm -rf --one-file-system -- "$w" || cleanup_ok=false
   else cleanup_ok=false; fi
   if [[ $cleanup_ok = true && ! -e $w ]]; then clean=true; else rc=1; fi
+  if [[ $rc = 0 && $clean = true && $stage = passed && $probe_ok = true && $app_prefix_complete = true && ${j59_stock_exact:-false} = true && -n ${j59_result:-} ]]; then
+    printf '%s\n' "$j59_result" >"$r/observed.json" || rc=1
+  elif [[ $rc = 0 ]]; then rc=1; fi
   printf '{"stage":"%s","exitCode":%d,"engineSupported":%s,"isolatedBridge":%s,"ownedBridgeIPv6Disabled":%s,"scopedFilterVerified":%s,"databaseConfigVerified":%s,"noDefaultRouteObserved":%s,"isolationVerified":%s,"cleanupVerified":%s,"databaseContainerStarted":%s,"databaseStarted":%s,"databaseReady":%s,"startupObservation":"%s","temporaryPidSeen":%s,"finalPid1Seen":%s,"finalProcessNameCategory":"%s","postgresMajor":%d,"postgresVersionNum":%d,"networkWorkersDisabled":%s,"noTcpListener":%s,"tcpListenerClass":"%s","noApplicationTcpListener":%s,"dockerEmbeddedDnsOnly":%s,"dockerDnsSocketOwnerVerified":%s,"dockerDnsNatVerified":%s,"baseRolesAndExtensionsSchema":%s,"authSchema":%s,"storageSchema":%s,"authUsersTable":%s,"storageObjectsTable":%s,"authUsersCount":%s,"selectedExtensionPackagesAvailable":%s,"databaseIsolationVerified":%s,"twoServiceIsolationVerified":%s,"disjointPrivateSubnetVerified":%s,"databaseUdpListenersVerified":%s,"mailpitContainerStarted":%s,"mailpitConfigVerified":%s,"mailpitSocketsVerified":%s,"twoMemberNetworkVerified":%s,"mailpitReady":%s,"crossPeerHttpReady":%s,"mailpitMessagesCount":%s,"smtpAction":false,"authStarted":%s,"appMigrationsApplied":%s,"appReplayAttempted":%s,"appFullChainApplied":false,"providerActions":false,"databasePrivateTcpListenerVerified":%s,"dbHbaVerified":%s,"bootstrapRoleScramVerified":%s,"authRoleIdentityVerified":%s,"reservedAuthAddressVerified":%s,"authRolePasswordChanged":%s,"authNetworkConnectionProven":%s,"authMigratorConfigVerified":%s,"threeMemberNetworkVerified":%s,"authEgressRestricted":%s,"authRoleAttributesAndMembershipsUnchanged":%s,"authPlatformMigrationVerified":%s,"authHistoryVerified":%s,"authTablesEmpty":%s,"authMigratorRemoved":%s,"authRuntimeConfigVerified":%s,"authRuntimeIsolationVerified":%s,"authRuntimeListenerVerified":%s,"authRuntimeHealthVerified":%s,"authRuntimeDbConnectionVerified":%s,"authHistoryUnchanged":%s,"authRuntimeRemoved":%s,"reservedRestAddressVerified":%s,"restRoleIdentityVerified":%s,"restRoleScramVerified":%s,"restRoleAttributesAndMembershipsUnchanged":%s,"restStarted":%s,"restNetworkConnectionProven":%s,"restHolderConfigVerified":%s,"fourMemberNetworkVerified":%s,"restNamespaceFiltersVerified":%s,"restConfigVerified":%s,"restProcessVerified":%s,"restSocketsVerified":%s,"restLiveVerified":%s,"restReadyVerified":%s,"restRemoved":%s,"restHolderRemoved":%s,"reservedStorageAddressVerified":%s,"storageRoleIdentityVerified":%s,"storageRoleScramVerified":%s,"storageRoleAttributesAndMembershipsUnchanged":%s,"storageStarted":%s,"storageNetworkConnectionProven":%s,"storagePlatformMigrationsApplied":%s,"storageMigratorConfigVerified":%s,"storageMigratorNetworkVerified":%s,"storageMigratorProcessVerified":%s,"storageMigratorEgressVerified":%s,"storageHistoryVerified":%s,"storageBucketsObjectsEmpty":%s,"storageMigratorRemoved":%s,"storageRuntimeConfigVerified":%s,"storageRuntimeIsolationVerified":%s,"storageRuntimeListenerVerified":%s,"storageRuntimeStatusVerified":%s,"storageRuntimeHealthVerified":%s,"storageRuntimeDbConnectionVerified":%s,"storageHistoryUnchanged":%s,"storageRuntimeFileStoreState":"%s","storageRuntimeRemoved":%s,"appPostPairVerified":%s,"appPostWorkersVerified":%s,"appPostBaseVerified":%s,"appPostCatalogsVerified":%s,"appPostMetadataVerified":%s,"appPostRowsVerified":%s,"appPostMailVerified":%s,"appPostTcpEmpty":%s,"appPrefixOrdinalStates":"%s","appPrefixAttemptedAdditional":%d,"appPrefixCommittedAdditional":%d,"appPrefixMetadataVerifiedAdditional":%d,"appPrefixOmittedAdditional":%d,"appPrefixLastVerifiedOrdinal":%d,"appPrefix135Verified":%s,"appPrefix131ExplicitOmissionVerified":%s,"appPrefix131OmittedCandidateSHA256":"%s","appPrefix133MarkerState":"%s","appPrefix133PipelineOk":%s,"appPrefix133CommitOutcome":"%s","appPrefix128DerivativeAttempted":%s,"appPrefix128DerivativeCommitted":%s,"appPrefix128DerivativeMetadataVerified":%s,"appPrefix128DerivativeSourceSHA256":"%s","appPrefix128DerivativeCandidateSHA256":"%s","appPrefix130MarkerState":"%s","appPrefix130PipelineOk":%s,"appPrefix130CommitOutcome":"%s","appPrefix119MarkerState":"%s","appPrefix119PipelineOk":%s,"appPrefix119CommitOutcome":"%s","appPrefixNoPgCronVerified":%s,"appPrefix115DerivativeAttempted":%s,"appPrefix115DerivativeCommitted":%s,"appPrefix115DerivativeMetadataVerified":%s,"appPrefix115DerivativeSourceSHA256":"%s","appPrefix115DerivativeCandidateSHA256":"%s","appPrefix112DerivativeAttempted":%s,"appPrefix112DerivativeCommitted":%s,"appPrefix112DerivativeMetadataVerified":%s,"appPrefix112DerivativeSourceSHA256":"%s","appPrefix112DerivativeCandidateSHA256":"%s","appPrefix109NoListenerPreVerified":%s,"appPrefix109LocalNotifyCommitted":%s,"appPrefix109NoListenerPostVerified":%s,"appPrefix102MarkerState":"%s","appPrefix102PipelineOk":%s,"appPrefix102CommitOutcome":"%s","appPrefixNoPgNetVerified":%s,"appPrefix90DerivativeAttempted":%s,"appPrefix90DerivativeCommitted":%s,"appPrefix90DerivativeMetadataVerified":%s,"appPrefix90DerivativeSourceSHA256":"%s","appPrefix90DerivativeCandidateSHA256":"%s","appPrefix92DerivativeAttempted":%s,"appPrefix92DerivativeCommitted":%s,"appPrefix92DerivativeMetadataVerified":%s,"appPrefix92DerivativeSourceSHA256":"%s","appPrefix92DerivativeCandidateSHA256":"%s","appPrefixDerivativeAttempted":%s,"appPrefixDerivativeCommitted":%s,"appPrefixDerivativeMetadataVerified":%s,"appPrefixDerivativeSourceSHA256":"%s","appPrefixDerivativeCandidateSHA256":"%s","appStockPolicyHookVerified":%s,"appTrancheOriginalBytesVerified":%s,"appTranchePreconditionsVerified":%s,"appOrdinal1Executed":%s,"appOrdinal1MetadataVerified":%s,"appOrdinal2DuplicateOmitted":%s,"appOrdinal3Executed":%s,"appOrdinal3MetadataVerified":%s,"appOrdinal4DuplicateOmitted":%s,"appTranche1Verified":%s}\n' \
     "$stage" "$rc" "$ver_ok" "$network_ok" "$v6_disabled" "$filter_ok" "$config_ok" "$route_ok" "$probe_ok" "$clean" "$container_started" "$db_started" "$db_ready" "$startup_observation" "$temporary_pid_seen" "$final_pid1_seen" "$final_comm" "$pg_major" "$pg_version_num" "$workers_off" "$no_tcp" "$tcp_listener_class" "$no_app_tcp" "$dns_only" "$dns_owner_verified" "$dns_nat_verified" "$base_roles" "$auth_schema" "$storage_schema" "$auth_table" "$storage_table" "$auth_count" "$extension_packages" "$db_isolation_ok" "$two_service_isolation_ok" "$disjoint_subnet" "$db_udp_ok" "$mail_started" "$mail_config_ok" "$mail_sockets_ok" "$two_members" "$mail_ready" "$cross_peer_http" "$mail_count" "$auth_runtime_started" "$app_any" "$app_replay_attempted" "$db_private_listener" "$hba_ok" "$bootstrap_scram" "$auth_role_identity" "$reserved_auth_ip" "$auth_role_password" "$auth_history_ok" "$auth_config_ok" "$auth_three_members" "$auth_egress_ok" "$auth_role_same" "$auth_history_ok" "$auth_history_ok" "$auth_empty" "$auth_removed" "$auth_runtime_config" "$auth_runtime_isolation" "$auth_runtime_listener" "$auth_runtime_health" "$auth_runtime_db" "$auth_history_unchanged" "$auth_runtime_removed" "$rest_reserved" "$rest_role_identity" "$rest_role_scram" "$rest_role_same" "$rest_started" "$rest_db" "$rest_holder_config" "$rest_four_members" "$rest_filters" "$rest_config" "$rest_process" "$rest_sockets" "$rest_live" "$rest_ready" "$rest_removed" "$rest_holder_removed" "$storage_reserved" "$storage_role_identity" "$storage_role_scram" "$storage_role_same" "$storage_runtime_started" "$storage_history" "$storage_history" "$storage_config" "$storage_three_members" "$storage_process" "$storage_egress" "$storage_history" "$storage_empty" "$storage_removed" "$storage_runtime_config" "$storage_runtime_isolation" "$storage_runtime_listener" "$storage_runtime_status" "$storage_runtime_health" "$storage_runtime_db" "$storage_history_same" "$storage_runtime_file_state" "$storage_runtime_removed" "$app_post_pair" "$app_post_workers" "$app_post_base" "$app_post_catalogs" "$app_post_metadata" "$app_post_rows" "$app_post_mail" "$app_post_tcp_empty" "$app_prefix_states" "$app_prefix_attempted" "$app_prefix_committed" "$app_prefix_metadata_verified" "$app_prefix_omitted" "$app_prefix_last_verified" "$app_prefix_complete" "$app_131_omission" "$app_131_candidate_sha" "$app_133_marker_state" "$app_133_pipeline_ok" "$app_133_commit_outcome" "$app_d128_attempted" "$app_d128_committed" "$app_d128_verified" "$app_d128_source_sha" "$app_d128_candidate_sha" "$app_130_marker_state" "$app_130_pipeline_ok" "$app_130_commit_outcome" "$app_119_marker_state" "$app_119_pipeline_ok" "$app_119_commit_outcome" "$app_no_pgcron_verified" "$app_d115_attempted" "$app_d115_committed" "$app_d115_verified" "$app_d115_source_sha" "$app_d115_candidate_sha" "$app_d112_attempted" "$app_d112_committed" "$app_d112_verified" "$app_d112_source_sha" "$app_d112_candidate_sha" "$app_notify109_pre_verified" "$app_notify109_committed" "$app_notify109_post_verified" "$app_102_marker_state" "$app_102_pipeline_ok" "$app_102_commit_outcome" "$app_no_pgnet_verified" "$app_d90_attempted" "$app_d90_committed" "$app_d90_verified" "$app_d90_source_sha" "$app_d90_candidate_sha" "$app_d92_attempted" "$app_d92_committed" "$app_d92_verified" "$app_d92_source_sha" "$app_d92_candidate_sha" "$app_derivative_attempted" "$app_derivative_committed" "$app_derivative_verified" "$app_derivative_source_sha" "$app_derivative_candidate_sha" "$app_stock_policy_hook" "$app_sources_verified" "$app_preflight" "$app_1_applied" "$app_1_post" "$app_2_omitted" "$app_3_applied" "$app_3_post" "$app_4_omitted" "$app_tranche_verified" > "$r/status.json"
   exit "$rc"
@@ -1730,6 +1733,109 @@ bounded_exec 8s "$sid" /bin/sh -ec '
   test -f /app/migrations/tenant/0082-inline-path-helper-functions.sql
   test -f /app/migrations/tenant/0083-restore-storage-rls.sql
 ' >/dev/null 2>&1
+stage=j59_83_stock_file_digests
+bounded_exec 25s "$sid" /bin/sh -ec 'set -eu
+test ! -L /app && test ! -L /app/migrations && test ! -L /app/migrations/tenant || exit 1
+cd /app/migrations/tenant
+n=0
+for f in ./* ./.[!.]* ./..?*; do
+  if test -e "$f" || test -L "$f"; then
+    test -f "$f" && test ! -L "$f" && test -r "$f" || exit 1
+    n=$((n+1))
+  fi
+done
+test "$n" = 83
+while IFS='"'"' '"'"' read -r h size f; do
+  test "$(wc -c < "$f" | tr -d '"'"'[:space:]'"'"')" = "$size" || exit 1
+  v=$(sha256sum "$f") || exit 1
+  test "$v" = "$h  $f" || exit 1
+done <<'"'"'J59_TENANT_MANIFEST'"'"'
+822ae07d4783158bc1912bb623e5107cc9002d519e1143a9c200ed6ee18b6d0f 8 0001-initialmigration.sql
+41d2b264437766b360ad421c4b1b80e5bb34c1503779408eefe5827238b2a098 2099 00010-search-files-search-function.sql
+c638dbaccf8829122fc2e05148bcb82596baf288cd497bed7a2cdaa5a4d99e09 7916 0002-storage-schema.sql
+db57ad79bd7ecf1ea6a8099b38bf376886d6b2181ba65b9e9c0556ed245dea8b 1019 0003-pathtoken-column.sql
+05b32aad858e4644202e6ac43413cfee30e61d7e9ad51c42b082cfb21235c7bd 57 0004-add-migrations-rls.sql
+ce7f8b2e360f49df2a0f7d8ed0fd4bc63c6907f2890e84cfc377d9050118fb06 367 0005-add-size-functions.sql
+d4acac148b3a952336a9f739cdbdee22a573bca5cda247a8272beacd0b6a1aa0 376 0006-change-column-name-in-get-size.sql
+c87aa8ea3c6509171728880538cc26e7233896a8f927af3bc5b351a1706610e3 54 0007-add-rls-to-buckets.sql
+1d881092aea62e83493f1a9c4cb4f101f3035a08d62be84a7e7970ee0c6f0f48 84 0008-add-public-to-buckets.sql
+841c3ee6ed4885bc59f55db8d6eec293c6188a670d049737552c03a0ba714dc9 855 0009-fix-search-function.sql
+922302d623209192a5a85c6bdd0bf21b64cc3bded6e1d048c66d98c7dfdd83eb 355 0011-add-trigger-to-auto-update-updated_at-column.sql
+55ba2318864bfc0cc1f4db871d0874c70d445fa8f2b12e4543960403bd88ee9a 92 0012-add-automatic-avif-detection-flag.sql
+07d0b1e8299b70eeeda0841969772aecdbd0788eda9dbada7806afdc8ed9d06e 180 0013-add-bucket-custom-limits.sql
+9e34ab4fc380e1cdd4748bcac368cd628c247962bdd58f8311a44f1b29e918ec 567 0014-use-bytes-for-max-size.sql
+572c4c802fce193ed5d63eba166922b5469d863d1eae460dd06cdcb1594bab9a 415 0015-add-can-insert-object-function.sql
+a4c7a068bb3212a015879859f3c7b8e1ed92998a671fbf3a9bdfd827cf5e0e67 80 0016-add-version.sql
+00edfd4aefba445959c977fd1a510bd7900dcf9679bbc24615d43ad9768dd0da 77 0017-drop-owner-foreign-key.sql
+c895bce18e7900b793a61a8bac57e02d18a51ac3683ddcf6e169919164025c8f 418 0018-add_owner_id_column_deprecate_owner.sql
+97345b8589da8fc5af940ffc6675b8616d21431f7e8bc5a9287d861e8b51e526 74 0019-alter-default-value-objects-id.sql
+aaab6b1331cd5a0a9172982dfc7c4951a4e7a2b5b063417c4ab8d67d0ff1d0fe 1859 0020-list-objects-with-delimiter.sql
+d8f5094ea9696065da7764479ff5cee29a8575404a05f31342495f98d1685319 3921 0021-s3-multipart-uploads.sql
+700352759f3d889c23046b7bba351138d6e10bd8791768c504f68c7ffd98d8f4 161 0022-s3-multipart-uploads-big-ints.sql
+d7ac7494c872ebecb7fa23f28519e4d39f12a078589bea279baec3c1b5b2625e 2051 0023-optimize-search-function.sql
+698fe461ed74e3aad76cbde00cfaad164d8e42ee3a09b3ae78206383131e4be7 163 0024-operation-function.sql
+76fd2bf4d248c2fb0de10d37e0053416cb0ff4527eceed7e517768895a8eb78e 170 0025-custom-metadata.sql
+7bc1859424c6a3365652c0a515029a74611db34e9c4c15815dc9184e630ce3c0 5364 0026-objects-prefixes.sql
+94f974e15beb7cd31a488b5ba7b93e77cba814a886906d3ac31a288b4274e95a 1642 0027-search-v2.sql
+489fb03c0f0ab5a840159862293be426509551d01e3116d4d8d344ac346a8cde 206 0028-object-bucket-name-sorting.sql
+f4322a848c2594de79f5d23138c4f4535fe6c42c470d1f36c1ddf7d1908e0472 3621 0029-create-prefixes.sql
+9db4e414c38eeafb74f064e01041b830ac65381335b6a924c6bbadb0c2d6ce68 3448 0030-update-object-levels.sql
+1774c6f25b4f901dc9658a4ada698e5044baef436d65bbeccba39f3ec39f371a 219 0031-objects-level-index.sql
+4dce2ff86cf07dcb246ab26d2126d46b91a209aa6a9a8bdb8c7d94e3b6836a70 227 0032-backward-compatible-index-on-objects.sql
+911a2e28d8a6b4556b19067902f0d98db40e9609f052484de614a81c824637be 246 0033-backward-compatible-index-on-prefixes.sql
+c96dac7648248e7be31ad6e62a84810564f8e22d331013e541e111e62adeab44 5388 0034-optimize-search-function-v1.sql
+ae70ba3d823686797d98577d47a6439fbbc68ed7d3faf2b6877805b1ad9b0079 339 0035-add-insert-trigger-prefixes.sql
+07cdc57294abdec92dc795963f819ee821a81b966be86d87033a7d425f5cfeb8 4165 0036-optimise-existing-functions.sql
+87302c6579e5d6fca31e665ba1496471e2b9b61bc76dd95979ec57d1fa1bf58f 541 0037-add-bucket-name-length-trigger.sql
+1990ef579540844e013580a03bf87ea5d37c37686dcad11e81503d8e443805b9 3712 0038-iceberg-catalog-flag-on-buckets.sql
+2291cbc6a9b993f13b199bea3466c2ba7d9355ff71c20ecb8d705b063a899cfd 3241 0039-add-search-v2-sort-support.sql
+41f89116ea7e5613ebf7d8dde5901615c61b51193651b6c74638136eb7efc18e 9039 0040-fix-prefix-race-conditions-optimized.sql
+38660947af9046b085c4f118ef618bb89ebc4b60ab1fec2095326bc023f09c6f 2549 0041-add-object-level-update-trigger.sql
+24679c76007dc978f323e197f71f83e2b6733814c348c4b6d60e4db06163f89f 1329 0042-rollback-prefix-triggers.sql
+e5544d66aa7142d51dfe9cfc9eaf5008bc91eb8e59ea603e8f2d6e99a82ce800 444 0043-fix-object-level.sql
+a6d094603db7e2c7403b7af40356cbf8559842566d9fbdd78befa7c152633d3f 354 0044-vector-bucket-type.sql
+e0c697bd27b5362d0cca5140b195253f1e683aa1975f67261d43988fc2b89b44 1896 0045-vector-buckets.sql
+17cb1614d8028d3a17b234ca50e0677f2c0d094706f9e16e9a3d25ba74b4ac2c 659 0046-buckets-objects-grants.sql
+0d13ec23e5e11b9a5d916129e6d40cf1b043a742f49147fd507f5b7b8e2945cf 559 0047-iceberg-table-metadata.sql
+e4f553f2a6751fe16956d18ec1b0e3aeac6b0d320c8aa00778c19dca7920bb8a 4873 0048-iceberg-catalog-ids.sql
+6491c61da34e9d37b06b9a48849cec131720b363ba10aed47d4c6e7caa25a136 178 0049-buckets-objects-grants-postgres.sql
+669dc711aad19b0208449279725868dcf0a2ebb9fd784e21709fe04346f254ee 31917 0050-search-v2-optimised.sql
+986b49c9afd56b26cc988340ea8232cd97010db8633187a80420297985abf91b 325 0051-index-backward-compatible-search.sql
+430124dff4889f43c2104dcad14d2516ac0ddb5fc6280d81536b5e8f6954960a 2682 0052-drop-not-used-indexes-and-functions.sql
+05c90c28b853c0d4eab3ace7a71f001a50acb40b21643ecb759e593bf5b79aa7 100 0053-drop-index-lower-name.sql
+6fe0a0cf45cc1b55a8eec3224dc78c38c0ba68436a6760ea6230771668e3e14d 106 0054-drop-index-object-level.sql
+ec334dd0d3533b6ea53de3ed5fef2160fedb786a4555881d8f7bf6b84ee4d30d 1033 0055-prevent-direct-deletes.sql
+ea67346e94fbd5098568aa20c95425da27d3ab60c7a02d1f036e3df47cd887c3 12080 0056-fix-optimized-search-function.sql
+46005bc435e5ec8fc5a55a73cfae7ead29d63a7cfd3e0a2fce922fe6939f8482 86 0057-s3-multipart-uploads-metadata.sql
+ccf8810a70bf78f3fff0f8601596dba221197fb81d572cd8119bea164771382a 1691 0058-operation-ergonomics.sql
+499f0d892dcfd4b791a7e84300fd14132424a84047df1eb7848896bace224816 405 0059-drop-unused-functions.sql
+afa17616e4b842690f51227d5890f1ef7d00f8f8e7035eb6173ec7793e53a3a6 1349 0060-optimize-existing-functions-again.sql
+7e1f854f81d3775e338ecfed200c30711d2c38e304ac372ca580864f940f2f5a 597 0061-mark-filename-immutable.sql
+65525a911066368e0375190045de813964b4c8052985a877a5521ccdb9944e07 1496 0062-object-versioning-core.sql
+4656900fd7953a821f45802baa85b83456a7334a0923fd53dee6c886cccf69b3 12779 0063-fix-search-name-relative-to-prefix.sql
+4351d651632bb62841d75f0a85ea8b23b62e141a53fd08d0426ce60f44672d20 4410 0064-fix-search-by-timestamp-sqli.sql
+426ed592dbded48288f4c619a6d01ea7f76ea5031b4378ff5a9c8fcd2b9667f1 843 0065-objects-key-version-index.sql
+2b0a54803b59d6888ee7f39112fd9308b804795deae5232db59664a2ff030913 199 0066-objects-current-version-index.sql
+40b424187dae61ce84463c2fc65fd6f86552c3aa8af50436fc18ffbf89e19636 193 0067-objects-null-version-index.sql
+03a3832e3b2cbda93f36ce0de5b962d881fefe5d497321a09e9833e118c04139 5592 0068-bucket-lifecycle-configuration.sql
+393f7b36e34a577167a77b226aabf478b529cedf0b2a66b1ac2ea9bdeaf82a7e 288 0069-validate-bucket-lifecycle-constraints.sql
+91ea7e1303a5e2443323bdb652a189084287599a68d0abc1e44ff4d7a617f164 80302 0070-list-objects-with-versions.sql
+d5d0a454b5d6a7c4d9d800721e053f33f1615d89ed7e5cbc440667a88c2a0d82 188 0071-objects-delete-marker-index.sql
+5b98355d75c7e3c0c87c2cc746ff17006a5f081c8641b457beec74fc0691da04 104 0072-drop-bucketid-objname-index.sql
+d652d1f599fb879baebbdd20d2d43ff96cc6e5d1aa086a0e87feff2ad76bd750 1153 0073-revoke-grants-to-unused-operations.sql
+60fb345d3c03dd8a629a73aa6b296743a9c9f81887c9cc81af8fcf71d9994ec0 885 0074-unlock-object-versioning.sql
+f710375fbd569d8af66c71c9582a5abeeef4dd481744110e0171d0965630db65 870 0075-enforce-bucket-lifecycle-update-role.sql
+6ed59af15ccf744b9a9ff8a1cc34b58a45ab2f7cafee50d3e305229d95a5dde6 2888 0076-noncurrent-lifecycle.sql
+cdd2f92d11e519bd566e4bc8d42df0cca4458293b9c411e71594c2c06722e733 210 0077-noncurrent-lifecycle-archived-order-index.sql
+ba09c1d78afda8a80d4f5af676880c65f3246088c33d0c21f135e302c38be03f 256 0078-noncurrent-lifecycle-archived-due-index.sql
+45cab4f5bb2f5b264ba517562d3f1d42d4715359a73d885e9a70a5ddb5967e82 14384 0079-lifecycle-writer-coordination.sql
+177f1bb4b9150c0bc5e2b4c6bc0aa409ebe8a9588115feb077bd1ec95dfcdbb3 1660 0080-revoke-extra-lifecycle-postgres-grants.sql
+23109e0d202bfbe2231633b2b5da41d8275352be77fd311e92df9846236cb5a7 188 0081-s3-multipart-uploads-parts-index.sql
+62ef3bee6a04869c3dfe47832f29f62e0333fa9e7e902cf2d69afde29e368f8b 1195 0082-inline-path-helper-functions.sql
+cbaa1fc345562bf767d5cf955dd316ae6e4ab8b0e376957f2a21d392af2e4e75 1218 0083-restore-storage-rls.sql
+J59_TENANT_MANIFEST
+' >/dev/null 2>&1
+j59_stock_exact=true
 verify_storage_empty_mnt(){
   bounded_exec 5s "$sid" /bin/sh -ec '
     test -d /mnt && test ! -L /mnt
@@ -4354,5 +4460,480 @@ app_prefix_last_verified=135
 [[ $app_derivative_attempted = true && $app_derivative_committed = true && $app_derivative_verified = true ]]
 [[ $app_d90_attempted = true && $app_d90_committed = true && $app_d90_verified = true && $app_d92_attempted = true && $app_d92_committed = true && $app_d92_verified = true && $app_d112_attempted = true && $app_d112_committed = true && $app_d112_verified = true && $app_d115_attempted = true && $app_d115_committed = true && $app_d115_verified = true && $app_d128_attempted = true && $app_d128_committed = true && $app_d128_verified = true && $app_no_pgnet_verified = true && $app_no_pgcron_verified = true ]]
 [[ $app_131_omission = true && $app_133_marker_state = post_confirmed && $app_133_pipeline_ok = true && $app_133_commit_outcome = committed ]]
+stage=j59_baseline_observation
+[[ ${j59_stock_exact:-false} = true && $app_prefix_last_verified = 135 && $app_prefix_metadata_verified = 69 ]]
+j59_result=$(app_psql -qAt -f - 2>/dev/null <<'OBS135_READONLY' | python3 -I -B -c '"""Bounded subprocess stdout filter. No observed field interpolated in error messages."""
+import json,sys,hashlib
+from pathlib import Path
+LIMIT=2_000_000
+def ok(v):
+ if not v:raise ValueError('"'"'HOLD'"'"')
+def num(x,low,hi):ok(type(x) is int and low<=x<=hi)
+def seq(a,lo,hi):ok(type(a) is list and lo<=len(a)<=hi)
+def validate(raw):
+ ok(len(raw)<=LIMIT and raw.endswith(b'"'"'\n'"'"') and raw.count(b'"'"'\n'"'"')==1)
+ doc=json.loads(raw);seq(doc,4,4);tag,objs,defaults,cols=doc
+ ok(tag=='"'"'OBS135-v1'"'"');seq(objs,354,354);seq(defaults,0,64);seq(cols,14,64)
+ anchor=b'"'"'{"262":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"263":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"264":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"265":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"268":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"271":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"280":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"281":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"282":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"288":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"292":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"293":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"294":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"295":[[2,2,10,false],[4,2,10,false],[5,2,10,false]],"299":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"300":[[2,2,10,false],[4,2,10,false],[5,2,10,false]],"301":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"302":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"303":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"304":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"305":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"306":[[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"307":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"308":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"312":[[1,2,10,false],[2,2,10,false],[3,2,10,false],[4,2,10,false],[5,2,10,false]],"316":[[2,2,1,false],[2,2,3,false],[2,2,9,false],[3,2,1,false],[3,2,3,false],[3,2,9,false],[4,2,1,false],[4,2,3,false],[4,2,9,false],[5,2,1,false],[5,2,3,false],[5,2,9,false]],"317":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"318":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"319":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"320":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"323":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"324":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"332":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"337":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"338":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"339":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"347":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"350":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]],"353":[[2,2,1,false],[2,2,2,false],[2,2,3,false],[2,2,4,false],[2,2,5,false],[2,2,6,false],[2,2,7,false],[2,2,8,false],[3,2,1,false],[3,2,2,false],[3,2,3,false],[3,2,4,false],[3,2,5,false],[3,2,6,false],[3,2,7,false],[3,2,8,false],[4,2,1,false],[4,2,2,false],[4,2,3,false],[4,2,4,false],[4,2,5,false],[4,2,6,false],[4,2,7,false],[4,2,8,false],[5,2,1,false],[5,2,2,false],[5,2,3,false],[5,2,4,false],[5,2,5,false],[5,2,6,false],[5,2,7,false],[5,2,8,false]]}\n'"'"'
+ ok(hashlib.sha256(anchor).hexdigest()=='"'"'74b062e168b9b59cc459844ec15a3a89c6d0d501fb4564858260526529029227'"'"')
+ known=json.loads(anchor)
+ def check_acl(r):
+  seq(r,3,3);owner,state,entries=r;num(owner,2,10);num(state,0,2);seq(entries,0,256)
+  ok(bool(entries)==(state==2));last=None
+  for atom in entries:
+   seq(atom,4,4);g,h,p,b=atom;num(g,1,10);num(h,2,10);num(p,1,13);ok(type(b) is bool)
+   ok(last is None or last<atom);last=atom
+ for i,r in enumerate(objs):
+  check_acl(r)
+  if str(i) in known:ok(r[1]==2 and r[2]==known[str(i)])
+ last=None
+ for a in defaults:
+  seq(a,3,3);scope,typ,acl=a;num(scope,0,1);num(typ,1,5);check_acl(acl)
+  k=(scope,acl[0],typ);ok(last is None or last<k);last=k
+ seen=set()
+ for i,a in enumerate(cols,1):
+  seq(a,3,3);pos,c,d=a;num(pos,i,i);num(c,0,14);num(d,0,5)
+  if c:ok(c not in seen);seen.add(c)
+  ok(d in ({4:{1},5:{1},6:{2},7:{2},8:{0,5},9:{0,5},10:{0,5},11:{3},12:{4}}.get(c,{0})))
+ ok(len(seen)==14)
+ return (json.dumps(doc,separators=('"'"','"'"','"'"':'"'"'),allow_nan=False)+'"'"'\n'"'"').encode()
+if __name__=='"'"'__main__'"'"':
+ try:out=validate(sys.stdin.buffer.read(LIMIT+1))
+ except (ValueError,TypeError,OSError,RecursionError):sys.exit('"'"'HOLD'"'"')
+ sys.stdout.buffer.write(out)
+' 2>/dev/null
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path=pg_catalog;
+SET LOCAL statement_timeout='12s';
+SET LOCAL lock_timeout='2s';
+WITH wanted(i,ident,expected) AS (VALUES
+(0,'["column","public","acquisition_attribution","campaign"]'::jsonb,NULL::jsonb),
+(1,'["column","public","acquisition_attribution","captured_at"]'::jsonb,NULL::jsonb),
+(2,'["column","public","acquisition_attribution","medium"]'::jsonb,NULL::jsonb),
+(3,'["column","public","acquisition_attribution","source"]'::jsonb,NULL::jsonb),
+(4,'["column","public","acquisition_attribution","user_id"]'::jsonb,NULL::jsonb),
+(5,'["column","public","admin_audit_logs","action"]'::jsonb,NULL::jsonb),
+(6,'["column","public","admin_audit_logs","actor_id"]'::jsonb,NULL::jsonb),
+(7,'["column","public","admin_audit_logs","created_at"]'::jsonb,NULL::jsonb),
+(8,'["column","public","admin_audit_logs","id"]'::jsonb,NULL::jsonb),
+(9,'["column","public","admin_audit_logs","metadata"]'::jsonb,NULL::jsonb),
+(10,'["column","public","admin_audit_logs","target_id"]'::jsonb,NULL::jsonb),
+(11,'["column","public","ai_validation_throttle","created_at"]'::jsonb,NULL::jsonb),
+(12,'["column","public","ai_validation_throttle","id"]'::jsonb,NULL::jsonb),
+(13,'["column","public","ai_validation_throttle","user_id"]'::jsonb,NULL::jsonb),
+(14,'["column","public","beta_testers","created_at"]'::jsonb,NULL::jsonb),
+(15,'["column","public","beta_testers","email"]'::jsonb,NULL::jsonb),
+(16,'["column","public","beta_testers","first_name"]'::jsonb,NULL::jsonb),
+(17,'["column","public","beta_testers","id"]'::jsonb,NULL::jsonb),
+(18,'["column","public","beta_testers","invited_at"]'::jsonb,NULL::jsonb),
+(19,'["column","public","beta_testers","last_name"]'::jsonb,NULL::jsonb),
+(20,'["column","public","beta_testers","platform"]'::jsonb,NULL::jsonb),
+(21,'["column","public","beta_testers","privacy_accepted_at"]'::jsonb,NULL::jsonb),
+(22,'["column","public","blocked_users","blocked_id"]'::jsonb,NULL::jsonb),
+(23,'["column","public","blocked_users","blocker_id"]'::jsonb,NULL::jsonb),
+(24,'["column","public","blocked_users","created_at"]'::jsonb,NULL::jsonb),
+(25,'["column","public","blocked_users","id"]'::jsonb,NULL::jsonb),
+(26,'["column","public","call_sessions","accepted_at"]'::jsonb,NULL::jsonb),
+(27,'["column","public","call_sessions","callee_id"]'::jsonb,NULL::jsonb),
+(28,'["column","public","call_sessions","caller_id"]'::jsonb,NULL::jsonb),
+(29,'["column","public","call_sessions","conversation_id"]'::jsonb,NULL::jsonb),
+(30,'["column","public","call_sessions","created_at"]'::jsonb,NULL::jsonb),
+(31,'["column","public","call_sessions","duration_seconds"]'::jsonb,NULL::jsonb),
+(32,'["column","public","call_sessions","ended_at"]'::jsonb,NULL::jsonb),
+(33,'["column","public","call_sessions","id"]'::jsonb,NULL::jsonb),
+(34,'["column","public","call_sessions","kind"]'::jsonb,NULL::jsonb),
+(35,'["column","public","call_sessions","room_name"]'::jsonb,NULL::jsonb),
+(36,'["column","public","call_sessions","started_at"]'::jsonb,NULL::jsonb),
+(37,'["column","public","call_sessions","status"]'::jsonb,NULL::jsonb),
+(38,'["column","public","call_sessions","updated_at"]'::jsonb,NULL::jsonb),
+(39,'["column","public","conversation_archives","archived_at"]'::jsonb,NULL::jsonb),
+(40,'["column","public","conversation_archives","conversation_id"]'::jsonb,NULL::jsonb),
+(41,'["column","public","conversation_archives","user_id"]'::jsonb,NULL::jsonb),
+(42,'["column","public","conversation_hype_states","conversation_id"]'::jsonb,NULL::jsonb),
+(43,'["column","public","conversation_hype_states","opened_at"]'::jsonb,NULL::jsonb),
+(44,'["column","public","conversation_hype_states","user_id"]'::jsonb,NULL::jsonb),
+(45,'["column","public","conversations","created_at"]'::jsonb,NULL::jsonb),
+(46,'["column","public","conversations","id"]'::jsonb,NULL::jsonb),
+(47,'["column","public","conversations","match_id"]'::jsonb,NULL::jsonb),
+(48,'["column","public","device_tokens","created_at"]'::jsonb,NULL::jsonb),
+(49,'["column","public","device_tokens","id"]'::jsonb,NULL::jsonb),
+(50,'["column","public","device_tokens","platform"]'::jsonb,NULL::jsonb),
+(51,'["column","public","device_tokens","token"]'::jsonb,NULL::jsonb),
+(52,'["column","public","device_tokens","updated_at"]'::jsonb,NULL::jsonb),
+(53,'["column","public","device_tokens","user_id"]'::jsonb,NULL::jsonb),
+(54,'["column","public","favorites","created_at"]'::jsonb,NULL::jsonb),
+(55,'["column","public","favorites","id"]'::jsonb,NULL::jsonb),
+(56,'["column","public","favorites","item_id"]'::jsonb,NULL::jsonb),
+(57,'["column","public","favorites","user_id"]'::jsonb,NULL::jsonb),
+(58,'["column","public","incident_updates","created_at"]'::jsonb,NULL::jsonb),
+(59,'["column","public","incident_updates","created_by"]'::jsonb,NULL::jsonb),
+(60,'["column","public","incident_updates","id"]'::jsonb,NULL::jsonb),
+(61,'["column","public","incident_updates","incident_id"]'::jsonb,NULL::jsonb),
+(62,'["column","public","incident_updates","message"]'::jsonb,NULL::jsonb),
+(63,'["column","public","incident_updates","status"]'::jsonb,NULL::jsonb),
+(64,'["column","public","item_images","created_at"]'::jsonb,NULL::jsonb),
+(65,'["column","public","item_images","focal_scale"]'::jsonb,NULL::jsonb),
+(66,'["column","public","item_images","focal_x"]'::jsonb,NULL::jsonb),
+(67,'["column","public","item_images","focal_y"]'::jsonb,NULL::jsonb),
+(68,'["column","public","item_images","id"]'::jsonb,NULL::jsonb),
+(69,'["column","public","item_images","image_url"]'::jsonb,NULL::jsonb),
+(70,'["column","public","item_images","item_id"]'::jsonb,NULL::jsonb),
+(71,'["column","public","item_images","position"]'::jsonb,NULL::jsonb),
+(72,'["column","public","item_videos","created_at"]'::jsonb,NULL::jsonb),
+(73,'["column","public","item_videos","duration_seconds"]'::jsonb,NULL::jsonb),
+(74,'["column","public","item_videos","id"]'::jsonb,NULL::jsonb),
+(75,'["column","public","item_videos","item_id"]'::jsonb,NULL::jsonb),
+(76,'["column","public","item_videos","like_count"]'::jsonb,NULL::jsonb),
+(77,'["column","public","item_videos","thumbnail_url"]'::jsonb,NULL::jsonb),
+(78,'["column","public","item_videos","user_id"]'::jsonb,NULL::jsonb),
+(79,'["column","public","item_videos","video_url"]'::jsonb,NULL::jsonb),
+(80,'["column","public","item_videos","view_count"]'::jsonb,NULL::jsonb),
+(81,'["column","public","items","category"]'::jsonb,NULL::jsonb),
+(82,'["column","public","items","condition"]'::jsonb,NULL::jsonb),
+(83,'["column","public","items","created_at"]'::jsonb,NULL::jsonb),
+(84,'["column","public","items","deleted_at"]'::jsonb,NULL::jsonb),
+(85,'["column","public","items","description"]'::jsonb,NULL::jsonb),
+(86,'["column","public","items","id"]'::jsonb,NULL::jsonb),
+(87,'["column","public","items","location"]'::jsonb,NULL::jsonb),
+(88,'["column","public","items","margin_down"]'::jsonb,NULL::jsonb),
+(89,'["column","public","items","margin_up"]'::jsonb,NULL::jsonb),
+(90,'["column","public","items","market_value"]'::jsonb,NULL::jsonb),
+(91,'["column","public","items","name"]'::jsonb,NULL::jsonb),
+(92,'["column","public","items","status"]'::jsonb,NULL::jsonb),
+(93,'["column","public","items","updated_at"]'::jsonb,NULL::jsonb),
+(94,'["column","public","items","user_id"]'::jsonb,NULL::jsonb),
+(95,'["column","public","marketing_spend","amount_cents"]'::jsonb,NULL::jsonb),
+(96,'["column","public","marketing_spend","created_at"]'::jsonb,NULL::jsonb),
+(97,'["column","public","marketing_spend","created_by"]'::jsonb,NULL::jsonb),
+(98,'["column","public","marketing_spend","currency"]'::jsonb,NULL::jsonb),
+(99,'["column","public","marketing_spend","id"]'::jsonb,NULL::jsonb),
+(100,'["column","public","marketing_spend","period_end"]'::jsonb,NULL::jsonb),
+(101,'["column","public","marketing_spend","period_start"]'::jsonb,NULL::jsonb),
+(102,'["column","public","marketing_spend","source"]'::jsonb,NULL::jsonb),
+(103,'["column","public","match_items","created_at"]'::jsonb,NULL::jsonb),
+(104,'["column","public","match_items","id"]'::jsonb,NULL::jsonb),
+(105,'["column","public","match_items","item_id"]'::jsonb,NULL::jsonb),
+(106,'["column","public","match_items","match_id"]'::jsonb,NULL::jsonb),
+(107,'["column","public","match_items","side"]'::jsonb,NULL::jsonb),
+(108,'["column","public","match_items","user_id"]'::jsonb,NULL::jsonb),
+(109,'["column","public","matches","cancellation_reason"]'::jsonb,NULL::jsonb),
+(110,'["column","public","matches","cancelled_at"]'::jsonb,NULL::jsonb),
+(111,'["column","public","matches","cancelled_by"]'::jsonb,NULL::jsonb),
+(112,'["column","public","matches","cash_amount_cents"]'::jsonb,NULL::jsonb),
+(113,'["column","public","matches","cash_payer_user_id"]'::jsonb,NULL::jsonb),
+(114,'["column","public","matches","confirmed_by_a"]'::jsonb,NULL::jsonb),
+(115,'["column","public","matches","confirmed_by_b"]'::jsonb,NULL::jsonb),
+(116,'["column","public","matches","created_at"]'::jsonb,NULL::jsonb),
+(117,'["column","public","matches","id"]'::jsonb,NULL::jsonb),
+(118,'["column","public","matches","item_a_id"]'::jsonb,NULL::jsonb),
+(119,'["column","public","matches","item_b_id"]'::jsonb,NULL::jsonb),
+(120,'["column","public","matches","status"]'::jsonb,NULL::jsonb),
+(121,'["column","public","matches","updated_at"]'::jsonb,NULL::jsonb),
+(122,'["column","public","matches","user_a_id"]'::jsonb,NULL::jsonb),
+(123,'["column","public","matches","user_b_id"]'::jsonb,NULL::jsonb),
+(124,'["column","public","messages","content"]'::jsonb,NULL::jsonb),
+(125,'["column","public","messages","conversation_id"]'::jsonb,NULL::jsonb),
+(126,'["column","public","messages","created_at"]'::jsonb,NULL::jsonb),
+(127,'["column","public","messages","deleted_at"]'::jsonb,NULL::jsonb),
+(128,'["column","public","messages","deleted_by"]'::jsonb,NULL::jsonb),
+(129,'["column","public","messages","id"]'::jsonb,NULL::jsonb),
+(130,'["column","public","messages","media_url"]'::jsonb,NULL::jsonb),
+(131,'["column","public","messages","message_type"]'::jsonb,NULL::jsonb),
+(132,'["column","public","messages","read_at"]'::jsonb,NULL::jsonb),
+(133,'["column","public","messages","sender_id"]'::jsonb,NULL::jsonb),
+(134,'["column","public","notifications","body"]'::jsonb,NULL::jsonb),
+(135,'["column","public","notifications","created_at"]'::jsonb,NULL::jsonb),
+(136,'["column","public","notifications","data"]'::jsonb,NULL::jsonb),
+(137,'["column","public","notifications","id"]'::jsonb,NULL::jsonb),
+(138,'["column","public","notifications","read_at"]'::jsonb,NULL::jsonb),
+(139,'["column","public","notifications","title"]'::jsonb,NULL::jsonb),
+(140,'["column","public","notifications","type"]'::jsonb,NULL::jsonb),
+(141,'["column","public","notifications","user_id"]'::jsonb,NULL::jsonb),
+(142,'["column","public","nps_responses","comment"]'::jsonb,NULL::jsonb),
+(143,'["column","public","nps_responses","created_at"]'::jsonb,NULL::jsonb),
+(144,'["column","public","nps_responses","id"]'::jsonb,NULL::jsonb),
+(145,'["column","public","nps_responses","score"]'::jsonb,NULL::jsonb),
+(146,'["column","public","nps_responses","user_id"]'::jsonb,NULL::jsonb),
+(147,'["column","public","observability_events","action"]'::jsonb,NULL::jsonb),
+(148,'["column","public","observability_events","app_version"]'::jsonb,NULL::jsonb),
+(149,'["column","public","observability_events","created_at"]'::jsonb,NULL::jsonb),
+(150,'["column","public","observability_events","duration_ms"]'::jsonb,NULL::jsonb),
+(151,'["column","public","observability_events","error_code"]'::jsonb,NULL::jsonb),
+(152,'["column","public","observability_events","event"]'::jsonb,NULL::jsonb),
+(153,'["column","public","observability_events","function_name"]'::jsonb,NULL::jsonb),
+(154,'["column","public","observability_events","http_status"]'::jsonb,NULL::jsonb),
+(155,'["column","public","observability_events","id"]'::jsonb,NULL::jsonb),
+(156,'["column","public","observability_events","level"]'::jsonb,NULL::jsonb),
+(157,'["column","public","observability_events","metadata"]'::jsonb,NULL::jsonb),
+(158,'["column","public","observability_events","platform"]'::jsonb,NULL::jsonb),
+(159,'["column","public","observability_events","screen"]'::jsonb,NULL::jsonb),
+(160,'["column","public","observability_events","source"]'::jsonb,NULL::jsonb),
+(161,'["column","public","observability_events","trace_id"]'::jsonb,NULL::jsonb),
+(162,'["column","public","observability_events","user_id"]'::jsonb,NULL::jsonb),
+(163,'["column","public","product_events","anonymous_id"]'::jsonb,NULL::jsonb),
+(164,'["column","public","product_events","app_version"]'::jsonb,NULL::jsonb),
+(165,'["column","public","product_events","event_name"]'::jsonb,NULL::jsonb),
+(166,'["column","public","product_events","id"]'::jsonb,NULL::jsonb),
+(167,'["column","public","product_events","occurred_at"]'::jsonb,NULL::jsonb),
+(168,'["column","public","product_events","platform"]'::jsonb,NULL::jsonb),
+(169,'["column","public","product_events","properties"]'::jsonb,NULL::jsonb),
+(170,'["column","public","product_events","session_id"]'::jsonb,NULL::jsonb),
+(171,'["column","public","product_events","user_id"]'::jsonb,NULL::jsonb),
+(172,'["column","public","profiles","avatar_url"]'::jsonb,NULL::jsonb),
+(173,'["column","public","profiles","bio"]'::jsonb,NULL::jsonb),
+(174,'["column","public","profiles","chat_terms_accepted_at"]'::jsonb,NULL::jsonb),
+(175,'["column","public","profiles","created_at"]'::jsonb,NULL::jsonb),
+(176,'["column","public","profiles","display_name"]'::jsonb,NULL::jsonb),
+(177,'["column","public","profiles","id"]'::jsonb,NULL::jsonb),
+(178,'["column","public","profiles","latitude"]'::jsonb,NULL::jsonb),
+(179,'["column","public","profiles","location"]'::jsonb,NULL::jsonb),
+(180,'["column","public","profiles","longitude"]'::jsonb,NULL::jsonb),
+(181,'["column","public","profiles","onboarding_completed"]'::jsonb,NULL::jsonb),
+(182,'["column","public","profiles","phone"]'::jsonb,NULL::jsonb),
+(183,'["column","public","profiles","product_tour_completed_at"]'::jsonb,NULL::jsonb),
+(184,'["column","public","profiles","subscription_expires_at"]'::jsonb,NULL::jsonb),
+(185,'["column","public","profiles","subscription_tier"]'::jsonb,NULL::jsonb),
+(186,'["column","public","profiles","terms_accepted_at"]'::jsonb,NULL::jsonb),
+(187,'["column","public","profiles","updated_at"]'::jsonb,NULL::jsonb),
+(188,'["column","public","profiles","user_id"]'::jsonb,NULL::jsonb),
+(189,'["column","public","public_profiles","avatar_url"]'::jsonb,NULL::jsonb),
+(190,'["column","public","public_profiles","bio"]'::jsonb,NULL::jsonb),
+(191,'["column","public","public_profiles","created_at"]'::jsonb,NULL::jsonb),
+(192,'["column","public","public_profiles","display_name"]'::jsonb,NULL::jsonb),
+(193,'["column","public","public_profiles","id"]'::jsonb,NULL::jsonb),
+(194,'["column","public","public_profiles","location"]'::jsonb,NULL::jsonb),
+(195,'["column","public","public_profiles","onboarding_completed"]'::jsonb,NULL::jsonb),
+(196,'["column","public","public_profiles","updated_at"]'::jsonb,NULL::jsonb),
+(197,'["column","public","public_profiles","user_id"]'::jsonb,NULL::jsonb),
+(198,'["column","public","ratings","comment"]'::jsonb,NULL::jsonb),
+(199,'["column","public","ratings","created_at"]'::jsonb,NULL::jsonb),
+(200,'["column","public","ratings","id"]'::jsonb,NULL::jsonb),
+(201,'["column","public","ratings","match_id"]'::jsonb,NULL::jsonb),
+(202,'["column","public","ratings","rated_id"]'::jsonb,NULL::jsonb),
+(203,'["column","public","ratings","rater_id"]'::jsonb,NULL::jsonb),
+(204,'["column","public","ratings","score"]'::jsonb,NULL::jsonb),
+(205,'["column","public","reports","created_at"]'::jsonb,NULL::jsonb),
+(206,'["column","public","reports","description"]'::jsonb,NULL::jsonb),
+(207,'["column","public","reports","id"]'::jsonb,NULL::jsonb),
+(208,'["column","public","reports","reason"]'::jsonb,NULL::jsonb),
+(209,'["column","public","reports","reported_user_id"]'::jsonb,NULL::jsonb),
+(210,'["column","public","reports","reporter_id"]'::jsonb,NULL::jsonb),
+(211,'["column","public","reports","resolution_notes"]'::jsonb,NULL::jsonb),
+(212,'["column","public","reports","resolved_at"]'::jsonb,NULL::jsonb),
+(213,'["column","public","reports","status"]'::jsonb,NULL::jsonb),
+(214,'["column","public","site_settings","key"]'::jsonb,NULL::jsonb),
+(215,'["column","public","site_settings","updated_at"]'::jsonb,NULL::jsonb),
+(216,'["column","public","site_settings","value"]'::jsonb,NULL::jsonb),
+(217,'["column","public","swipes","created_at"]'::jsonb,NULL::jsonb),
+(218,'["column","public","swipes","direction"]'::jsonb,NULL::jsonb),
+(219,'["column","public","swipes","id"]'::jsonb,NULL::jsonb),
+(220,'["column","public","swipes","item_id"]'::jsonb,NULL::jsonb),
+(221,'["column","public","swipes","swiper_id"]'::jsonb,NULL::jsonb),
+(222,'["column","public","system_incidents","created_at"]'::jsonb,NULL::jsonb),
+(223,'["column","public","system_incidents","created_by"]'::jsonb,NULL::jsonb),
+(224,'["column","public","system_incidents","id"]'::jsonb,NULL::jsonb),
+(225,'["column","public","system_incidents","resolved_at"]'::jsonb,NULL::jsonb),
+(226,'["column","public","system_incidents","severity"]'::jsonb,NULL::jsonb),
+(227,'["column","public","system_incidents","status"]'::jsonb,NULL::jsonb),
+(228,'["column","public","system_incidents","title"]'::jsonb,NULL::jsonb),
+(229,'["column","public","system_incidents","updated_at"]'::jsonb,NULL::jsonb),
+(230,'["column","public","uptime_checks","checked_at"]'::jsonb,NULL::jsonb),
+(231,'["column","public","uptime_checks","component"]'::jsonb,NULL::jsonb),
+(232,'["column","public","uptime_checks","id"]'::jsonb,NULL::jsonb),
+(233,'["column","public","uptime_checks","latency_ms"]'::jsonb,NULL::jsonb),
+(234,'["column","public","uptime_checks","status"]'::jsonb,NULL::jsonb),
+(235,'["column","public","user_app_presence","active"]'::jsonb,NULL::jsonb),
+(236,'["column","public","user_app_presence","last_seen"]'::jsonb,NULL::jsonb),
+(237,'["column","public","user_app_presence","user_id"]'::jsonb,NULL::jsonb),
+(238,'["column","public","user_categories","category"]'::jsonb,NULL::jsonb),
+(239,'["column","public","user_categories","created_at"]'::jsonb,NULL::jsonb),
+(240,'["column","public","user_categories","id"]'::jsonb,NULL::jsonb),
+(241,'["column","public","user_categories","user_id"]'::jsonb,NULL::jsonb),
+(242,'["column","public","user_roles","id"]'::jsonb,NULL::jsonb),
+(243,'["column","public","user_roles","role"]'::jsonb,NULL::jsonb),
+(244,'["column","public","user_roles","user_id"]'::jsonb,NULL::jsonb),
+(245,'["column","public","user_suspensions","lifted_at"]'::jsonb,NULL::jsonb),
+(246,'["column","public","user_suspensions","lifted_by"]'::jsonb,NULL::jsonb),
+(247,'["column","public","user_suspensions","reason"]'::jsonb,NULL::jsonb),
+(248,'["column","public","user_suspensions","suspended_at"]'::jsonb,NULL::jsonb),
+(249,'["column","public","user_suspensions","suspended_by"]'::jsonb,NULL::jsonb),
+(250,'["column","public","user_suspensions","user_id"]'::jsonb,NULL::jsonb),
+(251,'["column","public","video_likes","created_at"]'::jsonb,NULL::jsonb),
+(252,'["column","public","video_likes","id"]'::jsonb,NULL::jsonb),
+(253,'["column","public","video_likes","user_id"]'::jsonb,NULL::jsonb),
+(254,'["column","public","video_likes","video_id"]'::jsonb,NULL::jsonb),
+(255,'["column","public","waitlist","converted_at"]'::jsonb,NULL::jsonb),
+(256,'["column","public","waitlist","created_at"]'::jsonb,NULL::jsonb),
+(257,'["column","public","waitlist","email"]'::jsonb,NULL::jsonb),
+(258,'["column","public","waitlist","id"]'::jsonb,NULL::jsonb),
+(259,'["column","public","waitlist","position"]'::jsonb,NULL::jsonb),
+(260,'["column","public","waitlist","referral_code"]'::jsonb,NULL::jsonb),
+(261,'["column","public","waitlist","referred_by"]'::jsonb,NULL::jsonb),
+(262,'["function","public","accept_match",[["pg_catalog","uuid"]]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(263,'["function","public","admin_set_user_suspension",[["pg_catalog","uuid"],["pg_catalog","text"],["pg_catalog","bool"]]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(264,'["function","public","audit_staff_mutation",[]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(265,'["function","public","cancel_match",[["pg_catalog","uuid"]]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(266,'["function","public","check_for_match",[]]'::jsonb,NULL::jsonb),
+(267,'["function","public","check_trade_completion",[]]'::jsonb,NULL::jsonb),
+(268,'["function","public","confirm_trade_delivery",[["pg_catalog","uuid"]]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(269,'["function","public","create_conversation_on_accept",[]]'::jsonb,NULL::jsonb),
+(270,'["function","public","create_proposal",[["pg_catalog","_uuid"],["pg_catalog","uuid"]]]'::jsonb,NULL::jsonb),
+(271,'["function","public","create_proposal",[["pg_catalog","_uuid"],["pg_catalog","uuid"],["pg_catalog","int4"]]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(272,'["function","public","deactivate_items_on_trade_completion",[]]'::jsonb,NULL::jsonb),
+(273,'["function","public","enforce_call_sessions_update_guard",[]]'::jsonb,NULL::jsonb),
+(274,'["function","public","enforce_item_value_lock",[]]'::jsonb,NULL::jsonb),
+(275,'["function","public","enforce_match_items_limit",[]]'::jsonb,NULL::jsonb),
+(276,'["function","public","enforce_matches_update_guard",[]]'::jsonb,NULL::jsonb),
+(277,'["function","public","enforce_messages_update_guard",[]]'::jsonb,NULL::jsonb),
+(278,'["function","public","enforce_profiles_update_guard",[]]'::jsonb,NULL::jsonb),
+(279,'["function","public","enforce_rating_integrity",[]]'::jsonb,NULL::jsonb),
+(280,'["function","public","expire_ringing_calls",[]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(281,'["function","public","get_my_matches",[]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(282,'["function","public","get_user_ratings_with_items",[["pg_catalog","uuid"]]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(283,'["function","public","get_waitlist_position",[]]'::jsonb,NULL::jsonb),
+(284,'["function","public","handle_new_user",[]]'::jsonb,NULL::jsonb),
+(285,'["function","public","handle_trade_completion",[]]'::jsonb,NULL::jsonb),
+(286,'["function","public","has_role",[["pg_catalog","uuid"],["public","app_role"]]]'::jsonb,NULL::jsonb),
+(287,'["function","public","increment_video_view",[["pg_catalog","uuid"]]]'::jsonb,NULL::jsonb),
+(288,'["function","public","is_conversation_blocked",[["pg_catalog","uuid"]]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(289,'["function","public","is_conversation_participant",[["pg_catalog","uuid"]]]'::jsonb,NULL::jsonb),
+(290,'["function","public","is_item_owner",[["pg_catalog","uuid"]]]'::jsonb,NULL::jsonb),
+(291,'["function","public","is_match_participant",[["pg_catalog","uuid"]]]'::jsonb,NULL::jsonb),
+(292,'["function","public","is_staff",[["pg_catalog","uuid"]]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(293,'["function","public","is_user_suspended",[["pg_catalog","uuid"]]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(294,'["function","public","mark_waitlist_conversion",[]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(295,'["function","public","nearby_items",[["pg_catalog","float8"],["pg_catalog","float8"],["pg_catalog","float8"],["pg_catalog","uuid"],["pg_catalog","int4"]]]'::jsonb,'[["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(296,'["function","public","notify_call_ended",[]]'::jsonb,NULL::jsonb),
+(297,'["function","public","notify_on_match",[]]'::jsonb,NULL::jsonb),
+(298,'["function","public","notify_on_trade_confirmed",[]]'::jsonb,NULL::jsonb),
+(299,'["function","public","notify_push",[["pg_catalog","uuid"],["pg_catalog","text"],["pg_catalog","text"],["pg_catalog","jsonb"]]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(300,'["function","public","recommended_items",[["pg_catalog","uuid"],["pg_catalog","int4"]]]'::jsonb,'[["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(301,'["function","public","record_database_uptime_check",[]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(302,'["function","public","record_profile_signup_event",[]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(303,'["function","public","register_beta_tester",[["pg_catalog","text"],["pg_catalog","text"],["pg_catalog","text"],["pg_catalog","bool"]]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(304,'["function","public","reject_match",[["pg_catalog","uuid"]]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(305,'["function","public","reject_suspended_user_action",[]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(306,'["function","public","set_app_presence",[["pg_catalog","bool"]]]'::jsonb,'[["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(307,'["function","public","soft_delete_item",[["pg_catalog","uuid"]]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(308,'["function","public","soft_delete_message",[["pg_catalog","uuid"]]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(309,'["function","public","toggle_video_like",[["pg_catalog","uuid"]]]'::jsonb,NULL::jsonb),
+(310,'["function","public","tr_push_call_ringing",[]]'::jsonb,NULL::jsonb),
+(311,'["function","public","tr_push_match_accepted",[]]'::jsonb,NULL::jsonb),
+(312,'["function","public","tr_push_missed_call",[]]'::jsonb,'[["PUBLIC","postgres","EXECUTE",false],["anon","postgres","EXECUTE",false],["authenticated","postgres","EXECUTE",false],["postgres","postgres","EXECUTE",false],["service_role","postgres","EXECUTE",false]]'::jsonb),
+(313,'["function","public","tr_push_new_message",[]]'::jsonb,NULL::jsonb),
+(314,'["function","public","tr_push_new_proposal",[]]'::jsonb,NULL::jsonb),
+(315,'["function","public","update_updated_at_column",[]]'::jsonb,NULL::jsonb),
+(316,'["sequence","public","observability_events_id_seq"]'::jsonb,'[["anon","postgres","SELECT",false],["anon","postgres","UPDATE",false],["anon","postgres","USAGE",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","UPDATE",false],["authenticated","postgres","USAGE",false],["postgres","postgres","SELECT",false],["postgres","postgres","UPDATE",false],["postgres","postgres","USAGE",false],["service_role","postgres","SELECT",false],["service_role","postgres","UPDATE",false],["service_role","postgres","USAGE",false]]'::jsonb),
+(317,'["table","public","acquisition_attribution"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(318,'["table","public","admin_audit_logs"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(319,'["table","public","ai_validation_throttle"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(320,'["table","public","beta_testers"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(321,'["table","public","blocked_users"]'::jsonb,NULL::jsonb),
+(322,'["table","public","call_sessions"]'::jsonb,NULL::jsonb),
+(323,'["table","public","conversation_archives"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(324,'["table","public","conversation_hype_states"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(325,'["table","public","conversations"]'::jsonb,NULL::jsonb),
+(326,'["table","public","device_tokens"]'::jsonb,NULL::jsonb),
+(327,'["table","public","favorites"]'::jsonb,NULL::jsonb),
+(328,'["table","public","incident_updates"]'::jsonb,NULL::jsonb),
+(329,'["table","public","item_images"]'::jsonb,NULL::jsonb),
+(330,'["table","public","item_videos"]'::jsonb,NULL::jsonb),
+(331,'["table","public","items"]'::jsonb,NULL::jsonb),
+(332,'["table","public","marketing_spend"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(333,'["table","public","match_items"]'::jsonb,NULL::jsonb),
+(334,'["table","public","matches"]'::jsonb,NULL::jsonb),
+(335,'["table","public","messages"]'::jsonb,NULL::jsonb),
+(336,'["table","public","notifications"]'::jsonb,NULL::jsonb),
+(337,'["table","public","nps_responses"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(338,'["table","public","observability_events"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(339,'["table","public","product_events"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(340,'["table","public","profiles"]'::jsonb,NULL::jsonb),
+(341,'["table","public","ratings"]'::jsonb,NULL::jsonb),
+(342,'["table","public","reports"]'::jsonb,NULL::jsonb),
+(343,'["table","public","site_settings"]'::jsonb,NULL::jsonb),
+(344,'["table","public","swipes"]'::jsonb,NULL::jsonb),
+(345,'["table","public","system_incidents"]'::jsonb,NULL::jsonb),
+(346,'["table","public","uptime_checks"]'::jsonb,NULL::jsonb),
+(347,'["table","public","user_app_presence"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(348,'["table","public","user_categories"]'::jsonb,NULL::jsonb),
+(349,'["table","public","user_roles"]'::jsonb,NULL::jsonb),
+(350,'["table","public","user_suspensions"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb),
+(351,'["table","public","video_likes"]'::jsonb,NULL::jsonb),
+(352,'["table","public","waitlist"]'::jsonb,NULL::jsonb),
+(353,'["view","public","public_profiles"]'::jsonb,'[["anon","postgres","DELETE",false],["anon","postgres","INSERT",false],["anon","postgres","MAINTAIN",false],["anon","postgres","REFERENCES",false],["anon","postgres","SELECT",false],["anon","postgres","TRIGGER",false],["anon","postgres","TRUNCATE",false],["anon","postgres","UPDATE",false],["authenticated","postgres","DELETE",false],["authenticated","postgres","INSERT",false],["authenticated","postgres","MAINTAIN",false],["authenticated","postgres","REFERENCES",false],["authenticated","postgres","SELECT",false],["authenticated","postgres","TRIGGER",false],["authenticated","postgres","TRUNCATE",false],["authenticated","postgres","UPDATE",false],["postgres","postgres","DELETE",false],["postgres","postgres","INSERT",false],["postgres","postgres","MAINTAIN",false],["postgres","postgres","REFERENCES",false],["postgres","postgres","SELECT",false],["postgres","postgres","TRIGGER",false],["postgres","postgres","TRUNCATE",false],["postgres","postgres","UPDATE",false],["service_role","postgres","DELETE",false],["service_role","postgres","INSERT",false],["service_role","postgres","MAINTAIN",false],["service_role","postgres","REFERENCES",false],["service_role","postgres","SELECT",false],["service_role","postgres","TRIGGER",false],["service_role","postgres","TRUNCATE",false],["service_role","postgres","UPDATE",false]]'::jsonb)
+), rel AS (
+ SELECT c.oid,c.relowner,c.relacl,c.relname::text name,c.relkind k
+ FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname='public' AND c.relkind IN ('r','v','S')
+), objs(ident,acl,ownerid) AS (
+ SELECT jsonb_build_array(CASE k WHEN 'r' THEN 'table' WHEN 'v' THEN 'view' ELSE 'sequence' END,'public',name),relacl,relowner FROM rel
+ UNION ALL SELECT jsonb_build_array('column','public',r.name,a.attname::text),a.attacl,r.relowner
+ FROM rel r JOIN pg_catalog.pg_attribute a ON a.attrelid=r.oid WHERE r.k IN ('r','v') AND a.attnum>0 AND NOT a.attisdropped
+ UNION ALL SELECT jsonb_build_array('function','public',p.proname::text,coalesce((
+ SELECT jsonb_agg(jsonb_build_array(tn.nspname::text,t.typname::text) ORDER BY a.pos)
+ FROM unnest(p.proargtypes) WITH ORDINALITY AS a(typeoid,pos)
+ JOIN pg_catalog.pg_type t ON t.oid=a.typeoid JOIN pg_catalog.pg_namespace tn ON tn.oid=t.typnamespace
+ ),'[]'::jsonb)),p.proacl,p.proowner FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+ WHERE n.nspname='public' AND p.prokind='f'
+), matched AS (
+ SELECT w.i,w.expected,o.acl,o.ownerid,CASE WHEN o.acl IS NULL THEN 'N' WHEN cardinality(o.acl)=0 THEN 'E' ELSE 'G' END state
+ FROM wanted w JOIN objs o ON o.ident=w.ident
+), proof AS (
+ SELECT *, CASE WHEN expected IS NULL THEN true ELSE state='G' AND
+ (SELECT count(*) FROM aclexplode(CASE WHEN cardinality(acl)>0 THEN acl END))=jsonb_array_length(expected) AND
+ NOT EXISTS (SELECT 1 FROM aclexplode(CASE WHEN cardinality(acl)>0 THEN acl END) x WHERE NOT (expected @> jsonb_build_array(jsonb_build_array(
+ CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee)::text END,pg_get_userbyid(x.grantor)::text,x.privilege_type,x.is_grantable))))
+ AND (SELECT count(DISTINCT (x.grantee,x.grantor,x.privilege_type,x.is_grantable)) FROM aclexplode(CASE WHEN cardinality(acl)>0 THEN acl END) x)=jsonb_array_length(expected)
+ END matches FROM matched
+), def AS (
+ SELECT CASE WHEN d.defaclnamespace=0 THEN 0 ELSE 1 END scope,d.defaclrole ownerid,
+ array_position(ARRAY['r','S','f','T','n']::text[],d.defaclobjtype::text) typ,d.defaclacl acl
+ FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace WHERE d.defaclnamespace=0 OR n.nspname='public'
+ ), all_acl AS (
+ SELECT false def,i,0 scope,0 typ,ownerid,acl FROM matched UNION ALL SELECT true,NULL,scope,typ,ownerid,acl FROM def
+ ), enc AS (
+ SELECT a.*,array_position(ARRAY['PUBLIC','postgres','anon','authenticated','service_role','supabase_admin','supabase_auth_admin','supabase_storage_admin','authenticator','dashboard_user']::text[],pg_get_userbyid(a.ownerid)::text) own, v.c,v.entries,v.ok
+ FROM all_acl a CROSS JOIN LATERAL (
+ SELECT count(*) c,coalesce(jsonb_agg(jsonb_build_array(g,h,p,b) ORDER BY g,h,p,b),'[]'::jsonb) entries,
+ coalesce(bool_and(g IS NOT NULL AND h IS NOT NULL AND p IS NOT NULL AND h<>1),true)
+ AND count(*)=count(DISTINCT (g,h,p,b)) ok FROM (
+ SELECT array_position(ARRAY['PUBLIC','postgres','anon','authenticated','service_role','supabase_admin','supabase_auth_admin','supabase_storage_admin','authenticator','dashboard_user']::text[],CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee)::text END) g,
+ array_position(ARRAY['PUBLIC','postgres','anon','authenticated','service_role','supabase_admin','supabase_auth_admin','supabase_storage_admin','authenticator','dashboard_user']::text[],pg_get_userbyid(x.grantor)::text) h,array_position(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN','USAGE','EXECUTE','CREATE','CONNECT','TEMPORARY']::text[],x.privilege_type) p,x.is_grantable b
+ FROM aclexplode(CASE WHEN cardinality(a.acl)>0 AND cardinality(a.acl)<=64 THEN a.acl END) x) t
+ ) v
+ ), bucket AS (
+ SELECT a.attnum pos,a.attisdropped gone,array_position(ARRAY['id','name','owner','created_at','updated_at','public','avif_autodetection','file_size_limit','allowed_mime_types','owner_id','type','versioning_status','lifecycle_configuration','lifecycle_configuration_generation']::text[],a.attname::text) col,
+ format_type(a.atttypid,a.atttypmod) ft,a.attnotnull nn,a.attidentity ident,a.attgenerated gen,
+ a.atthasdef hasdef,ad.oid IS NOT NULL actualdef,pg_get_expr(ad.adbin,ad.adrelid) expr
+ FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid
+ LEFT JOIN pg_attrdef ad ON ad.adrelid=c.oid AND ad.adnum=a.attnum
+ WHERE n.nspname='storage' AND c.relname='buckets' AND c.relkind='r' AND a.attnum>0
+ ), bc AS (
+ SELECT *,CASE WHEN NOT actualdef THEN 0 WHEN expr='now()' THEN 1 WHEN expr='false' THEN 2
+ WHEN expr='''STANDARD''::storage.buckettype' THEN 3 WHEN expr='''DISABLED''::text' THEN 4
+ WHEN expr=('NULL::'||ft) THEN 5 ELSE -1 END d FROM bucket
+ ), chk AS (
+ SELECT (SELECT count(*)=354 AND count(DISTINCT i)=354 AND count(expected)=39 AND bool_and(matches) FROM proof)
+ AND NOT EXISTS(SELECT FROM enc WHERE own IS NULL OR own=1 OR typ IS NULL OR NOT ok OR c>256 OR cardinality(acl)>64)
+ AND (SELECT count(*)<=64 AND count(*)=count(DISTINCT(scope,ownerid,typ)) FROM def)
+ AND (SELECT count(*) BETWEEN 14 AND 64 AND min(pos)=1 AND max(pos)=count(*) AND count(*) FILTER(WHERE NOT gone)=14
+ AND count(DISTINCT col) FILTER(WHERE NOT gone)=14 AND bool_and(CASE WHEN gone THEN NOT actualdef AND NOT hasdef
+ ELSE col IS NOT NULL AND ft=(ARRAY['text','text','uuid','timestamp with time zone','timestamp with time zone','boolean','boolean','bigint','text[]','text','storage.buckettype','text','jsonb','uuid']::text[])[col] AND nn=(col IN(1,2,11,12)) AND ident='' AND gen='' AND hasdef=actualdef
+ AND CASE WHEN col IN(4,5) THEN d=1 WHEN col IN(6,7) THEN d=2 WHEN col IN(8,9,10) THEN d IN(0,5)
+ WHEN col=11 THEN d=3 WHEN col=12 THEN d=4 ELSE d=0 END END) FROM bc)
+ AND current_user='postgres' AND session_user='postgres' AND current_database()='postgres' AND inet_client_addr() IS NULL
+ AND current_setting('transaction_read_only')='on' AND current_setting('server_version_num')='170012'
+ AND current_schemas(false)=ARRAY['pg_catalog']::name[] ok
+ ), records AS (
+ SELECT def,i,scope,own,typ,jsonb_build_array(own,CASE WHEN acl IS NULL THEN 0 WHEN cardinality(acl)=0 THEN 1 ELSE 2 END,entries) rec FROM enc
+ )
+ SELECT CASE WHEN (SELECT ok FROM chk) THEN jsonb_build_array('OBS135-v1',
+ (SELECT jsonb_agg(rec ORDER BY i) FROM records WHERE NOT def),
+ (SELECT coalesce(jsonb_agg(jsonb_build_array(scope,typ,rec) ORDER BY scope,own,typ),'[]'::jsonb) FROM records WHERE def),
+ (SELECT jsonb_agg(CASE WHEN gone THEN jsonb_build_array(pos,0,0) ELSE jsonb_build_array(pos,col,d) END ORDER BY pos) FROM bc))::text ELSE 'HOLD' END;
+ROLLBACK;
+OBS135_READONLY
+)
+[[ -n $j59_result && ${#j59_result} -le 524287 && $j59_result != *$'\n'* ]]
 app_prefix_complete=true
 probe_ok=true; stage=passed

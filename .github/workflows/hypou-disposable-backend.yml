@@ -1,4 +1,4 @@
-name: Hypou J58 · sterile exact app prefix 1–135
+name: Hypou J58b · observe isolated schema at 135
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '7a109ee8b3dc7f9cf44656cb2683dc9fe1b4533d' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '925c325a14e17237bbe9ee815b40ce88b369690a' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -185,12 +185,14 @@ jobs:
             /supabase/migrations/20260902230000_add_beta_tester_name.sql
       - name: Verify isolated platform and exact sterile app schema tranche
         timeout-minutes: 37
-        run: bash .github/hypou-disposable-backend/j58-app-prefix.sh
-      - name: Upload only fixed-field receipt
-        if: always()
+        run: |
+          echo '454392e60222078515266de2e34c5a4ecb310d5d1502a9be9c0e2d2827ec72c4  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          bash .github/hypou-disposable-backend/j58-app-prefix.sh
+      - name: Upload cleaned schema observation only
+        if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-j58-app-prefix
-          path: ${{ runner.temp }}/hypou-j58-receipt/status.json
+          name: hypou-observed-135
+          path: ${{ runner.temp }}/hypou-j58-receipt/observed.json
           retention-days: 2
           if-no-files-found: error
