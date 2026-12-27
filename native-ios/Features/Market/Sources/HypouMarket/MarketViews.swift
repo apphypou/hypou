@@ -312,6 +312,18 @@ private struct ListingEditor: View {
                 .accessibilityIdentifier("market.editor.ownedVideo")
         }
     }
+    private var consentRow: some View {
+        let title: LocalizedStringKey = "Autorizo o envio dos dados e fotos do anúncio para análise por IA"
+        return HStack(spacing:12) {
+            Text(title).fixedSize(horizontal:false,vertical:true).accessibilityHidden(true)
+            Spacer(minLength:0)
+            Toggle(title,isOn:$d.consent)
+                .toggleStyle(.switch).labelsHidden().fixedSize()
+                .accessibilityLabel(Text(title))
+                .accessibilityIdentifier("market.listing.consent")
+        }
+        .accessibilityElement(children:.contain)
+    }
     private func brandedEditor(_ style:MarketComposerVisualStyle)->some View {
         let photos=d.photos.map{ p in
             let decoded=p.jpeg.flatMap{UIImage(data:$0)}
@@ -327,8 +339,7 @@ private struct ListingEditor: View {
                     Text("O anúncio está sem estoque. Salvar a reposição exige nova análise; voltar não altera a vitrine.").font(.caption)
                 }
                 if let cents=parseCents(price),cents>0 { brandedRange(cents,style:style) }
-                Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent)
-                    .accessibilityIdentifier("market.listing.consent")
+                consentRow
             }.disabled(busy || locked || completed || reading)
             if let message{Text(message).foregroundColor(style.foreground)}
             if reading {Button("Cancelar preparação de fotos"){cancelImport()}.accessibilityIdentifier("market.listing.photo.cancel")}
@@ -396,7 +407,7 @@ private struct ListingEditor: View {
         NavigationView {
             Form {
                 Group { listingFields; marginFields; photoFields; ownedVideoButton
-                    Toggle("Autorizo o envio dos dados e fotos do anúncio para análise por IA",isOn:$d.consent).accessibilityIdentifier("market.listing.consent")
+                    consentRow
                 }.disabled(busy || locked || completed)
                 actions
             }.navigationTitle(d.isEdit ? "Editar anúncio":"Criar anúncio")

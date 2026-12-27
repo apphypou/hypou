@@ -619,11 +619,10 @@ extension HostSmokeTests {
         capture(app,"Market-Offline-Empty-Draft")
         revealMarketControl(consent,in:app)
         XCTAssertEqual(consent.value as? String,"0","Novo rascunho nunca autoriza análise por padrão.")
-        // XCTest on iOS 26 reports the full labeled row as the Switch element.
-        // A center tap hit the text rather than the trailing native control in J23.
+        // Tap the compact native switch itself, not an estimated point in its long text row.
         func toggleConsent(to expected:String) {
             XCTAssertTrue(consent.isEnabled);XCTAssertTrue(consent.isHittable)
-            consent.coordinate(withNormalizedOffset:CGVector(dx:0.90,dy:0.5)).tap()
+            consent.tap()
             let state=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",expected),object:consent)
             XCTAssertEqual(XCTWaiter.wait(for:[state],timeout:5),.completed)
             XCTAssertEqual(consent.value as? String,expected)
