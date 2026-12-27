@@ -1,0 +1,368 @@
+name: Hypou J31b offline ARM64 simulator preview
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-arm64-simulator-preview.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-arm64-simulator-preview-once
+  cancel-in-progress: false
+jobs:
+  apple-qa:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'f709fa51f1cce908cb8323e2f3a9032b03d15396' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+      HYPOU_STAGING_ENABLED: 'NO'
+      HYPOU_STAGING_PUSH_ENABLED: 'NO'
+      HYPOU_STAGING_VOICE_ENABLED: 'NO'
+      HYPOU_STAGING_LIVEKIT_HOST: ''
+      HYPOU_STAGING_HOST: ''
+      HYPOU_STAGING_PUBLIC_KEY: ''
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: f900cd2dd3252003f605ef96397af36f8e3e70aa
+      - name: Verify exact candidate and select iPhone 17
+        id: candidate
+        timeout-minutes: 16
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = f900cd2dd3252003f605ef96397af36f8e3e70aa
+          printf "%s  %s\n" a52d3cf9ed2ba7d8e120f5ed92a0921a3951b73a72715966c6fc63055e0310cc .github/hypou-j20-apple-manifest.json | shasum -a 256 -c -
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.0.1'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '26.0'
+          java_home="$(/usr/libexec/java_home -v 21 -a arm64)"
+          printf 'JAVA_HOME=%s\n' "$java_home" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$java_home" >> "$GITHUB_PATH"
+          "$java_home/bin/java" -version
+          test ! -e native-kmp/iosApp/HypouConfig.local.xcconfig
+          test ! -e native-kmp/local.properties
+          test ! -e native-kmp/gradle.properties.local
+          python3 - <<'PY'
+          import json, hashlib, pathlib, subprocess
+          m=json.load(open('.github/hypou-j20-apple-manifest.json'))
+          assert len(m)==335
+          expected={x['path'] for x in m}
+          actual={p.as_posix() for root in ('native-ios','native-kmp') for p in pathlib.Path(root).rglob('*') if p.is_file()}
+          assert actual==expected, (actual-expected,expected-actual)
+          for x in m:
+              p=pathlib.Path(x['path'])
+              assert not p.is_symlink()
+              blob=subprocess.check_output(['git','cat-file','blob','HEAD:'+x['path']])
+              assert hashlib.sha256(blob).hexdigest()==x['sha256'],x['path']
+              assert len(blob)==x['size'],x['path']
+              # Git attributes deliberately convert Windows batch files to CRLF on checkout.
+              expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
+              assert p.read_bytes()==expected_worktree,x['path']
+              assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
+          print('Verified all 335 J31b source files')
+          PY
+          evidence="$RUNNER_TEMP/hypou-j20-evidence"
+          mkdir -p "$evidence"
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          xcrun simctl list devices available --json > "$evidence/available.json"
+          sim="$(python3 -c 'import json,sys; ds=json.load(open(sys.argv[1]))["devices"].get("com.apple.CoreSimulator.SimRuntime.iOS-26-0",[]); ids=[d["udid"] for d in ds if d["name"]=="iPhone 17" and d.get("isAvailable") is True]; assert len(ids)==1,ids; print(ids[0])' "$evidence/available.json")"
+          xcrun simctl boot "$sim" || xcrun simctl list devices booted | grep -F "$sim"
+          xcrun simctl bootstatus "$sim" -b
+          printf 'HYPOU_QA_SIM=%s\n' "$sim" >> "$GITHUB_ENV"
+      - name: Prepare pinned Gradle distribution with bounded network retries
+        id: gradle_dist
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_home="$RUNNER_TEMP/hypou-j22-gradle"
+          printf 'GRADLE_USER_HOME=%s\n' "$gradle_home" >> "$GITHUB_ENV"
+          zip_path="$(python3 - "$gradle_home" <<'PY'
+          import hashlib, pathlib, sys
+          url="https://services.gradle.org/distributions/gradle-8.11.1-bin.zip"
+          n=int.from_bytes(hashlib.md5(url.encode()).digest(),"big")
+          digits="0123456789abcdefghijklmnopqrstuvwxyz"
+          key=""
+          while n:
+              n,remainder=divmod(n,36)
+              key=digits[remainder]+key
+          print(pathlib.Path(sys.argv[1])/"wrapper/dists/gradle-8.11.1-bin"/key/"gradle-8.11.1-bin.zip")
+          PY
+          )"
+          mkdir -p "$(dirname "$zip_path")"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 85 --retry 2 --retry-all-errors --retry-delay 3 --retry-max-time 270 --output "$zip_path.part" https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip
+          printf '%s  %s\n' 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' "$zip_path.part" | shasum -a 256 -c -
+          mv "$zip_path.part" "$zip_path"
+      - name: Build and test J31b on real iOS Simulator
+        timeout-minutes: 55
+        shell: bash
+        working-directory: native-kmp
+        run: |
+          set -euo pipefail
+          unset XCODE_XCCONFIG_FILE
+          mkdir -p "$RUNNER_TEMP/hypou-j20-build"
+          export TMPDIR="$RUNNER_TEMP/hypou-j20-build"
+          bash iosApp/check-on-mac.sh "$HYPOU_QA_SIM"
+      - name: Collect offline QA receipts and fixture screenshots
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/hypou-j20-evidence"
+          mkdir -p "$evidence"
+          shopt -s nullglob
+          for p in "$RUNNER_TEMP"/hypou-j20-build/hypou-xcode.*; do
+            for f in receipt.json test-summary.json source.txt xcode.txt sdk.txt runtime.txt; do
+              if test -f "$p/$f"; then cp "$p/$f" "$evidence/"; fi
+            done
+            if test -d "$p/Result.xcresult"; then
+              xcrun xcresulttool export attachments --path "$p/Result.xcresult" --output-path "$evidence/test-screenshots" || true
+            fi
+          done
+          rm -f "$evidence/available.json"
+      - name: Prepare exact offline source copy for unit tests
+        id: unit_source
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          units="$RUNNER_TEMP/hypou-j31-unit-source"
+          mkdir "$units"
+          mkdir -p "$RUNNER_TEMP/hypou-j31-unit-scratch" "$RUNNER_TEMP/hypou-j20-evidence"
+          git archive --format=tar HEAD native-ios native-kmp | tar -xf - -C "$units"
+          test -f "$units/native-ios/Package.swift"
+          test -x "$units/native-kmp/gradlew"
+          git rev-parse HEAD > "$RUNNER_TEMP/hypou-j20-evidence/unit-source.txt"
+      - name: Run offline native configuration gates
+        if: ${{ !cancelled() && steps.unit_source.outcome == 'success' }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          units="$RUNNER_TEMP/hypou-j31-unit-source/native-kmp/iosApp"
+          scratch="$RUNNER_TEMP/hypou-j31-unit-scratch"
+          evidence="$RUNNER_TEMP/hypou-j20-evidence"
+          export PYTHONDONTWRITEBYTECODE=1
+          {
+            python3 "$units/qa/test-staging-preflight.py" -v
+            python3 "$units/qa/test-push-contract.py" -v
+            python3 "$units/qa/test-apple-receipt.py" -v
+            python3 "$units/qa/test-google-staging-project.py" -v
+            cp "$units/qa/AccountSocialConfigChecks.swift.fixture" "$scratch/main.swift"
+            swiftc "$units/Features/Account/NativeAccountSocial.swift" "$scratch/main.swift" -o "$scratch/social-checks"
+            "$scratch/social-checks"
+          } 2>&1 | tee "$evidence/native-config-gates.log"
+      - name: Run all three SwiftPM unit suites on Mac
+        if: ${{ !cancelled() && steps.unit_source.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset XCODE_XCCONFIG_FILE
+          units="$RUNNER_TEMP/hypou-j31-unit-source"
+          scratch="$RUNNER_TEMP/hypou-j31-unit-scratch"
+          evidence="$RUNNER_TEMP/hypou-j20-evidence"
+          swift --version
+          printf '' > "$scratch/swift-status.tsv"
+          for entry in 'Core:native-ios' 'Market:native-ios/Features/Market' 'Comms:native-ios/Features/Comms'; do
+            key="${entry%%:*}"
+            package="$units/${entry#*:}"
+            echo "::group::SwiftPM $key"
+            if swift test --package-path "$package" --scratch-path "$scratch/swift-$key" --jobs 2 2>&1 | tee "$scratch/swift-$key.log"; then
+              rc=0
+            else
+              rc=$?
+            fi
+            printf '%s\t%s\t%s\n' "$key" "$rc" "$package" >> "$scratch/swift-status.tsv"
+            echo "::endgroup::"
+          done
+          python3 - "$scratch" "$evidence/swift-unit-receipt.json" <<'PY'
+          import json,pathlib,re,sys
+          scratch,out=map(pathlib.Path,sys.argv[1:])
+          mins={'Core':4,'Market':29,'Comms':71}
+          result={}
+          for line in (scratch/'swift-status.tsv').read_text().splitlines():
+              key,rc,package=line.split('\t',2)
+              path=pathlib.Path(package)
+              declared=sum(len(re.findall(r'\bfunc\s+test\w+\s*\(',p.read_text())) for p in (path/'Tests').rglob('*.swift'))
+              log=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',(scratch/f'swift-{key}.log').read_text(errors='replace'))
+              # Select the final aggregate XCTest result, never one successful class or Swift Testing's separate zero-test line.
+              pattern=(r"Test Suite 'All tests' (passed|failed)[^\n]*\n\s*Executed (\d+) tests?, with "
+                       r'(?:(\d+) tests? skipped and )?(\d+) failures? \((\d+) unexpected\)')
+              matches=re.findall(pattern,log)
+              outcome,executed,skips,failures,unexpected=matches[-1] if len(matches)==1 else ('missing','0','0','0','0')
+              executed,skips,failures,unexpected=int(executed),int(skips or 0),int(failures),int(unexpected)
+              skipped_case=bool(re.search(r'^Test Case .* skipped',log,re.M))
+              ok=(int(rc)==0 and outcome=='passed' and declared>=mins[key] and executed==declared and
+                  not any((skips,failures,unexpected,skipped_case)))
+              result[key]={'exitCode':int(rc),'declared':declared,'executed':executed,'skipped':skips,
+                           'failures':failures,'unexpected':unexpected,'aggregate':outcome,'passed':ok}
+          ok=set(result)==set(mins) and all(r['passed'] for r in result.values())
+          report={'gate':'swift-package-unit-tests-macos','packages':result,'passed':ok}
+          out.write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report,indent=2))
+          sys.exit(0 if ok else 1)
+          PY
+      - name: Run all six KMP JVM unit suites
+        if: ${{ !cancelled() && steps.unit_source.outcome == 'success' && steps.gradle_dist.outcome == 'success' }}
+        timeout-minutes: 22
+        shell: bash
+        run: |
+          set -euo pipefail
+          units="$RUNNER_TEMP/hypou-j31-unit-source"
+          scratch="$RUNNER_TEMP/hypou-j31-unit-scratch"
+          evidence="$RUNNER_TEMP/hypou-j20-evidence"
+          cd "$units/native-kmp"
+          if ./gradlew -PjvmOnly=true --no-daemon --console=plain --continue --rerun-tasks --project-cache-dir "$scratch/gradle-project-cache" \
+            :shared:jvmTest :feature-account:jvmTest :feature-explore:jvmTest :feature-market:jvmTest :feature-comms:jvmTest :bridge:jvmTest \
+            2>&1 | tee "$scratch/kmp-jvm.log"; then
+            rc=0
+          else
+            rc=$?
+          fi
+          python3 - "$units/native-kmp" "$evidence/kmp-jvm-unit-receipt.json" "$rc" <<'PY'
+          import json,pathlib,re,sys,xml.etree.ElementTree as ET
+          source,out=map(pathlib.Path,sys.argv[1:3])
+          rc=int(sys.argv[3])
+          mins={'shared':10,'feature-account':92,'feature-explore':101,'feature-market':82,'feature-comms':44,'bridge':23}
+          result={}
+          for module,minimum in mins.items():
+              path=source/module
+              expected=sum(len(re.findall(r'@Test\b',p.read_text())) for platform in ('commonTest','jvmTest') for p in (path/'src'/platform).rglob('*.kt'))
+              cases=0; counts={'tests':0,'failures':0,'errors':0,'skipped':0}; broken=False
+              reports=sorted((path/'build/test-results/jvmTest').glob('TEST-*.xml'))
+              for report in reports:
+                  try:
+                      suite=ET.parse(report).getroot()
+                      if suite.tag!='testsuite':raise ValueError('unexpected XML test result')
+                      for name in counts: counts[name]+=int(suite.attrib[name])
+                      cases+=len(suite.findall('testcase'))
+                  except (ET.ParseError,ValueError,KeyError):
+                      broken=True
+              ok=(not broken and bool(reports) and expected>=minimum and cases==counts['tests']==expected and
+                  not any(counts[n] for n in ('failures','errors','skipped')))
+              result[module]={'declared':expected,'xmlSuites':len(reports),'testCases':cases,**counts,
+                              'malformedReport':broken,'passed':ok}
+          ok=(rc==0 and all(r['passed'] for r in result.values()))
+          receipt={'gate':'kmp-jvm-unit-tests','gradleExitCode':rc,'modules':result,'passed':ok}
+          out.write_text(json.dumps(receipt,indent=2)+'\n')
+          print(json.dumps(receipt,indent=2))
+          sys.exit(0 if ok else 1)
+          PY
+      - name: Package the tested ARM64 Simulator app, not an iPhone release
+        if: ${{ success() }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          paths=("$RUNNER_TEMP"/hypou-j20-build/hypou-xcode.*)
+          test "${#paths[@]}" = 1
+          proof="${paths[0]}"
+          app="$proof/DerivedData/Build/Products/Debug-iphonesimulator/HypouKMP.app"
+          bin="$app/HypouKMP"
+          test -d "$app"
+          test "$(xcrun lipo -archs "$bin")" = arm64
+          xcrun vtool -show-build "$bin" | grep -Eq '^[[:space:]]*platform[[:space:]]+IOSSIMULATOR[[:space:]]*$'
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/embedded.provisionprofile"
+          out="$RUNNER_TEMP/hypou-arm64-preview"
+          mkdir "$out"
+          python3 - "$app" "$proof" "$RUNNER_TEMP/hypou-j20-evidence" <<'PY'
+          import hashlib, importlib.util, json, pathlib, plistlib, sys
+          app, proof, evidence=map(pathlib.Path,sys.argv[1:])
+          spec=importlib.util.spec_from_file_location("apple_receipt","native-kmp/iosApp/qa/apple-receipt.py")
+          mod=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          p=plistlib.loads((app/"Info.plist").read_bytes())
+          mod.app_plist(p)
+          assert p.get("CFBundlePackageType")=="APPL"
+          assert p.get("MinimumOSVersion")
+          data=json.loads((proof/"receipt.json").read_text())
+          assert data["source"]=="f900cd2dd3252003f605ef96397af36f8e3e70aa"
+          assert data["architecture"]=="arm64" and data["simulatorUiTestExecuted"] is True
+          assert data["offlineFixtures"] is True and data["gate"]=="xcode-simulator-test"
+          assert data["runtime"]=="com.apple.CoreSimulator.SimRuntime.iOS-26-0"
+          assert mod.test_counts(data["testCounts"])==data["testCounts"]
+          assert mod.digest(app/"HypouKMP")==data["appBinarySHA256"]
+          assert json.loads((evidence/"swift-unit-receipt.json").read_text())["passed"] is True
+          assert json.loads((evidence/"kmp-jvm-unit-receipt.json").read_text())["passed"] is True
+          for path in app.rglob("*"):
+              name=path.name.lower()
+              assert not path.is_symlink(), "Unexpected symlink in iOS app"
+              assert not name.startswith(".env") and not name.endswith((".xcconfig",".p12",".pfx",".pem",".key",".mobileprovision",".provisionprofile"))
+              assert name not in {"google-service-info.plist","local.properties","id_rsa","id_ed25519"}
+          PY
+          /usr/bin/ditto -c -k --norsrc --noextattr --noqtn --keepParent "$app" "$out/Hypou-iOS-Simulator-arm64.zip"
+          verify="$(mktemp -d "$RUNNER_TEMP/hypou-arm64-verify.XXXXXX")"
+          /usr/bin/ditto -x -k "$out/Hypou-iOS-Simulator-arm64.zip" "$verify"
+          python3 - "$app" "$verify" "$out" "$proof" <<'PY'
+          import hashlib,json,pathlib,plistlib,stat,sys,zipfile
+          app,verify,out,proof=map(pathlib.Path,sys.argv[1:])
+          z=out/"Hypou-iOS-Simulator-arm64.zip"
+          def digest(p):
+              h=hashlib.sha256()
+              with p.open("rb") as f:
+                  for b in iter(lambda:f.read(2**20),b""): h.update(b)
+              return h.hexdigest()
+          def tree(root):
+              assert root.is_dir() and not root.is_symlink()
+              result={}
+              for p in root.rglob("*"):
+                  assert not p.is_symlink()
+                  rel=p.relative_to(root).as_posix()
+                  result[rel]=("dir",) if p.is_dir() else ("file",digest(p),p.stat().st_mode&0o111)
+              return result
+          with zipfile.ZipFile(z) as archive:
+              names=[x.filename for x in archive.infolist()]
+              assert len(names)==len(set(names)) and names
+              assert all(n.startswith("HypouKMP.app/") and ".." not in pathlib.PurePosixPath(n).parts for n in names)
+              assert all(not stat.S_ISLNK(x.external_attr>>16) for x in archive.infolist())
+              assert archive.testzip() is None
+          assert {p.name for p in verify.iterdir()}=={"HypouKMP.app"}
+          assert tree(app)==tree(verify/"HypouKMP.app")
+          data=json.loads((proof/"receipt.json").read_text())
+          p=plistlib.loads((app/"Info.plist").read_bytes())
+          receipt={
+              "source":data["source"], "architecture":"arm64",
+              "platform":"iPhoneSimulator", "offlineFixtures":True,
+              "build":"native-arm64", "testedOnSimulator":True, "crossBuiltOnly":False,
+              "simulatorRuntime":data["runtime"],"xcode":data["xcode"],
+              "testCounts":data["testCounts"],"bundleIdentifier":p["CFBundleIdentifier"],
+              "minimumOSVersion":p["MinimumOSVersion"],"appBinarySHA256":data["appBinarySHA256"],
+              "zipSHA256":digest(z),"zipBytes":z.stat().st_size,
+              "archiveRoundTripPassed":True,"providerCallsExecuted":False,
+              "distributionSigningEnabled":False,"physicalDeviceTested":False
+          }
+          (out/"preview-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
+          (out/"SHA256SUMS.txt").write_text(receipt["zipSHA256"]+"  "+z.name+"\n")
+          PY
+          xcrun vtool -show-build "$verify/HypouKMP.app/HypouKMP" | grep -Eq '^[[:space:]]*platform[[:space:]]+IOSSIMULATOR[[:space:]]*$'
+          test "$(xcrun lipo -archs "$verify/HypouKMP.app/HypouKMP")" = arm64
+          (cd "$out" && shasum -a 256 -c SHA256SUMS.txt)
+      - name: Upload verified offline ARM64 Simulator preview
+        if: ${{ success() }}
+        timeout-minutes: 4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-arm64-simulator-preview
+          path: |
+            ${{ runner.temp }}/hypou-arm64-preview/Hypou-iOS-Simulator-arm64.zip
+            ${{ runner.temp }}/hypou-arm64-preview/preview-receipt.json
+            ${{ runner.temp }}/hypou-arm64-preview/SHA256SUMS.txt
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload offline QA evidence only
+        if: always()
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-arm64-apple-qa-evidence
+          path: ${{ runner.temp }}/hypou-j20-evidence
+          retention-days: 1
+          if-no-files-found: warn
