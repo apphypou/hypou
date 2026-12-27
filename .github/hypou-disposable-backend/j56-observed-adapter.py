@@ -97,7 +97,7 @@ def j55_sequence_metadata(raw,want):
         need(same(v,e));unique_insert(out,r['name'],v)
     need(same(out,expected));return out
 
-J56_DEPARSE_SHA='90dcdfc9b319c7e2b22db7d32ac6160ee126cb493652411b7023cd7bd1388954'
+J56_DEPARSE_SHA='6e5e91f734cc2326d426b06d73b2e360f098cbbcefc78eaebbe55a4d6250dd58'
 def j56_deparse_module():
     path=Path(__file__).with_name('j56_exact_deparse.py')
     need(digest(path.read_bytes())==J56_DEPARSE_SHA)

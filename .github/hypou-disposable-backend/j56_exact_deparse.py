@@ -13,7 +13,9 @@ class Trimmed(prev.Exact):
         # No optional character list, schema variation or other trim modes.
         if self.peek() in ('trim','btrim') or self.t[self.i:self.i+3]==['pg_catalog','.','btrim']:
             ref=self.ident();require(ref in [('trim',),('btrim',),('pg_catalog','btrim')])
-            self.take('(');arg=self.atom(scope);self.take(')');require(arg==prev.C('reason'));return ('trimmed',arg)
+            self.take('(')
+            if ref==('trim',) and self.match('both'):self.take('from')
+            arg=self.atom(scope);self.take(')');require(arg==prev.C('reason'));return ('trimmed',arg)
         return super().atom(scope)
 class Staff(prev.Exact):
     def atom(self,scope):
