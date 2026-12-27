@@ -607,9 +607,9 @@
   },
   {
     "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountBridge.kt",
-    "sha256": "0405cebb04bb360c54fe105f30aa022caf2dc8b2081bdc5b2385e969245ab319",
+    "sha256": "531c1f59c965f7df67267e89a3300bd8a53d6c5eb178fb4458209ae1f67921ec",
     "mode": "0o644",
-    "size": 2335
+    "size": 2467
   },
   {
     "path": "native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt",
@@ -673,9 +673,9 @@
   },
   {
     "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountTest.kt",
-    "sha256": "7e314688ac9859d5ef8af87449cc22f7eda4e0fc389affaa15a40c4064137015",
+    "sha256": "c8261b157d711ad259966d66c0b28ac9e24a0581913dff054b1d12ab91a41ceb",
     "mode": "0o644",
-    "size": 17827
+    "size": 18695
   },
   {
     "path": "native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountWorkflowIsolationTest.kt",
@@ -1525,9 +1525,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Account/AccountScreen.swift",
-    "sha256": "971d21548f19bc202ac297d010278f6bb9e7b6a7394d2cc2af00398957fa2894",
+    "sha256": "a536489f871919fb2c78374f6e28f7786147f5a93b1aff8e811f122e59432f97",
     "mode": "0o644",
-    "size": 98145
+    "size": 98260
   },
   {
     "path": "native-kmp/iosApp/Features/Account/NativeAccountSocial.swift",

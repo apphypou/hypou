@@ -238,6 +238,7 @@ public struct AccountScreen: View {
     @State private var accepted = false
     @State private var interests = Set<String>()
     @State private var owner: String?
+    @State private var onboardingProfileEditor = false
     @State private var needsApple = false
     @State private var settingsTicket:AccountSettingsTicket?
     @State private var securityEpoch=UUID()
@@ -263,7 +264,7 @@ public struct AccountScreen: View {
                 }
                 VStack(alignment:.leading,spacing:14) {
                     AccountEntryFields(page:page,email:$email,password:$password,confirmation:$confirmation,code:$code,accepted:$accepted)
-                    if page == "EDIT_PROFILE" { AccountProfileFields(name:$name,location:$location,bio:$bio,onboarding:onOnboardingDestination != nil) }
+                    if page == "EDIT_PROFILE" { AccountProfileFields(name:$name,location:$location,bio:$bio,onboarding:onboardingProfileEditor) }
                     if page == "INTERESTS" { AccountInterestsFields(choices:bridge.categories(),selection:$interests) }
                     if page == "DELETE_CONFIRM" { AccountRemovalFields(accepted:$accepted,needsApple:needsApple,appleAvailable:social?.providers.contains("apple")==true) }
                     if page == "HOME" {
@@ -413,6 +414,7 @@ public struct AccountScreen: View {
             let notifyHost=handoff.receive(previousPage:page,previousOwner:owner,page:result.page,owner:result.userId,status:result.status,hasDestinations:onOnboardingDestination != nil)
             if result.page != page || result.userId != owner { resendUntil=nil }
             if result.resendConfirmed { resendUntil=Date().addingTimeInterval(60) }
+            onboardingProfileEditor=result.onboardingProfileEditor
             needsApple=result.needsApple
             if result.page != page || result.userId != owner { password = "";confirmation = "";code = "";accepted = false;interests.removeAll();name = result.name;bio = result.bio;location = result.location;email = result.email }
             // Refresh confirmed profile values even when HOME reloads in place; never erase an active draft on failure.

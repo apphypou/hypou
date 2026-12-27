@@ -91,6 +91,21 @@ class AccountTest {
     @Test fun refreshRejectsIdentityChange()=testNow{val f=Fixture();f.raw=session(a,1030);f.reply(session(b));assertEquals(AccountIssue.UNAUTHORIZED,assertFailsWith<AccountProblem>{f.svc.accessToken()}.issue);assertNull(f.raw);assertEquals(listOf<String?>(a),f.clears)}
     @Test fun transientRefreshFailurePreservesSession()=testNow{val f=Fixture();f.raw=session(a,1030);f.reply("{}",503);assertFailsWith<AccountProblem>{f.svc.accessToken()};assertNotNull(f.raw);assertTrue(f.clears.isEmpty())}
     @Test fun recoveryTokenNeverAuthenticatesBeforePasswordReceipt()=testNow{val f=Fixture();f.reply(session());assertNull(f.svc.verify(email,"123456",CodePurpose.RECOVERY));assertNull(f.svc.accessToken());f.reply("""{"id":"$b"}""");assertFailsWith<AccountProblem>{f.svc.updatePassword(pw,true)};assertNull(f.raw);f.reply("""{"id":"$a"}""");assertEquals(a,f.svc.updatePassword(pw,true).userId);assertEquals("fixture-access",f.svc.accessToken());assertFailsWith<AccountProblem>{f.svc.updatePassword(pw,true)}}
+    @Test fun profileEditorCopyTracksConfirmedProfileNotNavigationCallback()=testNow {
+        for((rows,onboarding) in listOf(profile() to false,profile(done=false) to true,"[]" to true)) {
+            val f=Fixture();f.raw=session();f.reply(rows)
+            val bridge=AccountBridge(AccountController(f.svc))
+            suspend fun step(action:String)=bridge.submit(action,"","","","",false,"","","",emptyList(),null)
+            val restored=step("RESTORE")
+            val editor=if(onboarding) restored else {
+                assertEquals("HOME",restored.page);assertFalse(restored.onboardingProfileEditor)
+                step("EDIT")
+            }
+            assertEquals("EDIT_PROFILE",editor.page)
+            assertEquals(onboarding,editor.onboardingProfileEditor)
+            assertEquals(listOf("rest/v1/profiles"),f.calls.map{it.path})
+        }
+    }
     @Test fun signupVerificationUsesExactPurpose()=testNow{val f=Fixture();f.reply(session());assertEquals(a,f.svc.verify(email,"123456",CodePurpose.SIGNUP)?.userId);assertEquals("signup",Json.parseToJsonElement(f.calls.single().payload!!).jsonObject.getValue("type").jsonPrimitive.content)}
     @Test fun failedDeviceDetachRetainsSessionAndDoesNotRevoke()=testNow{val f=Fixture();f.raw=session();f.push="fixture-device";f.reply("{}",503);assertFailsWith<AccountProblem>{f.svc.logout()};assertNotNull(f.raw);assertEquals("fixture-device",f.push);assertEquals(listOf("rest/v1/rpc/unregister_device_token"),f.calls.map{it.path})}
     @Test fun logoutDetachesBeforeRevokingThenClears()=testNow{val f=Fixture();f.raw=session();f.push="fixture-device";f.reply();f.reply();f.svc.logout();assertNull(f.raw);assertNull(f.push);assertEquals(listOf("rest/v1/rpc/unregister_device_token","auth/v1/logout"),f.calls.map{it.path});assertEquals(listOf<String?>(a),f.clears)}
