@@ -1,0 +1,120 @@
+name: Hypou · all shared Kotlin unit tests
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-kmp-unit.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-disposable-backend-preflight
+  cancel-in-progress: false
+jobs:
+  jvm:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '5aa1363d6612a01077d21c4a5336a74dce1d0699' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 5aa1363d6612a01077d21c4a5336a74dce1d0699
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/hypou-j20-apple-manifest.json
+            /native-kmp/
+      - name: Verify immutable source and isolate Linux build inputs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '5aa1363d6612a01077d21c4a5336a74dce1d0699'
+          umask 077
+          w=$(mktemp -d "$RUNNER_TEMP/hypou-jvm.XXXXXXXX")
+          printf 'UNIT_DIR=%s\n' "$w" >> "$GITHUB_ENV"
+          mkdir "$w/project" "$w/home" "$w/cache"
+          python3 -I -B - "$w/project" <<'PY'
+          import hashlib,json,pathlib,re,sys
+          root=pathlib.Path.cwd(); out=pathlib.Path(sys.argv[1])
+          man=(root/'.github/hypou-j20-apple-manifest.json').read_bytes()
+          assert hashlib.sha256(man).hexdigest()=='8a2ae32ed7523cd4dea424a8baf79289501c5e8456659b70175a7faf21904e7f'
+          rows=json.loads(man)
+          assert len(rows)==len({r['path'] for r in rows})==335
+          pat=r'native-kmp/(?:gradlew|settings\.gradle\.kts|build\.jvm\.gradle\.kts|gradle\.properties|gradle/libs\.versions\.toml|gradle/wrapper/gradle-wrapper\.(?:jar|properties)|(?:shared|bridge|feature-(?:account|explore|market|comms))/(?:build\.jvm\.gradle\.kts|src/(?:commonMain|jvmMain|commonTest|jvmTest)/.+))'
+          selected=[r for r in rows if re.fullmatch(pat,r['path'])]
+          assert len(selected)==105
+          for r in selected:
+              p=root/r['path']; assert '..' not in p.parts and p.is_file() and p.resolve()==p
+              b=p.read_bytes(); assert len(b)==r['size'] and hashlib.sha256(b).hexdigest()==r['sha256']
+              q=out/p.relative_to(root/'native-kmp');q.parent.mkdir(exist_ok=True,parents=True)
+              q.write_bytes(b);q.chmod(int(r['mode'],8))
+          PY
+      - name: Compile pinned JVM test inputs and warm declared runtime dependencies
+        timeout-minutes: 17
+        run: |
+          set -euo pipefail
+          w="$UNIT_DIR"
+          java=$(realpath -e "$JAVA_HOME_17_X64/bin/java")
+          java_home=$(dirname "$(dirname "$java")")
+          "$java" -version 2>&1 | grep -E 'version "17\.' >/dev/null
+          printf 'UNIT_JAVA=%s\n' "$java_home" >> "$GITHUB_ENV"
+          cd "$w/project"
+          cat >"$w/warm.gradle" <<'GRADLE'
+          gradle.projectsEvaluated {
+              gradle.rootProject.tasks.register('warmHypouJvmTestInputs') { t ->
+                  gradle.rootProject.subprojects.each { p -> t.dependsOn(p.tasks.named('jvmTestClasses')) }
+                  doLast {
+                      gradle.rootProject.subprojects.each { p ->
+                          def jars=p.configurations.getByName('jvmTestRuntimeClasspath').resolve()
+                          if(jars.isEmpty()) throw new GradleException('No test runtime artifacts')
+                      }
+                  }
+              }
+          }
+          GRADLE
+          timeout -k 10s 930s env -i PATH="$java_home/bin:/usr/bin:/bin" HOME="$w/home" LANG=C.UTF-8 JAVA_HOME="$java_home" GRADLE_USER_HOME="$w/cache" \
+            bash gradlew --console=plain --no-daemon -PjvmOnly=true -Pkotlin.compiler.execution.strategy=in-process --init-script "$w/warm.gradle" :warmHypouJvmTestInputs >"$w/build.log" 2>&1
+      - name: Run full six-module suite offline; verify named regression and fresh results
+        timeout-minutes: 13
+        run: |
+          set -euo pipefail
+          w="$UNIT_DIR"; cd "$w/project"; java_home="$UNIT_JAVA"
+          # Fresh runner; the only exposed interface in this test namespace is loopback for Gradle IPC.
+          # Restore runner UID/GID with no supplementary groups or privilege escalation before invoking any project code.
+          if timeout -k 10s 680s sudo -n unshare --net /bin/bash -eu -c '
+            test "$(readlink /proc/self/ns/net)" != "$1"; /usr/sbin/ip link set lo up
+            [[ $(/usr/sbin/ip -o link show | /usr/bin/cut -d: -f2) = " lo" ]]
+            exec /usr/bin/setpriv --reuid "$2" --regid "$3" --clear-groups --no-new-privs \
+              /usr/bin/env -i PATH="$4/bin:/usr/bin:/bin" HOME="$5/home" LANG=C.UTF-8 JAVA_HOME="$4" GRADLE_USER_HOME="$5/cache" \
+              /bin/bash gradlew --offline --continue --rerun-tasks --console=plain --no-daemon -PjvmOnly=true -Pkotlin.compiler.execution.strategy=in-process \
+              :shared:jvmTest :feature-account:jvmTest :feature-explore:jvmTest :feature-market:jvmTest :feature-comms:jvmTest :bridge:jvmTest
+          ' bash "$(readlink /proc/self/ns/net)" "$(id -u)" "$(id -g)" "$java_home" "$w" >"$w/test.log" 2>&1; then rc=0; else rc=$?; fi
+          python3 -I -B - "$rc" "$RUNNER_TEMP/hypou-kmp-unit.json" <<'PY'
+          import json,pathlib,re,sys,xml.etree.ElementTree as ET
+          rc=int(sys.argv[1]);out=pathlib.Path(sys.argv[2]);expected={'shared':10,'feature-account':93,'feature-explore':101,'feature-market':82,'feature-comms':44,'bridge':23}
+          regression='profileEditorCopyTracksConfirmedProfileNotNavigationCallback'
+          scores={};hit=0
+          for module,total in expected.items():
+              p=pathlib.Path(module)
+              declared=sum(len(re.findall(r'@Test\b',f.read_text())) for plat in ['commonTest','jvmTest'] for f in (p/'src'/plat).rglob('*.kt'))
+              tests=bad=0; seen=set()
+              for report in (p/'build/test-results/jvmTest').glob('TEST-*.xml'):
+                  root=ET.parse(report).getroot();cases=root.findall('testcase')
+                  assert root.tag=='testsuite' and int(root.attrib['tests'])==len(cases)
+                  bad+=sum(int(root.attrib[k]) for k in ['errors','failures','skipped'])
+                  for c in cases:
+                      key=(c.attrib['classname'],c.attrib['name'])
+                      assert key not in seen; seen.add(key)
+                      bad+=len([n for n in c if n.tag in {'skipped','failure','error'}])
+                      if module=='feature-account' and key[0]=='app.hypou.account.AccountTest' and re.fullmatch(re.escape(regression)+r'(?:\(\))?(?:\[jvm\])?',key[1]): hit+=1
+                  tests+=len(cases)
+              scores[module]={'expected':total,'declared':declared,'executed':tests,'passed':declared==tests==total and bad==0}
+          ok=rc==0 and hit==1 and all(v['passed'] for v in scores.values())
+          out.write_text(json.dumps({'passed':ok,'modules':scores,'editorRegressionReportedOnce':hit==1,'gradleExit':rc},sort_keys=True))
+          sys.exit(0 if ok else 1)
+          PY
+      - name: Save only test counts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-kmp-unit
+          path: ${{ runner.temp }}/hypou-kmp-unit.json
+          if-no-files-found: warn
+          retention-days: 2
