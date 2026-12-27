@@ -1703,7 +1703,11 @@ private struct ExploreBrandFilters:View {
             Text(name).font(HypouBrand.font(size:12,weight:.semibold)).foregroundColor(.white.opacity(0.60))
             HStack(spacing:8) {
                 Text("R$").font(HypouBrand.font(size:14,weight:.regular)).foregroundColor(.white.opacity(0.60))
-                TextField(placeholder,text:value).keyboardType(.decimalPad).font(HypouBrand.font(size:16,weight:.regular))
+                TextField(placeholder,text:Binding(get:{value.wrappedValue},set:{edited in
+                    value.wrappedValue=edited
+                    invalid=false
+                })).keyboardType(.decimalPad).font(HypouBrand.font(size:16,weight:.regular))
+                    .accessibilityLabel(Text(name))
             }.padding(.horizontal,12).frame(minHeight:48)
                 .background(RoundedRectangle(cornerRadius:12).fill(card))
                 .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(.white.opacity(0.1),lineWidth:1))

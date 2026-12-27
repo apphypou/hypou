@@ -1615,9 +1615,9 @@
   },
   {
     "path": "native-kmp/iosApp/Features/Explore/ExploreScreen.swift",
-    "sha256": "2a048fef6dcb8fbf2bf984a554369e3b7fbd5c10aa92ebcd4604aa6a81bf2615",
+    "sha256": "68399e28707ca0fe7bd6fba55a4ac4ca1f3816fee17b6de84d6db12d13f281a9",
     "mode": "0o644",
-    "size": 101825
+    "size": 102018
   },
   {
     "path": "native-kmp/iosApp/Features/Market/MarketDeviceSession.swift",
