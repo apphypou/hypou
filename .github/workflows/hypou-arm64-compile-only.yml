@@ -1,0 +1,200 @@
+name: Hypou J31b offline ARM64 compile-only preview
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-arm64-compile-only.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-arm64-compile-only-once
+  cancel-in-progress: false
+jobs:
+  apple-qa:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '1bed2ad3794ab2447094536edfd67ff9d2864d9b' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+      HYPOU_STAGING_ENABLED: 'NO'
+      HYPOU_STAGING_PUSH_ENABLED: 'NO'
+      HYPOU_STAGING_VOICE_ENABLED: 'NO'
+      HYPOU_STAGING_LIVEKIT_HOST: ''
+      HYPOU_STAGING_HOST: ''
+      HYPOU_STAGING_PUBLIC_KEY: ''
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: f900cd2dd3252003f605ef96397af36f8e3e70aa
+      - name: Verify toolchain and exact source without selecting a device
+        id: candidate
+        timeout-minutes: 16
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = f900cd2dd3252003f605ef96397af36f8e3e70aa
+          printf "%s  %s\n" a52d3cf9ed2ba7d8e120f5ed92a0921a3951b73a72715966c6fc63055e0310cc .github/hypou-j20-apple-manifest.json | shasum -a 256 -c -
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.0.1'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '26.0'
+          java_home="$(/usr/libexec/java_home -v 21 -a arm64)"
+          printf 'JAVA_HOME=%s\n' "$java_home" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$java_home" >> "$GITHUB_PATH"
+          "$java_home/bin/java" -version
+          test ! -e native-kmp/iosApp/HypouConfig.local.xcconfig
+          test ! -e native-kmp/local.properties
+          test ! -e native-kmp/gradle.properties.local
+          python3 - <<'PY'
+          import json, hashlib, pathlib, subprocess
+          m=json.load(open('.github/hypou-j20-apple-manifest.json'))
+          assert len(m)==335
+          expected={x['path'] for x in m}
+          actual={p.as_posix() for root in ('native-ios','native-kmp') for p in pathlib.Path(root).rglob('*') if p.is_file()}
+          assert actual==expected, (actual-expected,expected-actual)
+          for x in m:
+              p=pathlib.Path(x['path'])
+              assert not p.is_symlink()
+              blob=subprocess.check_output(['git','cat-file','blob','HEAD:'+x['path']])
+              assert hashlib.sha256(blob).hexdigest()==x['sha256'],x['path']
+              assert len(blob)==x['size'],x['path']
+              # Git attributes deliberately convert Windows batch files to CRLF on checkout.
+              expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
+              assert p.read_bytes()==expected_worktree,x['path']
+              assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
+          print('Verified all 335 J31b source files')
+          PY
+      - name: Prepare pinned Gradle distribution with bounded network retries
+        id: gradle_dist
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_home="$RUNNER_TEMP/hypou-j22-gradle"
+          printf 'GRADLE_USER_HOME=%s\n' "$gradle_home" >> "$GITHUB_ENV"
+          zip_path="$(python3 - "$gradle_home" <<'PY'
+          import hashlib, pathlib, sys
+          url="https://services.gradle.org/distributions/gradle-8.11.1-bin.zip"
+          n=int.from_bytes(hashlib.md5(url.encode()).digest(),"big")
+          digits="0123456789abcdefghijklmnopqrstuvwxyz"
+          key=""
+          while n:
+              n,remainder=divmod(n,36)
+              key=digits[remainder]+key
+          print(pathlib.Path(sys.argv[1])/"wrapper/dists/gradle-8.11.1-bin"/key/"gradle-8.11.1-bin.zip")
+          PY
+          )"
+          mkdir -p "$(dirname "$zip_path")"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 85 --retry 2 --retry-all-errors --retry-delay 3 --retry-max-time 270 --output "$zip_path.part" https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip
+          printf '%s  %s\n' 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' "$zip_path.part" | shasum -a 256 -c -
+          mv "$zip_path.part" "$zip_path"
+      - name: Compile frozen app for generic ARM64 iOS Simulator
+        timeout-minutes: 55
+        shell: bash
+        working-directory: native-kmp
+        run: |
+          set -euo pipefail
+          unset XCODE_XCCONFIG_FILE
+          mkdir -p "$RUNNER_TEMP/hypou-j20-build"
+          export TMPDIR="$RUNNER_TEMP/hypou-j20-build"
+          bash iosApp/check-on-mac.sh
+      - name: Package compile-only ARM64 Simulator app (not launched)
+        if: ${{ success() }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          paths=("$RUNNER_TEMP"/hypou-j20-build/hypou-xcode.*)
+          test "${#paths[@]}" = 1
+          proof="${paths[0]}"
+          app="$proof/DerivedData/Build/Products/Debug-iphonesimulator/HypouKMP.app"
+          bin="$app/HypouKMP"
+          test -d "$app"
+          test "$(xcrun lipo -archs "$bin")" = arm64
+          xcrun vtool -show-build "$bin" | grep -Eq '^[[:space:]]*platform[[:space:]]+IOSSIMULATOR[[:space:]]*$'
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/embedded.provisionprofile"
+          out="$RUNNER_TEMP/hypou-arm64-preview"
+          mkdir "$out"
+          python3 - "$app" "$proof" <<'PY'
+          import hashlib, importlib.util, json, pathlib, plistlib, sys
+          app, proof=map(pathlib.Path,sys.argv[1:])
+          spec=importlib.util.spec_from_file_location("apple_receipt","native-kmp/iosApp/qa/apple-receipt.py")
+          mod=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          p=plistlib.loads((app/"Info.plist").read_bytes())
+          mod.app_plist(p)
+          assert p.get("CFBundlePackageType")=="APPL"
+          assert p.get("MinimumOSVersion")
+          data=json.loads((proof/"receipt.json").read_text())
+          assert data["source"]=="f900cd2dd3252003f605ef96397af36f8e3e70aa"
+          assert data["architecture"]=="arm64" and data["simulatorUiTestExecuted"] is False
+          assert data["offlineFixtures"] is True and data["gate"]=="xcode-simulator-build"
+          assert "runtime" not in data and data["testCounts"] is None
+          assert data["simulatorSDK"]=="26.0" and data["xcode"].splitlines()[0]=="Xcode 26.0.1"
+          assert mod.digest(app/"HypouKMP")==data["appBinarySHA256"]
+          for path in app.rglob("*"):
+              name=path.name.lower()
+              assert not path.is_symlink(), "Unexpected symlink in iOS app"
+              assert not name.startswith(".env") and not name.endswith((".xcconfig",".p12",".pfx",".pem",".key",".mobileprovision",".provisionprofile"))
+              assert name not in {"google-service-info.plist","local.properties","id_rsa","id_ed25519"}
+          PY
+          /usr/bin/ditto -c -k --norsrc --noextattr --noqtn --keepParent "$app" "$out/Hypou-iOS-Simulator-arm64-compile-only.zip"
+          verify="$(mktemp -d "$RUNNER_TEMP/hypou-arm64-verify.XXXXXX")"
+          /usr/bin/ditto -x -k "$out/Hypou-iOS-Simulator-arm64-compile-only.zip" "$verify"
+          python3 - "$app" "$verify" "$out" "$proof" <<'PY'
+          import hashlib,json,pathlib,plistlib,stat,sys,zipfile
+          app,verify,out,proof=map(pathlib.Path,sys.argv[1:])
+          z=out/"Hypou-iOS-Simulator-arm64-compile-only.zip"
+          def digest(p):
+              h=hashlib.sha256()
+              with p.open("rb") as f:
+                  for b in iter(lambda:f.read(2**20),b""): h.update(b)
+              return h.hexdigest()
+          def tree(root):
+              assert root.is_dir() and not root.is_symlink()
+              result={}
+              for p in root.rglob("*"):
+                  assert not p.is_symlink()
+                  rel=p.relative_to(root).as_posix()
+                  result[rel]=("dir",) if p.is_dir() else ("file",digest(p),p.stat().st_mode&0o111)
+              return result
+          with zipfile.ZipFile(z) as archive:
+              names=[x.filename for x in archive.infolist()]
+              assert len(names)==len(set(names)) and names
+              assert all(n.startswith("HypouKMP.app/") and ".." not in pathlib.PurePosixPath(n).parts for n in names)
+              assert all(not stat.S_ISLNK(x.external_attr>>16) for x in archive.infolist())
+              assert archive.testzip() is None
+          assert {p.name for p in verify.iterdir()}=={"HypouKMP.app"}
+          assert tree(app)==tree(verify/"HypouKMP.app")
+          data=json.loads((proof/"receipt.json").read_text())
+          p=plistlib.loads((app/"Info.plist").read_bytes())
+          receipt={
+              "source":data["source"], "architecture":"arm64",
+              "platform":"iPhoneSimulator", "offlineFixtures":True,
+              "build":"compile-only-generic-simulator", "testedOnSimulator":False, "appLaunched":False,
+              "simulatorRuntime":None,"simulatorSDK":data["simulatorSDK"],"xcode":data["xcode"],
+              "testCounts":data["testCounts"],"bundleIdentifier":p["CFBundleIdentifier"],
+              "minimumOSVersion":p["MinimumOSVersion"],"appBinarySHA256":data["appBinarySHA256"],
+              "zipSHA256":digest(z),"zipBytes":z.stat().st_size,
+              "archiveRoundTripPassed":True,"providerCallsExecuted":False,
+              "distributionSigningEnabled":False,"physicalDeviceTested":False
+          }
+          (out/"preview-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
+          (out/"SHA256SUMS.txt").write_text(receipt["zipSHA256"]+"  "+z.name+"\n")
+          PY
+          xcrun vtool -show-build "$verify/HypouKMP.app/HypouKMP" | grep -Eq '^[[:space:]]*platform[[:space:]]+IOSSIMULATOR[[:space:]]*$'
+          test "$(xcrun lipo -archs "$verify/HypouKMP.app/HypouKMP")" = arm64
+          (cd "$out" && shasum -a 256 -c SHA256SUMS.txt)
+      - name: Upload compile-only app ZIP and receipt
+        if: ${{ success() }}
+        timeout-minutes: 4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-arm64-compile-only
+          path: |
+            ${{ runner.temp }}/hypou-arm64-preview/Hypou-iOS-Simulator-arm64-compile-only.zip
+            ${{ runner.temp }}/hypou-arm64-preview/preview-receipt.json
+            ${{ runner.temp }}/hypou-arm64-preview/SHA256SUMS.txt
+          retention-days: 1
+          if-no-files-found: error
