@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '57aba6ded81048a0b47ad7ba617b19bf99ddeaaf' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'd9551a07d930a7296c60be0b02884f5f1ad568c8' && github.run_attempt == 1
     runs-on: macos-15-intel
     timeout-minutes: 82
     env:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: 57aba6ded81048a0b47ad7ba617b19bf99ddeaaf
+          ref: d9551a07d930a7296c60be0b02884f5f1ad568c8
       - name: Verify pinned source and Intel Apple tools
         timeout-minutes: 4
         shell: bash
@@ -70,7 +70,7 @@ jobs:
               return stdout.decode().strip()
           def require(ok,msg):
               if not ok: fail(msg)
-          C="57aba6ded81048a0b47ad7ba617b19bf99ddeaaf"
+          C="d9551a07d930a7296c60be0b02884f5f1ad568c8"
           runtime="com.apple.CoreSimulator.SimRuntime.iOS-26-0"
           receipt()
           if section=="tools":
@@ -93,7 +93,7 @@ jobs:
               require(cmd(["git","rev-parse","HEAD"],10,"HEAD_TIMEOUT","GIT_ERROR")==C,"HEAD_MISMATCH")
               import hashlib
               m=Path(".github/hypou-j20-apple-manifest.json")
-              require(hashlib.sha256(m.read_bytes()).hexdigest()=="3e0ecf6b4b4f2594286cf584c1e45c2891c204a3d2d2552efb924fbbe80d7e59","MANIFEST_MISMATCH")
+              require(hashlib.sha256(m.read_bytes()).hexdigest()=="bacccbe70a9e8be3deb030fc44bbfcb3faf2e7fc972c43b3a716ce79dd22e428","MANIFEST_MISMATCH")
               rows=json.loads(m.read_bytes())
               expected={x["path"] for x in rows}
               actual={p.as_posix() for r in ("native-ios","native-kmp") for p in Path(r).rglob("*") if p.is_file() or p.is_symlink()}
@@ -202,7 +202,7 @@ jobs:
           passed=verify(json.loads((base/"neg-tests.json").read_bytes()),expected)
           r=json.loads((p/"receipt.json").read_bytes())
           s=json.loads((p/"test-summary.json").read_bytes())
-          if r["source"]!="57aba6ded81048a0b47ad7ba617b19bf99ddeaaf" or r["gate"]!="xcode-simulator-test" or r["architecture"]!="x86_64" or r["offlineFixtures"] is not True or r["runtime"]!="com.apple.CoreSimulator.SimRuntime.iOS-26-0" or s["result"]!="Passed" or s["expectedFailures"]!=0:raise SystemExit("receipt mismatch")
+          if r["source"]!="d9551a07d930a7296c60be0b02884f5f1ad568c8" or r["gate"]!="xcode-simulator-test" or r["architecture"]!="x86_64" or r["offlineFixtures"] is not True or r["runtime"]!="com.apple.CoreSimulator.SimRuntime.iOS-26-0" or s["result"]!="Passed" or s["expectedFailures"]!=0:raise SystemExit("receipt mismatch")
           dc=s["devicesAndConfigurations"]
           if len(dc)!=1:raise SystemExit("unexpected configuration")
           device=dc[0]["device"]
