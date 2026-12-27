@@ -1,0 +1,54 @@
+{
+  "componentOnly": true,
+  "sqlSHA256": "4e20f49d774b26b489f2aaa0746f97e8653dde280412edfa304e5e6d54152d48",
+  "spans": [
+    {
+      "name": "20260222031506_.sql",
+      "ordinal": 1,
+      "sourceSHA256": "a6512b592fc65a00a85ac123ab7730cede995d861f1560ad620d169594645b9d",
+      "fromLine": 3,
+      "throughLine": 12,
+      "spanSHA256": "f219e7f92e8fb1eccf3ff2ba999f15c7bac2fd4f7b732106959a74a55022155e"
+    },
+    {
+      "name": "20260222031506_.sql",
+      "ordinal": 1,
+      "sourceSHA256": "a6512b592fc65a00a85ac123ab7730cede995d861f1560ad620d169594645b9d",
+      "fromLine": 15,
+      "throughLine": 15,
+      "spanSHA256": "30ff15bef57385905ccd9da0289206fed8f13ec3bec11f855a29cebbbb0514b6"
+    },
+    {
+      "name": "20260331154111_.sql",
+      "ordinal": 52,
+      "sourceSHA256": "64c303f5f8da5fe4a74c798e86c946e077a1178bb7c77e03ac9ccc1b23c37ef9",
+      "fromLine": 43,
+      "throughLine": 43,
+      "spanSHA256": "8f33f35d0f5bc20d4fde6918a29a4e5ffc632e1698c84fde6902024192748e0d"
+    },
+    {
+      "name": "20261115213500_record_terms_on_profile_creation.sql",
+      "ordinal": 221,
+      "sourceSHA256": "499d5d8d016ac134a422aae65456107dc926389666df73bd0184771928d04ca5",
+      "fromLine": 1,
+      "throughLine": null,
+      "spanSHA256": "499d5d8d016ac134a422aae65456107dc926389666df73bd0184771928d04ca5"
+    },
+    {
+      "name": "20261022220000_profile_signup_default.sql",
+      "ordinal": 190,
+      "sourceSHA256": "46b68650f814a38e9563f9bd7f49c098d69b428bb29a8a69e93c19d7a638947b",
+      "fromLine": 8,
+      "throughLine": 8,
+      "spanSHA256": "e95db34c6124038fff94268ce34ca7eccd72ef6d20b69b6ab4c39460199605c3"
+    },
+    {
+      "name": "20260222031506_.sql",
+      "ordinal": 1,
+      "sourceSHA256": "a6512b592fc65a00a85ac123ab7730cede995d861f1560ad620d169594645b9d",
+      "fromLine": 41,
+      "throughLine": 43,
+      "spanSHA256": "c30eea443d5508f1b04acf4294b37212da6213b38ca40d02e806f52bc6146912"
+    }
+  ]
+}
