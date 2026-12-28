@@ -179,7 +179,7 @@ mv /tmp/local.hba.next /tmp/local.hba"""
 def api_roles():
     return sql("""select md5(coalesce((select jsonb_agg(to_jsonb(r)-'rolpassword' order by rolname)::text from pg_authid r),'[]') || coalesce((select jsonb_agg(to_jsonb(m) order by roleid,member,grantor)::text from pg_auth_members m),'[]'));""")
 def api_history():
-    return sql("select md5(coalesce(jsonb_agg(to_jsonb(m) order by id)::text, '[]')) from storage.migrations;")
+    return sql("select md5(coalesce(jsonb_agg(to_jsonb(m) order by m.id)::text, '[]')) from storage.migrations AS m;")
 def api_hba_lines(enabled):
     lines=['local all supabase_admin,postgres scram-sha-256','local all all reject','host postgres supabase_auth_admin,authenticator 127.0.0.1/32 scram-sha-256']
     if enabled:lines.append('host postgres supabase_storage_admin 127.0.0.1/32 scram-sha-256')
