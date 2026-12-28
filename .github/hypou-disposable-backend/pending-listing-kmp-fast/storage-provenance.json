@@ -1,0 +1,15 @@
+{
+  "sourceRepository": "supabase/storage",
+  "sourceCommit": "e946eafc99cf568564a363997cdd8a87d705d49d",
+  "sourceTag": "v1.112.34",
+  "tenantFiles": 83,
+  "gitBlobManifestSHA256": "720b83a7924924f035f212876090eca6df4ed8a2a975c30cb99892eb12f83f84",
+  "imageDigest": "sha256:7659147e35bbfd8391272395dc49e5a2d30b03c8a513c1dad114f5f2bace200e",
+  "amd64ConfigDigest": "sha256:723d961bce7d84a6383fa8c597bce246159e3c6af790007997887de15dc7c7b6",
+  "migrationPath": "/app/dist/scripts/migrate-call.js",
+  "previousVerifiedHypouCommit": "95b0fe3f2d4c2a56af5da08b121593458200883b",
+  "previousVerifiedRunnerBlob": "8f19a91657fb24396ccd182ab70431451680e8fe",
+  "previousVerifiedRun": 51997596878,
+  "previousVerifiedArtifact": 17931267503,
+  "scope": "official catalog migration only; no media/API/worker"
+}

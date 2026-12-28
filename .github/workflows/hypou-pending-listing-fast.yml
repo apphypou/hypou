@@ -1,0 +1,61 @@
+name: Hypou · anúncio pendente e JPEG privado (fixture)
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-pending-listing-fast.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-disposable-backend-preflight
+  cancel-in-progress: false
+jobs:
+  listingpending:
+    if: github.repository == 'apphypou/hypou' && github.event.before == 'e274a5230068a49ad44164c55c7db84c7be45f20' && github.run_attempt == 1 && github.ref == 'refs/heads/kmp-native/j20-apple-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/hypou-disposable-backend/pending-listing-kmp-fast/
+            /native-kmp/
+      - name: Verify exact runnable package and compile integrated test
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd .github/hypou-disposable-backend/pending-listing-kmp-fast
+          python3 -I -B - <<'CHECK'
+          from pathlib import Path
+          import hashlib
+          expected={'FixtureMain.kt': '2eaae3686b5526efca6265bcd064e3c14d4c9afec4e3b0c1c4d405b072e7ce69', 'candidate.sh': '92ba1b2c5069b8193b0ff7ad2232ad7de0a6121f30eb3833eed97f7af94bbf2a', 'chat-component.sql': '5a532f5d08823fab04adc37f3f68dfc6401beb930e171602e68c966e75db156f', 'chat-provenance.json': 'd98a7f934911b5deec421763814a42e97fc80418b3e74f4d31061228bd8edde9', 'kmp-inputs.json': '941cd6280c26b43b88e2f93d0d3fbddc05c91740ed373ee6036ded72d4df7545', 'listing-component.sql': '01cfed4d24747857a60b3aedbd6d7051909aa62cb64fade6122cea60d263c60e', 'listing-provenance.json': '0f39e24530616f97cc64ddeecfe98e110faafd8dcae63a83ce4755671de241d1', 'local_stack.py': '9e4be5198d1e712929ba1ab5742c15698af13376d8102d1eee1f6ee84bbbe39a', 'package.jvm.gradle.kts': 'cc9bece7637dd27a8ecbf3a5147a4a9f640c84cbc2904acf261d5d1d8b5844df', 'private-media-component.sql': 'd0f4c0fc7f3a310392752df63093c005327b087bb923f6d8cb0b1137f722f26e', 'private-media-provenance.json': '2558f4ffc7d4c35e023c5c573e2fac6d234b089ef274c2d9a4251c8e94ef4093', 'profile-component.sql': '12ef1a7b623ef334991cd6262748dc22cd06c084761780853c075eabccbefa8f', 'profile-provenance.json': 'd2c2fc2d849e9bdb80449a68c73a07c9fb5789c04a35bcdee3584df10870f61b', 'proposal-component.sql': 'ba04e0b744d5939c747de611e539c2350ad6ef4af76588476efd66cc08dbca9d', 'proposal-provenance.json': '84cdc135f8f451f7b404fb4f5a2c864e28a25d63b46f3413d0056b72f21da17e', 'run-kmp.sh': 'cbca5ac177004a60da72a819bc3e3fe1d2788391a95293d9040de4caa23cd20e', 'storage-api-provenance.json': '7fbf31780f07ffefd814c23bef8ce2ed669c1746452645934cdd7692f037f65e', 'storage-provenance.json': '79abe17b5d51109302df76d8a88142f71a70e64551467c15739158e9bb08e92c', 'storage-tenant-gitblobs.tsv': '720b83a7924924f035f212876090eca6df4ed8a2a975c30cb99892eb12f83f84', 'trade-component.sql': '53da9390fa69f2ff273f71155e5735d1a008d44b887a95b1e937a0240619a089', 'trade-provenance.json': '0e529825bbe30f1bf79ce2a80738af0cd5db5137679ff67661c18b26c2d79222'}
+          assert {p.name for p in Path('.').iterdir()}==set(expected)
+          for n,h in expected.items():
+              p=Path(n);assert p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest()==h
+          CHECK
+          bash run-kmp.sh
+      - name: Collect functional receipt
+        if: always()
+        run: |
+          python3 -I -B - <<'CHECK'
+          import json,os
+          from pathlib import Path
+          t=Path(os.environ['RUNNER_TEMP'])
+          if (t/'hypou-pending-listing-fast.json').exists():
+              r=json.loads((t/'hypou-pending-listing-fast.json').read_bytes())
+              phase=str(r.get('stage',''))
+              if phase.isascii() and phase.replace('-','').isalnum() and len(phase)<=80:
+                  with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('Fase do anúncio: '+phase+'; resultado: '+('PASS' if r.get('passed') else 'não passou')+'; limpeza: '+str(r.get('cleanup') is True),file=o)
+          build=json.loads((t/'hypou-kmp-build-summary.json').read_bytes())
+          assert build['nativeKmpCompiled'] and build['fixtureInvoked'] and build['buildCleanupVerified'] and build['exitCode']==0
+          r=json.loads((t/'hypou-pending-listing-fast.json').read_bytes())
+          assert r['scope']=='pending-listing-component-jvm' and not r['fullSchema'] and not r['appleTransport'] and r['passed'] and r['cleanup'] and (r['owners'],r['reopened'],r['categoryRows'],r['catalogFixtureRows'])==(1,1,2,0)
+          assert r['storageApiStatusReady'] and r['storageApiAuthenticatedHealth']
+          assert r['storageOfficialMigration'] and r['storageMigratorRemoved'] and r['storageApiStarted'] and r['storageApiRemoved'] and r['storageHistoryUnchanged'] and (r['storageMigrationHistoryEntries'],r['storageOfficialTenantFiles'])==(84,83)
+          assert r['listingCreated'] and r['nativeListingCreation'] and r['listingPending'] and r['listingJournalNonterminal'] and (r['itemImages'],r['storageObjects'],r['stagedCleanupRows'])==(1,1,1)
+          assert r['privateStorageOwnerUpload'] and r['privateStorageSignedByteMatch'] and not any(r[k] for k in ('moderationQueued','moderation','priceProvider','edgeProvider','providerConsentReceipt','publicMedia','chatText','fullChat','mediaMessageSent','notifications','push','voice','media'))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('Conta sintética verificada e reaberta, catálogo inicialmente vazio. Criação pendente pelo código KMP normal, metadados e foto JPEG privados persistidos, URL assinada e bytes iguais; recibo de moderação pending/queued=false e tentativa local não terminal. As chamadas Edge de preço e moderação não foram admitidas nem simuladas. Sem aprovação, consentimento de provedor, worker, publicação, UI iOS ou produção.',file=o)
+          CHECK
