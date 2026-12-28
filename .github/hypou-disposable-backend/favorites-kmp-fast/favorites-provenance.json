@@ -1,0 +1,14 @@
+{
+  "source": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+  "sha256": "fade2fe763ae30cc6a7fcb999efbcedeee2a3cd0ea035db70c9a4fec00997b8d",
+  "scope": "ordinary favorite membership of existing synthetic item, real owner add and readback, fresh port reread and remove; no catalog media, public feed, moderation or provider; existing table source and ordinary owner policies only",
+  "sources": [
+    {
+      "path": "supabase/migrations/20260309073644_.sql",
+      "gitBlob": "b5c265b84a38697d78dde01ba04453c9d170d3e5",
+      "first": 3,
+      "last": 20,
+      "sha256": "fade2fe763ae30cc6a7fcb999efbcedeee2a3cd0ea035db70c9a4fec00997b8d"
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "source": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+  "sha256": "5a532f5d08823fab04adc37f3f68dfc6401beb930e171602e68c966e75db156f",
+  "scope": "projection: accepted conversation created by actual acceptance trigger, two ordinary text messages, two read receipts; no notifications/media",
+  "sources": [
+    {
+      "path": "supabase/migrations/20260222065619_.sql",
+      "gitBlob": "883fc6f93aed1ff56ecc3387eb86cb7762d0cc49",
+      "first": 111,
+      "last": 116,
+      "sha256": "b4961bcdea76c061a3fcb697f5e7748883d2a5dc95dd1da1560fc97f6bc512f7"
+    },
+    {
+      "path": "supabase/migrations/20260222065619_.sql",
+      "gitBlob": "883fc6f93aed1ff56ecc3387eb86cb7762d0cc49",
+      "first": 132,
+      "last": 140,
+      "sha256": "b56bf2e41c59e1200524341297a07d2dce641ec288df49acf4bcb46f3bf77f63"
+    },
+    {
+      "path": "supabase/migrations/20260222065619_.sql",
+      "gitBlob": "883fc6f93aed1ff56ecc3387eb86cb7762d0cc49",
+      "first": 143,
+      "last": 156,
+      "sha256": "69e371f0b39d20b2911b9d94526061b2ed09affc3c367417ee4650cc1d189b55"
+    },
+    {
+      "path": "supabase/migrations/20260601175715_.sql",
+      "gitBlob": "ff7c53f4479072248b360b0dc2a8bb78330739e9",
+      "first": 139,
+      "last": 155,
+      "sha256": "bc5269c5977f09d11d59d7d787d432cfb6ee0a92f3c74ae29c0841a251eee816"
+    },
+    {
+      "path": "supabase/migrations/20260308223830_.sql",
+      "gitBlob": "aaa14d752417d3944ff3fdd9aeadeff023d7bb19",
+      "first": 1,
+      "last": 1,
+      "sha256": "b59b0a0a88b9ab5817b9c797315d3df992de49c31de13b5f185f56cd17f8d6e7"
+    },
+    {
+      "path": "supabase/migrations/20260309071102_.sql",
+      "gitBlob": "d066982172ab8865a2eb6cb1f0a29ccd9cde9046",
+      "first": 3,
+      "last": 4,
+      "sha256": "139ef214f16ddc471b321ff8d1e8470507973bfeae16b44770864a4e20462e67"
+    },
+    {
+      "path": "supabase/migrations/20260629120000_soft_delete_messages_items.sql",
+      "gitBlob": "452ef350105f56cbda46a91834a48fec0b158a36",
+      "first": 1,
+      "last": 3,
+      "sha256": "b67a93545c7403001706a886244b7e66ccf92c0e5829b75db14fbc8a911e41d5"
+    },
+    {
+      "path": "supabase/migrations/20260713210000_enforce_blocked_conversation_interactions.sql",
+      "gitBlob": "b9e4ce6c3599ceceaf51ca386371fdd071081d37",
+      "first": 2,
+      "last": 25,
+      "sha256": "13572e6c7009f318ab479adfa585f7ab8978e487b59d89e9b3114518d8120dcc"
+    },
+    {
+      "path": "supabase/migrations/20260407175202_.sql",
+      "gitBlob": "29772a31a663dd9419c76ae7dcf02807115be70b",
+      "first": 90,
+      "last": 101,
+      "sha256": "17291dcedb65ff2ee34c69818847254e013dc362c9f5c65e670e7b03b6d085b7"
+    },
+    {
+      "path": "supabase/migrations/20260820130000_admin_operations_and_product_events.sql",
+      "gitBlob": "bf27cbc772bc8c11b631a8100ed1c3772c50fb71",
+      "first": 97,
+      "last": 100,
+      "sha256": "510b43205b750729265861a7c1e993c7e2aa6baf17c73923bab6770cc9069fcf"
+    },
+    {
+      "path": "supabase/migrations/20260905120000_security_hardening.sql",
+      "gitBlob": "996beba96b06fa48e486b026745765f8cbfaca83",
+      "first": 229,
+      "last": 271,
+      "sha256": "d0cdfa5763cc9ae6068aa2c4445eed50736ccec1742117ac4b7e332ad6b7379b"
+    },
+    {
+      "path": "supabase/migrations/20260905120000_security_hardening.sql",
+      "gitBlob": "996beba96b06fa48e486b026745765f8cbfaca83",
+      "first": 373,
+      "last": 373,
+      "sha256": "771327c5bac2c6b623c8939d2a2b476d7abb7c3c7bb182de1d128b138be7259d"
+    },
+    {
+      "path": "supabase/migrations/20260927124000_scope_message_events.sql",
+      "gitBlob": "af1174dd127078a12183f041fbf5be02ab9d0805",
+      "first": 1,
+      "last": 16,
+      "sha256": "420590300442edacf3ed6f90b72ac0cdd899cfcb7987a4b49b80ded9aa962b27"
+    },
+    {
+      "path": "supabase/migrations/20261107214000_chat_text_send_idempotency.sql",
+      "gitBlob": "2996478627c90cc2b27514c13390b6ced467c17e",
+      "first": 3,
+      "last": 7,
+      "sha256": "e971cf188530c449ea8ef580969ed0c63b04275426bf0d76319b36cfc38b8fd6"
+    },
+    {
+      "path": "supabase/migrations/20261022190000_local_qa_business_guards.sql",
+      "gitBlob": "ca06501b4152d4e2a4e480ab5742066a919846bf",
+      "first": 188,
+      "last": 222,
+      "sha256": "f680960275595397e3a355ef9c40904ca932998189dd3e297c38e6f7818a0681"
+    },
+    {
+      "path": "supabase/migrations/20260511204318_.sql",
+      "gitBlob": "a3ab6b6ed0ca2f19b066b49ad93d033e80db1378",
+      "first": 107,
+      "last": 116,
+      "sha256": "ada8dcbfff8d093ce512951e91412df65a44284ef081fd49144527db197deef5"
+    },
+    {
+      "path": "supabase/migrations/20261006120000_security_remediation.sql",
+      "gitBlob": "406f7afb8aa5eb57ede89bd8b2b221b169fb1fd9",
+      "first": 4,
+      "last": 5,
+      "sha256": "1389908fa69f5db1cdb05ceea91b891ed49dbfab6a362e2918466e4a707e4757"
+    },
+    {
+      "path": "supabase/migrations/20261022190000_local_qa_business_guards.sql",
+      "gitBlob": "ca06501b4152d4e2a4e480ab5742066a919846bf",
+      "first": 279,
+      "last": 279,
+      "sha256": "fd607e71917f59c105ae0b61b43e5285bebe70f949bdf85c210b2f7c5cbabb71"
+    },
+    {
+      "path": "supabase/migrations/20261116123000_chat_audio_send_idempotency.sql",
+      "gitBlob": "de49bfb6bea3ed9da03c430394693391da51366f",
+      "first": 3,
+      "last": 63,
+      "sha256": "af892a1d5ac08a57e3afcfb925fe4bd4c84e225d2d86f321499201be42b54f8b"
+    },
+    {
+      "path": "supabase/migrations/20261107214000_chat_text_send_idempotency.sql",
+      "gitBlob": "2996478627c90cc2b27514c13390b6ced467c17e",
+      "first": 68,
+      "last": 69,
+      "sha256": "90fd1dbc4563e1c3b365d66f80008eb007a23ad0daed0427696350d4464bc884"
+    }
+  ]
+}
