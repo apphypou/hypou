@@ -1,0 +1,53 @@
+name: Hypou · Edge Runtime TLS local (preflight)
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-edge-tls-fast.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-disposable-backend-preflight
+  cancel-in-progress: false
+jobs:
+  edgetls:
+    if: github.repository == 'apphypou/hypou' && github.event.before == '5562cf08885726880f8be1067048e26d87f200f3' && github.run_attempt == 1 && github.ref == 'refs/heads/kmp-native/j20-apple-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/hypou-disposable-backend/edge-tls-fast/
+      - name: Verify exact fixture and official Edge TLS preflight
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd .github/hypou-disposable-backend/edge-tls-fast
+          python3 -I -B - <<'CHECK'
+          from pathlib import Path
+          import hashlib
+          expected={'index.ts': 'e8ca473ceae63fe31fbf558755e90ded4402f90dec98386b8e31b38508c75385', 'preflight.py': '68826cb8537959794f3d9b6c84369336c5e3d274d2e8c1c98f4ed67929a4e268', 'provenance.json': '28934f5f51207a171c8a9b440693a6f2c4a702827a3db0ff4032163c1ad52c9a'}
+          assert {p.name for p in Path('.').iterdir()}==set(expected)
+          for n,h in expected.items():
+              p=Path(n);assert p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest()==h
+          CHECK
+          timeout -k 20s 540s python3 -I -B preflight.py
+      - name: Verify fixed-field local TLS receipt
+        if: always()
+        run: |
+          python3 -I -B - <<'CHECK'
+          import json,os
+          from pathlib import Path
+          t=Path(os.environ['RUNNER_TEMP'])/'hypou-edge-tls-local.json'
+          r=json.loads(t.read_bytes())
+          phase=str(r.get('stage',''))
+          if phase.isascii() and phase.replace('-','').isalnum() and len(phase)<=80:
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('Preflight Edge TLS: '+phase+'; resultado: '+('PASS' if r.get('passed') else 'não passou')+'; limpeza: '+str(r.get('cleanup') is True),file=o)
+          assert r['scope']=='synthetic-edge-tls-no-app' and not any(r[k] for k in ('appHandler','appleTransport','db','provider','globalTrustChanged'))
+          assert all(r[k] is True for k in ('passed','cleanup','imageDigestVerified','runtimeVersionVerified','leafVerifiedForLocalHost','loopbackOnly','inboundTlsVerified','outboundProcessCaVerified','localOnlyRoundTrip'))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('Edge Runtime oficial pinado: HTTPS local de entrada e um GET HTTPS de saída no mesmo host, CA sintética efêmera e confiança somente nos processos do fixture. Nenhum handler Hypou, banco, usuário, provedor ou transporte iOS testado.',file=o)
+          CHECK
