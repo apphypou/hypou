@@ -100,6 +100,12 @@ private struct HypouDemoHost: View {
     @State private var selected = 0
     @State private var qaGuestAccountStage:String?
     @State private var qaEmptyComposer=false
+    // A person opening the offline demo gets the branded screens without launch arguments.
+    // Explicit QA journeys retain their existing fixture selection.
+    private func brandedDemo(_ flag:String)->Bool {
+        let args=ProcessInfo.processInfo.arguments
+        return !args.contains("--qa-offline-fixtures") || args.contains(flag)
+    }
     // This fixture is only reachable after the explicit offline launch argument
     // prevented LiveHostState from creating any account services (DEBUG only).
     private var qaAccountStage:String? {
@@ -117,8 +123,7 @@ private struct HypouDemoHost: View {
                 .environment(\.openURL,OpenURLAction { _ in .discarded })
         } else if enabled {
             HypouTabShell(selection:$selected) {
-                if ProcessInfo.processInfo.arguments.contains("--qa-offline-fixtures") &&
-                    ProcessInfo.processInfo.arguments.contains("--qa-brand-explore") {
+                if brandedDemo("--qa-brand-explore") {
                     let memberEmpty=ProcessInfo.processInfo.arguments.contains("--qa-brand-explore-member-empty")
                     let guestEmpty=ProcessInfo.processInfo.arguments.contains("--qa-brand-explore-guest-empty")
                     ExploreScreen(fixturePageSize:2,brandFixture:true,
@@ -130,8 +135,7 @@ private struct HypouDemoHost: View {
             } market: {
                 VStack(spacing:0) {
                     Text("Demonstração offline de anúncios e propostas.").font(.footnote).padding(8)
-                    if ProcessInfo.processInfo.arguments.contains("--qa-offline-fixtures") &&
-                        ProcessInfo.processInfo.arguments.contains("--qa-brand-market") {
+                    if brandedDemo("--qa-brand-market") {
                         MarketScreen(fixtureVisual:HypouBrand.marketVisual,onExplore:{selected=0})
                     } else { MarketScreen() }
                 }

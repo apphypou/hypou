@@ -1285,9 +1285,9 @@
   },
   {
     "path": "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/Marketplace.kt",
-    "sha256": "4d0f9ff432ceece9942718488b15f01a2be905f380d662009c4b153af72a3e3f",
+    "sha256": "cae13af922fa2ec9e6c8e7dac64115e68e72d3b38a33898ed171ad06b31ad9f6",
     "mode": "0o644",
-    "size": 31478
+    "size": 31462
   },
   {
     "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketAppleStorageTest.kt",
@@ -1339,9 +1339,9 @@
   },
   {
     "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketTradeDetailTest.kt",
-    "sha256": "0efdccb528aab0d2aa8a07178d2debabedf02f370be08eea74481efcd7f82f06",
+    "sha256": "50f8e9e6662a159c419a6a56aee38b2afb83cf160c8da5aedc74ed6b0633b7de",
     "mode": "0o644",
-    "size": 5393
+    "size": 6646
   },
   {
     "path": "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/MarketVideoPreviewTest.kt",
@@ -1693,9 +1693,9 @@
   },
   {
     "path": "native-kmp/iosApp/HypouKMPApp.swift",
-    "sha256": "056bd1f7bafd464dad9fe951d9569b2cb72a8d157dcb4b49e4d660bf428f9537",
+    "sha256": "0225c44df51821a2a43647acdfbf4e52734a0291396d473f124e1488d943ee48",
     "mode": "0o644",
-    "size": 7994
+    "size": 8094
   },
   {
     "path": "native-kmp/iosApp/HypouPreviewWelcome.swift",

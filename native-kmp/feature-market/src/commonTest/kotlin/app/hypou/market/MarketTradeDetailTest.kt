@@ -3,6 +3,28 @@ import kotlin.test.*
 import kotlinx.coroutines.runBlocking
 
 class MarketTradeDetailTest {
+    @Test fun tradeRpcAcknowledgesOnlyTheJsonBooleanTrue()=runBlocking {
+        val specs=listOf(
+            MarketAction.ACCEPT to MarketTrade(M,"", "proposal",false),
+            MarketAction.REJECT to MarketTrade(M,"", "proposal",false),
+            MarketAction.CANCEL to MarketTrade(M,"", "proposal",true),
+            MarketAction.CONFIRM to MarketTrade(M,"", "accepted",true))
+        for ((action,trade) in specs) {
+            val owner=if(trade.sideA) A else B
+            for (raw in listOf("true","false","null","1","\"true\"","\"false\"","{}","[]","")) {
+                var emitted=0
+                val wire=A1MarketTransport(owner,app.hypou.shared.ApiTransport { req ->
+                    check(++emitted==1 && req.authenticated && req.method=="POST")
+                    check(req.path==listOf("rest","v1","rpc",action.rpc))
+                    app.hypou.shared.ApiResponse(200,raw)
+                },MarketBinaryGateway{error("unexpected media")})
+                val remote=RemoteMarketplace(owner,"https://example.invalid",wire)
+                if (raw=="true") remote.act(action,trade) else assertFailsWith<IllegalStateException>{ remote.act(action,trade) }
+                assertEquals(1,emitted)
+            }
+        }
+    }
+
     val A="11111111-1111-4111-8111-111111111111";val B="22222222-2222-4222-8222-222222222222"
     val M="33333333-3333-4333-8333-333333333333";val I="44444444-4444-4444-8444-444444444444";val J="55555555-5555-4555-8555-555555555555"
     fun item(id:String,title:String,cents:Int)=mapOf("id" to id,"name" to title,"market_value" to cents)

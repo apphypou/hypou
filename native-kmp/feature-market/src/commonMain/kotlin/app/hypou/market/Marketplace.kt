@@ -413,6 +413,6 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
                     MarketAction.CANCEL -> current.status=="cancelled" && eqUUID(receipt["cancelled_by"],owner); MarketAction.CONFIRM -> current.status in listOf("accepted","completed") && current.mineConfirmed
                 }) return
         }
-        r.requireSuccess(); check(r.value!=false && r.value!=null) { "Alteração não confirmada." }
+        r.requireSuccess(); check(r.value == true) { "Alteração não confirmada." }
     }
 }
