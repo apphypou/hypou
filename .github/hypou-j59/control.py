@@ -13,8 +13,8 @@ def check(ok):
     if not ok: raise Hold('J59 closed')
 
 
-_PHASES=('setup', 'base135', 'pre136')
-_STEPS=('stock_seed', 'connect', 'scope', 'sterile', 'frames', 'frame1', 'frame2', 'frame3', 'physical', 'logical', 'stock', 'bucket', 'restore', 'fresh_ok')
+_PHASES=('setup', 'base135', 'pre136', 'early')
+_STEPS=('stock_seed', 'connect', 'scope', 'sterile', 'frames', 'frame1', 'frame2', 'frame3', 'physical', 'logical', 'stock', 'bucket', 'restore', 'fresh_ok', 'handshake', 'identity', 'transaction_mode', 'datetime', 'version', 'shape', 'public_rows', 'auth_rows', 'storage_rows', 'workers', 'vault_presence', 'vault_empty', 'sterile_full', 'value_hold', 'transport_unconfirmed')
 def note(phase,step):
     if phase not in _PHASES or step not in _STEPS: raise Hold('diagnostic')
     data=(phase+':'+step+'\n').encode('ascii')
@@ -90,7 +90,40 @@ RESTORE=b'SET LOCAL search_path=public,extensions;\n'
 READONLY=b'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n'
 EMPTY_NAMES=('public.acquisition_attribution', 'public.admin_audit_logs', 'public.ai_validation_throttle', 'public.beta_testers', 'public.blocked_users', 'public.call_sessions', 'public.conversation_archives', 'public.conversation_hype_states', 'public.conversations', 'public.device_tokens', 'public.favorites', 'public.incident_updates', 'public.item_images', 'public.item_videos', 'public.items', 'public.marketing_spend', 'public.match_items', 'public.matches', 'public.messages', 'public.notifications', 'public.nps_responses', 'public.observability_events', 'public.product_events', 'public.profiles', 'public.ratings', 'public.reports', 'public.site_settings', 'public.swipes', 'public.system_incidents', 'public.uptime_checks', 'public.user_app_presence', 'public.user_categories', 'public.user_roles', 'public.user_suspensions', 'public.video_likes', 'public.waitlist', 'auth.audit_log_entries', 'auth.flow_state', 'auth.identities', 'auth.instances', 'auth.mfa_amr_claims', 'auth.mfa_challenges', 'auth.mfa_factors', 'auth.oauth_clients', 'auth.one_time_tokens', 'auth.refresh_tokens', 'auth.saml_providers', 'auth.saml_relay_states', 'auth.sessions', 'auth.sso_domains', 'auth.sso_providers', 'auth.users', 'storage.buckets_analytics', 'storage.objects', 'storage.s3_multipart_uploads', 'storage.s3_multipart_uploads_parts')
 WORKER="current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and current_setting('cron.launch_active_jobs',true)='off' and current_setting('archive_mode')='off' and not exists(select 1 from pg_stat_activity where pid<>pg_backend_pid() and (backend_type='client backend' or client_addr is not null or backend_type ~* 'pg_net|pg_cron|logical replication worker')) and not exists(select 1 from pg_listening_channels()) and not exists(select 1 from pg_stat_replication) and not exists(select 1 from pg_stat_subscription where pid is not null) and not exists(select 1 from pg_extension where extname in ('pg_net','pg_cron')) and to_regclass('net.http_request_queue') is null and to_regclass('net._http_response') is null and to_regclass('cron.job') is null and to_regclass('cron.job_run_details') is null"
+
+def confirm(s,phase,category,expr):
+    note(phase,category)
+    s.write(("select case when "+expr+" then 'OK' else 'HOLD' end;\n").encode())
+    try: reply=s.line(5)
+    except Exception:
+        note(phase,'transport_unconfirmed');raise
+    if reply!=b'OK\n':
+        if reply==b'HOLD\n':note(phase,'value_hold')
+        else:note(phase,'transport_unconfirmed')
+        raise Hold('group not confirmed')
+
+def handshake(s,phase):
+    confirm(s,phase,'handshake','true')
+
+def vacuity(s,phase,include_public):
+    confirm(s,phase,'identity',"current_user='postgres' and session_user='postgres' and current_database()='postgres' and inet_client_addr() is null and current_schemas(false)=array['pg_catalog']::name[]")
+    confirm(s,phase,'transaction_mode',"current_setting('transaction_read_only')="+("'off'" if phase=='pre136' else "'on'"))
+    confirm(s,phase,'datetime',"current_setting('TimeZone')='UTC' and current_setting('DateStyle') like 'ISO,%'")
+    confirm(s,phase,'version',"current_setting('server_version_num')='170012'")
+    if include_public:
+        confirm(s,phase,'shape',"to_regclass('storage.prefixes') is null and to_regclass('public.profile_directory') is null")
+    for kind,code in (('public','public_rows'),('auth','auth_rows'),('storage','storage_rows')):
+        if kind=='public' and not include_public:continue
+        confirm(s,phase,code,' AND '.join('not exists(select 1 from '+n+')' for n in EMPTY_NAMES if n.startswith(kind+'.')))
+    confirm(s,phase,'workers',WORKER)
+    note(phase,'vault_presence')
+    s.write(b"select case when to_regclass('vault.secrets') is null then 'ABSENT' else 'PRESENT' end;\n")
+    v=s.line(8);check(v in (b'ABSENT\n',b'PRESENT\n'))
+    if v==b'PRESENT\n':confirm(s,phase,'vault_empty','not exists(select 1 from vault.secrets)')
+
 def sterile(s,phase):
+    vacuity(s,phase,True)
+    note(phase,"sterile_full")
     newer=phase not in ('base135','pre136')
     names=EMPTY_NAMES+(('public.profile_directory',) if newer else ())
     conds=['not exists(select 1 from '+n+')' for n in names]
@@ -120,13 +153,23 @@ def assess(s,phase,contract,buckets,physical_buckets):
     note(phase,"bucket");s.write(physical_buckets.SQL[phase]);buckets.accept(phase,s.line(152))
     note(phase,"restore");s.write(RESTORE)
 
-def run(root,cid,work,contract,buckets):
+def run(root,cid,work,contract,buckets,mode):
     check(getattr(contract,'components',None)==('physical','logical','stock'))
     for i in (136,137):parts(root,i)
+    if mode=='early':
+        with Session(cid,work) as s:
+            handshake(s,'early')
+            s.write(READONLY);s.write(SCOPE)
+            vacuity(s,'early',False)
+            s.write(b'ROLLBACK;\n');s.finish()
+        note('early','fresh_ok')
+        return ('early',)
+    check(mode=='late')
     state=buckets.BucketDelta()
     for phase in ('base135','pre136'):
         note(phase,'connect')
         with Session(cid,work) as s:
+            handshake(s,phase)
             s.write(READONLY if phase=='base135' else b'BEGIN;\n')
             assess(s,phase,contract,state,buckets)
             if phase=='pre136':s.marker(136,'pre')

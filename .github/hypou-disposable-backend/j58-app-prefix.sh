@@ -2571,6 +2571,41 @@ J59_STOCK_SOURCE
 )
 [[ $j59_stock_origin =~ ^stock:[0-9a-f]{64}$ ]]
 
+j59_probe(){
+[[ "$(realpath -e -- "$GITHUB_WORKSPACE")/legacy" = "$PWD" && ! -L "$GITHUB_WORKSPACE/next" && -d "$GITHUB_WORKSPACE/next" ]]
+[[ "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$cid")" = "$mark" ]]
+env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME="$w" python3 -I -B - "$GITHUB_WORKSPACE/next" "$cid" "$w" "$j59_stock_origin" "$1" <<'J59_PINNED' 3>>"$r/j59-fixed-trace" >/dev/null 2>&1
+import hashlib,os,sys,stat,importlib.util
+from pathlib import Path
+root=Path(sys.argv[1]);pins={'.github/hypou-j59/array_deparse.py': 'bb5cebd8961e2c3f06abcec9681cc1d367661a3d0effbdd44b0a0fdcf4db8c47', '.github/hypou-j59/bucket_runtime.py': '7f9538ce022368b11be820ba6625d0af24594ea60beb96c48465235ead7f7438', '.github/hypou-j59/control.py': '922eb5a7babf7e2b4e8293938772b9ab0ac7dcc849629f3c841c88eb08701857', '.github/hypou-j59/correlated_deparse.py': '00db0e23e9e1ec0f0119ac7311cdc78be287a324ecbf09a4306d43c87349212f', '.github/hypou-j59/exact_deparse.py': '9e29d4dd2c619aadda443d210e4188c8324f351a31c97b2bae16eaa3fccf20bc', '.github/hypou-j59/j51_exact_deparse.py': '952c7ad6e81c9d1f64a14aa55d9508ea10a4d755efe455e7baef743d1151f0e7', '.github/hypou-j59/j53_exact_deparse.py': '8ec380778cfc215f4cb4015335b3af32b673d74179ca3ebd71bdff277c5d354b', '.github/hypou-j59/j54_exact_deparse.py': 'eae78c2afdd6500ed594c65360ede628d4ea494a9d9147b0ed02840667d51d22', '.github/hypou-j59/j55_exact_deparse.py': '67289ce23c7ce4fa0008ebb2ddf2e7c16d6e29494ac2cc0cb06c1e7ada91a04a', '.github/hypou-j59/j56_exact_deparse.py': '6e5e91f734cc2326d426b06d73b2e360f098cbbcefc78eaebbe55a4d6250dd58', '.github/hypou-j59/j58_exact_deparse.py': '98c4000f51035562bd91be0949ba219dd7af300fb9045fcb06eab567bbac2ae8', '.github/hypou-j59/j59-metadata-draft.json': '19a9159fff43afafc1262cb9312127b87c6c8a50d11314e8801749f11af4b25a', '.github/hypou-j59/j59-observed-adapter.py': 'de98dae31604fa6d844d090fcec6506742dc274aa1a452116739f4c7a52bad48', '.github/hypou-j59/j59_exact_deparse.py': '97e58f14e53f88e4bf03e39aa0f3c5c2999da936df1430980610c7bdbe43058a', '.github/hypou-j59/launch.py': '8afab315da97cff85e133ac381ea1acb73ddec4e733fcfb5b67265d6459d945b', '.github/hypou-j59/logical.py': 'ff514e2250304d9ec2f6b2f861ecb9f0a7b1c948d856e374ca22a3ce6641f107', '.github/hypou-j59/physical.py': '3f4bb0ca95bd05bfbfd2b6707dcbaac3bf0dd132d3f6e5729cae6dfca8305232', '.github/hypou-j59/stock.py': '46ad448598b74dba5852cbe77439f6eb02db084fd2ea887a2061881a321f1c99', '.github/hypou-j59/stock_origin.sql': '6a8ba763ff72b0de3594cb653becea41d4e8bca26ece635e386aaba037936363', 'supabase/migrations/20260905120000_security_hardening.sql': '67829a09b26798ce0e96995e0eb510e68d306c1d60f03ffc4f61eb9d9e3c9809', 'supabase/migrations/20260905130000_fix_send_message_media_validation.sql': '33b368d003e36aea405c07f83c470c3805f1f818830829b19930ddd9d3612d60'}
+def ck(ok):
+ if not ok:raise ValueError('HOLD')
+ck(root.resolve(strict=True)==root)
+dirs={str(d) for p in pins for d in Path(p).parents if str(d)!='.'}
+seen=set()
+def badwalk(e):raise e
+for here,children,files in os.walk(root,followlinks=False,onerror=badwalk):
+ rel=Path(here).relative_to(root)
+ if rel==Path('.') and '.git' in children:
+  ck(not (root/'.git').is_symlink());children.remove('.git')
+ for child in children:
+  d=Path(here)/child; ck(str(d.relative_to(root)) in dirs and not d.is_symlink())
+ for name in files:
+  f=Path(here)/name;p=str(f.relative_to(root));ck(p in pins and p not in seen and stat.S_ISREG(f.lstat().st_mode) and 0<f.stat().st_size<=4194304)
+  ck(hashlib.sha256(f.read_bytes()).hexdigest()==pins[p]);seen.add(p)
+ck(seen==set(pins))
+pkg=root/'.github/hypou-j59'
+sys.path.append(str(pkg))
+spec=importlib.util.spec_from_file_location('j59_start',pkg/'launch.py')
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+out=m.run(root,sys.argv[2],Path(sys.argv[3]),sys.argv[4].encode("ascii")+bytes([10]),sys.argv[5])
+ck(sys.argv[5] in ('early','late'))
+ck(type(out) is tuple and out==(('early',) if sys.argv[5]=='early' else ('base135','pre136')) and all(type(i) is str for i in out))
+J59_PINNED
+}
+stage=j59_early_preflight
+j59_probe early
+
 # Read metadata only, fixed names and bounded response. This sterile tranche
 # verifies stock default ACL, platform fingerprints and new object ownership;
 # it does not claim effective ACL parity for newly created app objects.
@@ -5035,35 +5070,7 @@ j59_other_defaults_before="$(j59_other_defaults)"
 verify_prefix_pre 135
 [[ "$(j59_storage_stock_fingerprint)" = "$app_storage_base_policy_before" ]]
 stage=j59_control
-[[ "$(realpath -e -- "$GITHUB_WORKSPACE")/legacy" = "$PWD" && ! -L "$GITHUB_WORKSPACE/next" && -d "$GITHUB_WORKSPACE/next" ]]
-[[ "$(docker inspect -f '{{index .Config.Labels "hypou.probe"}}' "$cid")" = "$mark" ]]
-env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME="$w" python3 -I -B - "$GITHUB_WORKSPACE/next" "$cid" "$w" "$j59_stock_origin" <<'J59_PINNED' 3>"$r/j59-fixed-trace" >/dev/null 2>&1
-import hashlib,os,sys,stat,importlib.util
-from pathlib import Path
-root=Path(sys.argv[1]);pins={'.github/hypou-j59/array_deparse.py': 'bb5cebd8961e2c3f06abcec9681cc1d367661a3d0effbdd44b0a0fdcf4db8c47', '.github/hypou-j59/bucket_runtime.py': '7f9538ce022368b11be820ba6625d0af24594ea60beb96c48465235ead7f7438', '.github/hypou-j59/control.py': '7cfae9d617c1104c7ce54ae1b6a06b36b85d878ce1ae4463a1fa7b899c90f12e', '.github/hypou-j59/correlated_deparse.py': '00db0e23e9e1ec0f0119ac7311cdc78be287a324ecbf09a4306d43c87349212f', '.github/hypou-j59/exact_deparse.py': '9e29d4dd2c619aadda443d210e4188c8324f351a31c97b2bae16eaa3fccf20bc', '.github/hypou-j59/j51_exact_deparse.py': '952c7ad6e81c9d1f64a14aa55d9508ea10a4d755efe455e7baef743d1151f0e7', '.github/hypou-j59/j53_exact_deparse.py': '8ec380778cfc215f4cb4015335b3af32b673d74179ca3ebd71bdff277c5d354b', '.github/hypou-j59/j54_exact_deparse.py': 'eae78c2afdd6500ed594c65360ede628d4ea494a9d9147b0ed02840667d51d22', '.github/hypou-j59/j55_exact_deparse.py': '67289ce23c7ce4fa0008ebb2ddf2e7c16d6e29494ac2cc0cb06c1e7ada91a04a', '.github/hypou-j59/j56_exact_deparse.py': '6e5e91f734cc2326d426b06d73b2e360f098cbbcefc78eaebbe55a4d6250dd58', '.github/hypou-j59/j58_exact_deparse.py': '98c4000f51035562bd91be0949ba219dd7af300fb9045fcb06eab567bbac2ae8', '.github/hypou-j59/j59-metadata-draft.json': '19a9159fff43afafc1262cb9312127b87c6c8a50d11314e8801749f11af4b25a', '.github/hypou-j59/j59-observed-adapter.py': 'de98dae31604fa6d844d090fcec6506742dc274aa1a452116739f4c7a52bad48', '.github/hypou-j59/j59_exact_deparse.py': '97e58f14e53f88e4bf03e39aa0f3c5c2999da936df1430980610c7bdbe43058a', '.github/hypou-j59/launch.py': '6983ddc0f80b528c1fa207e53996e11d5ef180ba9938db8feff71dbd7656b018', '.github/hypou-j59/logical.py': 'ff514e2250304d9ec2f6b2f861ecb9f0a7b1c948d856e374ca22a3ce6641f107', '.github/hypou-j59/physical.py': '3f4bb0ca95bd05bfbfd2b6707dcbaac3bf0dd132d3f6e5729cae6dfca8305232', '.github/hypou-j59/stock.py': '46ad448598b74dba5852cbe77439f6eb02db084fd2ea887a2061881a321f1c99', '.github/hypou-j59/stock_origin.sql': '6a8ba763ff72b0de3594cb653becea41d4e8bca26ece635e386aaba037936363', 'supabase/migrations/20260905120000_security_hardening.sql': '67829a09b26798ce0e96995e0eb510e68d306c1d60f03ffc4f61eb9d9e3c9809', 'supabase/migrations/20260905130000_fix_send_message_media_validation.sql': '33b368d003e36aea405c07f83c470c3805f1f818830829b19930ddd9d3612d60'}
-def ck(ok):
- if not ok:raise ValueError('HOLD')
-ck(root.resolve(strict=True)==root)
-dirs={str(d) for p in pins for d in Path(p).parents if str(d)!='.'}
-seen=set()
-def badwalk(e):raise e
-for here,children,files in os.walk(root,followlinks=False,onerror=badwalk):
- rel=Path(here).relative_to(root)
- if rel==Path('.') and '.git' in children:
-  ck(not (root/'.git').is_symlink());children.remove('.git')
- for child in children:
-  d=Path(here)/child; ck(str(d.relative_to(root)) in dirs and not d.is_symlink())
- for name in files:
-  f=Path(here)/name;p=str(f.relative_to(root));ck(p in pins and p not in seen and stat.S_ISREG(f.lstat().st_mode) and 0<f.stat().st_size<=4194304)
-  ck(hashlib.sha256(f.read_bytes()).hexdigest()==pins[p]);seen.add(p)
-ck(seen==set(pins))
-pkg=root/'.github/hypou-j59'
-sys.path.append(str(pkg))
-spec=importlib.util.spec_from_file_location('j59_start',pkg/'launch.py')
-m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-out=m.run(root,sys.argv[2],Path(sys.argv[3]),sys.argv[4].encode("ascii")+bytes([10]))
-ck(type(out) is tuple and out==('base135','pre136') and all(type(i) is str for i in out))
-J59_PINNED
+j59_probe late
 stage=j59_post_isolation
 [[ "$(app_default_acl_fingerprint)" = "$app_default_acl_before" ]]
 verify_app_sterile_pair

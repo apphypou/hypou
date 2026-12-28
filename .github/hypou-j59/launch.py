@@ -22,7 +22,7 @@ class Combined:
             offset+=n
         self.pending=None
         return True
-def run(root,cid,work,origin):
+def run(root,cid,work,origin,mode):
     control.note("setup","stock_seed")
     if stock.seed(origin) is not True:raise ValueError('stock origin unconfirmed')
-    return control.run(root,cid,work,Combined(),bucket_runtime)
+    return control.run(root,cid,work,Combined(),bucket_runtime,mode)
