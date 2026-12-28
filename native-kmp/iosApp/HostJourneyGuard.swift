@@ -34,6 +34,7 @@ final class HostSceneRoute {
     func selectGuest(){revision += 1;isGuest=true}
     func selectAccount(){revision += 1;isGuest=false}
     func accepts(_ stamp:UInt64)->Bool{!isGuest && stamp==revision}
+    func acceptsChatNavigation(_ stamp:UInt64,sameMember:Bool)->Bool{sameMember && accepts(stamp)}
 }
 
 // BEGIN profile create admission policy (pure, Linux testable)

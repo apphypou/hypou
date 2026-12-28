@@ -323,9 +323,9 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
                     }
                     guard let intent=IOSChatIngressIntent.link(url,associatedHosts:["app.hypou.app"]) else{return}
                     Task { @MainActor in
-                        guard state.current === current else{return}
+                        guard callbacks.route.acceptsChatNavigation(renderedRoute,sameMember:state.current === current) else{return}
                         let result=await current.ingress.resolve(intent)
-                        guard state.current === current,case let .destination(destination)=result else{return}
+                        guard callbacks.route.acceptsChatNavigation(renderedRoute,sameMember:state.current === current),case let .destination(destination)=result else{return}
                         switch destination {case .inbox:conversation=nil;case let .conversation(id):conversation=id;case .inspectIncomingCall:return}
                         offer=nil;chatID=UUID();selected=2
                     }
@@ -427,6 +427,7 @@ private struct MemberSheet:Identifiable {let id=UUID();let scope:UUID;let kind:M
     }
     private func openCallback() {
         guard acceptsLinks,!callbacks.route.isGuest else{return}
+        state.current?.ingress.cancelPending()
         state.discardChoice();guest?.close();guest=nil;offer=nil;selected=3
     }
 }

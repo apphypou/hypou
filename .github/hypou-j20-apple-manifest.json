@@ -1399,9 +1399,9 @@
   },
   {
     "path": "native-kmp/iosApp/AuthenticatedHost.swift",
-    "sha256": "bd573b3dc80488b61e902c42d9bbb1c5aa9ff47596e32ae8633c0631710a20be",
+    "sha256": "50090dddf3840d6eafbe57a2160249029d671964b2297e35ea4943e7133daa03",
     "mode": "0o644",
-    "size": 29306
+    "size": 29481
   },
   {
     "path": "native-kmp/iosApp/BrandAssets.xcassets/AuthMarketplaceBackground.imageset/Contents.json",
@@ -1663,9 +1663,9 @@
   },
   {
     "path": "native-kmp/iosApp/HostJourneyGuard.swift",
-    "sha256": "5b1e651a4e479a222f3045a4bc5547ece459f56309384cbd0215f8229ef4d327",
+    "sha256": "45e27b6d30cce9b3b6bddb27231dfc09bc9800fe74b7dbc7f98979f8e4c1b5e8",
     "mode": "0o644",
-    "size": 5159
+    "size": 5258
   },
   {
     "path": "native-kmp/iosApp/HypouBrand.swift",
@@ -1855,9 +1855,9 @@
   },
   {
     "path": "native-kmp/iosApp/qa/JourneyChoiceChecks.swift.fixture",
-    "sha256": "4073179fe3451973e9fbec5b52541e09727645b0b7f8c6581d18aeb22e443d15",
+    "sha256": "ec975ab5894513163e35898a62bdc603c90870daefcbb7fb0a9f06a53fb8b1df",
     "mode": "0o644",
-    "size": 1450
+    "size": 2111
   },
   {
     "path": "native-kmp/iosApp/qa/PUSH-TAP-HOLD.md",

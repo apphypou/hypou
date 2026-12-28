@@ -16,4 +16,19 @@ r.remember(c,now:100);precondition(r.consume(for:a,explicit:true,now:281)==nil)
 let link="https://app.hypou.app/item/"+a
 precondition(HostPublicItemLink.id(URL(string:link)!)==a.lowercased())
 for malformed in [link+"?x=1",link+"#x",link+"/",link.replacingOccurrences(of:"app.hypou.app",with:"wrong.example"),link.replacingOccurrences(of:"/item/",with:"/item/%2F")] {precondition(HostPublicItemLink.id(URL(string:malformed)!)==nil)}
-print("18/18 navigation assertions")}}
+let scene=HostSceneRoute()
+var selected=3
+var conversation:UUID?
+let started=scene.revision
+let pending=UUID()
+precondition(scene.acceptsChatNavigation(started,sameMember:true))
+scene.selectAccount()
+if scene.acceptsChatNavigation(started,sameMember:true){conversation=pending;selected=2}
+precondition(selected==3 && conversation==nil)
+let fresh=scene.revision
+precondition(!scene.acceptsChatNavigation(fresh,sameMember:false))
+if scene.acceptsChatNavigation(fresh,sameMember:true){conversation=pending;selected=2}
+precondition(selected==2 && conversation==pending)
+scene.selectGuest()
+precondition(!scene.acceptsChatNavigation(scene.revision,sameMember:true))
+print("23/23 navigation assertions")}}
