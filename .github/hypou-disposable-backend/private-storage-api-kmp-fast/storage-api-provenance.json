@@ -1,0 +1,42 @@
+{
+  "sourceRepository": "supabase/storage",
+  "sourceCommit": "e946eafc99cf568564a363997cdd8a87d705d49d",
+  "sourceTag": "v1.112.34",
+  "sources": [
+    {
+      "path": "Dockerfile",
+      "gitBlob": "9e39688cba77b558be260c3e4298acc33ad7f1ad"
+    },
+    {
+      "path": "src/start/server.ts",
+      "gitBlob": "e5f0263321920ca7b0176184cc7aa2f7836d17a3"
+    },
+    {
+      "path": "src/config.ts",
+      "gitBlob": "1d06fd3bf6d19690c3d5fcec1796424412a9d4b6"
+    },
+    {
+      "path": "src/storage/backend/file.ts",
+      "gitBlob": "1efecf786841211b5b5f415d30b5913384f6396e"
+    },
+    {
+      "path": "src/http/routes/object/createObject.ts",
+      "gitBlob": "39c98b8547f885fe016d0f3c64c67475658de031"
+    },
+    {
+      "path": "src/http/routes/object/getSignedURLs.ts",
+      "gitBlob": "b906a9d94b2b2fe0919de0d1f141065a40f702f3"
+    },
+    {
+      "path": "src/http/routes/object/getSignedObject.ts",
+      "gitBlob": "74b595a2b5e52b255782ccc6122a521f967f1136"
+    },
+    {
+      "path": "src/http/routes/health/healthcheck.ts",
+      "gitBlob": "a8ecd55adebd793d26d84c76e3002a0b1f9d85f0"
+    }
+  ],
+  "previousStorageCatalogPass": "8b853264cbdd1ebb8db53ebbb814aabbd54101b5",
+  "previousCatalogRun": 52223093223,
+  "scope": "official pinned Storage API runtime only, existing owner A synthetic JPEG upload/sign/read; no media message, no public access, no providers"
+}
