@@ -10,8 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '0eba655b578884a5cc9bb891da57961dfe368cab' && github.run_attempt == 1
-    runs-on: macos-15
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'b1899215ad915cba6f7d2e4a452bff71350ad937' && github.run_attempt == 1
+    runs-on: macos-26
     timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
