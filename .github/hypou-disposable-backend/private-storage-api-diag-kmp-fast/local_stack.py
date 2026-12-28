@@ -262,12 +262,56 @@ def storage_api_start(pid,se,storage_image):
     require(h['Memory']==536870912 and h['PidsLimit']==64 and h['NetworkMode']=='container:'+db and h['IpcMode']=='private' and h['CgroupnsMode']=='private' and not h.get('PidMode') and h.get('Init') is False and h['LogConfig']['Type']=='none' and c['Healthcheck']['Test']==['NONE'])
     require(set(h['Tmpfs'])=={'/tmp','/mnt'} and all(set(v.split(','))=={'rw','noexec','nosuid','nodev','size=32m','uid=1000','gid=1000','mode=0700'} for v in h['Tmpfs'].values()))
     pairs=[v.split('=',1) for v in c['Env']];image_env=dict(v.split('=',1) for v in storage_image['Config']['Env']);require(len(dict(pairs))==len(pairs) and dict(pairs)==image_env|e)
-    stage='storage-api-health-json'
-    def health():
-        if dock('inspect','-f','{{.State.Running}}',sid)!='true':return False
-        raw=call(ns+['env','-i','PATH=/usr/bin:/bin','curl','-q','--noproxy','*','--max-time','3','--max-filesize','4096','-fsS','http://127.0.0.1:5000/health'],timeout=5)
-        return json.loads(raw)=={'healthy':True}
-    retry(health,70)
+    # Pinned official J43B2 health contract: public /status readiness, then the
+    # existing synthetic internal service JWT exclusively for authenticated /health.
+    # Do not route it through the actor, argv, env, logs or any object operations.
+    stage='storage-api-process-status-wait'
+    status_cmd="""import http.client
+c=http.client.HTTPConnection('127.0.0.1',5000,timeout=3)
+try:
+ c.request('GET','/status',headers={'Connection':'close'})
+ r=c.getresponse();assert r.status==200 and r.read(1)==b''
+finally:c.close()
+"""
+    for _ in range(45):
+        if dock('inspect','-f','{{.State.Running}}',sid)!='true':
+            stage='storage-api-process-exited-before-status';require(False)
+        try:
+            call(ns+['env','-i','PATH=/usr/bin:/bin','python3','-c',status_cmd],timeout=5)
+            break
+        except (RuntimeError,OSError):
+            time.sleep(1)
+    else:require(False)
+    receipt.update(storageApiStatusReady=True)
+    stage='storage-api-health-isolation-preflight'
+    d=json.loads(dock('inspect',sid))[0];spid=int(d['State']['Pid'])
+    require(spid>1 and call(['sudo','-n','readlink','/proc/'+str(spid)+'/ns/net'])==call(['sudo','-n','readlink','/proc/'+str(pid)+'/ns/net']))
+    api_sockets(pid,True)
+    stage='storage-api-health-key-validate'
+    t=se['SERVICE_KEY'];secret=se['AUTH_JWT_SECRET']
+    require(re.fullmatch(r'[a-f0-9]{64}',secret) and len(t)<=4096 and re.fullmatch(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+',t))
+    h,p,sig=t.split('.')
+    def dec(v):return base64.urlsafe_b64decode(v+'='*((4-len(v)%4)%4))
+    payload=json.loads(dec(p))
+    require(json.loads(dec(h))=={'alg':'HS256','typ':'JWT'} and payload['role']=='service_role' and payload['aud']=='authenticated' and payload['exp']>int(time.time()))
+    require(hmac.compare_digest(dec(sig),hmac.new(secret.encode(),(h+'.'+p).encode(),hashlib.sha256).digest()))
+    stage='storage-api-authenticated-health-json'
+    health_cmd="""import http.client,json,re,sys
+t=sys.stdin.read(4097).strip()
+assert len(t)<=4096 and re.fullmatch(r'[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+',t)
+c=http.client.HTTPConnection('127.0.0.1',5000,timeout=3)
+try:
+ c.request('GET','/health',headers={'Authorization':'Bearer '+t,'Accept':'application/json','Connection':'close'})
+ r=c.getresponse()
+ assert r.status==200
+ data=r.read(4097)
+ assert len(data)<=4096
+ j=json.loads(data)
+ assert isinstance(j,dict) and j=={'healthy':True} and j['healthy'] is True
+finally:c.close()
+"""
+    call(ns+['env','-i','PATH=/usr/bin:/bin','python3','-c',health_cmd],data=t.encode('ascii'),timeout=6)
+    receipt.update(storageApiAuthenticatedHealth=True)
     stage='storage-api-isolation-history'
     d=json.loads(dock('inspect',sid))[0];spid=int(d['State']['Pid'])
     require(spid>1 and call(['sudo','-n','readlink','/proc/'+str(spid)+'/ns/net'])==call(['sudo','-n','readlink','/proc/'+str(pid)+'/ns/net']))
