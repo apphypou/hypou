@@ -1,0 +1,57 @@
+name: Hypou · dois perfis reais no backend descartável
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-profile-owner-fast.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-disposable-backend-preflight
+  cancel-in-progress: false
+jobs:
+  profile:
+    if: github.repository == 'apphypou/hypou' && github.event.before == '683f9d9752eefa9041b82732cb1e5a14af301a29' && github.run_attempt == 1 && github.ref == 'refs/heads/kmp-native/j20-apple-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/hypou-disposable-backend/auth-kmp-profile-fast/
+            /native-kmp/
+      - name: Verify exact runnable package and compile integrated test
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd .github/hypou-disposable-backend/auth-kmp-profile-fast
+          python3 -I -B - <<'CHECK'
+          from pathlib import Path
+          import hashlib
+          expected={'run-kmp.sh': 'fac46a9753f6738ed9bb43d32a9c8d62ddb55ca943a9877d52548571e584db4b', 'candidate.sh': '92ba1b2c5069b8193b0ff7ad2232ad7de0a6121f30eb3833eed97f7af94bbf2a', 'local_stack.py': '67fd061c1f407de053416e9c00e87367bbebc8ff80905922595b8e45141688f0', 'FixtureMain.kt': '06d3dcaf185e7c8f92edfc75a9e461675b859cf94929186f3d99319c3f5e95ef', 'kmp-inputs.json': '75d757b08ce93c6411e274575d1ec1577e7e2238317129cdd419ee7bd6dc5f3f', 'package.jvm.gradle.kts': '007ff947b86bab575fd80c257396913bf30e3aad58ef5ef1e2a653e7b71a8075', 'profile-component.sql': '12ef1a7b623ef334991cd6262748dc22cd06c084761780853c075eabccbefa8f', 'profile-provenance.json': 'd2c2fc2d849e9bdb80449a68c73a07c9fb5789c04a35bcdee3584df10870f61b'}
+          assert {p.name for p in Path('.').iterdir()}==set(expected)
+          for n,h in expected.items():
+              p=Path(n);assert p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest()==h
+          CHECK
+          bash run-kmp.sh
+      - name: Collect functional receipt
+        if: always()
+        run: |
+          python3 -I -B - <<'CHECK'
+          import json,os
+          from pathlib import Path
+          t=Path(os.environ['RUNNER_TEMP'])
+          if (t/'hypou-profile-fast.json').exists():
+              r=json.loads((t/'hypou-profile-fast.json').read_bytes())
+              phase=str(r.get('stage',''))
+              if phase.isascii() and phase.replace('-','').isalnum() and len(phase)<=80:
+                  with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('Fase de perfil: '+phase+'; resultado: '+('PASS' if r.get('passed') else 'não passou')+'; limpeza: '+str(r.get('cleanup') is True),file=o)
+          build=json.loads((t/'hypou-kmp-build-summary.json').read_bytes())
+          assert build['nativeKmpCompiled'] and build['fixtureInvoked'] and build['buildCleanupVerified'] and build['exitCode']==0
+          r=json.loads((t/'hypou-profile-fast.json').read_bytes())
+          assert r['scope']=='profile-owner-component-jvm' and not r['fullSchema'] and not r['appleTransport'] and r['passed'] and r['cleanup'] and (r['owners'],r['reopened'],r['categoryRows'])==(2,2,4)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('2 donos sintéticos: cadastro por OTP, edição, troca de interesses e leitura persistida após novo login. Kotlin/JVM com GoTrue, Mailpit, PostgREST e PostgreSQL reais. Escopo: componente de perfil, não UI iOS nem produção.',file=o)
+          CHECK

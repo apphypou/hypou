@@ -1,0 +1,216 @@
+{
+  "commit": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+  "spans": [
+    {
+      "file": "20260222031506_.sql",
+      "ordinal": 1,
+      "lines": [
+        3,
+        12
+      ],
+      "sourceSHA256": "a6512b592fc65a00a85ac123ab7730cede995d861f1560ad620d169594645b9d",
+      "spanSHA256": "f219e7f92e8fb1eccf3ff2ba999f15c7bac2fd4f7b732106959a74a55022155e"
+    },
+    {
+      "file": "20260222031506_.sql",
+      "ordinal": 1,
+      "lines": [
+        15,
+        15
+      ],
+      "sourceSHA256": "a6512b592fc65a00a85ac123ab7730cede995d861f1560ad620d169594645b9d",
+      "spanSHA256": "30ff15bef57385905ccd9da0289206fed8f13ec3bec11f855a29cebbbb0514b6"
+    },
+    {
+      "file": "20260331154111_.sql",
+      "ordinal": 52,
+      "lines": [
+        43,
+        43
+      ],
+      "sourceSHA256": "64c303f5f8da5fe4a74c798e86c946e077a1178bb7c77e03ac9ccc1b23c37ef9",
+      "spanSHA256": "8f33f35d0f5bc20d4fde6918a29a4e5ffc632e1698c84fde6902024192748e0d"
+    },
+    {
+      "file": "20261115213500_record_terms_on_profile_creation.sql",
+      "ordinal": 221,
+      "lines": [
+        1,
+        16
+      ],
+      "sourceSHA256": "499d5d8d016ac134a422aae65456107dc926389666df73bd0184771928d04ca5",
+      "spanSHA256": "499d5d8d016ac134a422aae65456107dc926389666df73bd0184771928d04ca5"
+    },
+    {
+      "file": "20261022220000_profile_signup_default.sql",
+      "ordinal": 190,
+      "lines": [
+        8,
+        8
+      ],
+      "sourceSHA256": "46b68650f814a38e9563f9bd7f49c098d69b428bb29a8a69e93c19d7a638947b",
+      "spanSHA256": "e95db34c6124038fff94268ce34ca7eccd72ef6d20b69b6ab4c39460199605c3"
+    },
+    {
+      "file": "20260222031506_.sql",
+      "ordinal": 1,
+      "lines": [
+        41,
+        43
+      ],
+      "sourceSHA256": "a6512b592fc65a00a85ac123ab7730cede995d861f1560ad620d169594645b9d",
+      "spanSHA256": "c30eea443d5508f1b04acf4294b37212da6213b38ca40d02e806f52bc6146912"
+    },
+    {
+      "file": "20260222065619_.sql",
+      "ordinal": 3,
+      "lines": [
+        7,
+        11
+      ],
+      "sourceSHA256": "f831e5748963a59d9cf61aa855df3b9723784be0e6be0566bc324ec07e4f4f89",
+      "spanSHA256": "9276559c0b4e0d412adc2058fc00ba9260d62d1bcb9657e9d360cc151997b212"
+    },
+    {
+      "file": "20260222065619_.sql",
+      "ordinal": 3,
+      "lines": [
+        14,
+        21
+      ],
+      "sourceSHA256": "f831e5748963a59d9cf61aa855df3b9723784be0e6be0566bc324ec07e4f4f89",
+      "spanSHA256": "6f1f156aefc6fbaa6ef2763303ef5c61759317afb40435c094ded215c4a9311c"
+    },
+    {
+      "file": "20260222031506_.sql",
+      "ordinal": 1,
+      "lines": [
+        46,
+        56
+      ],
+      "sourceSHA256": "a6512b592fc65a00a85ac123ab7730cede995d861f1560ad620d169594645b9d",
+      "spanSHA256": "3341f3eb93ecf1426c4fe4a18ab11991111ff41dfc0eb1e8d9b157c1f91a42d3"
+    },
+    {
+      "file": "20260409231720_.sql",
+      "ordinal": 58,
+      "lines": [
+        9,
+        11
+      ],
+      "sourceSHA256": "0a68480ff19a47ace84d39086b18f95ffac35059429baba9339b49a6797fe3de",
+      "spanSHA256": "cfad464bac14eb6290a524749cd7ad8ce47ce0fc58a05a9d9f03525e14e56ef1"
+    },
+    {
+      "file": "20260407175202_.sql",
+      "ordinal": 54,
+      "lines": [
+        114,
+        115
+      ],
+      "sourceSHA256": "2700e3fedc3af193f20ed61255ecbda86ad3c573fc5a9324511d5a0fa59d06c7",
+      "spanSHA256": "b6287b2f1823e982ed3658d665c77ce4552633d15241163ac102a883a60de8c5"
+    },
+    {
+      "file": "20260407175202_.sql",
+      "ordinal": 54,
+      "lines": [
+        118,
+        119
+      ],
+      "sourceSHA256": "2700e3fedc3af193f20ed61255ecbda86ad3c573fc5a9324511d5a0fa59d06c7",
+      "spanSHA256": "f7bbdbb9a02dff33a9714054430fe09df3fa53d0666588442dbc2868d353da85"
+    },
+    {
+      "file": "20260407175202_.sql",
+      "ordinal": 54,
+      "lines": [
+        137,
+        138
+      ],
+      "sourceSHA256": "2700e3fedc3af193f20ed61255ecbda86ad3c573fc5a9324511d5a0fa59d06c7",
+      "spanSHA256": "d6591f2085102eb405521b53a2b2230e3788ebe383d783141f4e931bfe7621b0"
+    },
+    {
+      "file": "20260407175202_.sql",
+      "ordinal": 54,
+      "lines": [
+        141,
+        142
+      ],
+      "sourceSHA256": "2700e3fedc3af193f20ed61255ecbda86ad3c573fc5a9324511d5a0fa59d06c7",
+      "spanSHA256": "e2fe29ddc81cb48886a68eceed1a2300282e27b3c6a549b6a26cc9b350f45743"
+    },
+    {
+      "file": "20260407175202_.sql",
+      "ordinal": 54,
+      "lines": [
+        145,
+        146
+      ],
+      "sourceSHA256": "2700e3fedc3af193f20ed61255ecbda86ad3c573fc5a9324511d5a0fa59d06c7",
+      "spanSHA256": "4d93a9c83594d35218228fd10d1c3b3727d8cd4840877cc6d89b09d5e46cd56b"
+    },
+    {
+      "file": "20260926140000_fix_media_validation_and_interests.sql",
+      "ordinal": 144,
+      "lines": [
+        61,
+        75
+      ],
+      "sourceSHA256": "acd097869743c69aeb8b82f1eb7050aaa89b13deba57fde0f725793a4211d7fa",
+      "spanSHA256": "dd29b2a0425764076640be1313e0e871d7b5456b7cb0099556b2af77d2f43986"
+    },
+    {
+      "file": "20261022235900_item_price_and_condition_bounds.sql",
+      "ordinal": 196,
+      "lines": [
+        2,
+        22
+      ],
+      "sourceSHA256": "c7cd1a361072a17f0ec76e25b4ea522d162e1b57f96c620c906c04f38f8024d8",
+      "spanSHA256": "40e54b5b721090f3cd19206bd610c29a5f625f98f50044560e7198401f134690"
+    },
+    {
+      "file": "20261022190000_local_qa_business_guards.sql",
+      "ordinal": 187,
+      "lines": [
+        299,
+        299
+      ],
+      "sourceSHA256": "a19762e407a34699e6f6c4194312fc6d6a32975d1d80a0060ca78b1187af481c",
+      "spanSHA256": "0020c74b45b9c23f540de2d009741c47bd887471c58f253591e1ab51338bdeff"
+    },
+    {
+      "file": "20261022190000_local_qa_business_guards.sql",
+      "ordinal": 187,
+      "lines": [
+        301,
+        301
+      ],
+      "sourceSHA256": "a19762e407a34699e6f6c4194312fc6d6a32975d1d80a0060ca78b1187af481c",
+      "spanSHA256": "1a5b755a685ca8bec96a8225f6c1586885527e859b1ab37376439ad896d226e3"
+    },
+    {
+      "file": "20261022235500_preserve_legacy_profile_updates.sql",
+      "ordinal": 195,
+      "lines": [
+        2,
+        23
+      ],
+      "sourceSHA256": "59ce0fe1611de838a3ce38a46be64d83d9b3a39f9a0b9fdc40033bf08c88422e",
+      "spanSHA256": "1ba2c237da85538fb66ecdad035e04298b0ee61342d34e09e3db72ae13a9c921"
+    },
+    {
+      "file": "20261022190000_local_qa_business_guards.sql",
+      "ordinal": 187,
+      "lines": [
+        319,
+        320
+      ],
+      "sourceSHA256": "a19762e407a34699e6f6c4194312fc6d6a32975d1d80a0060ca78b1187af481c",
+      "spanSHA256": "045fb53372297ac06c2646929792920098ee445b205288d565372cd4f27ec4ae"
+    }
+  ],
+  "sha256": "12ef1a7b623ef334991cd6262748dc22cd06c084761780853c075eabccbefa8f"
+}
