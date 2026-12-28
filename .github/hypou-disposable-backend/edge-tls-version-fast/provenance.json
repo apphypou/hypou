@@ -1,0 +1,151 @@
+{
+  "scope": "No app handler, no database, account, provider, or external endpoint. A synthetic no-import route receives a local verified TLS POST and makes one same-host TLS GET using its own process-local CA configuration.",
+  "image": {
+    "index": "ghcr.io/supabase/cli/edge-runtime:v1.83.0-r0@sha256:8e12282cb7d1f3d332a8166e4ce493f5ac9a76f91d0a86f59e034bf04c07f0eb",
+    "linuxAmd64": "sha256:c4f5f187195cbba1a036ec2a36da20f8633e3eff9e07f296376d407ba7c54d8a",
+    "config": "sha256:14c140882df882693dc989eefc12f945ccaeaa20f9ff2cf275349de7b5c88ce6",
+    "entrypoint": [
+      "/bin/.edge-runtime-wrapped"
+    ],
+    "cmd": null,
+    "workdir": "",
+    "user": "",
+    "volumes": null,
+    "env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "LD_LIBRARY_PATH=/lib",
+      "ORT_DYLIB_PATH=/lib/libonnxruntime.so",
+      "DROP_TO_GID=0",
+      "DROP_TO_NAME=root",
+      "DROP_TO_UID=0",
+      "VOLUME_MODE=700"
+    ]
+  },
+  "registryProof": "Public GHCR registry index, linux/amd64 manifest, and config each checked against SHA256 of exact wire bytes and manifest content-digest header; no image layers executed. The runtime preflight separately checks actual docker image config and version.",
+  "runtimeSource": {
+    "repository": "supabase/edge-runtime",
+    "reference": "v1.83.0",
+    "commit": "3f1966ee823f6aa65df54668859afd386dab6ff7",
+    "files": [
+      {
+        "path": "cli/src/flags.rs",
+        "gitBlob": "393922835c671a403da65f031349579fa954d64f",
+        "lines": "57-65,90-135"
+      },
+      {
+        "path": "cli/src/main.rs",
+        "gitBlob": "baf5db626245ab0e66947bc6088bf45d4b9f5d7c",
+        "lines": "98-133,313-330"
+      },
+      {
+        "path": "crates/deno_facade/cert_provider.rs",
+        "gitBlob": "1a678af0d970357ac1b2b4baeea6effc72ddea60",
+        "lines": "11-54"
+      },
+      {
+        "path": "Cargo.lock",
+        "gitBlob": "780b807fe9815c4634a20c0992bc9165994b29c3",
+        "dependency": "deno_native_certs 0.3.0 -> rustls-native-certs 0.7.1; CLI crate 0.1.0; Deno crate 2.1.4; clap_builder and clap 4.5.23"
+      },
+      {
+        "path": "cli/Cargo.toml",
+        "gitBlob": "73f582905c73d58481f0fec2311b4f8d1a0a544e",
+        "lines": "2-8"
+      },
+      {
+        "path": "cli/build.rs",
+        "gitBlob": "668f1fbe6f4eb4548bd8d0c1844c0c20a4bd3d9b",
+        "lines": "1-6"
+      },
+      {
+        "path": "deno/Cargo.toml",
+        "gitBlob": "7d9ff170f4a4ce3d82096705f9a97ee86984fb6b",
+        "lines": "2-3"
+      },
+      {
+        "path": "deno/lib.rs",
+        "gitBlob": "c84424649063b4ec86a25074457813e323b26b48",
+        "lines": "85-86"
+      }
+    ]
+  },
+  "cliSource": {
+    "repository": "supabase/cli",
+    "commit": "edb86b937cc7130d711efe9f4e3015289c31dc5b",
+    "file": "packages/stack/src/services/Functions.ts",
+    "gitBlob": "bc49e4e964e272354025c9733271cddc273f7c32",
+    "lines": "79,229-234"
+  },
+  "caTrust": "DENO_TLS_CA_STORE=system invokes native cert loader; rustls-native-certs 0.7.1 documents SSL_CERT_FILE process override. Actual process trust is unproven until the test passes. https://docs.rs/crate/rustls-native-certs/0.7.1",
+  "slimSource": {
+    "repository": "supabase/slim-services",
+    "reference": "edge-runtime-v1.83.0-r0",
+    "files": [
+      {
+        "path": "nix/images/default.nix",
+        "gitBlob": "88d72387d4a378bb6f81722fa9b3612444f75c90",
+        "lines": "76-86,274-283,342-345,389-394,428-436,478-480"
+      },
+      {
+        "path": "services/edge-runtime/nix/edge-runtime.nix",
+        "gitBlob": "fb1887ec2740fecfcb5e15c6e9d6b43379273aa0",
+        "lines": "79-143,206-208"
+      },
+      {
+        "path": "IMAGE_CONTRACT.md",
+        "gitBlob": "e44681b7d41e2710711fd2f026a1fc202b1bb3a7"
+      },
+      {
+        "path": "services/edge-runtime/recipe.env",
+        "gitBlob": "a328694b6fa2a6a14566e592390c17c7e0e6f8a1",
+        "lines": "15"
+      },
+      {
+        "path": "flake.lock",
+        "gitBlob": "1e51723be88cd9880e6fa531a8a09c81490493bf",
+        "dependency": "nixpkgs ac62194c3917d5f474c1a844b6fd6da2db95077d"
+      }
+    ],
+    "declaredEntrypoint": "actual built ELF, not a privilege-drop wrapper",
+    "upstreamImage": "sha256:a82676277615aee03c4f288cbbbf68dedb5ba8693073e567ab8dbfdd11ba5d45",
+    "bootstrap": "static /bin/busybox and /bin/sh and cat symlinks source verified; exact runtime applet preflight for mkdir, sha256sum, sleep invoked directly through /bin/busybox, not missing symlinks.",
+    "commit": "faab7748c9041536c27eed50bcfe89dd2ab9b2fa"
+  },
+  "versionContract": {
+    "imageRelease": "1.83.0 (exact official index, amd64 manifest and config, not CLI crate version)",
+    "actualCliStdout": "edge-runtime 0.1.0\ndeno 2.1.4 (release, x86_64-unknown-linux-gnu)\n",
+    "clap": {
+      "repository": "clap-rs/clap",
+      "ref": "v4.5.23",
+      "files": [
+        {
+          "path": "clap_builder/src/macros.rs",
+          "gitBlob": "c03d323733895ae1a1e355f5b843feee20f49d5c",
+          "lines": "14-20"
+        },
+        {
+          "path": "clap_builder/src/builder/command.rs",
+          "gitBlob": "b019d0085ea5be6040e177ad2c788e32b371660c",
+          "lines": "843-857,4805-4821"
+        }
+      ]
+    },
+    "nixpkgs": {
+      "repository": "NixOS/nixpkgs",
+      "commit": "ac62194c3917d5f474c1a844b6fd6da2db95077d",
+      "files": [
+        {
+          "path": "pkgs/build-support/rust/build-rust-package/default.nix",
+          "gitBlob": "305e65ea9a64603751a7b0688c756328e94333df",
+          "lines": "51,115"
+        },
+        {
+          "path": "pkgs/build-support/rust/hooks/cargo-build-hook.sh",
+          "gitBlob": "f0e155633503bfa5c8116e162dc4c5ba4ef6f17b",
+          "lines": "19-27"
+        }
+      ]
+    },
+    "reason": "CLI Cargo metadata declares 0.1.0 and version banner uses that crate macro; Deno Cargo metadata declares 2.1.4 and version function uses own package version. Slim Nix derivation metadata alone uses release version; Cargo build default release target. Runtime nonroot execution remains mandatory, banner exact byte comparison with no alternative invocation or permission changes."
+  }
+}
