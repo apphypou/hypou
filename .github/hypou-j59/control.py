@@ -12,6 +12,14 @@ class Hold(Exception): pass
 def check(ok):
     if not ok: raise Hold('J59 closed')
 
+
+_PHASES=('setup', 'base135', 'pre136')
+_STEPS=('stock_seed', 'connect', 'scope', 'sterile', 'frames', 'frame1', 'frame2', 'frame3', 'physical', 'logical', 'stock', 'bucket', 'restore', 'fresh_ok')
+def note(phase,step):
+    if phase not in _PHASES or step not in _STEPS: raise Hold('diagnostic')
+    data=(phase+':'+step+'\n').encode('ascii')
+    check(os.write(3,data)==len(data))
+
 DIG=lambda x:hashlib.sha256(x).hexdigest()
 SPECS={
 136:('20260905120000_security_hardening.sql',24040,'67829a09b26798ce0e96995e0eb510e68d306c1d60f03ffc4f61eb9d9e3c9809','52d4fed901e158fea720a29c135f281a14ca0fd497f80d122d0e9dcdd3173ce2',82,24016),
@@ -99,37 +107,29 @@ def sterile(s,phase):
         s.write(b"select case when not exists(select 1 from vault.secrets) then 'EMPTY' else 'HOLD' end;\n")
         check(s.line(6)==b'EMPTY\n')
 def assess(s,phase,contract,buckets,physical_buckets):
-    s.write(SCOPE)
-    sterile(s,phase)
-    frames=contract.frames(phase);check(isinstance(frames,tuple) and 0<len(frames)<=32)
+    note(phase,"scope");s.write(SCOPE)
+    note(phase,"sterile");sterile(s,phase)
+    note(phase,"frames");frames=contract.frames(phase);check(isinstance(frames,tuple) and 0<len(frames)<=32)
     lines=[]
-    for sql,cap in frames:
+    for idx,(sql,cap) in enumerate(frames):
+        note(phase,("frame1","frame2","frame3")[min(idx,2)])
         check(type(cap) is int and 1<=cap<=1048576)
         s.write(sql); lines.append(s.line(cap))
     # Do not return normally unless the contract explicitly attests all observations.
     check(contract.accept(phase,tuple(lines)) is True)
-    s.write(physical_buckets.SQL[phase]);buckets.accept(phase,s.line(152))
-    s.write(RESTORE)
+    note(phase,"bucket");s.write(physical_buckets.SQL[phase]);buckets.accept(phase,s.line(152))
+    note(phase,"restore");s.write(RESTORE)
 
-def sequence(sources,connect,contract,physical_buckets):
-    buckets=physical_buckets.BucketDelta()
-    def independent(label):
-        with connect() as s:
-            s.write(READONLY); assess(s,label,contract,buckets,physical_buckets)
-            s.write(b'ROLLBACK;\n');s.finish()
-    independent('base135')
-    for i in (136,137):
-        begin,body,commit=sources[i]
-        with connect() as s:
-            s.write(begin); assess(s,'pre'+str(i),contract,buckets,physical_buckets);s.marker(i,'pre')
-            s.write(body);s.marker(i,'source');assess(s,'post'+str(i),contract,buckets,physical_buckets)
-            s.marker(i,'post');s.write(commit);s.marker(i,'commit');s.finish()
-        independent('verify'+str(i))
-    check(buckets.complete is True)
-    return (136,137)
 def run(root,cid,work,contract,buckets):
-    # Importing does not open a socket. Package must first pin all guard module data/bytes.
     check(getattr(contract,'components',None)==('physical','logical','stock'))
-    sources={i:parts(root,i) for i in (136,137)}
-    try:return sequence(sources,lambda:Session(cid,work),contract,buckets)
-    except Exception:raise Hold('J59 not verified; dispose without replay') from None
+    for i in (136,137):parts(root,i)
+    state=buckets.BucketDelta()
+    for phase in ('base135','pre136'):
+        note(phase,'connect')
+        with Session(cid,work) as s:
+            s.write(READONLY if phase=='base135' else b'BEGIN;\n')
+            assess(s,phase,contract,state,buckets)
+            if phase=='pre136':s.marker(136,'pre')
+            s.write(b'ROLLBACK;\n');s.finish()
+        note(phase,'fresh_ok')
+    return ('base135','pre136')

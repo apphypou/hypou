@@ -17,10 +17,12 @@ class Combined:
         if want!=phase or type(lines) is not tuple or len(lines)!=sum(lengths):raise ValueError('incomplete frames')
         offset=0
         for c,n in zip(self.checkers,lengths,strict=True):
+            control.note(phase,self.components[self.checkers.index(c)])
             if c.accept(phase,lines[offset:offset+n]) is not True:raise ValueError('unconfirmed component')
             offset+=n
         self.pending=None
         return True
 def run(root,cid,work,origin):
+    control.note("setup","stock_seed")
     if stock.seed(origin) is not True:raise ValueError('stock origin unconfirmed')
     return control.run(root,cid,work,Combined(),bucket_runtime)
