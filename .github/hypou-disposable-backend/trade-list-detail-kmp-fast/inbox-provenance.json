@@ -1,0 +1,98 @@
+{
+  "source": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+  "sha256": "3194ef2823b8e99798548bee130bff22923b2f8842adad47a245737d2248bdcc",
+  "scope": "ordinary inbox page; accepted then completed negotiation, real latest image and unread/read; profile directory sync from genuine account edits; no archive/hype writes or provider, no catalog image seed, runtime_settings empty",
+  "sources": [
+    {
+      "path": "supabase/migrations/20260222065619_.sql",
+      "gitBlob": "883fc6f93aed1ff56ecc3387eb86cb7762d0cc49",
+      "first": 53,
+      "last": 60,
+      "sha256": "1ecd799207b8cfdfb1e75ae9ddb5bfdfb3081ce4ece9a2ba822486a2d76cc235"
+    },
+    {
+      "path": "supabase/migrations/20260222065619_.sql",
+      "gitBlob": "883fc6f93aed1ff56ecc3387eb86cb7762d0cc49",
+      "first": 185,
+      "last": 185,
+      "sha256": "c49d8a8627da06473825092af0cbe0e0d85a7d6b6dbaca0858fb76e1927d9309"
+    },
+    {
+      "path": "supabase/migrations/20260621190000_add_item_image_focal_point.sql",
+      "gitBlob": "1f1c8a787f24aa42bc679b329642788358b32433",
+      "first": 1,
+      "last": 13,
+      "sha256": "5d4513f24fe6809b75f3315246d67598efe93b1ef65ed433432de454ed242fdc"
+    },
+    {
+      "path": "supabase/migrations/20260729210000_add_item_image_focal_scale.sql",
+      "gitBlob": "2c1ce7e9dacf738ab17eb5d132e5b7e90d12df75",
+      "first": 1,
+      "last": 9,
+      "sha256": "42af14ab9983144016827b23adc517e142e8e580d970a899d697d8902776d63b"
+    },
+    {
+      "path": "supabase/migrations/20261022130000_scope_item_media_metadata_select.sql",
+      "gitBlob": "95812f3b76959f7b7329211c641249dd788ac3fa",
+      "first": 1,
+      "last": 5,
+      "sha256": "30e0057201661bf50a619fa2885050b9af0d6f4c4a7fda8c98d9ce0e9eca9a22"
+    },
+    {
+      "path": "supabase/migrations/20260625090000_add_conversation_archives.sql",
+      "gitBlob": "9c537b63576e1106d83133e823f973b8a470665d",
+      "first": 1,
+      "last": 66,
+      "sha256": "810d5ed7e6430db2e68d5b15dfc4e8901c69e890933f8b0d31d516681d381180"
+    },
+    {
+      "path": "supabase/migrations/20260713200000_add_conversation_hype_state.sql",
+      "gitBlob": "903df2c1937cfb379859e8759ae8d1840ca64fa5",
+      "first": 1,
+      "last": 41,
+      "sha256": "1b76ffff151b54f9ecfe61f0913a4cfd7077d7af8cc9a11c4df388193591d7fa"
+    },
+    {
+      "path": "supabase/migrations/20260905120000_security_hardening.sql",
+      "gitBlob": "996beba96b06fa48e486b026745765f8cbfaca83",
+      "first": 5,
+      "last": 88,
+      "sha256": "0462b8bf3d23d101e45a7380a4238384c444489877b3545d0d521b2a1dcd798e"
+    },
+    {
+      "path": "supabase/migrations/20260927132000_environment_media_origin.sql",
+      "gitBlob": "efe8f7508328bffad39bcb87c33f693fe077e916",
+      "first": 1,
+      "last": 5,
+      "sha256": "058afeadfa32919b1ff9df1b0a346f625365fb7705b9698b93dc8b09631782a6"
+    },
+    {
+      "path": "supabase/migrations/20261022210000_qa_privacy_and_signup_limits.sql",
+      "gitBlob": "a2aaaebc9220b7f5fdb1423accef65bdc2bb37a2",
+      "first": 71,
+      "last": 74,
+      "sha256": "116554ecac2608b1d0a88234583cc864dcb385c442a36131e4c5c11d69e27fed"
+    },
+    {
+      "path": "supabase/migrations/20261023103000_blocked_profile_directory_access.sql",
+      "gitBlob": "ad1771e39476967b541ce35d7345108a3ade8a81",
+      "first": 2,
+      "last": 3,
+      "sha256": "f9fec197ca82160e84e0a020863a466a6e13c24ca02b6bfd43429811099805aa"
+    },
+    {
+      "path": "supabase/migrations/20260927121000_paginate_conversations.sql",
+      "gitBlob": "aec3b281a55c2834823163c8fa8b70a9b259e1f2",
+      "first": 2,
+      "last": 55,
+      "sha256": "9f043f64816c0250dd633599f389ea7fc2d155609bd9691d6a9b3c3c2d25954d"
+    },
+    {
+      "path": "supabase/migrations/20260927131000_bound_feed_work.sql",
+      "gitBlob": "737ea8a7b78cf85da4df5b4be7cf78048fff6efa",
+      "first": 8,
+      "last": 8,
+      "sha256": "74dd87233edba92477d7725093b167d403557bbe81fb5efaac844a82d95e21c0"
+    }
+  ]
+}
