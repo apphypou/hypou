@@ -1,0 +1,211 @@
+{
+  "scope": "Standalone dependency acquisition for exact imports only; never executes roots/application handlers, lifecycle scripts, data calls, or providers. New v4 resolution graph is not deployed v5 parity.",
+  "appSourceCommit": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+  "verifiedBranchHead": "223133fb1be9a88ca46ad3533c9ac3660ce38cfb",
+  "sources": [
+    {
+      "path": "deno.lock",
+      "gitBlob": "17b3ec02d61d594ff4fee8f915658be18dff64aa",
+      "version": "5"
+    },
+    {
+      "path": "supabase/functions/moderate-item/index.ts",
+      "gitBlob": "00ced3586e6d2120bc9a3d0d3dc1cb9e2d2dd1fc",
+      "lines": {
+        "1": "import { createClient } from \"https://esm.sh/@supabase/supabase-js@2.49.1\";"
+      }
+    },
+    {
+      "path": "supabase/functions/validate-item-price/index.ts",
+      "gitBlob": "a4c7ecb0c4be7fffa279d8ad5376ad2cb5e84cf6",
+      "lines": {
+        "1": "import { z } from \"npm:zod@4.6.7\";",
+        "2": "import { createClient } from \"https://esm.sh/@supabase/supabase-js@2.49.1\";"
+      }
+    },
+    {
+      "path": "supabase/functions/_shared/observability.ts",
+      "gitBlob": "e74bbf98f2d071d37490fb197a8644faa574bc1d",
+      "lines": {
+        "1": "import type { SupabaseClient } from \"npm:@supabase/supabase-js@2\";"
+      }
+    }
+  ],
+  "roots": {
+    "url": "https://esm.sh/@supabase/supabase-js@2.49.1",
+    "originalSha256": "947c71e163ca8bb5b538eccb5ee86fbc8da6bcb916a861586db5fad1af4701bb",
+    "statements": [
+      "import { createClient } from \"https://esm.sh/@supabase/supabase-js@2.49.1\";",
+      "import { z } from \"npm:zod@4.6.7\";",
+      "import type { SupabaseClient } from \"npm:@supabase/supabase-js@2\";"
+    ]
+  },
+  "resolver": {
+    "release": "https://github.com/denoland/deno/releases/tag/v2.1.4",
+    "archiveAssetId": 212549411,
+    "checksumAssetId": 212549413,
+    "archiveName": "deno-x86_64-unknown-linux-gnu.zip",
+    "archiveSize": 50002418,
+    "sha256": "54a81939cccb2af114c4d0a68a554cf4a04b1f08728e70f663f83781de19d785",
+    "checksumUrl": "https://github.com/denoland/deno/releases/download/v2.1.4/deno-x86_64-unknown-linux-gnu.zip.sha256sum",
+    "archiveUrl": "https://github.com/denoland/deno/releases/download/v2.1.4/deno-x86_64-unknown-linux-gnu.zip"
+  },
+  "resolverSource": {
+    "repository": "denoland/deno",
+    "reference": "v2.1.4",
+    "files": [
+      {
+        "path": "cli/args/flags.rs",
+        "gitBlob": "4f39d1b9f9802fed2409ce3b4404e9212594c08e",
+        "lines": "1559-1586,1817-1843,2528-2540,3849-3857,3973-3991,4201-4211,4314-4324"
+      },
+      {
+        "path": "cli/tools/info.rs",
+        "gitBlob": "f58732a90426a227cb470b93d7c1a1fae9f13629",
+        "lines": "39,134-151,263-342"
+      },
+      {
+        "path": "cli/tools/installer.rs",
+        "gitBlob": "c035f41c6bdd3783f1c92d8ad68f6fb16aaf7fc7",
+        "lines": "271-284"
+      },
+      {
+        "path": "cli/args/mod.rs",
+        "gitBlob": "314c0ff17a6650fc00c100813bcefd58e4a246d0",
+        "lines": "241-260,986-995"
+      },
+      {
+        "path": "cli/npm/managed/resolvers/common.rs",
+        "gitBlob": "68e95fb39ab3a031300182b9d11328ef74825899",
+        "lines": "145-155"
+      },
+      {
+        "path": "Cargo.toml",
+        "gitBlob": "712bdae8b8904e7d2e9682f1eec3445419b8ff3a",
+        "lines": "55"
+      },
+      {
+        "path": "cli/cache/deno_dir.rs",
+        "gitBlob": "7b7059c224df3c6fdf709196785007304d5e126f",
+        "lines": "82-131,145-147"
+      },
+      {
+        "path": "resolvers/npm_cache/tarball.rs",
+        "gitBlob": "5c8e460fd66b30a9c0e81977c7fc6aa3f77f663a",
+        "lines": "128-160,185-208"
+      },
+      {
+        "path": "resolvers/npm_cache/tarball_extract.rs",
+        "gitBlob": "c4c614b35fdb347bc627b6ef2281e486a6932fb8",
+        "lines": "34-50,92-141"
+      },
+      {
+        "path": "cli/npm/managed/resolution.rs",
+        "gitBlob": "73c5c31cafd1dbe005a786cfb3cd3d3e336aa396",
+        "lines": "330-365"
+      },
+      {
+        "path": "cli/npm/managed/mod.rs",
+        "gitBlob": "2c6e6d318a40d8ea4ac06af570eeb3ecd3f34649",
+        "lines": "229-263"
+      },
+      {
+        "path": "cli/Cargo.toml",
+        "gitBlob": "cf76dfe69dd696446b713b2a5a9cd852ea19a62d",
+        "lines": "4-5,78"
+      },
+      {
+        "path": "Cargo.lock",
+        "gitBlob": "d82040854c31b3fa4456b40df0e404936c07f9d9",
+        "dependency": "deno_graph 0.86.3; deno_semver 0.6.1"
+      }
+    ]
+  },
+  "edgeCompatibility": {
+    "repository": "supabase/edge-runtime",
+    "commit": "3f1966ee823f6aa65df54668859afd386dab6ff7",
+    "embeddedDeno": "2.1.4",
+    "lockfileReader": "0.23.2",
+    "existingV5Untouched": true,
+    "generatedV4MustBeFrozen": true
+  },
+  "acquisition": {
+    "hosts": [
+      "esm.sh:443",
+      "registry.npmjs.org:443"
+    ],
+    "tls": "Normal verified TLS end-to-end through fixed CONNECT tunnel, no added trust or insecure flags",
+    "network": "Temporary lo-only netns with a nonroot fixed-host Unix relay; tear down before separate fresh lo-only offline worker",
+    "scripts": "No run, no lifecycle --allow-scripts, no node_modules, no app source in the resolver project",
+    "output": "Small v4 lock and sanitized graph proof only; no cache, binary, package data, or app files uploaded",
+    "payloadManifest": "SHA256 of every regular file in the exact DenoDir remote and npm downloaded-payload subdirectories before/after offline frozen resolver; mutable V8, SQLite and typecheck metadata outside those roots not represented as dependency payload.",
+    "npmIntegrityContract": "Pinned Deno install resolver calls ensure_package with the resolved package.dist; download calls verify_and_extract_tarball, which verifies the tarball against package.dist integrity before extraction. The new lock stores the same package.dist.integrity().for_lockfile(), and graph audit requires SHA256/SHA384/SHA512 SRI for each package. Frozen cache-only verifies resolvability for this Linux target; stable remote/npm payload manifest separately checks extracted content unchanged, rather than pretending frozen mode rehashes cached tarballs."
+  },
+  "lockfileSource": {
+    "repository": "denoland/deno_lockfile",
+    "ref": "0.23.2",
+    "path": "src/lib.rs",
+    "gitBlob": "3748b7b13c99edec96dde75a62ff3c92cb0e653b",
+    "lines": "208-252,378-380,423-438"
+  },
+  "infoNpmAliasContract": {
+    "scope": "Only exact two source import roots, same package name and no subpath, exact lock selected package ID, already audited registry/version/SRI, one canonical npm:/ target module with matching npmPackage ID. Original HTTPS redirect guard unchanged, no other schemes or acquisition hosts admitted.",
+    "deno_graph": {
+      "repository": "denoland/deno_graph",
+      "ref": "0.86.3",
+      "files": [
+        {
+          "path": "src/graph.rs",
+          "gitBlob": "bd04d111a84617cd27e9d4875e7b1a4d06f82b13",
+          "lines": "1622-1633,5232-5256,5259-5272"
+        }
+      ]
+    },
+    "deno_semver": {
+      "repository": "denoland/deno_semver",
+      "ref": "0.6.1",
+      "files": [
+        {
+          "path": "src/package.rs",
+          "gitBlob": "df99a97c00c681ce195e94c9b2883e1454f2e252",
+          "lines": "508-527"
+        },
+        {
+          "path": "src/npm.rs",
+          "gitBlob": "96bbf3076557ff349e1f1c4a6aa0df278b47e834",
+          "lines": "1393-1425"
+        }
+      ]
+    },
+    "denoSource": "cli/npm/managed/resolution.rs lines330-363, cli/tools/info.rs lines263-342 (already pinned)"
+  },
+  "namespaceIdentityContract": {
+    "scope": "One read-only CLOEXEC FD opened only from own known nonroot acquisition worker while alive after its relay closes; validate UID/no caps/noNewPrivs/netns, then ACK worker exits. Host relay fully closed and socket unlinked before offline. Hold reference until separate offline worker establishes distinct live inum/host inequality/lo-only/no caps/no proxy; close before offline frozen install. Never setns or pass FD to child. Kernel may reuse proc namespace inums after destruction; actual prior failure reason unproven, fixed diagnostics separate readiness/identity/command/post/lock/cache.",
+    "kernelSource": {
+      "repository": "torvalds/linux",
+      "ref": "v6.14",
+      "files": [
+        {
+          "path": "fs/proc/generic.c",
+          "gitBlob": "a3e22803cddf2daab36a3e2dcc9e10c67282b9b4",
+          "lines": "201-216"
+        },
+        {
+          "path": "include/linux/proc_ns.h",
+          "gitBlob": "5ea470eb4d768ad92f2785187aa9298c39025ea2",
+          "lines": "67-73"
+        },
+        {
+          "path": "net/core/net_namespace.c",
+          "gitBlob": "4303f2a4926243e2c0ff0c0387383cd8e0658019",
+          "lines": "488-516,769-774"
+        },
+        {
+          "path": "lib/idr.c",
+          "gitBlob": "da36054c3ca02058dcfa3338c712ba664b79b13a",
+          "lines": "366-400,480-527"
+        }
+      ]
+    }
+  }
+}
