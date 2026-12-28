@@ -1,0 +1,67 @@
+{
+  "scope": "Real private audio note through original normal owner RPC and actual recipient Storage GET same synthetic bytes; one short nonmusical diagnostic tone, no microphone, player, call or app UI/provider proof. Existing trade/image/inbox intact.",
+  "baseCommit": "a1ddb9fdc803589e5a9802b1a4b85d4558ecf995",
+  "fixture": {
+    "sha256": "e610164d4307ffb6f9edc0870ca48d52fb7b32d7d226e2aaeaa8465895313127",
+    "bytes": 9392,
+    "base64Sha256": "3c295f9d7b8dc9e5555bb78cfdadaf8fabf4d23db1d7b59767ec1b615f0481de",
+    "encoding": "AAC-LC in M4A container",
+    "mime": "audio/mp4",
+    "ffmpegVersion": "7.1.6-0+deb13u1",
+    "syntheticGenerator": "ffmpeg -nostdin -v error -f lavfi -i sine=frequency=440:sample_rate=44100:duration=1 -ac 1 -c:a aac -profile:a aac_low -b:a 64k -movflags +faststart -f ipod fixture-tone.m4a",
+    "actualProbe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_name": "aac",
+          "profile": "LC",
+          "codec_type": "audio",
+          "sample_rate": "44100",
+          "channels": 1
+        }
+      ],
+      "format": {
+        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+        "duration": "1.000000",
+        "size": "9392"
+      }
+    },
+    "actualDecoderSucceeded": true,
+    "embeddedOriginalBytes": true,
+    "durationNote": "Measured locally on actual audio bytes; RPC has no duration field, no fabricated metadata."
+  },
+  "sourceBindings": [
+    {
+      "ref": "a1ddb9fdc803589e5a9802b1a4b85d4558ecf995",
+      "path": "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/ChatMedia.kt",
+      "gitBlob": "9df6b7ea1a40138a091b486aeb4c0dd9e36cd105",
+      "scope": "audio/mp4 m4a selection, request identity, attempt receipt state, owner path"
+    },
+    {
+      "ref": "a1ddb9fdc803589e5a9802b1a4b85d4558ecf995",
+      "path": "native-ios/Features/Comms/Sources/HypouComms/Attachments.swift",
+      "gitBlob": "5cbc4f9ded1bd64d5fa57e4031b131f633f51b12",
+      "lines": "52-59,65-73",
+      "scope": "normal audio request body and single object signing; no Swift execution claim"
+    },
+    {
+      "ref": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+      "path": "supabase/migrations/20261116123000_chat_audio_send_idempotency.sql",
+      "gitBlob": "de49bfb6bea3ed9da03c430394693391da51366f",
+      "lines": "3-63"
+    },
+    {
+      "ref": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+      "path": "supabase/migrations/20260905120000_security_hardening.sql",
+      "gitBlob": "996beba96b06fa48e486b026745765f8cbfaca83",
+      "lines": "377-388"
+    },
+    {
+      "ref": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+      "path": "supabase/migrations/20261107235000_queue_abandoned_chat_uploads.sql",
+      "gitBlob": "92e33e85cb8bdb43230b175bbfeea134be439afb",
+      "lines": "3-33"
+    }
+  ]
+}

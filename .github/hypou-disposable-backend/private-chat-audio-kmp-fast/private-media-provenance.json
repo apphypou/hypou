@@ -1,0 +1,63 @@
+{
+  "source": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+  "sha256": "d0f4c0fc7f3a310392752df63093c005327b087bb923f6d8cb0b1137f722f26e",
+  "scope": "projection: one staged private JPEG, original bucket/policies/reference/cleanup guards; no media message and no worker",
+  "sources": [
+    {
+      "path": "supabase/migrations/20260905120000_security_hardening.sql",
+      "gitBlob": "996beba96b06fa48e486b026745765f8cbfaca83",
+      "first": 377,
+      "last": 388,
+      "sha256": "2e49a424e50d867af7cacb95e28020f02045b0b5606f5d84548d79135d4cd9b2"
+    },
+    {
+      "path": "supabase/migrations/20260905120000_security_hardening.sql",
+      "gitBlob": "996beba96b06fa48e486b026745765f8cbfaca83",
+      "first": 390,
+      "last": 428,
+      "sha256": "2b95835af46705a44071fa3b6dbbb0c46f31391812c7d30c42d9392cf6681e98"
+    },
+    {
+      "path": "supabase/migrations/20261021230000_deleted_chat_media_cleanup.sql",
+      "gitBlob": "8ab093cd40ea6c365df82b1a5155e8b4ffbd0c90",
+      "first": 5,
+      "last": 30,
+      "sha256": "8457729a211b83c45598341ba88cca8b42a86b0b8959fda4aabe8332b5a9c378"
+    },
+    {
+      "path": "supabase/migrations/20260927123000_background_jobs.sql",
+      "gitBlob": "18b815f7549ce793ddc518b3d05279d45e68e356",
+      "first": 1,
+      "last": 19,
+      "sha256": "87d83df716bf71d037691939df80cb2a94b626ca118275f59caed5f74c10e055"
+    },
+    {
+      "path": "supabase/migrations/20261022200000_media_cleanup_and_push_eligibility.sql",
+      "gitBlob": "9a5fa9f0aa5e8aa1ff6499969666d1679aa7a304",
+      "first": 40,
+      "last": 41,
+      "sha256": "5f272211752bf6fdb841afc8dcd7201f293bceea583168b756e02264f97c939c"
+    },
+    {
+      "path": "supabase/migrations/20261107232000_preserve_shared_chat_attachments.sql",
+      "gitBlob": "5cfeb979597765a2b4d22814cb434f192929260d",
+      "first": 3,
+      "last": 78,
+      "sha256": "310e35a98dc55e9feb11eae39c8c41eb826fdb79404ec104231d545e61521414"
+    },
+    {
+      "path": "supabase/migrations/20261107233000_guard_referenced_chat_media_deletion.sql",
+      "gitBlob": "c056d79bbada64ff49079fc5fc0fb0c875062bee",
+      "first": 3,
+      "last": 39,
+      "sha256": "b1b84a58693125e2dbc83e4676c754d09b83302645bafaa57bf421598edfaf08"
+    },
+    {
+      "path": "supabase/migrations/20261107235000_queue_abandoned_chat_uploads.sql",
+      "gitBlob": "92e33e85cb8bdb43230b175bbfeea134be439afb",
+      "first": 3,
+      "last": 33,
+      "sha256": "36a1fb9c7beadbb9d359ae0b1c983ded957871c29cd234c9b5f5ef4f0a00ddec"
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "source": "d0c18bde135f7a9eb674ad1a1eaec3567e40676b",
+  "sha256": "53da9390fa69f2ff273f71155e5735d1a008d44b887a95b1e937a0240619a089",
+  "scope": "projection: normal acceptance, both participants confirm, reserved stock consumed",
+  "sources": [
+    {
+      "path": "supabase/migrations/20260331154111_.sql",
+      "gitBlob": "d8a160f5754c5a9c319ed2ea043bc56e073137d0",
+      "first": 34,
+      "last": 35,
+      "sha256": "215d2411b26ca3914883147524498ba857df185f96162e5174535451676b0476"
+    },
+    {
+      "path": "supabase/migrations/20260331154111_.sql",
+      "gitBlob": "d8a160f5754c5a9c319ed2ea043bc56e073137d0",
+      "first": 46,
+      "last": 58,
+      "sha256": "44ec096ab38407afe8f24463a91584c5b954334bc154dff3104567ab7ee9af6c"
+    },
+    {
+      "path": "supabase/migrations/20260713150000_trade_cancellation_contract.sql",
+      "gitBlob": "ab9259b967d435a72f3d09b824f47a5a6bf23423",
+      "first": 3,
+      "last": 6,
+      "sha256": "921556206d2289ea4d7013aad38888bf923b7ab4bf799e0b701a1669e6d4152a"
+    },
+    {
+      "path": "supabase/migrations/20260330064518_.sql",
+      "gitBlob": "261ee74d079902894d38a4f8832ef9e9a37eefe7",
+      "first": 3,
+      "last": 14,
+      "sha256": "80224b03cda593b52cf3af4e835985a41d526658f0d3303805d51228c2d6733f"
+    },
+    {
+      "path": "supabase/migrations/20261201210000_use_account_roles_for_admin_access.sql",
+      "gitBlob": "1045a58049689dbccd4d116e9a476c4c48a2fc1b",
+      "first": 1,
+      "last": 13,
+      "sha256": "f26ed80b45276408c56c0324c11a03876a5866e7d56c1ed5cb89458600fd1352"
+    },
+    {
+      "path": "supabase/migrations/20261022210000_qa_privacy_and_signup_limits.sql",
+      "gitBlob": "a2aaaebc9220b7f5fdb1423accef65bdc2bb37a2",
+      "first": 40,
+      "last": 45,
+      "sha256": "8773243e0f06a7b2f62abd579d7b3f09da267896aa505000336b5c21a935d9b9"
+    },
+    {
+      "path": "supabase/migrations/20260330064518_.sql",
+      "gitBlob": "261ee74d079902894d38a4f8832ef9e9a37eefe7",
+      "first": 33,
+      "last": 51,
+      "sha256": "a7d8d8d681f22ec4a4c098e088a2adc9e9b827bad75dda1eb53b93908f2754db"
+    },
+    {
+      "path": "supabase/migrations/20260905120000_security_hardening.sql",
+      "gitBlob": "996beba96b06fa48e486b026745765f8cbfaca83",
+      "first": 541,
+      "last": 541,
+      "sha256": "7065a78684c02d52221790abf2b8235dc520d9f566ec15c1f3bfc0ff8ab52780"
+    },
+    {
+      "path": "supabase/migrations/20260925130000_resolve_audit_findings.sql",
+      "gitBlob": "9c22239c951089097dfe28296931d685b5aad99a",
+      "first": 85,
+      "last": 171,
+      "sha256": "bd6b848ffb8a0e5a4b834f79b51b447f5146177582762a12b900beb51df5da4a"
+    },
+    {
+      "path": "supabase/migrations/20260511204318_.sql",
+      "gitBlob": "a3ab6b6ed0ca2f19b066b49ad93d033e80db1378",
+      "first": 52,
+      "last": 61,
+      "sha256": "8529f749d9c6b754628a749d350d4af40b706a789e3e35ec013e29eeca5441db"
+    },
+    {
+      "path": "supabase/migrations/20261003210000_adaptive_swap.sql",
+      "gitBlob": "d44190443cc9ec7605b2af7352643d775486da1e",
+      "first": 11,
+      "last": 20,
+      "sha256": "3f96235254d207be3a82ae5377d80f84b7411ae81e507d6c670959b135ef0594"
+    },
+    {
+      "path": "supabase/migrations/20261019120000_item_inventory.sql",
+      "gitBlob": "9fab6fdc08695ea804059f5c10f545dc90960d3d",
+      "first": 6,
+      "last": 8,
+      "sha256": "85267e729a08d95d2229fb8f14153671aa01f3dadde8c5331482536742439717"
+    },
+    {
+      "path": "supabase/migrations/20261022190000_local_qa_business_guards.sql",
+      "gitBlob": "ca06501b4152d4e2a4e480ab5742066a919846bf",
+      "first": 49,
+      "last": 85,
+      "sha256": "1caddc755fb37ae96969b309adf2a6c23922b6e1f865f94ed51c194146c7e6d1"
+    },
+    {
+      "path": "supabase/migrations/20261022190000_local_qa_business_guards.sql",
+      "gitBlob": "ca06501b4152d4e2a4e480ab5742066a919846bf",
+      "first": 88,
+      "last": 111,
+      "sha256": "d9cdd1684aad5662674c037dd3b8aba4a9fb64e126e8422e93214923d02ccda3"
+    },
+    {
+      "path": "supabase/migrations/20261019120000_item_inventory.sql",
+      "gitBlob": "9fab6fdc08695ea804059f5c10f545dc90960d3d",
+      "first": 118,
+      "last": 121,
+      "sha256": "cb61e049d8cb158c2a83812bc63a2225604c25a8ea83bd50c60609ba36138513"
+    },
+    {
+      "path": "supabase/migrations/20260601175715_.sql",
+      "gitBlob": "ff7c53f4479072248b360b0dc2a8bb78330739e9",
+      "first": 226,
+      "last": 228,
+      "sha256": "5aa4f4d7e1d8e4db291c146b0c75afee816ac33f694ac63b7a2c8762dc2df2b8"
+    },
+    {
+      "path": "supabase/migrations/20260714090000_trade_actions_and_blocked_calls.sql",
+      "gitBlob": "fd5841392296da63b4137bd6a493d0695cdcf937",
+      "first": 4,
+      "last": 23,
+      "sha256": "f0f3dc6f8200d6bac1d83f7c0e3196a6d9f85f84486bdccb901912c06022c3d2"
+    },
+    {
+      "path": "supabase/migrations/20260714090000_trade_actions_and_blocked_calls.sql",
+      "gitBlob": "fd5841392296da63b4137bd6a493d0695cdcf937",
+      "first": 46,
+      "last": 69,
+      "sha256": "f9b84175e1c9f4fa98d690a90a3fd30d3f99d94947865e3f4a02b9c7437808be"
+    },
+    {
+      "path": "supabase/migrations/20260714090000_trade_actions_and_blocked_calls.sql",
+      "gitBlob": "fd5841392296da63b4137bd6a493d0695cdcf937",
+      "first": 119,
+      "last": 119,
+      "sha256": "ca4d91d251a9e1ace2269b6ffcdfa65cc1723366c33dfad9a73c1d63cbd17f3c"
+    },
+    {
+      "path": "supabase/migrations/20260714090000_trade_actions_and_blocked_calls.sql",
+      "gitBlob": "fd5841392296da63b4137bd6a493d0695cdcf937",
+      "first": 121,
+      "last": 121,
+      "sha256": "10aca6dccd0600ddbc80e2bae0575690973491ca5b20c42e0f7623a7c9ec1544"
+    },
+    {
+      "path": "supabase/migrations/20260714090000_trade_actions_and_blocked_calls.sql",
+      "gitBlob": "fd5841392296da63b4137bd6a493d0695cdcf937",
+      "first": 123,
+      "last": 123,
+      "sha256": "c20ba3660e1d5968a2b77986f5772922a282a632032c5c53d36b5cba23bcde0c"
+    },
+    {
+      "path": "supabase/migrations/20260714090000_trade_actions_and_blocked_calls.sql",
+      "gitBlob": "fd5841392296da63b4137bd6a493d0695cdcf937",
+      "first": 125,
+      "last": 125,
+      "sha256": "7626adf3d993f7eafc42aca716a0f378b28a71260a410e8dbb6013cc53dd5306"
+    }
+  ]
+}
