@@ -10,9 +10,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'b1899215ad915cba6f7d2e4a452bff71350ad937' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'dbbb7e05eca9a3b99981ee9e9cd88b54264c8e7f' && github.run_attempt == 1
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 135
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
       HYPOU_STAGING_ENABLED: 'NO'
@@ -82,6 +82,58 @@ jobs:
           cmp "$w/stdout" "$w/expected"
           cat "$w/stdout"
           cp "$w/stdout" "$RUNNER_TEMP/hypou-journey-choice-receipt.txt"
+      - name: Require compatible iOS 26.0 runtime and prove asset compilation
+        timeout-minutes: 31
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version)" = $'Xcode 26.0.1\nBuild version 17A400'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '26.0'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-build-version)" = '23A339'
+          w="$(mktemp -d "$RUNNER_TEMP/hypou-runtime.XXXXXXXX")"
+          python3 - "$w" <<'PY'
+          import json, os, pathlib, shutil, signal, subprocess, sys
+          w=pathlib.Path(sys.argv[1])
+          def command(args, seconds, marker, capture=False):
+              try:
+                  p=subprocess.Popen(args,stdout=subprocess.PIPE if capture else subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+              except OSError: raise SystemExit(marker+'_LAUNCH_FAILED')
+              try:
+                  data,_=p.communicate(timeout=seconds)
+              except subprocess.TimeoutExpired:
+                  try: os.killpg(p.pid,signal.SIGKILL)
+                  except ProcessLookupError: pass
+                  p.wait(timeout=10)
+                  raise SystemExit(marker+'_TIMEOUT')
+              if p.returncode: raise SystemExit(marker+'_FAILED')
+              return data
+          def runtime():
+              try:
+                  data=json.loads(command(['xcrun','simctl','list','runtimes','--json'],45,'RUNTIME_DISCOVERY',True))
+                  rows=data['runtimes']
+              except (ValueError,KeyError,TypeError): raise SystemExit('RUNTIME_INVENTORY_INVALID')
+              assert isinstance(rows,list) and all(isinstance(r,dict) and isinstance(r.get('identifier'),str) for r in rows),'RUNTIME_INVENTORY_INVALID'
+              match=[r for r in rows if r['identifier']=='com.apple.CoreSimulator.SimRuntime.iOS-26-0']
+              if not match:
+                  assert any(r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-') and r.get('isAvailable') is True for r in rows),'RUNTIME_SERVICE_NOT_READY'
+                  return False
+              assert len(match)==1 and match[0].get('version')=='26.0' and match[0].get('buildversion')=='23A343' and match[0].get('isAvailable') is True,'RUNTIME_PRESENT_BUT_INVALID'
+              return True
+          if not runtime():
+              # No deletion, no alternative versions, and no raw Apple MobileAsset logs.
+              for p in (w,pathlib.Path('/Library/Developer/CoreSimulator')):
+                  assert p.is_dir() and shutil.disk_usage(p).free>=25*(1024**3),'INSUFFICIENT_DISK_FOR_RUNTIME'
+              print('Installing exact iOS 26.0 ARM64 runtime from Apple',flush=True)
+              command(['xcodebuild','-downloadPlatform','iOS','-buildVersion','26.0','-architectureVariant','arm64'],1500,'RUNTIME_INSTALL')
+              assert runtime(),'RUNTIME_NOT_INSTALLED'
+          print('Available iOS 26.0 runtime build 23A343',flush=True)
+          out=w/'assets';out.mkdir()
+          command(['xcrun','--sdk','iphonesimulator','actool','native-kmp/iosApp/BrandAssets.xcassets','--compile',str(out),'--output-format','human-readable-text','--notices','--warnings','--export-dependency-info',str(w/'deps'),'--output-partial-info-plist',str(w/'partial.plist'),'--compress-pngs','--enable-on-demand-resources','YES','--development-region','pt','--target-device','iphone','--minimum-deployment-target','15.0','--platform','iphonesimulator'],90,'ASSET_PREFLIGHT')
+          assert (out/'Assets.car').is_file() and (out/'Assets.car').stat().st_size>0,'ASSET_PREFLIGHT_OUTPUT_MISSING'
+          print('Exact brand asset catalog preflight passed; no app launched',flush=True)
+          PY
       - name: Prepare pinned Gradle distribution with bounded network retries
         id: gradle_dist
         timeout-minutes: 6
