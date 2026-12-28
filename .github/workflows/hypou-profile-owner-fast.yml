@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   profile:
-    if: github.repository == 'apphypou/hypou' && github.event.before == '683f9d9752eefa9041b82732cb1e5a14af301a29' && github.run_attempt == 1 && github.ref == 'refs/heads/kmp-native/j20-apple-qa'
+    if: github.repository == 'apphypou/hypou' && github.event.before == 'bd2873c7970835963651a73845ee185d39e4369f' && github.run_attempt == 1 && github.ref == 'refs/heads/kmp-native/j20-apple-qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -31,7 +31,7 @@ jobs:
           python3 -I -B - <<'CHECK'
           from pathlib import Path
           import hashlib
-          expected={'run-kmp.sh': 'fac46a9753f6738ed9bb43d32a9c8d62ddb55ca943a9877d52548571e584db4b', 'candidate.sh': '92ba1b2c5069b8193b0ff7ad2232ad7de0a6121f30eb3833eed97f7af94bbf2a', 'local_stack.py': '67fd061c1f407de053416e9c00e87367bbebc8ff80905922595b8e45141688f0', 'FixtureMain.kt': '06d3dcaf185e7c8f92edfc75a9e461675b859cf94929186f3d99319c3f5e95ef', 'kmp-inputs.json': '75d757b08ce93c6411e274575d1ec1577e7e2238317129cdd419ee7bd6dc5f3f', 'package.jvm.gradle.kts': '007ff947b86bab575fd80c257396913bf30e3aad58ef5ef1e2a653e7b71a8075', 'profile-component.sql': '12ef1a7b623ef334991cd6262748dc22cd06c084761780853c075eabccbefa8f', 'profile-provenance.json': 'd2c2fc2d849e9bdb80449a68c73a07c9fb5789c04a35bcdee3584df10870f61b'}
+          expected={'run-kmp.sh': 'fac46a9753f6738ed9bb43d32a9c8d62ddb55ca943a9877d52548571e584db4b', 'candidate.sh': '92ba1b2c5069b8193b0ff7ad2232ad7de0a6121f30eb3833eed97f7af94bbf2a', 'local_stack.py': '249aadb8364b327d26c318c644cfd11ab6ec17e35d7847269281fd42dde1aa09', 'FixtureMain.kt': '06d3dcaf185e7c8f92edfc75a9e461675b859cf94929186f3d99319c3f5e95ef', 'kmp-inputs.json': '75d757b08ce93c6411e274575d1ec1577e7e2238317129cdd419ee7bd6dc5f3f', 'package.jvm.gradle.kts': '007ff947b86bab575fd80c257396913bf30e3aad58ef5ef1e2a653e7b71a8075', 'profile-component.sql': '12ef1a7b623ef334991cd6262748dc22cd06c084761780853c075eabccbefa8f', 'profile-provenance.json': 'd2c2fc2d849e9bdb80449a68c73a07c9fb5789c04a35bcdee3584df10870f61b'}
           assert {p.name for p in Path('.').iterdir()}==set(expected)
           for n,h in expected.items():
               p=Path(n);assert p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest()==h
