@@ -1,0 +1,77 @@
+[
+  {
+    "ordinal": 138,
+    "path": "supabase/migrations/20260906120000_remove_staff_mfa_requirement.sql",
+    "gitBlob": "2c2ce6c9be5dfa7affd5423876fc18f84ea63887",
+    "bytes": 284,
+    "sha256": "7c4dd9e8b342136b4d544d11a3081fbe8ff8b0c13632a873c9cd80b29b97b12a",
+    "localSHA256": "7c4dd9e8b342136b4d544d11a3081fbe8ff8b0c13632a873c9cd80b29b97b12a",
+    "hostLines": []
+  },
+  {
+    "ordinal": 139,
+    "path": "supabase/migrations/20260921120000_add_wishlist_items.sql",
+    "gitBlob": "d481931baf889325322db9dead0bbdb57359f170",
+    "bytes": 4620,
+    "sha256": "e7d915113545f82ba834f4616108767671f985fcd5a5680e3acfb8eb1e1d46da",
+    "localSHA256": "e7d915113545f82ba834f4616108767671f985fcd5a5680e3acfb8eb1e1d46da",
+    "hostLines": []
+  },
+  {
+    "ordinal": 140,
+    "path": "supabase/migrations/20260922120000_add_item_moderation.sql",
+    "gitBlob": "143c9c83e9c12e33eb7ebacebdf4595caf7e1989",
+    "bytes": 3415,
+    "sha256": "07853307ac78b42c7d41e097f89aa7c3343accb1a88e319fca9bc584875da716",
+    "localSHA256": "07853307ac78b42c7d41e097f89aa7c3343accb1a88e319fca9bc584875da716",
+    "hostLines": []
+  },
+  {
+    "ordinal": 141,
+    "path": "supabase/migrations/20260922150000_cash_only_proposals.sql",
+    "gitBlob": "5427d06317e5ba521157be2762631f58f14b5479",
+    "bytes": 11839,
+    "sha256": "22d7e2d56b6b1e4c621845e8c5fb367a4a21322dd6d270c8868644ef6451fe47",
+    "localSHA256": "22d7e2d56b6b1e4c621845e8c5fb367a4a21322dd6d270c8868644ef6451fe47",
+    "hostLines": []
+  },
+  {
+    "ordinal": 142,
+    "path": "supabase/migrations/20260925120000_keep_deleted_items_deleted.sql",
+    "gitBlob": "b89bb17657acd70cdc2a7a240cf1f53212b975a5",
+    "bytes": 3377,
+    "sha256": "86726bcd862710356769fc713f5c3a5f946a6fcf4ae339856d2e8ff9551457da",
+    "localSHA256": "86726bcd862710356769fc713f5c3a5f946a6fcf4ae339856d2e8ff9551457da",
+    "hostLines": []
+  },
+  {
+    "ordinal": 143,
+    "path": "supabase/migrations/20260925130000_resolve_audit_findings.sql",
+    "gitBlob": "9c22239c951089097dfe28296931d685b5aad99a",
+    "bytes": 12726,
+    "sha256": "0d1ec01eb1365464d8c00058d9aef54dbcaf0104d55dab6b98d73a4b93f6c2d6",
+    "localSHA256": "e7cfb9113bef77142f22c68922803a5f41b2dbf9dc35e0a03fade4f7fb2ff038",
+    "hostLines": [
+      258,
+      263,
+      272,
+      274,
+      280
+    ]
+  },
+  {
+    "ordinal": 144,
+    "path": "supabase/migrations/20260926140000_fix_media_validation_and_interests.sql",
+    "gitBlob": "eb555ecf7fabbae4e84f025a774b7f54da455276",
+    "bytes": 3890,
+    "sha256": "acd097869743c69aeb8b82f1eb7050aaa89b13deba57fde0f725793a4211d7fa",
+    "localSHA256": "c000dc618de8714f3eee129e7c92005f8dc42e4321013e9070addc6a6eccc0f1",
+    "hostLines": [
+      27,
+      32,
+      38,
+      40,
+      45
+    ]
+  }
+]
