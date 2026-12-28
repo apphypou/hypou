@@ -14,7 +14,7 @@ def check(ok):
 
 
 _PHASES=('setup', 'base135', 'pre136', 'early')
-_STEPS=('stock_seed', 'connect', 'scope', 'sterile', 'frames', 'frame1', 'frame2', 'frame3', 'physical', 'logical', 'stock', 'bucket', 'restore', 'fresh_ok', 'handshake', 'identity', 'transaction_mode', 'datetime', 'version', 'shape', 'public_rows', 'auth_rows', 'storage_rows', 'workers', 'vault_presence', 'vault_empty', 'sterile_full', 'value_hold', 'transport_unconfirmed')
+_STEPS=('stock_seed', 'connect', 'scope', 'sterile', 'frames', 'frame1', 'frame2', 'frame3', 'physical', 'logical', 'stock', 'bucket', 'restore', 'fresh_ok', 'handshake', 'identity', 'transaction_mode', 'datetime', 'version', 'shape', 'public_rows', 'auth_rows', 'storage_rows', 'workers', 'vault_presence', 'vault_empty', 'sterile_full', 'value_hold', 'transport_unconfirmed', 'closed_base', 'closed_extended', 'closed_done', 'startup_nonzero', 'startup_exit127', 'read_eof', 'frame_invalid', 'deadline', 'pipe_closed')
 def note(phase,step):
     if phase not in _PHASES or step not in _STEPS: raise Hold('diagnostic')
     data=(phase+':'+step+'\n').encode('ascii')
@@ -39,35 +39,79 @@ def parts(root,i):
     check(DIG(b)==local and b[:end].endswith(b'BEGIN;\n') and b[start:]==b'COMMIT;\n')
     return b[:end],b[end:start],b[start:]
 
+
+class TransportFault(Hold):
+    def __init__(self,category):
+        check(category in ('startup_nonzero','startup_exit127','read_eof','frame_invalid','deadline','pipe_closed'))
+        self.category=category
+        super().__init__('transport not confirmed')
+
+BASE_OPTS='-c search_path=public,extensions'
+SESSION_OPTS=BASE_OPTS+' -c statement_timeout=12000 -c lock_timeout=2000 -c timezone=UTC -c idle_in_transaction_session_timeout=30000'
+def argv(cid,opts):
+    check(isinstance(cid,str) and re.fullmatch('[a-f0-9]{64}',cid) and opts in (BASE_OPTS,SESSION_OPTS))
+    return ['docker','--host','unix:///var/run/docker.sock','exec','-i','--env','PGOPTIONS='+opts,cid,'psql','-X','-w','-h','/var/run/postgresql','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-qAt','-f','-']
+def hostenv(work):
+    work=str(work);check(re.fullmatch(r'/tmp/h42a\.[A-Za-z0-9]{8}',work) and Path(work).resolve(strict=True)==Path(work))
+    return {'PATH':'/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','HOME':work}
+def exit_category(rc):
+    return 'startup_exit127' if rc==127 else 'startup_nonzero' if rc is not None and rc!=0 else 'read_eof'
+def closed_handshake(cid,work,opts,tag):
+    note('early',tag)
+    try:
+        proc=subprocess.run(argv(cid,opts),input=b"SELECT 'OK';\n",stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=hostenv(work),timeout=12,check=False)
+    except subprocess.TimeoutExpired:
+        note('early','deadline');raise Hold('closed handshake timeout') from None
+    except OSError:
+        note('early','startup_nonzero');raise Hold('closed handshake start') from None
+    if proc.returncode!=0:
+        note('early',exit_category(proc.returncode));raise Hold('closed handshake nonzero')
+    if proc.stdout!=b'OK\n':
+        note('early','read_eof' if not proc.stdout else 'frame_invalid');raise Hold('closed handshake frame')
+    note('early','closed_done')
+
 class Session:
     """A single non-TTY docker exec. No process-visible password, SQL or external URL."""
     def __init__(self,cid,work):
         check(isinstance(cid,str) and re.fullmatch('[a-f0-9]{64}',cid))
         work=str(work);check(re.fullmatch(r'/tmp/h42a\.[A-Za-z0-9]{8}',work) and Path(work).resolve(strict=True)==Path(work))
         self.deadline=time.monotonic()+100;self.buf=bytearray()
-        self.proc=subprocess.Popen(['docker','--host','unix:///var/run/docker.sock','exec','-i','--env',
-            'PGOPTIONS=-c search_path=public,extensions -c statement_timeout=12000 -c lock_timeout=2000 -c timezone=UTC -c idle_in_transaction_session_timeout=30000',
-            cid,'stdbuf','-o0','psql','-X','-qAt','-w','-h','/var/run/postgresql','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-f','-'],
-            env={'PATH':'/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','HOME':work},
+        self.proc=subprocess.Popen(argv(cid,SESSION_OPTS),env=hostenv(work),
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0,start_new_session=True)
         self.i=self.proc.stdin.fileno();self.o=self.proc.stdout.fileno()
         os.set_blocking(self.i,False);os.set_blocking(self.o,False)
     def remain(self):
-        t=self.deadline-time.monotonic();check(t>0);return t
+        t=self.deadline-time.monotonic()
+        if t<=0:raise TransportFault("deadline")
+        return t
     def write(self,data):
         check(type(data) is bytes and len(data)<=1048576 and data.endswith(b'\n')); view=memoryview(data)
         while view:
-            _,w,_=select.select([], [self.i], [], self.remain());check(w)
-            n=os.write(self.i,view[:65536]);check(n>0);view=view[n:]
+            _,w,_=select.select([], [self.i], [], self.remain())
+            if not w:raise TransportFault('deadline')
+            try:n=os.write(self.i,view[:65536])
+            except BrokenPipeError:raise TransportFault(self.ended('pipe_closed')) from None
+            if n<=0:raise TransportFault(self.ended('pipe_closed'))
+            view=view[n:]
+    def ended(self,fallback):
+        rc=self.proc.poll()
+        if rc is None:
+            try:rc=self.proc.wait(timeout=min(0.25,max(0.01,self.deadline-time.monotonic())))
+            except subprocess.TimeoutExpired:return fallback
+        return exit_category(rc) if rc else fallback
     def line(self,limit):
         check(type(limit) is int and 1<=limit<=1048576)
         while True:
             k=self.buf.find(10)
             if k>=0:
-                check(k+1<=limit);out=bytes(self.buf[:k+1]);del self.buf[:k+1];return out
-            check(len(self.buf)<limit)
-            r,_,_=select.select([self.o],[],[],self.remain());check(r)
-            x=os.read(self.o,min(32768,limit-len(self.buf)));check(x);self.buf.extend(x)
+                if k+1>limit:raise TransportFault("frame_invalid")
+                out=bytes(self.buf[:k+1]);del self.buf[:k+1];return out
+            if len(self.buf)>=limit:raise TransportFault('frame_invalid')
+            r,_,_=select.select([self.o],[],[],self.remain())
+            if not r:raise TransportFault('deadline')
+            x=os.read(self.o,min(32768,limit-len(self.buf)))
+            if not x:raise TransportFault(self.ended('read_eof'))
+            self.buf.extend(x)
     def marker(self,i,phase):
         label=f'J59:{i}:{phase}'.encode()
         self.write(b"SELECT '"+label+b"';\n");check(self.line(len(label)+1)==label+b'\n')
@@ -93,13 +137,16 @@ WORKER="current_setting('shared_preload_libraries') !~ 'pg_net|pg_cron' and curr
 
 def confirm(s,phase,category,expr):
     note(phase,category)
-    s.write(("select case when "+expr+" then 'OK' else 'HOLD' end;\n").encode())
-    try: reply=s.line(5)
+    try:
+        s.write(("select case when "+expr+" then 'OK' else 'HOLD' end;\n").encode())
+        reply=s.line(5)
+    except TransportFault as e:
+        note(phase,e.category);raise
     except Exception:
         note(phase,'transport_unconfirmed');raise
     if reply!=b'OK\n':
         if reply==b'HOLD\n':note(phase,'value_hold')
-        else:note(phase,'transport_unconfirmed')
+        else:note(phase,'frame_invalid')
         raise Hold('group not confirmed')
 
 def handshake(s,phase):
@@ -157,6 +204,9 @@ def run(root,cid,work,contract,buckets,mode):
     check(getattr(contract,'components',None)==('physical','logical','stock'))
     for i in (136,137):parts(root,i)
     if mode=='early':
+        closed_handshake(cid,work,BASE_OPTS,'closed_base')
+        closed_handshake(cid,work,SESSION_OPTS,'closed_extended')
+        note('early','connect')
         with Session(cid,work) as s:
             handshake(s,'early')
             s.write(READONLY);s.write(SCOPE)
