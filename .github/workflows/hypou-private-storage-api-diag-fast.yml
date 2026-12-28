@@ -1,0 +1,63 @@
+name: Hypou · diagnóstico do HBA local e JPEG privado (fixture)
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-private-storage-api-diag-fast.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-disposable-backend-preflight
+  cancel-in-progress: false
+jobs:
+  chattext:
+    if: github.repository == 'apphypou/hypou' && github.event.before == '3618c95b16ea2a83476ecb81beb75990cf2fd15f' && github.run_attempt == 1 && github.ref == 'refs/heads/kmp-native/j20-apple-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/hypou-disposable-backend/private-storage-api-diag-kmp-fast/
+            /native-kmp/
+      - name: Verify exact runnable package and compile integrated test
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd .github/hypou-disposable-backend/private-storage-api-diag-kmp-fast
+          python3 -I -B - <<'CHECK'
+          from pathlib import Path
+          import hashlib
+          expected={'FixtureMain.kt': 'b28e9f10038d615a7d2388a4e19bcdf1698d96684d302d68bffd05a93cfe8d5e', 'candidate.sh': '92ba1b2c5069b8193b0ff7ad2232ad7de0a6121f30eb3833eed97f7af94bbf2a', 'chat-component.sql': '5a532f5d08823fab04adc37f3f68dfc6401beb930e171602e68c966e75db156f', 'chat-provenance.json': 'd98a7f934911b5deec421763814a42e97fc80418b3e74f4d31061228bd8edde9', 'kmp-inputs.json': '941cd6280c26b43b88e2f93d0d3fbddc05c91740ed373ee6036ded72d4df7545', 'local_stack.py': '28359abc9ed033fa38d975c0bd843dc359194987d51fc85300bc13d0202b018e', 'package.jvm.gradle.kts': 'cc9bece7637dd27a8ecbf3a5147a4a9f640c84cbc2904acf261d5d1d8b5844df', 'private-media-component.sql': 'd0f4c0fc7f3a310392752df63093c005327b087bb923f6d8cb0b1137f722f26e', 'private-media-provenance.json': '2558f4ffc7d4c35e023c5c573e2fac6d234b089ef274c2d9a4251c8e94ef4093', 'profile-component.sql': '12ef1a7b623ef334991cd6262748dc22cd06c084761780853c075eabccbefa8f', 'profile-provenance.json': 'd2c2fc2d849e9bdb80449a68c73a07c9fb5789c04a35bcdee3584df10870f61b', 'proposal-component.sql': 'ba04e0b744d5939c747de611e539c2350ad6ef4af76588476efd66cc08dbca9d', 'proposal-provenance.json': '84cdc135f8f451f7b404fb4f5a2c864e28a25d63b46f3413d0056b72f21da17e', 'run-kmp.sh': '769a8f9277f1d6361c58b35702dacce337fe7dbfd2d2eaa7eb8d19d1ab670a0b', 'storage-api-provenance.json': '7fbf31780f07ffefd814c23bef8ce2ed669c1746452645934cdd7692f037f65e', 'storage-provenance.json': '79abe17b5d51109302df76d8a88142f71a70e64551467c15739158e9bb08e92c', 'storage-tenant-gitblobs.tsv': '720b83a7924924f035f212876090eca6df4ed8a2a975c30cb99892eb12f83f84', 'trade-component.sql': '53da9390fa69f2ff273f71155e5735d1a008d44b887a95b1e937a0240619a089', 'trade-provenance.json': '0e529825bbe30f1bf79ce2a80738af0cd5db5137679ff67661c18b26c2d79222'}
+          assert {p.name for p in Path('.').iterdir()}==set(expected)
+          for n,h in expected.items():
+              p=Path(n);assert p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest()==h
+          CHECK
+          bash run-kmp.sh
+      - name: Collect functional receipt
+        if: always()
+        run: |
+          python3 -I -B - <<'CHECK'
+          import json,os
+          from pathlib import Path
+          t=Path(os.environ['RUNNER_TEMP'])
+          if (t/'hypou-private-storage-api-fast.json').exists():
+              r=json.loads((t/'hypou-private-storage-api-fast.json').read_bytes())
+              phase=str(r.get('stage',''))
+              if phase.isascii() and phase.replace('-','').isalnum() and len(phase)<=80:
+                  with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('Fase do chat: '+phase+'; resultado: '+('PASS' if r.get('passed') else 'não passou')+'; limpeza: '+str(r.get('cleanup') is True),file=o)
+          build=json.loads((t/'hypou-kmp-build-summary.json').read_bytes())
+          assert build['nativeKmpCompiled'] and build['fixtureInvoked'] and build['buildCleanupVerified'] and build['exitCode']==0
+          r=json.loads((t/'hypou-private-storage-api-fast.json').read_bytes())
+          assert r['scope']=='private-storage-api-component-jvm' and not r['fullSchema'] and not r['appleTransport'] and r['passed'] and r['cleanup'] and (r['owners'],r['reopened'],r['categoryRows'])==(2,2,4)
+          assert (r['catalogFixtureRows'],r['proposals'],r['participantReaders'],r['proposalLines'],r['senderReceipts'])==(2,1,2,2,1) and r['stockReservedAndConsumed']
+          assert r['acceptance'] and r['bilateralConfirmation'] and (r['completedTrades'],r['reservationsRemaining'])==(1,0)
+          assert r['storageOfficialMigration'] and r['storageMigratorRemoved'] and r['storageApiStarted'] and r['storageApiRemoved'] and r['storageHistoryUnchanged'] and (r['storageMigrationHistoryEntries'],r['storageOfficialTenantFiles'])==(84,83)
+          assert r['privateStorageOwnerUpload'] and r['privateStorageSignedByteMatch'] and (r['storageObjects'],r['stagedCleanupRows'])==(1,1) and not any(r[k] for k in ('mediaMessageSent','publicMedia','listingCreated'))
+          assert r['chatText'] and (r['conversationCreatedByAcceptance'],r['messages'],r['readReceipts'],r['termsAccepted'])==(1,2,2,2)
+          assert not any(r[k] for k in ('nativeListingCreation','nativeTradeList','moderation','notifications','fullChat','push','voice','media'))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('Dois usuários sintéticos em negociação aceita: conversa criada pelo trigger original, termos de ambos confirmados, duas mensagens de texto do CommsSession/RPC real e duas leituras persistidas. Aceite, confirmação bilateral e estoque também preservados. Storage oficial com uma foto JPEG sintética privada do titular, URL assinada e bytes idênticos no GET; tarefa de limpeza adiada persistida sem worker. Sem mensagem de mídia, anúncio, inbox, notificações, voz, UI iOS ou produção.',file=o)
+          CHECK
