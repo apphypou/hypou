@@ -1,4 +1,4 @@
-name: Hypou J59 · validate isolated migrations 136 and 137 with logical stage diagnosis
+name: Hypou J59 · validate isolated migrations 136 and 137 with exact source policy order
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '257433ecbf5e50f1ffbc11e3a739903ccd475c0c' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '8663fe1b250b34deb61ebf399a6dfaed31a96d58' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -218,7 +218,7 @@ jobs:
         working-directory: legacy
         timeout-minutes: 37
         run: |
-          echo '6140b905499aec37dc8514a40faf1433e9180d9dbea91e937689010b6cde2380  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo 'd5f50d250914b78fdcde0d87835edf247d4b43cc96371056410efdc44d278403  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()

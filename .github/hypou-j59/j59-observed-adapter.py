@@ -417,7 +417,14 @@ def canonical(raw,want):
             e=want['tables']['messages']['policies'][r['name']]
             if type(e['withCheck']) is dict:
                 need(e['withCheck']['kind']=='EXACT_MESSAGE_UNBLOCKED_PARTICIPANT' and r['using'] is None)
-                need(j53_deparse_module().blocked_exact(r['check']))
+                d=j53_deparse_module(); ordinal=e['withCheck']['sourceOrdinal']
+                if ordinal==136:
+                    # #136 recreates this same three-condition policy in a
+                    # distinct source order. Admit only its exact ordered AST.
+                    p=d.Blocked(r['check']); actual=p.expr('outer');p.end()
+                    need(actual==('and',('and',('eq',('auth_uid',),('column','sender_id')),('is_conversation_participant',('column','conversation_id'))),('not',('is_conversation_blocked',('column','conversation_id')))))
+                else:
+                    need(ordinal==117 and d.blocked_exact(r['check']))
                 return dict(cmd=r['cmd'],using=None,withCheck=e['withCheck'],roles=sorted(roles),permissive=r['permissive'])
         if r['table']=='conversation_archives':
             e=want['tables']['conversation_archives']['policies'][r['name']]

@@ -24,7 +24,7 @@ def accept(phase,lines):
  a='j58' if n==135 else 'j59'
  d=LEGACY if n==135 else P
  f=d/(a+'-observed-adapter.py')
- h='a53cea5d0c592468b2507ec65d31219617b3bf375ab63dc20e83253c8b872f40' if n==135 else '6907cd643d2c57f44ec32ebb46d9bc8943f6af78a6ca3b73ea862afbfe8864b6'
+ h='a53cea5d0c592468b2507ec65d31219617b3bf375ab63dc20e83253c8b872f40' if n==135 else '493ab3026f2f8f94011d992f48b23fc3bcf3234bcb9caa16383cdabb08af7fd7'
  control.note(phase,"logical_adapter_pin")
  if f.is_symlink() or hashlib.sha256(f.read_bytes()).hexdigest()!=h:raise ValueError('logical input')
  control.note(phase,"logical_adapter_import")
