@@ -13,8 +13,8 @@ def check(ok):
     if not ok: raise Hold('J59 closed')
 
 
-_PHASES=('setup', 'base135', 'pre136', 'early')
-_STEPS=('stock_seed', 'connect', 'scope', 'sterile', 'frames', 'frame1', 'frame2', 'frame3', 'physical', 'logical', 'stock', 'bucket', 'restore', 'fresh_ok', 'handshake', 'identity', 'transaction_mode', 'datetime', 'version', 'shape', 'public_rows', 'auth_rows', 'storage_rows', 'workers', 'vault_presence', 'vault_empty', 'sterile_full', 'value_hold', 'transport_unconfirmed', 'closed_base', 'closed_extended', 'closed_done', 'startup_nonzero', 'startup_exit127', 'read_eof', 'frame_invalid', 'deadline', 'pipe_closed')
+_PHASES=('setup', 'base135', 'pre136', 'early', 'post136', 'verify136', 'pre137', 'post137', 'verify137')
+_STEPS=('stock_seed', 'connect', 'scope', 'sterile', 'frames', 'frame1', 'frame2', 'frame3', 'physical', 'logical', 'stock', 'bucket', 'restore', 'fresh_ok', 'handshake', 'identity', 'transaction_mode', 'datetime', 'version', 'shape', 'public_rows', 'auth_rows', 'storage_rows', 'workers', 'vault_presence', 'vault_empty', 'sterile_full', 'value_hold', 'transport_unconfirmed', 'closed_base', 'closed_extended', 'closed_done', 'startup_nonzero', 'startup_exit127', 'read_eof', 'frame_invalid', 'deadline', 'pipe_closed', 'source_possible', 'commit_possible', 'commit_ack')
 def note(phase,step):
     if phase not in _PHASES or step not in _STEPS: raise Hold('diagnostic')
     data=(phase+':'+step+'\n').encode('ascii')
@@ -169,7 +169,7 @@ def vacuity(s,phase,include_public):
     if v==b'PRESENT\n':confirm(s,phase,'vault_empty','not exists(select 1 from vault.secrets)')
 
 def sterile(s,phase):
-    vacuity(s,phase,True)
+    if phase in ("base135","pre136"):vacuity(s,phase,True)
     note(phase,"sterile_full")
     newer=phase not in ('base135','pre136')
     names=EMPTY_NAMES+(('public.profile_directory',) if newer else ())
@@ -200,9 +200,31 @@ def assess(s,phase,contract,buckets,physical_buckets):
     note(phase,"bucket");s.write(physical_buckets.SQL[phase]);buckets.accept(phase,s.line(152))
     note(phase,"restore");s.write(RESTORE)
 
+def sequence(sources,connect,contract,physical_buckets):
+    buckets=physical_buckets.BucketDelta()
+    def independent(label):
+        note(label,'connect')
+        with connect() as s:
+            handshake(s,label)
+            s.write(READONLY); assess(s,label,contract,buckets,physical_buckets)
+            s.write(b'ROLLBACK;\n');s.finish()
+        note(label,'fresh_ok')
+    independent('base135')
+    for i in (136,137):
+        begin,body,commit=sources[i]
+        note('pre'+str(i),'connect')
+        with connect() as s:
+            handshake(s,'pre'+str(i))
+            s.write(begin); assess(s,'pre'+str(i),contract,buckets,physical_buckets);s.marker(i,'pre')
+            note('pre'+str(i),'source_possible');s.write(body);s.marker(i,'source');assess(s,'post'+str(i),contract,buckets,physical_buckets)
+            s.marker(i,'post');note('post'+str(i),'commit_possible');s.write(commit);s.marker(i,'commit');note('post'+str(i),'commit_ack');s.finish()
+        independent('verify'+str(i))
+    check(buckets.complete is True)
+    return (136,137)
+
 def run(root,cid,work,contract,buckets,mode):
     check(getattr(contract,'components',None)==('physical','logical','stock'))
-    for i in (136,137):parts(root,i)
+    sources={i:parts(root,i) for i in (136,137)}
     if mode=='early':
         closed_handshake(cid,work,BASE_OPTS,'closed_base')
         closed_handshake(cid,work,SESSION_OPTS,'closed_extended')
@@ -215,14 +237,5 @@ def run(root,cid,work,contract,buckets,mode):
         note('early','fresh_ok')
         return ('early',)
     check(mode=='late')
-    state=buckets.BucketDelta()
-    for phase in ('base135','pre136'):
-        note(phase,'connect')
-        with Session(cid,work) as s:
-            handshake(s,phase)
-            s.write(READONLY if phase=='base135' else b'BEGIN;\n')
-            assess(s,phase,contract,state,buckets)
-            if phase=='pre136':s.marker(136,'pre')
-            s.write(b'ROLLBACK;\n');s.finish()
-        note(phase,'fresh_ok')
-    return ('base135','pre136')
+    try:return sequence(sources,lambda:Session(cid,work),contract,buckets)
+    except Exception:raise Hold('J59 not verified; dispose without replay') from None
