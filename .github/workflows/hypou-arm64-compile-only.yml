@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apple-qa:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '18e082980239712b60bbd51b6a6735d5f9b6bb8b' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '0eba655b578884a5cc9bb891da57961dfe368cab' && github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 120
     env:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: c5bbded5ebce6088ad4cc5e2187837b82649257d
+          ref: 0eba655b578884a5cc9bb891da57961dfe368cab
       - name: Verify toolchain and exact source without selecting a device
         id: candidate
         timeout-minutes: 16
@@ -33,8 +33,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
-          test "$(git rev-parse HEAD)" = c5bbded5ebce6088ad4cc5e2187837b82649257d
-          printf "%s  %s\n" da4215bb5765add19dd973a2f3a91babd8f6093539264ecd1b6d18ffc416c995 .github/hypou-j20-apple-manifest.json | shasum -a 256 -c -
+          test "$(git rev-parse HEAD)" = 0eba655b578884a5cc9bb891da57961dfe368cab
+          printf "%s  %s\n" cd86251bb9fb3ab963232de0994e0dc0d98c1cb7c72dffdc30c7377b426abca7 .github/hypou-j20-apple-manifest.json | shasum -a 256 -c -
           test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.0.1'
           test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '26.0'
           java_home="$(/usr/libexec/java_home -v 21 -a arm64)"
@@ -63,6 +63,25 @@ jobs:
               assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
           print('Verified all 335 native iOS source files')
           PY
+      - name: Compile and run pure Swift journey guard fixture (macOS host, no Simulator)
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          w="$(mktemp -d "$RUNNER_TEMP/hypou-journey.XXXXXXXX")"
+          guard="native-kmp/iosApp/HostJourneyGuard.swift"
+          fixture="native-kmp/iosApp/qa/JourneyChoiceChecks.swift.fixture"
+          printf '%s  %s\n' 45e27b6d30cce9b3b6bddb27231dfc09bc9800fe74b7dbc7f98979f8e4c1b5e8 "$guard" ec975ab5894513163e35898a62bdc603c90870daefcbb7fb0a9f06a53fb8b1df "$fixture" | shasum -a 256 -c -
+          cp "$fixture" "$w/JourneyChoiceChecks.swift"
+          xcrun --sdk macosx swiftc -Onone "$guard" "$w/JourneyChoiceChecks.swift" -o "$w/journey"
+          test "$(xcrun lipo -archs "$w/journey")" = arm64
+          xcrun vtool -show-build "$w/journey" | grep -Eq '^[[:space:]]*platform[[:space:]]+MACOS[[:space:]]*$'
+          env -i PATH=/usr/bin:/bin "$w/journey" > "$w/stdout"
+          printf '23/23 navigation assertions\n' > "$w/expected"
+          cmp "$w/stdout" "$w/expected"
+          cat "$w/stdout"
+          cp "$w/stdout" "$RUNNER_TEMP/hypou-journey-choice-receipt.txt"
       - name: Prepare pinned Gradle distribution with bounded network retries
         id: gradle_dist
         timeout-minutes: 6
@@ -127,7 +146,7 @@ jobs:
           assert p.get("CFBundlePackageType")=="APPL"
           assert p.get("MinimumOSVersion")
           data=json.loads((proof/"receipt.json").read_text())
-          assert data["source"]=="c5bbded5ebce6088ad4cc5e2187837b82649257d"
+          assert data["source"]=="0eba655b578884a5cc9bb891da57961dfe368cab"
           assert data["architecture"]=="arm64" and data["simulatorUiTestExecuted"] is False
           assert data["offlineFixtures"] is True and data["gate"]=="xcode-simulator-build"
           assert "runtime" not in data and data["testCounts"] is None
@@ -142,9 +161,10 @@ jobs:
           /usr/bin/ditto -c -k --norsrc --noextattr --noqtn --keepParent "$app" "$out/Hypou-iOS-Simulator-arm64-compile-only.zip"
           verify="$(mktemp -d "$RUNNER_TEMP/hypou-arm64-verify.XXXXXX")"
           /usr/bin/ditto -x -k "$out/Hypou-iOS-Simulator-arm64-compile-only.zip" "$verify"
-          python3 - "$app" "$verify" "$out" "$proof" <<'PY'
+          python3 - "$app" "$verify" "$out" "$proof" "$RUNNER_TEMP/hypou-journey-choice-receipt.txt" <<'PY'
           import hashlib,json,pathlib,plistlib,stat,sys,zipfile
-          app,verify,out,proof=map(pathlib.Path,sys.argv[1:])
+          app,verify,out,proof,journey=map(pathlib.Path,sys.argv[1:])
+          assert journey.read_bytes()==b"23/23 navigation assertions\n"
           z=out/"Hypou-iOS-Simulator-arm64-compile-only.zip"
           def digest(p):
               h=hashlib.sha256()
@@ -174,7 +194,8 @@ jobs:
               "platform":"iPhoneSimulator", "offlineFixtures":True,
               "build":"compile-only-generic-simulator", "testedOnSimulator":False, "appLaunched":False,
               "simulatorRuntime":None,"simulatorSDK":data["simulatorSDK"],"xcode":data["xcode"],
-              "testCounts":data["testCounts"],"bundleIdentifier":p["CFBundleIdentifier"],
+              "testCounts":data["testCounts"],"journeyGuardHostAssertions":23, "journeyGuardHostPlatform":"macOS-arm64",
+              "bundleIdentifier":p["CFBundleIdentifier"],
               "minimumOSVersion":p["MinimumOSVersion"],"appBinarySHA256":data["appBinarySHA256"],
               "zipSHA256":digest(z),"zipBytes":z.stat().st_size,
               "archiveRoundTripPassed":True,"providerCallsExecuted":False,
