@@ -1,0 +1,51 @@
+[
+  {
+    "ordinal": 145,
+    "path": "supabase/migrations/20260927120000_close_proposal_write_bypass.sql",
+    "gitBlob": "c3fb7f1137f1a4845a1d30b34cdd92d1e1e7cc07",
+    "bytes": 921,
+    "sha256": "7e3e953330e8e5f278c81c275182b43809cdd3abe0fe7d52136dc6610ddb5665"
+  },
+  {
+    "ordinal": 146,
+    "path": "supabase/migrations/20260927121000_paginate_conversations.sql",
+    "gitBlob": "aec3b281a55c2834823163c8fa8b70a9b259e1f2",
+    "bytes": 4450,
+    "sha256": "1c0801d8a24cdee8265c3e94f5f3ecc7058bb075dd277a35088b787923393360"
+  },
+  {
+    "ordinal": 147,
+    "path": "supabase/migrations/20260927122000_ai_consent.sql",
+    "gitBlob": "22fde426ee6e4e6dbb5804660d3a9b0d7c596fce",
+    "bytes": 697,
+    "sha256": "081291eab29a486ceadab75ace187e465be44adbd19dc78b3c8a12aa52deedfe"
+  },
+  {
+    "ordinal": 148,
+    "path": "supabase/migrations/20260927123000_background_jobs.sql",
+    "gitBlob": "18b815f7549ce793ddc518b3d05279d45e68e356",
+    "bytes": 3079,
+    "sha256": "beb42965b8d26f5806bae74c6ce260d63202e869bae69f461e4fca34eefd50ac"
+  },
+  {
+    "ordinal": 149,
+    "path": "supabase/migrations/20260927124000_scope_message_events.sql",
+    "gitBlob": "af1174dd127078a12183f041fbf5be02ab9d0805",
+    "bytes": 1013,
+    "sha256": "420590300442edacf3ed6f90b72ac0cdd899cfcb7987a4b49b80ded9aa962b27"
+  },
+  {
+    "ordinal": 150,
+    "path": "supabase/migrations/20260927125000_restore_staff_mfa.sql",
+    "gitBlob": "8832c1586845c83771531292cabb15e171332967",
+    "bytes": 833,
+    "sha256": "0c7374ccdd2f44bba252963d0197ab38651a50272da5b24c897f4a095ccfc050"
+  },
+  {
+    "ordinal": 151,
+    "path": "supabase/migrations/20260927125100_queue_wishlist.sql",
+    "gitBlob": "16a87e902e4beff1edea4472c8ccbf5fd2583e2b",
+    "bytes": 3774,
+    "sha256": "d382cc7952f82aecc035c490d1509b548d32e1f737c0ce1b05f99171cf1fafec"
+  }
+]
