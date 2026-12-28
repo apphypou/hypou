@@ -1,0 +1,60 @@
+name: Hypou · aceite, confirmação bilateral e estoque (fixture)
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-trade-stock-fast.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-disposable-backend-preflight
+  cancel-in-progress: false
+jobs:
+  trade:
+    if: github.repository == 'apphypou/hypou' && github.event.before == '59a93aa8adb11a60449544e654b74f43a6e84ad3' && github.run_attempt == 1 && github.ref == 'refs/heads/kmp-native/j20-apple-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/hypou-disposable-backend/trade-kmp-fast/
+            /native-kmp/
+      - name: Verify exact runnable package and compile integrated test
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd .github/hypou-disposable-backend/trade-kmp-fast
+          python3 -I -B - <<'CHECK'
+          from pathlib import Path
+          import hashlib
+          expected={'FixtureMain.kt': '6a5aa30f5c4eb73a328a5811e5a6249938297aac79016eb90b6a16ada008ebf0', 'candidate.sh': '92ba1b2c5069b8193b0ff7ad2232ad7de0a6121f30eb3833eed97f7af94bbf2a', 'kmp-inputs.json': 'aa2f5ae99f0cc7f234782870d1675420ff1c6bac5ab0b9a9691d7c7e36ee2c5d', 'local_stack.py': 'ebf2a9d4efeef408fb8724c5d4ae1fb2795b143c5157aea2b69cbe4b64c10758', 'package.jvm.gradle.kts': 'a14bc1405dfefeb3d7e6715275504b55b293117ec6234e5239ce43e28ba576bc', 'profile-component.sql': '12ef1a7b623ef334991cd6262748dc22cd06c084761780853c075eabccbefa8f', 'profile-provenance.json': 'd2c2fc2d849e9bdb80449a68c73a07c9fb5789c04a35bcdee3584df10870f61b', 'proposal-component.sql': 'ba04e0b744d5939c747de611e539c2350ad6ef4af76588476efd66cc08dbca9d', 'proposal-provenance.json': '84cdc135f8f451f7b404fb4f5a2c864e28a25d63b46f3413d0056b72f21da17e', 'run-kmp.sh': 'e320524df2c5f6bde40bf9eff1489e949b5352b57ce62a9b0cbf0aee663785c6', 'trade-component.sql': '53da9390fa69f2ff273f71155e5735d1a008d44b887a95b1e937a0240619a089', 'trade-provenance.json': '0e529825bbe30f1bf79ce2a80738af0cd5db5137679ff67661c18b26c2d79222'}
+          assert {p.name for p in Path('.').iterdir()}==set(expected)
+          for n,h in expected.items():
+              p=Path(n);assert p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest()==h
+          CHECK
+          bash run-kmp.sh
+      - name: Collect functional receipt
+        if: always()
+        run: |
+          python3 -I -B - <<'CHECK'
+          import json,os
+          from pathlib import Path
+          t=Path(os.environ['RUNNER_TEMP'])
+          if (t/'hypou-trade-fast.json').exists():
+              r=json.loads((t/'hypou-trade-fast.json').read_bytes())
+              phase=str(r.get('stage',''))
+              if phase.isascii() and phase.replace('-','').isalnum() and len(phase)<=80:
+                  with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('Fase da negociação: '+phase+'; resultado: '+('PASS' if r.get('passed') else 'não passou')+'; limpeza: '+str(r.get('cleanup') is True),file=o)
+          build=json.loads((t/'hypou-kmp-build-summary.json').read_bytes())
+          assert build['nativeKmpCompiled'] and build['fixtureInvoked'] and build['buildCleanupVerified'] and build['exitCode']==0
+          r=json.loads((t/'hypou-trade-fast.json').read_bytes())
+          assert r['scope']=='trade-stock-component-jvm' and not r['fullSchema'] and not r['appleTransport'] and r['passed'] and r['cleanup'] and (r['owners'],r['reopened'],r['categoryRows'])==(2,2,4)
+          assert (r['catalogFixtureRows'],r['proposals'],r['participantReaders'],r['proposalLines'],r['senderReceipts'])==(2,1,2,2,1) and r['stockReservedAndConsumed']
+          assert r['acceptance'] and r['bilateralConfirmation'] and (r['completedTrades'],r['reservationsRemaining'])==(1,0)
+          assert not any(r[k] for k in ('nativeListingCreation','nativeTradeList','moderation','notifications','chat'))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as o: print('Dois usuários sintéticos autenticados, catálogo inicial fixture, proposta e recibo originais. Aceite pelo destinatário e confirmação por ambos, com leitura normal de cada etapa e estoque 2→1/reserva final zero. Sem criação de anúncio, moderação, notificações, chat, lista nativa, UI iOS ou produção.',file=o)
+          CHECK
