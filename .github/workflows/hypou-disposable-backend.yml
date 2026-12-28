@@ -1,4 +1,4 @@
-name: Hypou J59 · validate isolated migrations 136 and 137 with proven transport
+name: Hypou J59 · validate isolated migrations 136 and 137 with logical stage diagnosis
 on:
   push:
     branches: [kmp-native/j20-apple-qa]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'fc0f6fe0ce38d559196c92923ed49f9ad67d5b87' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '257433ecbf5e50f1ffbc11e3a739903ccd475c0c' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -218,7 +218,7 @@ jobs:
         working-directory: legacy
         timeout-minutes: 37
         run: |
-          echo 'ab5c16a5581aca1b33b86e12177cb02ed8e73f6880902413811f3d0ce58520b9  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '6140b905499aec37dc8514a40faf1433e9180d9dbea91e937689010b6cde2380  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -239,7 +239,7 @@ jobs:
            clean={True:'verified',False:'unverified'}[s['cleanupVerified']] if type(s.get('cleanupVerified')) is bool else 'unknown'
           except Exception:
            phase,clean,stage,ordinal='unknown','unknown','unknown','unknown'
-          phases=('setup', 'base135', 'pre136', 'early', 'post136', 'verify136', 'pre137', 'post137', 'verify137');steps=('stock_seed', 'connect', 'scope', 'sterile', 'frames', 'frame1', 'frame2', 'frame3', 'physical', 'logical', 'stock', 'bucket', 'restore', 'fresh_ok', 'handshake', 'identity', 'transaction_mode', 'datetime', 'version', 'shape', 'public_rows', 'auth_rows', 'storage_rows', 'workers', 'vault_presence', 'vault_empty', 'sterile_full', 'value_hold', 'transport_unconfirmed', 'closed_base', 'closed_extended', 'closed_done', 'startup_nonzero', 'startup_exit127', 'read_eof', 'frame_invalid', 'deadline', 'pipe_closed', 'source_possible', 'commit_possible', 'commit_ack')
+          phases=('setup', 'base135', 'pre136', 'early', 'post136', 'verify136', 'pre137', 'post137', 'verify137');steps=('stock_seed', 'connect', 'scope', 'sterile', 'frames', 'frame1', 'frame2', 'frame3', 'physical', 'logical', 'stock', 'bucket', 'restore', 'fresh_ok', 'handshake', 'identity', 'transaction_mode', 'datetime', 'version', 'shape', 'public_rows', 'auth_rows', 'storage_rows', 'workers', 'vault_presence', 'vault_empty', 'sterile_full', 'value_hold', 'transport_unconfirmed', 'closed_base', 'closed_extended', 'closed_done', 'startup_nonzero', 'startup_exit127', 'read_eof', 'frame_invalid', 'deadline', 'pipe_closed', 'source_possible', 'commit_possible', 'commit_ack', 'logical_frame', 'logical_oversize', 'logical_decode', 'logical_adapter_pin', 'logical_adapter_import', 'logical_model_result', 'logical_metadata_unknown', 'logical_verified', 'logical_metadata_buckets', 'logical_metadata_columns', 'logical_metadata_constraints', 'logical_metadata_enums', 'logical_metadata_exact', 'logical_metadata_exact_buckets', 'logical_metadata_exact_enums', 'logical_metadata_exact_function_acl', 'logical_metadata_exact_function_arguments', 'logical_metadata_exact_function_body', 'logical_metadata_exact_function_defaults', 'logical_metadata_exact_function_fields', 'logical_metadata_exact_function_other', 'logical_metadata_exact_function_returns', 'logical_metadata_exact_function_set', 'logical_metadata_exact_function_settings', 'logical_metadata_exact_keys', 'logical_metadata_exact_owner', 'logical_metadata_exact_publication', 'logical_metadata_exact_sequences', 'logical_metadata_exact_storage_policies', 'logical_metadata_exact_table_acl', 'logical_metadata_exact_table_columns', 'logical_metadata_exact_table_constraints', 'logical_metadata_exact_table_fields', 'logical_metadata_exact_table_indexes', 'logical_metadata_exact_table_other', 'logical_metadata_exact_table_policies', 'logical_metadata_exact_table_set', 'logical_metadata_exact_triggers', 'logical_metadata_exact_views', 'logical_metadata_functions', 'logical_metadata_functions_acl', 'logical_metadata_functions_defaults', 'logical_metadata_functions_signature', 'logical_metadata_global_constraints', 'logical_metadata_indexes', 'logical_metadata_load', 'logical_metadata_policies', 'logical_metadata_policies_directory', 'logical_metadata_policies_storage', 'logical_metadata_publication', 'logical_metadata_site_settings', 'logical_metadata_tables', 'logical_metadata_triggers', 'logical_metadata_views', 'logical_metadata_views_acl', 'logical_metadata_views_definition', 'logical_metadata_views_options', 'logical_metadata_views_shape')
           ok={p+':'+v for p in phases for v in steps}
           try:
            v=read('j59-fixed-trace',8192).decode('ascii').splitlines()

@@ -6,7 +6,7 @@ from pathlib import Path
 import hashlib,importlib.util,json,re,sys
 EXPECTED_SHA='19a9159fff43afafc1262cb9312127b87c6c8a50d11314e8801749f11af4b25a'
 J59_HELPER_SHA='97e58f14e53f88e4bf03e39aa0f3c5c2999da936df1430980610c7bdbe43058a'
-STAGES={'metadata_load','metadata_tables','metadata_site_settings','metadata_enums','metadata_columns','metadata_policies','metadata_constraints','metadata_indexes','metadata_functions','metadata_triggers','metadata_buckets','metadata_views','metadata_publication','metadata_exact','metadata_global_constraints'}
+STAGES={'metadata_buckets','metadata_columns','metadata_constraints','metadata_enums','metadata_exact','metadata_exact_buckets','metadata_exact_enums','metadata_exact_function_acl','metadata_exact_function_arguments','metadata_exact_function_body','metadata_exact_function_defaults','metadata_exact_function_fields','metadata_exact_function_other','metadata_exact_function_returns','metadata_exact_function_set','metadata_exact_function_settings','metadata_exact_keys','metadata_exact_owner','metadata_exact_publication','metadata_exact_sequences','metadata_exact_storage_policies','metadata_exact_table_acl','metadata_exact_table_columns','metadata_exact_table_constraints','metadata_exact_table_fields','metadata_exact_table_indexes','metadata_exact_table_other','metadata_exact_table_policies','metadata_exact_table_set','metadata_exact_triggers','metadata_exact_views','metadata_functions','metadata_functions_acl','metadata_functions_defaults','metadata_functions_signature','metadata_global_constraints','metadata_indexes','metadata_load','metadata_policies','metadata_policies_directory','metadata_policies_storage','metadata_publication','metadata_site_settings','metadata_tables','metadata_triggers','metadata_views','metadata_views_acl','metadata_views_definition','metadata_views_options','metadata_views_shape'}
 stage='metadata_load'
 DEPARSE_SHA='9e29d4dd2c619aadda443d210e4188c8324f351a31c97b2bae16eaa3fccf20bc'
 CORRELATED_SHA='00db0e23e9e1ec0f0119ac7311cdc78be287a324ecbf09a4306d43c87349212f'
@@ -292,6 +292,33 @@ def referral_default(raw):
     need(re.fullmatch(r"\s*(?:pg_catalog\.)?encode\(\s*(?:extensions\.)?gen_random_bytes\(\s*6\s*\)\s*,\s*'hex'\s*(?:::text)?\s*\)\s*",raw) is not None)
     return "encode(gen_random_bytes(6), 'hex'::text)"
 
+
+def exact_diff_family(out,want):
+    """Only a fixed family enum; both values remain in the local comparator."""
+    if type(out) is not dict or type(want) is not dict or set(out)!=set(want):
+        return 'metadata_exact_keys'
+    def map_family(k,groups,prefix):
+        a,b=out[k],want[k]
+        if type(a) is not dict or type(b) is not dict or set(a)!=set(b):return prefix+'_set'
+        for name in sorted(b):
+            x,y=a[name],b[name]
+            if same(x,y):continue
+            if type(x) is not dict or type(y) is not dict or set(x)!=set(y):return prefix+'_fields'
+            for cat,fields in groups:
+                if any(field in x and not same(x[field],y[field]) for field in fields):
+                    return prefix+'_'+cat
+            return prefix+'_other'
+        return 'metadata_exact'
+    if not same(out['tables'],want['tables']):
+        return map_family('tables',(
+            ('columns',('columns',)),('policies',('policies',)),('constraints',('constraints',)),('indexes',('indexes',)),('acl',('explicitAclRows','explicitColumnAclRows'))),'metadata_exact_table')
+    if not same(out['functions'],want['functions']):
+        return map_family('functions',(
+            ('body',('bodySHA256','sourceOrdinal')),('arguments',('inputArguments','tableOutput')),('defaults',('defaultArguments',)),('returns',('returnsSet','returnType')),('settings',('settings','securityDefiner','volatility','language')),('acl',('explicitAclRows',))),'metadata_exact_function')
+    for k,cat in (('storagePolicies','storage_policies'),('triggers','triggers'),('buckets','buckets'),('publicationMembers','publication'),('views','views'),('enumTypes','enums'),('identitySequences','sequences'),('owner','owner')):
+        if k in out and not same(out[k],want[k]):return 'metadata_exact_'+cat
+    return 'metadata_exact'
+
 def canonical(raw,want):
     global stage
     stage='metadata_tables'
@@ -351,12 +378,16 @@ def canonical(raw,want):
     out['tables']['messages']['explicitColumnAclRows']=by
     stage='metadata_policies'
     def pol(r):
+        global stage
+        stage='metadata_policies'
         roles=r['roles'];need(type(roles) is list and all(type(x) is str for x in roles))
         need(len(roles)==len(set(roles)))
         if r['table']=='profile_directory':
+            stage='metadata_policies_directory'
             need(r['name']=='Anyone can read profile directory' and j59_helper().is_true(r['using']) and r['check'] is None)
             return dict(cmd=r['cmd'],roles=sorted(roles),permissive=r['permissive'],using='true',withCheck=None)
         if r['table']=='objects' and r['name'] in ('Participants can read private chat media','Participants can upload own private chat media','Owners can delete private chat media'):
+            stage='metadata_policies_storage'
             e=want['storagePolicies'][r['name']]
             for col,key in (('using','using'),('check','withCheck')):
                 if e[key] is None:need(r[col] is None)
@@ -461,6 +492,7 @@ def canonical(raw,want):
                 need(key=='create_proposal(uuid[],uuid,integer)' and key==name+'('+','.join(types)+')')
             unique_insert(signatures,(name,types),key)
     for r in raw['functions']:
+        stage='metadata_functions_signature'
         name=r['name']
         args=[];outputs=[]
         for a in r['inputArguments']:
@@ -475,8 +507,10 @@ def canonical(raw,want):
         need(type(r['body']) is str)
         # sourceOrdinal is resolved by expected checkpoint; body hash must
         # independently match observed prosrc.
+        stage='metadata_functions_defaults'
         v=dict(sourceOrdinal=e['sourceOrdinal'],bodySHA256=digest(r['body'].encode('utf-8')),language=r['language'],returnType=r['returns'],returnsSet=r['proretset'],inputArguments=args,tableOutput=outputs,defaultArguments=default_literals(r['defaults'],r['defaultCount'],e['defaultArguments']),securityDefiner=r['security'],volatility=r['volatility'],owner=r['owner'],settings=r['settings'])
         if name in ('send_message','join_waitlist') and v['returnType']=='public.'+e['returnType']:v['returnType']=e['returnType']
+        stage='metadata_functions_acl'
         if 'explicitAclRows' in e:v['explicitAclRows']=function_acl(r['aclRows'],e['explicitAclRows'])
         unique_insert(out['functions'],name,v)
     stage='metadata_triggers'
@@ -489,13 +523,18 @@ def canonical(raw,want):
     need(type(raw['views']) is list and len(raw['views'])==len(want['views']))
     if want['views']:
         need(len(want['views'])==1 and len(raw['views'])==1)
+        stage='metadata_views_shape'
         v=raw['views'][0];e=want['views'][0];need(type(v) is dict)
         need(same({k:v[k] for k in ('schema','name','owner','kind','columns')},{k:e[k] for k in ('schema','name','owner','kind','columns')}))
         # Exact source had no reloptions, hence catalog NULL/empty only (no
         # security_invoker nor security_barrier overrides, nor unknown options).
+        stage='metadata_views_options'
         need(type(v['reloptions']) is list and len(v['reloptions'])==2 and sorted(v['reloptions'])==['security_barrier=true','security_invoker=true'])
         need(v['columnACLsEmpty'] is True)
-        need(j59_helper().view_exact(v['definition']));table_acl(v['aclRows'],e['explicitAclRows'])
+        stage='metadata_views_definition'
+        need(j59_helper().view_exact(v['definition']))
+        stage='metadata_views_acl'
+        table_acl(v['aclRows'],e['explicitAclRows'])
         # Source anchor/status copied only after independent actual structure,
         # stock ACL, ownership and exact projection checks pass.
         out['views']=[e]
@@ -503,6 +542,7 @@ def canonical(raw,want):
     need(type(raw['publication']) is list and len(raw['publication'])==len(set(raw['publication'])))
     out['publicationMembers']=sorted(raw['publication'])
     stage='metadata_exact'
+    if not same(out,want):stage=exact_diff_family(out,want)
     need(same(out,want))
     return out
 
