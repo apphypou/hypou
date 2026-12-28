@@ -1,0 +1,342 @@
+name: Hypou native iOS offline ARM64 simulator journeys
+on:
+  push:
+    branches: [kmp-native/j20-apple-qa]
+    paths: ['.github/workflows/hypou-native-ui-arm64.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-arm64-compile-only-once
+  cancel-in-progress: false
+jobs:
+  apple-qa:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == '8b853264cbdd1ebb8db53ebbb814aabbd54101b5' && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 145
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+      HYPOU_STAGING_ENABLED: 'NO'
+      HYPOU_STAGING_PUSH_ENABLED: 'NO'
+      HYPOU_STAGING_VOICE_ENABLED: 'NO'
+      HYPOU_STAGING_LIVEKIT_HOST: ''
+      HYPOU_STAGING_HOST: ''
+      HYPOU_STAGING_PUBLIC_KEY: ''
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 0eba655b578884a5cc9bb891da57961dfe368cab
+      - name: Verify toolchain and exact source without selecting a device
+        id: candidate
+        timeout-minutes: 16
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = 0eba655b578884a5cc9bb891da57961dfe368cab
+          printf "%s  %s\n" cd86251bb9fb3ab963232de0994e0dc0d98c1cb7c72dffdc30c7377b426abca7 .github/hypou-j20-apple-manifest.json | shasum -a 256 -c -
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.0.1'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '26.0'
+          java_home="$(/usr/libexec/java_home -v 21 -a arm64)"
+          printf 'JAVA_HOME=%s\n' "$java_home" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$java_home" >> "$GITHUB_PATH"
+          "$java_home/bin/java" -version
+          test ! -e native-kmp/iosApp/HypouConfig.local.xcconfig
+          test ! -e native-kmp/local.properties
+          test ! -e native-kmp/gradle.properties.local
+          python3 - <<'PY'
+          import json, hashlib, pathlib, subprocess
+          m=json.load(open('.github/hypou-j20-apple-manifest.json'))
+          assert len(m)==335
+          expected={x['path'] for x in m}
+          actual={p.as_posix() for root in ('native-ios','native-kmp') for p in pathlib.Path(root).rglob('*') if p.is_file()}
+          assert actual==expected, (actual-expected,expected-actual)
+          for x in m:
+              p=pathlib.Path(x['path'])
+              assert not p.is_symlink()
+              blob=subprocess.check_output(['git','cat-file','blob','HEAD:'+x['path']])
+              assert hashlib.sha256(blob).hexdigest()==x['sha256'],x['path']
+              assert len(blob)==x['size'],x['path']
+              # Git attributes deliberately convert Windows batch files to CRLF on checkout.
+              expected_worktree=blob.replace(b'\n',b'\r\n') if x['path']=='native-kmp/gradlew.bat' else blob
+              assert p.read_bytes()==expected_worktree,x['path']
+              assert (p.stat().st_mode&0o111)==(int(x['mode'],8)&0o111),x['path']
+          print('Verified all 335 native iOS source files')
+          PY
+      - name: Compile and run pure Swift journey guard fixture (macOS host, no Simulator)
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          w="$(mktemp -d "$RUNNER_TEMP/hypou-journey.XXXXXXXX")"
+          guard="native-kmp/iosApp/HostJourneyGuard.swift"
+          fixture="native-kmp/iosApp/qa/JourneyChoiceChecks.swift.fixture"
+          printf '%s  %s\n' 45e27b6d30cce9b3b6bddb27231dfc09bc9800fe74b7dbc7f98979f8e4c1b5e8 "$guard" ec975ab5894513163e35898a62bdc603c90870daefcbb7fb0a9f06a53fb8b1df "$fixture" | shasum -a 256 -c -
+          cp "$fixture" "$w/JourneyChoiceChecks.swift"
+          xcrun --sdk macosx swiftc -Onone "$guard" "$w/JourneyChoiceChecks.swift" -o "$w/journey"
+          test "$(xcrun lipo -archs "$w/journey")" = arm64
+          xcrun vtool -show-build "$w/journey" | grep -Eq '^[[:space:]]*platform[[:space:]]+MACOS[[:space:]]*$'
+          env -i PATH=/usr/bin:/bin "$w/journey" > "$w/stdout"
+          printf '23/23 navigation assertions\n' > "$w/expected"
+          cmp "$w/stdout" "$w/expected"
+          cat "$w/stdout"
+          cp "$w/stdout" "$RUNNER_TEMP/hypou-journey-choice-receipt.txt"
+      - name: Require compatible iOS 26.0 runtime and prove asset compilation
+        timeout-minutes: 31
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version)" = $'Xcode 26.0.1\nBuild version 17A400'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = '26.0'
+          test "$(xcrun --sdk iphonesimulator --show-sdk-build-version)" = '23A339'
+          w="$(mktemp -d "$RUNNER_TEMP/hypou-runtime.XXXXXXXX")"
+          python3 - "$w" <<'PY'
+          import json, os, pathlib, shutil, signal, subprocess, sys
+          w=pathlib.Path(sys.argv[1])
+          def command(args, seconds, marker, capture=False):
+              try:
+                  p=subprocess.Popen(args,stdout=subprocess.PIPE if capture else subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+              except OSError: raise SystemExit(marker+'_LAUNCH_FAILED')
+              try:
+                  data,_=p.communicate(timeout=seconds)
+              except subprocess.TimeoutExpired:
+                  try: os.killpg(p.pid,signal.SIGKILL)
+                  except ProcessLookupError: pass
+                  p.wait(timeout=10)
+                  raise SystemExit(marker+'_TIMEOUT')
+              if p.returncode: raise SystemExit(marker+'_FAILED')
+              return data
+          def runtime():
+              try:
+                  data=json.loads(command(['xcrun','simctl','list','runtimes','--json'],45,'RUNTIME_DISCOVERY',True))
+                  rows=data['runtimes']
+              except (ValueError,KeyError,TypeError): raise SystemExit('RUNTIME_INVENTORY_INVALID')
+              assert isinstance(rows,list) and all(isinstance(r,dict) and isinstance(r.get('identifier'),str) for r in rows),'RUNTIME_INVENTORY_INVALID'
+              match=[r for r in rows if r['identifier']=='com.apple.CoreSimulator.SimRuntime.iOS-26-0']
+              if not match:
+                  assert any(r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-') and r.get('isAvailable') is True for r in rows),'RUNTIME_SERVICE_NOT_READY'
+                  return False
+              assert len(match)==1 and match[0].get('version')=='26.0' and match[0].get('buildversion')=='23A343' and match[0].get('isAvailable') is True,'RUNTIME_PRESENT_BUT_INVALID'
+              return True
+          if not runtime():
+              # No deletion, no alternative versions, and no raw Apple MobileAsset logs.
+              for p in (w,pathlib.Path('/Library/Developer/CoreSimulator')):
+                  assert p.is_dir() and shutil.disk_usage(p).free>=25*(1024**3),'INSUFFICIENT_DISK_FOR_RUNTIME'
+              print('Installing exact iOS 26.0 ARM64 runtime from Apple',flush=True)
+              command(['xcodebuild','-downloadPlatform','iOS','-buildVersion','26.0','-architectureVariant','arm64'],1500,'RUNTIME_INSTALL')
+              assert runtime(),'RUNTIME_NOT_INSTALLED'
+          print('Available iOS 26.0 runtime build 23A343',flush=True)
+          out=w/'assets';out.mkdir()
+          command(['xcrun','--sdk','iphonesimulator','actool','native-kmp/iosApp/BrandAssets.xcassets','--compile',str(out),'--output-format','human-readable-text','--notices','--warnings','--export-dependency-info',str(w/'deps'),'--output-partial-info-plist',str(w/'partial.plist'),'--compress-pngs','--enable-on-demand-resources','YES','--development-region','pt','--target-device','iphone','--minimum-deployment-target','15.0','--platform','iphonesimulator'],90,'ASSET_PREFLIGHT')
+          assert (out/'Assets.car').is_file() and (out/'Assets.car').stat().st_size>0,'ASSET_PREFLIGHT_OUTPUT_MISSING'
+          print('Exact brand asset catalog preflight passed; no app launched',flush=True)
+          PY
+      - name: Discover or create one isolated iPhone 17 and await one boot
+        timeout-minutes: 14
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import json, os, pathlib, signal, subprocess
+          from uuid import UUID
+          base=pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-ui-evidence'
+          base.mkdir(exist_ok=True)
+          runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-0'
+          kind='com.apple.CoreSimulator.SimDeviceType.iPhone-17'
+          receipt={'section':'sim','status':'started','phase':'init','created':False,'bootRequested':False,'device':'iPhone 17','runtimeVersion':'26.0','runtimeBuild':'23A343'}
+          def save():
+              target=base/'sim.json'; temp=target.with_suffix('.tmp')
+              temp.write_text(json.dumps(receipt)+'\n');os.replace(temp,target)
+          def fail(reason):
+              receipt['status']=reason;save();raise SystemExit(reason)
+          def phase(name):
+              receipt['phase']=name;save()
+          def cmd(args,sec,label):
+              try:p=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True)
+              except OSError:fail(label+'_LAUNCH_FAILED')
+              try:data,_=p.communicate(timeout=sec)
+              except subprocess.TimeoutExpired:
+                  try:os.killpg(p.pid,signal.SIGKILL)
+                  except ProcessLookupError:pass
+                  p.wait(timeout=10);fail(label+'_TIMEOUT')
+              if p.returncode:fail(label+'_FAILED')
+              return data
+          def inventory(label):
+              try:
+                  root=json.loads(cmd(['xcrun','simctl','list','devices','available','--json'],45,label))['devices']
+                  assert isinstance(root,dict) and all(isinstance(v,list) and all(isinstance(d,dict) for d in v) for v in root.values())
+                  rows=root.get(runtime,[])
+                  found=[d for d in rows if d.get('name')=='iPhone 17' and d.get('deviceTypeIdentifier')==kind and d.get('isAvailable') is True]
+                  return root,found
+              except (AssertionError,ValueError,TypeError,KeyError):fail('INVALID_DEVICE_INVENTORY')
+          def uuid(raw):
+              try:
+                  result=str(UUID(raw)).upper()
+                  if raw.upper()!=result:fail('INVALID_DEVICE_ID')
+                  return result
+              except (ValueError,TypeError,AttributeError):fail('INVALID_DEVICE_ID')
+          def exactly_one(root,found,preferred=None):
+              if len(found)!=1:fail('NO_OR_MULTIPLE_MATCH')
+              chosen=uuid(found[0].get('udid'))
+              if preferred and chosen!=preferred:fail('DEVICE_CHANGED')
+              all_ids=[d.get('udid','').upper() for v in root.values() for d in v if isinstance(d.get('udid'),str)]
+              if all_ids.count(chosen)!=1:fail('DUPLICATE_DEVICE_ID')
+              return chosen,found[0].get('state')
+          save();phase('discover');root,found=inventory('DISCOVERY')
+          if not found:
+              phase('device-type')
+              try:types=json.loads(cmd(['xcrun','simctl','list','devicetypes','--json'],45,'DEVICE_TYPES'))['devicetypes']
+              except (ValueError,TypeError,KeyError):fail('DEVICE_TYPES_INVALID')
+              if not isinstance(types,list) or sum(isinstance(d,dict) and d.get('identifier')==kind for d in types)!=1:fail('DEVICE_TYPE_UNAVAILABLE')
+              phase('create')
+              try:raw=cmd(['xcrun','simctl','create','iPhone 17',kind,runtime],60,'CREATE').decode().strip()
+              except UnicodeError:fail('INVALID_DEVICE_ID')
+              created=uuid(raw);receipt['created']=True;save()
+              phase('after-create');root,found=inventory('CREATED_DISCOVERY')
+              chosen,state=exactly_one(root,found,created)
+          else:chosen,state=exactly_one(root,found)
+          phase('boot')
+          if state=='Shutdown':
+              receipt['bootRequested']=True;save();cmd(['xcrun','simctl','boot',chosen],60,'BOOT_REQUEST')
+          elif state!='Booted':fail('UNEXPECTED_BOOT_STATE')
+          phase('bootstatus');cmd(['xcrun','simctl','bootstatus',chosen],480,'BOOTSTATUS')
+          phase('recheck');root,found=inventory('RECHECK');same,state=exactly_one(root,found,chosen)
+          if state!='Booted':fail('NOT_BOOTED')
+          receipt['status']='ok';save()
+          with open(os.environ['GITHUB_ENV'],'a') as f:print('HYPOU_QA_SIM='+chosen,file=f)
+          print('Exactly one available iPhone 17/iOS 26.0 ready; simulator test not yet run')
+          PY
+      - name: Prepare pinned Gradle distribution with bounded network retries
+        id: gradle_dist
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_home="$RUNNER_TEMP/hypou-j22-gradle"
+          printf 'GRADLE_USER_HOME=%s\n' "$gradle_home" >> "$GITHUB_ENV"
+          zip_path="$(python3 - "$gradle_home" <<'PY'
+          import hashlib, pathlib, sys
+          url="https://services.gradle.org/distributions/gradle-8.11.1-bin.zip"
+          n=int.from_bytes(hashlib.md5(url.encode()).digest(),"big")
+          digits="0123456789abcdefghijklmnopqrstuvwxyz"
+          key=""
+          while n:
+              n,remainder=divmod(n,36)
+              key=digits[remainder]+key
+          print(pathlib.Path(sys.argv[1])/"wrapper/dists/gradle-8.11.1-bin"/key/"gradle-8.11.1-bin.zip")
+          PY
+          )"
+          mkdir -p "$(dirname "$zip_path")"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 85 --retry 2 --retry-all-errors --retry-delay 3 --retry-max-time 270 --output "$zip_path.part" https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip
+          printf '%s  %s\n' 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' "$zip_path.part" | shasum -a 256 -c -
+          mv "$zip_path.part" "$zip_path"
+      - name: Run 14 offline XCTest journeys on the selected iPhone
+        id: tests
+        timeout-minutes: 55
+        shell: bash
+        working-directory: native-kmp
+        run: |
+          set -euo pipefail
+          unset XCODE_XCCONFIG_FILE
+          mkdir -p "$RUNNER_TEMP/hypou-j20-build"
+          export TMPDIR="$RUNNER_TEMP/hypou-j20-build"
+          bash iosApp/check-on-mac.sh "$HYPOU_QA_SIM" --require-iphone17-ios26
+      - name: Verify exact named XCTest results and collect fixture evidence
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          proofs=("$RUNNER_TEMP"/hypou-j20-build/hypou-xcode.*)
+          test "${#proofs[@]}" = 1
+          proof="${proofs[0]}"
+          xcrun xcresulttool get test-results tests --path "$proof/Result.xcresult" > "$RUNNER_TEMP/neg-tests.json"
+          python3 - "$proof" <<'PY'
+          import sys, pathlib, json, os, re, collections
+          def names(data):
+              found=[]
+              def visit(n,path):
+                  if n.get("nodeType")=="Test Case":
+                      # xcresulttool result tree has class and case in nodeIdentifier;
+                      # suite ancestry/target prevents same-named methods in another suite.
+                      ident=n.get("nodeIdentifier","")
+                      m=re.fullmatch(r'(?:HypouHostUITests[./])?HostSmokeTests/(test[A-Za-z0-9_]+)\(\)',ident)
+                      if not m or not any(s=="HypouHostUITests" for s in path) or n.get("result")!="Passed": raise ValueError("case identity/status")
+                      found.append(m[1])
+                  for child in n.get("children",[]):visit(child,path+[n.get("name","")])
+              for root in data["testNodes"]:visit(root,[])
+              return found
+          def verify(data,expected):
+              found=names(data)
+              if len(expected)!=14 or len(set(expected))!=14 or collections.Counter(found)!=collections.Counter(expected): raise ValueError("exact 14 names required")
+              return sorted(found)
+          expected=['testOfflineTabsAndExplicitDemoEntry', 'testBrandedOfflineExploreUsesProductionStage', 'testBrandedOfflineExploreClearsSeededEmptySearch', 'testOfflineSignupOTPRequiresSixDigitsAndExplicitConfirmation', 'testOfflineRecoveryOTPRequiresSixDigitsAndExplicitConfirmation', 'testOfflineSettingsLogoutCancellationAndDeletionConsentNeverSubmit', 'testOfflineMemberProfileUsesActualPortfolioAndRatings', 'testOfflineSettingsPasswordNavigationChecksConfirmationWithoutSaving', 'testOfflineAppleDeletionUnavailableRemainsDisabledAfterConsent', 'testOfflineCommsConsentAndMessageRoundTrip', 'testBrandedOfflineMarketUsesProductionComposer', 'testOfflineMarketTradeConfirmationsCancelWithoutChangingState', 'testOfflineReceivedOfferAcceptAndSingleParticipantDelivery', 'testOfflineMarketIncompleteDraftCannotPublishAndReopensEmpty']
+          base=pathlib.Path(os.environ["RUNNER_TEMP"])
+          p=pathlib.Path(sys.argv[1])
+          e=base/"hypou-ui-evidence"
+          passed=verify(json.loads((base/"neg-tests.json").read_bytes()),expected)
+          r=json.loads((p/"receipt.json").read_bytes())
+          s=json.loads((p/"test-summary.json").read_bytes())
+          if r["source"]!="0eba655b578884a5cc9bb891da57961dfe368cab" or r["gate"]!="xcode-simulator-test" or r["architecture"]!="arm64" or r["offlineFixtures"] is not True or r["runtime"]!="com.apple.CoreSimulator.SimRuntime.iOS-26-0" or r["simulatorUiTestExecuted"] is not True or r["simulatorSDK"]!="26.0" or r["xcode"].splitlines()!=["Xcode 26.0.1","Build version 17A400"] or r["testCounts"]!={"passedTests":14,"failedTests":0,"skippedTests":0,"totalTestCount":14} or s["result"]!="Passed" or s["expectedFailures"]!=0:raise SystemExit("receipt mismatch")
+          dc=s["devicesAndConfigurations"]
+          if len(dc)!=1:raise SystemExit("unexpected configuration")
+          device=dc[0]["device"]
+          if device["deviceId"].upper()!=os.environ["HYPOU_QA_SIM"].upper() or device["deviceName"]!="iPhone 17" or device["architecture"]!="arm64" or device["platform"]!="iOS Simulator" or device["osVersion"]!="26.0":raise SystemExit("wrong simulator")
+          (e/"verified-14.json").write_text(json.dumps({"tests":passed,"counts":r["testCounts"],"device":"iPhone 17","os":device["osVersion"],"source":r["source"]},indent=2))
+          (e/"receipt.json").write_text(json.dumps(r,indent=2))
+          PY
+          xcrun xcresulttool export attachments --path "$proof/Result.xcresult" --output-path "$RUNNER_TEMP/neg-attachments"
+          python3 - <<'PY'
+          import json,os,pathlib,re,shutil
+          base=pathlib.Path(os.environ["RUNNER_TEMP"])
+          src=base/"neg-attachments"
+          out=base/"hypou-ui-evidence"/"fixture-screenshots"
+          out.mkdir()
+          allow=['00-Entrada', 'Apple-Deletion-Unavailable-Consent-Only', 'Chat-Offline-After-Consent', 'Chat-Offline-Before-Consent', 'Chat-Offline-Inbox', 'Chat-Offline-Keyboard', 'Chat-Offline-Message', 'Chat-Offline-Relaunch-Reset', 'Chat-Offline-Reopened', 'Chat-Offline-Terms-Checked', 'Delete-Consent-Only-No-Submit', 'Delete-Without-Consent', 'Explore-After-Clear', 'Explore-Detail', 'Explore-Filter-Sheet', 'Explore-Filtered-Empty', 'Explore-Guest-Empty', 'Explore-Guest-Register', 'Explore-Member-Create', 'Explore-Member-Empty', 'Explore-Production-Stage', 'Market-Branded-Cadastrar-Item', 'Market-Branded-Propostas', 'Market-Offline-Aceitar proposta?', 'Market-Offline-Delivery-Waits-For-Partner', 'Market-Offline-Empty-Draft', 'Market-Offline-Invalid-Draft-Blocked', 'Market-Offline-Received', 'Market-Offline-Recusar proposta?', 'Market-Offline-Reopened-Empty', 'Market-Offline-Trade-Unchanged', 'Profile-Member-Items', 'Profile-Member-Ratings', 'Profile-Member-Saved', 'Profile-Member-Wishes', 'Profile-No-Security-Actions', 'RECOVERY_CODE-Empty', 'RECOVERY_CODE-Explicit-Local-Submit', 'RECOVERY_CODE-Seven-Rejected', 'RECOVERY_CODE-Six-Not-Submitted', 'SIGNUP_CODE-Empty', 'SIGNUP_CODE-Explicit-Local-Submit', 'SIGNUP_CODE-Seven-Rejected', 'SIGNUP_CODE-Six-Not-Submitted', 'Settings-Logout-Confirmation', 'Settings-Security-Entry', 'Tab-0-Explorar', 'Tab-1-Trocas', 'Tab-2-Chat', 'Tab-3-Perfil']
+          seen=set()
+          for row in json.loads((src/"manifest.json").read_bytes()):
+              for a in row.get("attachments",[]):
+                  if a.get("isAssociatedWithFailure") is not False:continue
+                  label=a.get("suggestedHumanReadableName","").split("_0_")[0]
+                  name=a.get("exportedFileName","")
+                  if label not in allow or not re.fullmatch(r"[a-fA-F0-9-]{36}\.png",name):continue
+                  f=src/name
+                  if not f.is_file() or f.is_symlink() or f.read_bytes()[:8]!=bytes.fromhex("89504e470d0a1a0a"):continue
+                  if label not in seen:shutil.copyfile(f,out/(label+".png"));seen.add(label)
+          if not seen: raise SystemExit("no approved fixture screenshots")
+          PY
+      - name: Record original XCTest outcome on failure
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,os
+          base=pathlib.Path(os.environ["RUNNER_TEMP"])
+          out=base/"hypou-ui-evidence";out.mkdir(exist_ok=True)
+          ps=list((base/"hypou-j20-build").glob("hypou-xcode.*"))
+          receipt={"testStep":os.environ["TEST_OUTCOME"],"resultBundlePresent":len(ps)==1 and (ps[0]/"Result.xcresult").is_dir(),"successClaim":False}
+          (out/"test-stage.json").write_text(json.dumps(receipt))
+          PY
+      - name: Upload only scoped evidence
+        if: always()
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-native-arm64-offline-ui
+          retention-days: 1
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/hypou-journey-choice-receipt.txt
+            ${{ runner.temp }}/hypou-ui-evidence/sim.json
+            ${{ runner.temp }}/hypou-ui-evidence/test-stage.json
+            ${{ runner.temp }}/hypou-ui-evidence/receipt.json
+            ${{ runner.temp }}/hypou-ui-evidence/verified-14.json
+            ${{ runner.temp }}/hypou-ui-evidence/fixture-screenshots/*.png
