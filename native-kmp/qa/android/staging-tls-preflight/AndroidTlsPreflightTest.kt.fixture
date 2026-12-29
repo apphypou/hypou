@@ -28,12 +28,20 @@ import javax.net.ssl.TrustManagerFactory
  */
 @RunWith(AndroidJUnit4::class)
 class AndroidTlsPreflightTest {
-    @Test fun exactLocalhostTlsRequiresTrustedCaAndCorrectHostname() {
+    @Test fun exactHighPortLocalhostTlsRequiresTrustedCaAndCorrectHostname() {
         assertEquals(35, Build.VERSION.SDK_INT)
         assertTrue(BuildConfig.DEBUG)
         assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
-        val origin = StagingConfig("https://localhost", "sb_publishable_preflight_sentinel_only").origin
-        assertEquals("https://localhost", origin)
+        val key = "sb_publishable_preflight_sentinel_only"
+        assertEquals("https://localhost", StagingConfig("https://localhost", key).origin)
+        // This test transport is NOT admitted by production StagingConfig/AndroidHosts.
+        val origin = "https://localhost:8443"
+        try {
+            StagingConfig(origin, key)
+            fail("Production host policy must reject an explicit port")
+        } catch (expected: IllegalArgumentException) {
+            // The test-only HttpsURLConnection uses the literal fixture origin.
+        }
         val args = InstrumentationRegistry.getArguments()
         val nonce = requireNotNull(args.getString("qaNonce")).also { require(it.matches(Regex("[a-f0-9]{32}"))) }
         val encoded = requireNotNull(args.getString("qaCaDer")).also {
@@ -55,7 +63,7 @@ class AndroidTlsPreflightTest {
         // A fresh synthetic CA is NOT installed in any system/app trust store.
         rejectTls(URL(origin + path), null)
         // The same trusted CA does not authorize an IP absent from the leaf's DNS SAN.
-        rejectTls(URL("https://127.0.0.1" + path), localFactory)
+        rejectTls(URL("https://127.0.0.1:8443" + path), localFactory)
 
         val conn = connection(URL(origin + path), localFactory)
         try {
@@ -76,7 +84,7 @@ class AndroidTlsPreflightTest {
     }
     private fun connection(url: URL, trust: SSLSocketFactory?): HttpsURLConnection {
         require(url.protocol == "https" && url.host in setOf("localhost", "127.0.0.1") &&
-            url.port == -1 && url.query == null && url.userInfo == null && url.ref == null)
+            url.port == 8443 && url.query == null && url.userInfo == null && url.ref == null)
         return (url.openConnection(Proxy.NO_PROXY) as HttpsURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = false

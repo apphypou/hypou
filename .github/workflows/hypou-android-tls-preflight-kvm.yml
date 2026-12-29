@@ -1,4 +1,4 @@
-name: Hypou Android · preflight TLS descartável com KVM autorizado
+name: Hypou Android · TLS descartável em porta alta e transporte padrão
 on:
   push:
     branches: [kmp-native/android-tls-preflight]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tls-sentinel:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-tls-preflight' && github.event.before == '5aaa6918406259fb31489208eee7bb87ea6410b5' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-tls-preflight' && github.event.before == '7eccce40ced5a354aecb01f970513e2b367a0b06' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -36,22 +36,51 @@ jobs:
           assert re.fullmatch(r'[0-9a-f]{40}',before)
           assert subprocess.check_output(['git','rev-list','--parents','-n','1','HEAD'],text=True).split()==[os.environ['GITHUB_SHA'],before]
           pkg='native-kmp/qa/android/staging-tls-preflight/'
-          expected={'M\t.github/workflows/hypou-android-tls-preflight-kvm.yml','M\t'+pkg+'preflight.py','M\t'+pkg+'MANIFEST.sha256'}
+          expected={'M\t.github/workflows/hypou-android-tls-preflight-kvm.yml',
+              'M\t'+pkg+'preflight.py',
+              'M\t'+pkg+'health.py',
+              'M\t'+pkg+'AndroidTlsPreflightTest.kt.fixture',
+              'M\t'+pkg+'REVIEW.md',
+              'M\t'+pkg+'MANIFEST.sha256',
+              'A\t'+pkg+'AndroidHighPortNormalTransportTest.kt.fixture',
+              'A\t'+pkg+'androidTest-ktor-okhttp.gradle-snippet',
+              'A\t'+pkg+'AndroidManifest.xml.fixture',
+              'A\t'+pkg+'hypou_localhost_qa_network.xml.fixture',
+              'A\t'+pkg+'account_tls.py',
+          }
           delta=subprocess.check_output(['git','diff-tree','--no-commit-id','--name-status','-r','HEAD'],text=True).splitlines()
-          assert len(delta)==3 and set(delta)==expected
-          assert before=='5aaa6918406259fb31489208eee7bb87ea6410b5'
-          # Exact reviewed diagnostic diff; no ref, fixture, trust, command or route change.
-          previous=subprocess.check_output(['git','show',before+':'+pkg+'preflight.py'])
-          previous_manifest=subprocess.check_output(['git','show',before+':'+pkg+'MANIFEST.sha256'])
-          current=pathlib.Path(pkg+'preflight.py').read_bytes()
-          assert hashlib.sha256(previous).hexdigest()=='add2c6d7b0f014b5fd8caae03532857b1a50a00d0ed67eb4a9f530a9099b8174'
-          assert hashlib.sha256(previous_manifest).hexdigest()=='992ad4aaa69e0eeb295d458a0c07882b1e4b9a42778e494ce5e7c6cd7ce0d1e8'
-          assert hashlib.sha256(current).hexdigest()=='17c1aef7f5780092d20f952ae4b572819abbfda41f18575a7b50a893bcfdfe2a'
-          assert previous_manifest.count(b'add2c6d7b0f014b5fd8caae03532857b1a50a00d0ed67eb4a9f530a9099b8174')==1
-          assert pathlib.Path(pkg+'MANIFEST.sha256').read_bytes()==previous_manifest.replace(b'add2c6d7b0f014b5fd8caae03532857b1a50a00d0ed67eb4a9f530a9099b8174',b'17c1aef7f5780092d20f952ae4b572819abbfda41f18575a7b50a893bcfdfe2a')
+          assert len(delta)==11 and set(delta)==expected
+          assert before=='7eccce40ced5a354aecb01f970513e2b367a0b06'
+          # Exact reviewed combined fixture; production origin and SDK policy stay unchanged.
+          bound={
+              'preflight.py':('17c1aef7f5780092d20f952ae4b572819abbfda41f18575a7b50a893bcfdfe2a','5aa708e05497d4e814a5b7498ecff0a92e82e29563e366c729303469949cdb94'),
+              'health.py':('f431cccbf2c41b32c8b7344a4086cf2164ff9a5e4a53acaef7a0832b51b35740','bcecb6b91fc42c63c3d67e991e65de2965786905798df501709f856d1c6c56f1'),
+              'AndroidTlsPreflightTest.kt.fixture':('1ce4b94f25f6cd16454135948771791201e9d8ebae392e654db96fa79e6d6ec1','a889f7077b3d96996fb2dce8942187eb78140f30bcea77c343730337a5038707'),
+              'REVIEW.md':('dc3c1d191f75891a807cbb606308666145307b5f6555775cc0af225a9aae8309','e94721e783e0d246c5530a7127545ce37276fb889d8f19504484a7e9431cf9de'),
+              'MANIFEST.sha256':('ff8ddc479282ddbef49970bdc1194866267fc44a50b7d2a685e253882392cf7c','4368c43c69421dd1b8d33049c0b76528f891a1efb4af06cc75085494b0cb49a2'),
+          }
+          for name,(old_sha,new_sha) in bound.items():
+              previous=subprocess.check_output(['git','show',before+':'+pkg+name])
+              current=pathlib.Path(pkg+name).read_bytes()
+              assert hashlib.sha256(previous).hexdigest()==old_sha
+              assert hashlib.sha256(current).hexdigest()==new_sha
+          added={
+              'AndroidHighPortNormalTransportTest.kt.fixture':'3ae5e27ba8f8d7c2ff51357fc5041d71baed2aa028d28100b00311f417c306bf',
+              'androidTest-ktor-okhttp.gradle-snippet':'bb5f9bf1acc168e31872f56dfd18792cffad9afe5e18b296acba00c6b32dab9f',
+              'AndroidManifest.xml.fixture':'12414432e5bba368c05c2913c8bbf2d7b2b99063be0811f1cc450c76515ce14b',
+              'hypou_localhost_qa_network.xml.fixture':'37de7c15b57a94512431512dbb73f82e1b42114d97dc8c739503c2c3c585d411',
+              'account_tls.py':'196b1ee02187e7c3bfed0150b4f70a6f6f74d98a3b6562c96cb67193782c33b8',
+          }
+          for name,new_sha in added.items():
+              assert hashlib.sha256(pathlib.Path(pkg+name).read_bytes()).hexdigest()==new_sha
+          prefix='native-kmp/bridge/src/'
+          for path,blob in (
+              ('commonMain/kotlin/app/hypou/bridge/HostPolicy.kt','45877e6ec3c3ffc538c62c86b0638b8d9301408a'),
+              ('androidMain/kotlin/app/hypou/bridge/AndroidHosts.kt','d8e0c5dace4aa20c06d3bba132e4d45b852b86be')):
+              assert subprocess.check_output(['git','rev-parse','HEAD:'+prefix+path],text=True).strip()==blob
           PY
           pkg=native-kmp/qa/android/staging-tls-preflight
-          test "$(sha256sum "$pkg/MANIFEST.sha256" | cut -d' ' -f1)" = ff8ddc479282ddbef49970bdc1194866267fc44a50b7d2a685e253882392cf7c
+          test "$(sha256sum "$pkg/MANIFEST.sha256" | cut -d' ' -f1)" = 4368c43c69421dd1b8d33049c0b76528f891a1efb4af06cc75085494b0cb49a2
           (cd "$pkg"; sha256sum -c MANIFEST.sha256)
           (cd native-kmp; echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties)
@@ -100,19 +129,53 @@ jobs:
           printf '%s\n' offline-fixture-build > "$RUNNER_TEMP/hypou-tls-stage"
           fixture=androidApp/src/androidTest/java/app/hypou/nativepreview/AndroidTlsPreflightTest.kt
           pkg=qa/android/staging-tls-preflight
-          [[ ! -e "$fixture" && ! -L "$fixture" ]]
+          normal=androidApp/src/androidTest/java/app/hypou/nativepreview/AndroidHighPortNormalTransportTest.kt
+          debug_manifest=androidApp/src/debug/AndroidManifest.xml
+          nsc=androidApp/src/debug/res/xml/hypou_localhost_qa_network.xml
+          ca=androidApp/src/debug/res/raw/hypou_localhost_qa_ca.der
+          gradle=androidApp/build.gradle.kts
+          bundle="$RUNNER_TEMP/hypou-highport-account-bundle"
+          for p in "$fixture" "$normal" "$nsc" "$ca" "$bundle"; do [[ ! -e "$p" && ! -L "$p" ]]; done
+          for p in androidApp/src/debug/res androidApp/src/debug/res/xml androidApp/src/debug/res/raw; do [[ ! -L "$p" ]]; done
+          test "$(git hash-object "$debug_manifest")" = 43a498942daf10cc19912369e7b3545dcfe8d440
+          mkdir -m 700 "$bundle"
+          python3 -B "$pkg/account_tls.py" generate "$bundle"
+          restore_sources() {
+            git show HEAD:native-kmp/androidApp/src/debug/AndroidManifest.xml > "$debug_manifest"
+            git show HEAD:native-kmp/androidApp/build.gradle.kts > "$gradle"
+            rm -f -- "$fixture" "$normal" "$nsc" "$ca"
+          }
+          trap restore_sources EXIT
+          mkdir -p -- "$(dirname "$nsc")" "$(dirname "$ca")"
           cp "$pkg/AndroidTlsPreflightTest.kt.fixture" "$fixture"
-          trap 'rm -f -- "$fixture"' EXIT
+          cp "$pkg/AndroidHighPortNormalTransportTest.kt.fixture" "$normal"
+          cp "$pkg/AndroidManifest.xml.fixture" "$debug_manifest"
+          cp "$pkg/hypou_localhost_qa_network.xml.fixture" "$nsc"
+          cp "$bundle/ca-b.der" "$ca"
+          python3 - <<'PY'
+          import pathlib, subprocess
+          p=pathlib.Path('androidApp/build.gradle.kts')
+          original=subprocess.check_output(['git','show','HEAD:native-kmp/androidApp/build.gradle.kts'])
+          assert p.read_bytes()==original
+          marker=b'    androidTestImplementation(platform(libs.compose.bom))\n'
+          snippet=pathlib.Path('qa/android/staging-tls-preflight/androidTest-ktor-okhttp.gradle-snippet').read_bytes()
+          assert original.count(marker)==1 and snippet==b'    androidTestImplementation(libs.ktor.okhttp)\n'
+          p.write_bytes(original.replace(marker,snippet+marker))
+          PY
           cmp "$fixture" "$pkg/AndroidTlsPreflightTest.kt.fixture"
+          cmp "$normal" "$pkg/AndroidHighPortNormalTransportTest.kt.fixture"
+          cmp "$debug_manifest" "$pkg/AndroidManifest.xml.fixture"
+          cmp "$nsc" "$pkg/hypou_localhost_qa_network.xml.fixture"
+          cmp "$ca" "$bundle/ca-b.der"
           bash gradlew --no-daemon --console=plain \
             -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= \
             -Phypou.androidGoogleEnabled=false -Phypou.androidGoogleWebClientId= -Phypou.androidPreviewLinks=false \
             -Phypou.enableVoiceSdk=false -Phypou.androidVoiceEnabled=false -Phypou.androidLiveKitHost= \
             -Phypou.enableFcmSdk=false -Phypou.androidFcmEnabled=false \
             :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
-          rm -f -- "$fixture"
+          restore_sources
           trap - EXIT
-          test ! -e "$fixture"
+          for p in "$fixture" "$normal" "$nsc" "$ca"; do [[ ! -e "$p" && ! -L "$p" ]]; done
           git diff --exit-code
           app=androidApp/build/outputs/apk/debug/androidApp-debug.apk
           testapp=androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
@@ -136,11 +199,51 @@ jobs:
           grep -Eq '^\s*A: android:debuggable\(0x0101000f\)=\(type 0x12\)0xffffffff\s*$' "$manifest"
           grep -Eq '^\s*A: android:usesCleartextTraffic\(0x010104ec\)=\(type 0x12\)0x0\s*$' "$manifest"
           grep -Eq '^\s*A: android:allowBackup\(0x01010280\)=\(type 0x12\)0x0\s*$' "$manifest"
-          ! grep -F 'android:networkSecurityConfig' "$manifest"
-          rm -f -- "$manifest"
+          nsc_tree="$RUNNER_TEMP/hypou-nsc-tree"
+          resources="$RUNNER_TEMP/hypou-resource-table"
+          "$aapt" dump xmltree "$app" res/xml/hypou_localhost_qa_network.xml > "$nsc_tree"
+          "$aapt" dump resources "$app" > "$resources"
+          python3 - "$manifest" "$nsc_tree" "$resources" "$app" "$bundle/ca-b.der" <<'PY'
+          import pathlib,re,sys,zipfile
+          manifest,tree,resources=[pathlib.Path(x).read_text() for x in sys.argv[1:4]]
+          nsc_id=re.findall(r'^\s*A: android:networkSecurityConfig\([^)]*\)=@(0x[0-9a-fA-F]+)\s*$',manifest,re.M)
+          assert len(nsc_id)==1
+          def resource(kind,name):
+              found=re.findall(r'^\s*spec resource (0x[0-9a-fA-F]+) app\.hypou\.nativepreview:'+kind+'/'+name+r':',resources,re.M)
+              assert len(found)==1
+              return found[0].lower()
+          assert nsc_id[0].lower()==resource('xml','hypou_localhost_qa_network')
+          raw_id=resource('raw','hypou_localhost_qa_ca')
+          elems=[]
+          for line in tree.splitlines():
+              e=re.fullmatch(r'(\s*)E: ([^\s]+)(?: \(line=[0-9]+\))?',line)
+              if e:
+                  elems.append([len(e[1]),e[2],[],[]]);continue
+              a=re.fullmatch(r'\s*A: (.*)',line)
+              if a:
+                  assert elems;elems[-1][2].append(a[1]);continue
+              c=re.fullmatch(r'\s*C: "([^"]+)"',line)
+              if c:
+                  assert elems;elems[-1][3].append(c[1]);continue
+              assert not line.strip()
+          names=['network-security-config','base-config','trust-anchors','certificates','domain-config','domain','trust-anchors','certificates']
+          assert [e[1] for e in elems]==names
+          assert [e[0]-elems[0][0] for e in elems]==[0,2,4,6,2,4,4,6]
+          false=r'=(?:\(type 0x12\)0x0|"false"(?: \(Raw: "false"\))?)'
+          patterns=[[],['cleartextTrafficPermitted'+false],[],['src="system"(?: \(Raw: "system"\))?','overridePins'+false],
+                    ['cleartextTrafficPermitted'+false],['includeSubdomains'+false],[],
+                    ['src=@'+raw_id+r'(?: \(Raw: "@raw/hypou_localhost_qa_ca"\))?','overridePins'+false]]
+          for e,p in zip(elems,patterns):
+              assert len(e[2])==len(p) and all(sum(re.fullmatch(x,a,re.I) is not None for a in e[2])==1 for x in p)
+          assert [e[3] for e in elems]==[[],[],[],[],[],['localhost'],[],[]]
+          with zipfile.ZipFile(sys.argv[4]) as z:
+              raw='res/raw/hypou_localhost_qa_ca.der'
+              assert z.namelist().count(raw)==1 and z.read(raw)==pathlib.Path(sys.argv[5]).read_bytes()
+          PY
+          rm -f -- "$manifest" "$nsc_tree" "$resources"
       - name: Run exactly one bounded isolated TLS sentinel
         id: preflight
-        timeout-minutes: 16
+        timeout-minutes: 24
         run: |
           set -euo pipefail
           printf '%s\n' preflight-entered > "$RUNNER_TEMP/hypou-tls-stage"
@@ -148,8 +251,21 @@ jobs:
           (cd "$pkg"; sha256sum -c MANIFEST.sha256)
           test ! -e "$RUNNER_TEMP/hypou-android-tls-preflight.json"
           # Give the exact Python controller one TERM and up to 90s to finish its
-          # own cleanup before the workflow step's 16m hard limit. Never retry.
-          timeout --foreground --signal=TERM --kill-after=90s 780s python3 "$pkg/preflight.py" native-kmp/androidApp/build/outputs/apk/debug/androidApp-debug.apk native-kmp/androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+          # own cleanup before the workflow step's 24m hard limit. Never retry.
+          timeout --foreground --signal=TERM --kill-after=90s 1260s python3 "$pkg/preflight.py" native-kmp/androidApp/build/outputs/apk/debug/androidApp-debug.apk native-kmp/androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk "$RUNNER_TEMP/hypou-highport-account-bundle"
+      - name: Remove owned ephemeral account CA bundle
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import os,pathlib,shutil
+          p=pathlib.Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)/"hypou-highport-account-bundle"
+          if p.exists() or p.is_symlink():
+              assert not p.is_symlink() and p.is_dir() and p.stat().st_uid==os.getuid() and p.stat().st_mode&0o077==0
+              assert all(x.is_file() and not x.is_symlink() and x.stat().st_uid==os.getuid() for x in p.iterdir())
+              shutil.rmtree(p)
+          assert not p.exists() and not p.is_symlink()
+          PY
       - name: Seal exact source-bound receipt (including HOLD)
         if: always()
         env:
@@ -157,7 +273,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib, json, os, pathlib, re, sys
+          import hashlib, json, os, pathlib, re, subprocess, sys, zipfile
           root=pathlib.Path(os.environ['RUNNER_TEMP'])
           src=root/'hypou-android-tls-preflight.json'; stage=root/'hypou-tls-stage'
           observed=stage.read_text().strip() if stage.is_file() else 'checkout'
@@ -165,10 +281,20 @@ jobs:
               observed='unknown'
           entered=observed=='preflight-entered'
           parent=json.load(open(os.environ['GITHUB_EVENT_PATH']))['before']
+          workspace=pathlib.Path(os.environ['GITHUB_WORKSPACE'])
+          overlays=('androidApp/src/androidTest/java/app/hypou/nativepreview/AndroidTlsPreflightTest.kt',
+                    'androidApp/src/androidTest/java/app/hypou/nativepreview/AndroidHighPortNormalTransportTest.kt',
+                    'androidApp/src/debug/res/xml/hypou_localhost_qa_network.xml',
+                    'androidApp/src/debug/res/raw/hypou_localhost_qa_ca.der')
+          restored=subprocess.run(['git','diff','--exit-code'],cwd=workspace,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+          restored=restored and all(not (workspace/'native-kmp'/p).exists() and not (workspace/'native-kmp'/p).is_symlink() for p in overlays)
           proof={'source':os.environ['GITHUB_SHA'],'verifiedOrdinaryParent':'36e728a1e37f00dda5fbe29de028b9cba385f653',
-                 'diagnosticParent':parent,'priorRunId':'52585182966',
-                 'priorReceiptZipSha256':'c66ad8cc63efde9ac292e2f6cb5f59969e952e329ca3415eba5a660e0bec9187',
-                 'packageManifestSha256':'ff8ddc479282ddbef49970bdc1194866267fc44a50b7d2a685e253882392cf7c',
+                 'diagnosticParent':parent,'priorRunId':'52602947691',
+                 'transportOnly':True,'guestPort':8443,'hostPort':8443,
+                 'bundleCleanupVerified':not (root/'hypou-highport-account-bundle').exists() and not (root/'hypou-highport-account-bundle').is_symlink(),
+                 'sourceOverlayRestored':restored,
+                 'priorReceiptZipSha256':'ada47a770c848e4e0a0864368223cff85d0433da7fb6c0afb8ebe7a767528b45',
+                 'packageManifestSha256':'4368c43c69421dd1b8d33049c0b76528f891a1efb4af06cc75085494b0cb49a2',
                  'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':os.environ['GITHUB_RUN_ATTEMPT'],
                  'preflightEntered':entered,'workflowStage':observed,
                  'passed':False,'status':'HOLD','receiptValidation':'missing','scriptReceipt':None}
@@ -188,14 +314,14 @@ jobs:
               if stage!="prerequisites": assert all(hash_present)
               if stage in ("prerequisites","synthetic-ca"): assert not r["networkNamespaceLoopbackOnly"]
               if stage in ("create-avd","boot","health-server","adb-reverse",
-                           "install-isolated-debug","exact-test","retire-route"):
+                           "install-isolated-debug","exact-test","account-transport","retire-route"):
                   assert r["networkNamespaceLoopbackOnly"]
               if stage!="retire-route": assert not r["exactCaAndHostnameVerified"]
           def validate_reverse(r):
               names=("deviceInventory","initialReverseEmpty","installNoRebind","postReverseShape")
               data=r.get("adbReverseChecks")
               stage=r["stage"]
-              if stage not in ("adb-reverse","install-isolated-debug","exact-test","retire-route"):
+              if stage not in ("adb-reverse","install-isolated-debug","exact-test","account-transport","retire-route"):
                   assert "adbReverseChecks" not in r and not r["localhostReverseVerified"]
                   return
               assert type(data) is dict and set(data)==set(names)
@@ -214,30 +340,67 @@ jobs:
                   complete=complete and attempted and command is True and (name=="installNoRebind" or shape is True)
               assert not r["localhostReverseVerified"] or complete
               if stage!="adb-reverse": assert complete and r["localhostReverseVerified"]
+          def validate_account(r):
+              stages=("account-transport","retire-route")
+              stage=r["stage"]
+              ca=r.get("accountCaSha256")
+              if stage!="prerequisites": assert isinstance(ca,str) and re.fullmatch(r"[0-9a-f]{64}",ca)
+              if ca is not None: assert isinstance(ca,str) and re.fullmatch(r"[0-9a-f]{64}",ca)
+              if r["inertTlsVerified"]: assert type(r.get("inertTcpConnections")) is int and r["inertTcpConnections"]==3
+              else: assert "inertTcpConnections" not in r
+              if stage not in stages:
+                  assert not r["defaultAccountTransportVerified"]
+                  assert "accountActiveCase" not in r and "accountCompleted" not in r
+                  if stage!="exact-test": assert not r["inertTlsVerified"]
+                  return
+              assert r["inertTlsVerified"]
+              expected=[
+                  {"case":"trusted","acceptedHttp":1,"status":401,"issue":"INVALID_CREDENTIALS","tcpSeen":True},
+                  {"case":"wrong-dns","acceptedHttp":0,"sslRejected":True,"tcpSeen":True},
+                  {"case":"foreign-ca","acceptedHttp":0,"sslRejected":True,"tcpSeen":True},
+                  {"case":"non-localhost","acceptedHttp":0,"sslRejected":True,"tcpSeen":True},
+              ]
+              done=r.get("accountCompleted")
+              assert type(done) is list and len(done)<=4
+              for actual,wanted in zip(done,expected):
+                  assert type(actual) is dict and set(actual)==set(wanted)
+                  assert all(type(actual[k]) is type(v) and actual[k]==v for k,v in wanted.items())
+              active=r.get("accountActiveCase")
+              possible=set()
+              if len(done)<4: possible.add(expected[len(done)]["case"])
+              if done: possible.add(done[-1]["case"])
+              if not done: possible.add(None)
+              assert active in possible
+              if r["defaultAccountTransportVerified"] or stage=="retire-route":
+                  assert len(done)==4 and active=="non-localhost" and r["defaultAccountTransportVerified"]
           if src.is_file():
               try:
                   r=json.loads(src.read_text(),object_pairs_hook=unique_object)
                   assert entered
-                  off=('systemTrustModified','androidGatewayTested','backend','auth','production','provider','physical')
-                  on=('passed','cleanupVerified','networkNamespaceLoopbackOnly','localhostReverseVerified','exactCaAndHostnameVerified')
-                  allowed=set(off+on+('scope','deviceApi','stage','failureClass','appApkSha256','testApkSha256','adbReverseChecks'))
-                  assert set(r)<=allowed and r.get('scope')=='android-api35-disposable-tls-sentinel' and r.get('deviceApi')==35
+                  off=('systemTrustModified','androidGatewayTested','backend','auth','production','provider','physical','accountAuthSucceeded')
+                  on=('passed','cleanupVerified','networkNamespaceLoopbackOnly','localhostReverseVerified','exactCaAndHostnameVerified','inertTlsVerified','defaultAccountTransportVerified')
+                  allowed=set(off+on+('scope','deviceApi','stage','failureClass','appApkSha256','testApkSha256','adbReverseChecks','accountCaSha256','accountActiveCase','accountCompleted','inertTcpConnections'))
+                  assert set(r)<=allowed and r.get('scope')=='android-api35-disposable-tls-high-port-combined' and r.get('deviceApi')==35
                   assert all(r.get(k) is False for k in off)
                   assert all(type(r.get(k)) is bool for k in on)
                   assert r.get('stage') in ('prerequisites','synthetic-ca','namespace-create','create-avd','boot',
-                      'health-server','adb-reverse','install-isolated-debug','exact-test','retire-route')
+                      'health-server','adb-reverse','install-isolated-debug','exact-test','account-transport','retire-route')
                   assert 'failureClass' not in r or re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}',r['failureClass'])
                   for field in ('appApkSha256','testApkSha256'):
                       assert field not in r or re.fullmatch(r'[0-9a-f]{64}',r[field])
-                  assert parent=='5aaa6918406259fb31489208eee7bb87ea6410b5'
+                  assert parent=='7eccce40ced5a354aecb01f970513e2b367a0b06'
                   validate_progress(r,entered)
                   validate_reverse(r)
+                  validate_account(r)
                   if r['passed']:
-                      assert entered and os.environ['PREFLIGHT_OUTCOME']=='success' and all(r[k] for k in on)
+                      assert entered and os.environ['PREFLIGHT_OUTCOME']=='success' and all(r[k] for k in on) and proof['bundleCleanupVerified'] and proof['sourceOverlayRestored']
                       assert r['stage']=='retire-route' and 'failureClass' not in r
                       for field, path in (('appApkSha256','native-kmp/androidApp/build/outputs/apk/debug/androidApp-debug.apk'),
                                           ('testApkSha256','native-kmp/androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk')):
                           assert hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==r[field]
+                      with zipfile.ZipFile('native-kmp/androidApp/build/outputs/apk/debug/androidApp-debug.apk') as z:
+                          raw='res/raw/hypou_localhost_qa_ca.der'
+                          assert z.namelist().count(raw)==1 and hashlib.sha256(z.read(raw)).hexdigest()==r['accountCaSha256']
                       proof['passed']=True
                       proof['status']='PASS'
                   proof['scriptReceipt']=r
@@ -256,7 +419,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-android-tls-preflight-kvm-receipt
+          name: hypou-android-tls-high-port-combined-receipt
           path: ${{ runner.temp }}/hypou-android-tls-result.json
           if-no-files-found: error
           retention-days: 3

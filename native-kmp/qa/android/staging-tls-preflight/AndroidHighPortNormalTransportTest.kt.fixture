@@ -1,0 +1,92 @@
+package app.hypou.nativepreview
+
+import android.os.Build
+import android.security.NetworkSecurityPolicy
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.hypou.account.AccountHttp
+import app.hypou.account.AccountIssue
+import app.hypou.account.AccountLifecycle
+import app.hypou.account.AccountProblem
+import app.hypou.account.AccountService
+import app.hypou.account.AccountVault
+import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.runBlocking
+import javax.net.ssl.SSLException
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Disposable pre-user transport sentinel only. Never launch a live host or a real user session.
+ * A separately attested controller provides exact loopback endpoint, certificate case,
+ * namespace, source/APK pins, actual accepted HTTP counts and cleanup. No alternate trust. */
+@RunWith(AndroidJUnit4::class)
+class AndroidHighPortNormalTransportTest {
+    private class EmptyVault:AccountVault {
+        var stores=0
+            private set
+        override fun load():String?=null
+        override fun store(session:String?){stores++;check(session==null)}
+    }
+    private object InertLifecycle:AccountLifecycle {
+        override fun nowEpochSeconds()=System.currentTimeMillis()/1000L
+        override suspend fun clearPrivateData(previousUserId:String?){error("Unexpected identity lifecycle")}
+        override suspend fun devicePushToken():String?=null
+        override suspend fun forgetDevicePushToken(){error("Unexpected device lifecycle")}
+    }
+
+    private fun probe(case:String,origin:String,accept:Boolean) {
+        try {
+            val i=InstrumentationRegistry.getInstrumentation()
+            val a=InstrumentationRegistry.getArguments()
+            check(a.getString("hypouFixtureGate")=="isolated-auth-highport-v1" &&
+                a.getString("hypouFixtureCase")==case &&
+                a.getString("hypouFixtureNonce")?.matches(Regex("[0-9a-f]{32}"))==true)
+            check(Build.VERSION.SDK_INT==35 && i.targetContext.packageName=="app.hypou.nativepreview")
+            // The ordinary app remains offline. Only this instrumentation creates a
+            // literal port-qualified AccountHttp; no StagingConfig/AndroidHosts/HostPolicy override.
+            check(BuildConfig.DEBUG && !BuildConfig.HYPOU_STAGING_ENABLED &&
+                BuildConfig.HYPOU_STAGING_HOST=="" && BuildConfig.HYPOU_STAGING_KEY=="" &&
+                !BuildConfig.HYPOU_ANDROID_GOOGLE_ENABLED && BuildConfig.HYPOU_ANDROID_GOOGLE_WEB_CLIENT_ID=="" &&
+                !BuildConfig.HYPOU_ANDROID_PREVIEW_LINKS)
+            // Optional provider flags are independently verified against the exact chosen
+            // base BuildConfig and manifest by the owning runner; if present, require OFF here.
+            for(name in listOf("HYPOU_ANDROID_VOICE_SDK","HYPOU_ANDROID_VOICE_ENABLED",
+                "HYPOU_ANDROID_FCM_SDK","HYPOU_ANDROID_FCM_ENABLED")) {
+                val f=try{BuildConfig::class.java.getField(name)}catch(_:NoSuchFieldException){continue}
+                check(!f.getBoolean(null))
+            }
+            val livekit=try{BuildConfig::class.java.getField("HYPOU_ANDROID_LIVEKIT_HOST")}catch(_:NoSuchFieldException){null}
+            if(livekit!=null)check(livekit.get(null)=="")
+            check(origin=="https://localhost:8443" || origin=="https://127.0.0.1:8443")
+            check((case=="non-localhost")== (origin=="https://127.0.0.1:8443"))
+            check(!NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted("localhost") &&
+                !NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted("127.0.0.1"))
+            runBlocking {
+                val vault=EmptyVault()
+                // Exact engine factory used by AndroidHosts, no custom client, trust manager,
+                // hostname verifier, interceptor, redirect, or fake AccountWire.
+                val engine=OkHttp.create()
+                try {
+                    val wire=AccountHttp(engine,origin,"sb_publishable_hypou_isolated_transport_v1")
+                    try {
+                        val account=AccountService(wire,vault,InertLifecycle)
+                        check(account.restore()==null && vault.stores==0)
+                        val outcome=runCatching {
+                            // Fixed deliberately invalid inert fixture, never seeded or sent to production.
+                            account.login("hypou-qa-inert@example.com","NonCredentialFixtureOnly123")
+                        }
+                        val e=checkNotNull(outcome.exceptionOrNull())
+                        if(accept) check(e is AccountProblem && e.issue==AccountIssue.INVALID_CREDENTIALS)
+                        else check(e !is AccountProblem &&
+                            generateSequence(e){it.cause?.takeUnless { next -> next===it }}.take(12).any { it is SSLException })
+                        check(account.restore()==null && vault.stores==0)
+                    } finally { wire.close() }
+                } finally { engine.close() }
+            }
+        } catch (_:Throwable) { throw AssertionError("Disposable normal high-port transport case failed: "+case) }
+    }
+    @Test fun trustedLocalhostReturnsInvalidCredentials()=probe("trusted","https://localhost:8443",true)
+    @Test fun wrongDnsRejectedByDefaultTls()=probe("wrong-dns","https://localhost:8443",false)
+    @Test fun foreignCaRejectedByDefaultTls()=probe("foreign-ca","https://localhost:8443",false)
+    @Test fun nonLocalhostRejectedByBaseTrust()=probe("non-localhost","https://127.0.0.1:8443",false)
+}
