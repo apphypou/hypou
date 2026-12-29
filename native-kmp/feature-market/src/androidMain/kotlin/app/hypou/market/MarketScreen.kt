@@ -78,7 +78,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
         return
     }
     if(openWishes && managedWishes!=null) {ManagedWishesScreen(managedWishes,newWishOnOpen){openWishes=false;newWishOnOpen=false};return}
-    if(creating || edit!=null) { ListingForm(service,edit,stagePhoto,onClose={editing -> creating=false; edit=null; if(editing) run {refresh()} });return }
+    if(creating || edit!=null) { ListingForm(service,edit,stagePhoto,onClose={refreshNeeded -> creating=false; edit=null; if(refreshNeeded) run {refresh()} });return }
     if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto){sent->offer=false;if(sent)filter=TradeFilter.SENT;run {refresh()}};return }
     removalReview?.let { target->
         AlertDialog(onDismissRequest={if(!busy)removalReview=null},title={Text("Remover anúncio?")},
@@ -180,7 +180,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
         item { if(message.isNotBlank())Text(message); TextButton(enabled=!busy,onClick={run {refresh()}}){Text("Atualizar")} }
     }
 }
-@Composable private fun ListingForm(service:MarketRepository, initial:MarketListing?, stage:(String,ByteArray)->Unit, onClose:(Boolean)->Unit) {
+@Composable private fun ListingForm(service:MarketRepository, initial:MarketListing?, stage:(String,ByteArray)->Unit, onClose:(refreshNeeded:Boolean)->Unit) {
     val scope=rememberCoroutineScope();val resolver=LocalContext.current.contentResolver
     val id=remember { initial?.id ?: uniqueID() };var name by remember { mutableStateOf(initial?.name ?: "") }
     var desc by remember { mutableStateOf(initial?.detailsText ?: "") };var location by remember { mutableStateOf(initial?.location ?: "") }
@@ -199,7 +199,9 @@ private fun uniqueID()=UUID.randomUUID().toString()
         if(busy)return
         val changed=listOf(name,desc,location,category,condition,stock,price,down,up)!=originalFields ||
             photos.map{it.id}!=originalPhotos || consent
-        if(finished || locked || !changed)onClose(finished)
+        // A locked send may already have a nonterminal local receipt. Refresh,
+        // not resend or report success, before showing the parent again.
+        if(finished || locked || !changed)onClose(finished || locked)
         else discardOpen=true
     }
     BackHandler { requestClose() }

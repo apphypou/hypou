@@ -19,7 +19,24 @@ class A1MarketTransport(owner:String,private val api:ApiTransport,private val me
     private val tables=mapOf("items" to setOf("GET","POST","PATCH"),"item_images" to setOf("GET","POST","DELETE"),
         "wishlist_items" to setOf("GET","POST","PATCH","DELETE"),"ratings" to setOf("GET","POST"),"matches" to setOf("GET"),"match_items" to setOf("GET"),"public_profiles" to setOf("GET"))
     private val rpc=setOf("soft_delete_item","confirm_trade_delivery","cancel_match","accept_match","reject_match","append_item_image","get_proposal_submission_receipt","create_proposal_with_receipt","my_item_moderation_receipt")
-    override suspend fun send(request:MarketRequest):MarketReply {
+    override suspend fun send(request:MarketRequest):MarketReply = sendRequest(request,false)
+    /** Internal typed lane only. Generic send() still rejects these two endpoints. */
+    internal suspend fun sendOwnedListingVideoRow(plan:ListingVideoPlan,objectReceipt:ListingVideoObjectReceipt?):MarketReply {
+        val request=when(plan) {
+            is ListingVideoPlan.Replace -> {
+                require(plan.scope.owner==user && objectReceipt!=null && objectReceipt.matches(plan))
+                MarketRequest("POST","rest/v1/rpc/replace_item_video_if_current",body=plan.rpcBody())
+            }
+            is ListingVideoPlan.Remove -> {
+                require(plan.scope.owner==user && objectReceipt==null)
+                MarketRequest("DELETE","rest/v1/item_videos",query=plan.filters()+("select" to "id"),
+                    headers=mapOf("Prefer" to "return=representation"))
+            }
+            ListingVideoPlan.Keep -> error("Keep has no remote operation.")
+        }
+        return sendRequest(request,true)
+    }
+    private suspend fun sendRequest(request:MarketRequest,ownedVideoRow:Boolean):MarketReply {
         val p=request.path.split('/');val m=request.method
         if(p==listOf("rest","v1","rpc","soft_delete_item")){
             require(m=="POST" && request.query.isEmpty() && request.body.keys==setOf("p_item_id") && request.headers.isEmpty())
@@ -62,7 +79,18 @@ class A1MarketTransport(owner:String,private val api:ApiTransport,private val me
                 catch(e:SignInRequired){throw e} catch(e:ApiHttpException){MarketReply(e.status)}
         }
         require(m in setOf("GET","POST","PATCH","DELETE","HEAD") && (request.headers.isEmpty() || request.headers==mapOf("Prefer" to "return=representation")))
-        require(videoSign || storage && m=="HEAD" || p.size==3 && p.take(2)==listOf("rest","v1") && m in tables[p[2]].orEmpty() ||
+        // The two row routes are unreachable through generic MarketTransport.send().
+        val exactVideoRow=ownedVideoRow && (
+            p==listOf("rest","v1","rpc","replace_item_video_if_current") && m=="POST" &&
+                request.query.isEmpty() && request.headers.isEmpty() && request.uploadPhotoID==null &&
+                request.body.keys==setOf("p_item_id","p_expected_video_url","p_video_url","p_thumbnail_url") ||
+            p==listOf("rest","v1","item_videos") && m=="DELETE" && request.body.isEmpty() &&
+                request.headers==mapOf("Prefer" to "return=representation") && request.uploadPhotoID==null &&
+                request.query.keys==setOf("id","item_id","user_id","video_url","select") &&
+                request.query["user_id"]=="eq."+user && request.query["select"]=="id"
+        )
+        require(!ownedVideoRow || exactVideoRow)
+        require(exactVideoRow || videoSign || storage && m=="HEAD" || p.size==3 && p.take(2)==listOf("rest","v1") && m in tables[p[2]].orEmpty() ||
             p.size==4 && p.take(3)==listOf("rest","v1","rpc") && p[3] in rpc && m=="POST" ||
             p.size==3 && p.take(2)==listOf("functions","v1") && p[2] in setOf("moderate-item","validate-item-price") && m=="POST" ||
             p==listOf("storage","v1","object","sign","item-images") && m=="POST") { "Rota de mercado inválida." }

@@ -15,6 +15,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -67,6 +76,17 @@ interface AndroidSocialFlow {
     val page=state.page
     var email by remember(page,controller,state.userId){mutableStateOf(state.email)}
     var pw by remember(page,controller,state.userId){mutableStateOf("")};var confirm by remember(page,controller,state.userId){mutableStateOf("")}
+    val visibility=remember(page,controller,state.userId){AccountPasswordVisibility()}
+    val context=LocalContext.current
+    val activityOwner=remember(context){accountActivity(context) as? LifecycleOwner}
+    DisposableEffect(activityOwner,visibility){
+        val observer=LifecycleEventObserver{_,event->
+            if(event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY))visibility.hide()
+        }
+        activityOwner?.lifecycle?.addObserver(observer)
+        onDispose{activityOwner?.lifecycle?.removeObserver(observer);visibility.hide()}
+    }
+    fun foreground()=activityOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true
     var code by remember(page,controller,state.userId){mutableStateOf("")};var accepted by remember(page,controller,state.userId){mutableStateOf(false)}
     var name by remember(page,controller,state.userId){mutableStateOf(state.profile?.name.orEmpty())};var location by remember(page,controller,state.userId){mutableStateOf(state.profile?.location.orEmpty())};var bio by remember(page,controller,state.userId){mutableStateOf(state.profile?.bio.orEmpty())}
     var interests by remember(page,controller,state.userId){mutableStateOf(listOf<String>())}
@@ -83,7 +103,7 @@ interface AndroidSocialFlow {
             if(target!=null) state=AccountSnapshot(target,"",null,"",null)
         } else if(restored && !busy) {
             if(action==AccountAction.LOGOUT)cancelGuestAuth() // explicit cancellation, irrespective of RPC outcome
-            busy=true
+            visibility.hide();busy=true
             scope.launch { try {
                 val owner=state.userId
                 val result=when {
@@ -103,7 +123,7 @@ interface AndroidSocialFlow {
     }
     LaunchedEffect(controller,callbackUrl) {
         if(controller!=null && (callbackUrl!=null || !restored)) {
-            busy=true
+            visibility.hide();busy=true
             try {
                 val selected=initial;initial=AccountEntry.LOGIN
                 val result=if(callbackUrl!=null)controller.callback(callbackUrl) else
@@ -119,8 +139,12 @@ interface AndroidSocialFlow {
         if(preview) Text("Prévia offline. Nenhuma credencial é coletada ou enviada.", modifier=Modifier.testTag("account.preview"))
         Text(page.title(),style=MaterialTheme.typography.headlineMedium)
         if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RECOVER)) OutlinedTextField(email,{email=it},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),modifier=Modifier.fillMaxWidth().testTag("account.email"),label={Text("E-mail")},singleLine=true)
-        if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD)) OutlinedTextField(pw,{pw=it},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth().testTag("account.password"),label={Text("Senha")},singleLine=true,visualTransformation=PasswordVisualTransformation())
-        if(page in listOf(AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD))OutlinedTextField(confirm,{confirm=it},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth().testTag("account.confirm"),label={Text("Confirme a senha")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+        if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD))
+            AccountPasswordField(pw,{pw=it},"Senha","senha","account.password",active,active && activityOwner!=null,
+                active && visibility.password){if(active && foreground())visibility.password=!visibility.password}
+        if(page in listOf(AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD))
+            AccountPasswordField(confirm,{confirm=it},"Confirme a senha","confirmação de senha","account.confirm",active,active && activityOwner!=null,
+                active && visibility.confirmation){if(active && foreground())visibility.confirmation=!visibility.confirmation}
         if(page in listOf(AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE)){Text("Código enviado para "+state.email);OutlinedTextField(code,{code=normalizedOtp(it)},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword),modifier=Modifier.fillMaxWidth().testTag("account.otp"),label={Text("Código de seis dígitos")},singleLine=true)}
         if(page in listOf(AccountPage.REGISTER,AccountPage.DELETE_CONFIRM)){Row { Checkbox(accepted,{accepted=it},enabled=active); Text(if(page==AccountPage.REGISTER)"Aceito os Termos de Uso" else "Confirmo a exclusão permanente") }}
         if(page==AccountPage.EDIT_PROFILE){
@@ -132,13 +156,13 @@ interface AndroidSocialFlow {
             TextButton({uri.openUri("https://app.hypou.app/privacidade")}){Text("Política de Privacidade")}
         }
         if(page in setOf(AccountPage.LOGIN,AccountPage.REGISTER) && social!=null && controller!=null) SocialProvider.entries.filter { social.supports(it) }.forEach { provider ->
-            OutlinedButton(onClick={if(!busy){busy=true;scope.launch { try {
+            OutlinedButton(onClick={if(!busy){visibility.hide();busy=true;scope.launch { try {
                 val c=social.authorize(provider);val r=controller.signInSocial(provider,c.idToken,c.nonce,c.accessToken)
                 accept(r)
             }catch(e:CancellationException){throw e}catch(e:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)}finally{busy=false} } }},enabled=active){Text("Continuar com "+provider.wire.replaceFirstChar { it.uppercase() })}
         }
         if(page in setOf(AccountPage.LOGIN,AccountPage.REGISTER) && browser?.supports(SocialProvider.APPLE)==true && controller!=null) {
-            OutlinedButton(onClick={if(!busy){busy=true;scope.launch {
+            OutlinedButton(onClick={if(!busy){visibility.hide();busy=true;scope.launch {
                 try {
                     browser.open(SocialProvider.APPLE)
                     state=AccountSnapshot(state.page,state.email,state.profile,"Conclua a autorização no navegador e retorne ao Hypou.",state.userId,state.needsApple)
@@ -176,6 +200,29 @@ interface AndroidSocialFlow {
             TextButton({run(action)},enabled=restored && !busy && !cooling){Text(if(cooling)"Reenviar em ${resendSeconds}s" else label)}
         }
     }
+}
+/** Ephemeral presentation-only state; no rememberSaveable, storage or credential changes. */
+private class AccountPasswordVisibility {
+    var password by mutableStateOf(false)
+    var confirmation by mutableStateOf(false)
+    fun hide(){password=false;confirmation=false}
+}
+private fun accountActivity(context:Context):Activity?=when(context){
+    is Activity->context
+    is ContextWrapper->if(context.baseContext===context)null else accountActivity(context.baseContext)
+    else->null
+}
+@Composable private fun AccountPasswordField(value:String,onChange:(String)->Unit,label:String,control:String,tag:String,
+    enabled:Boolean,canReveal:Boolean,revealed:Boolean,onReveal:()->Unit){
+    val action=if(revealed)"Ocultar" else "Mostrar"
+    OutlinedTextField(value,onChange,enabled=enabled,
+        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),
+        modifier=Modifier.fillMaxWidth().testTag(tag),label={Text(label)},singleLine=true,
+        visualTransformation=if(revealed)VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon={TextButton(onClick=onReveal,enabled=canReveal,
+            modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).semantics{contentDescription="$action $control"}){
+            Text(action)
+        }})
 }
 private fun AccountPage.title()=when(this){
     AccountPage.LOGIN->"Entre no Hypou";AccountPage.REGISTER->"Crie sua conta";AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE->"Confirme seu e-mail";AccountPage.RECOVER->"Recupere o acesso";AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD->"Nova senha";AccountPage.LOAD_PROFILE->"Carregar perfil";AccountPage.EDIT_PROFILE->"Seu perfil";AccountPage.INTERESTS->"Seus interesses";AccountPage.HOME->"Minha conta";AccountPage.DELETE_CONFIRM->"Excluir conta"

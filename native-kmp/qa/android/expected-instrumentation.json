@@ -31,6 +31,9 @@
     "app.hypou.account.NativeInterestSettingsUiTest#replacingOwnerClosesUnsavedDraftAndReopensOnlyOwnSelection",
     "app.hypou.account.NativeInterestSettingsUiTest#unblockRequiresExplicitConfirmationAndFreshOwnerReadback",
     "app.hypou.account.NativeInterestSettingsUiTest#uncertainInterestWritePreservesDraftAndReadOnlyCheckBeforeExplicitRetry",
+    "app.hypou.account.NativePasswordVisibilityUiTest#backgroundAndReplacedControllerNeverKeepRevealedPassword",
+    "app.hypou.account.NativePasswordVisibilityUiTest#explicitRevealPreservesInputAndSubmitHidesEvenAfterFailure",
+    "app.hypou.account.NativePasswordVisibilityUiTest#recoveryFieldsRevealIndependentlyAndPageChangeHidesBoth",
     "app.hypou.account.NativeProfileStatsUiTest#failedNextReviewPageRetainsConfirmedRowsAndExplicitRetry",
     "app.hypou.account.NativeProfileStatsUiTest#obsoleteOwnerResultAndMalformedCountNeverAppearAsZero",
     "app.hypou.account.NativeProfileStatsUiTest#verifiedCountsAndEmptyReviewsAreNotUnavailable"
@@ -106,6 +109,7 @@
     "app.hypou.market.AndroidListingDraftBackTest#emptyCreateAndRestoredExistingEditCloseWithoutDiscardPrompt",
     "app.hypou.market.AndroidListingDraftBackTest#removedExistingPhotoIsDirtyAndContinuingRetainsTheRemovalWithoutWrites",
     "app.hypou.market.AndroidListingDraftBackTest#systemBackKeepsDirtyCreateUntilExplicitDiscardViaVisibleBack",
+    "app.hypou.market.AndroidListingInterruptedRecoveryTest#leavingInterruptedListingSurfacesActualJournalAndRetriesOnlyAfterExplicitReview",
     "app.hypou.market.AndroidListingRemovalTest#ownerRemovalNeedsExplicitConfirmationAndVerifiedTombstone",
     "app.hypou.market.AndroidListingRemovalTest#statusOnlyRemovalRemainsUnconfirmedAndManualCheckNeverPosts",
     "app.hypou.market.AndroidManagedWishesTest#editRequiresReviewAndPersistsExactOwnerRow",
