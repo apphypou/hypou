@@ -20,26 +20,32 @@ import kotlinx.coroutines.launch
     var detail by remember(source,id){mutableStateOf<MarketTradeDetail?>(null)}
     var errorText by remember(source,id){mutableStateOf<String?>(null)}
     var revision by remember(source,id){mutableStateOf(0)}
-    LaunchedEffect(source,id,revision){
-        detail=null;errorText=null
-        try {
-            val current=source.tradeDetail(id)
-            if(current?.id==id)detail=current else errorText="Negociação indisponível nesta conta."
-        }catch(e:CancellationException){throw e}catch(_:Exception){errorText="Não foi possível carregar a negociação."}
-    }
     val scope=rememberCoroutineScope()
     val route=remember(source,id,chatResolver,actionRepository,revision){MarketDetailRouteGuard()}
     DisposableEffect(route){onDispose{route.leave()}}
+    LaunchedEffect(route){
+        val token=route.issue() ?: return@LaunchedEffect
+        detail=null;errorText=null
+        try {
+            val current=source.tradeDetail(id)
+            currentCoroutineContext().ensureActive()
+            if(route.accepts(token)){
+                if(current?.id==id)detail=current else errorText="Negociação indisponível nesta conta."
+            }
+        }catch(e:CancellationException){throw e}
+        catch(_:Exception){if(route.accepts(token))errorText="Não foi possível carregar a negociação."}
+    }
     var actionBusy by remember(source,id,actionRepository){mutableStateOf(false)}
     var actionNeedsRead by remember(source,id,actionRepository){mutableStateOf(false)}
     var actionMessage by remember(source,id,actionRepository){mutableStateOf("")}
     var actionReview by remember(source,id,actionRepository){mutableStateOf<Pair<MarketTrade,MarketAction>?>(null)}
     fun leave(){if(!actionBusy){route.leave();onBack()}}
+    var refreshing by remember(route){mutableStateOf(false)}
     var openingChat by remember(route){mutableStateOf(false)}
     var chatError by remember(route){mutableStateOf(false)}
     fun reloadDetail(){
         // Retire the current detail token before a fresh private read.
-        detail=null;route.leave();revision++
+        detail=null;errorText=null;route.leave();revision++
     }
     fun reviewable(row:MarketTradeDetail?,trade:MarketTrade?):Boolean =
         row!=null && trade!=null && row.id==id && trade.id==id && row.status==trade.status &&
@@ -51,11 +57,16 @@ import kotlinx.coroutines.launch
         check(value.map{it.id}.distinct().size==value.size)
         return value
     }
-    fun refreshActions(){
-        val repository=actionRepository?.takeIf{it===source} ?: return
-        if(actionBusy || openingChat)return
+    fun refreshContract(){
+        if(actionBusy || refreshing || openingChat)return
         val token=route.issue() ?: return
-        actionBusy=true;actionReview=null
+        actionReview=null
+        val repository=actionRepository?.takeIf{it===source}
+        if(repository==null){
+            // Chat/notice detail may have no action list. Re-read only the exact contract.
+            reloadDetail();return
+        }
+        refreshing=true
         scope.launch {
             var reload=false
             try {
@@ -67,14 +78,14 @@ import kotlinx.coroutines.launch
             }catch(e:CancellationException){throw e}
             catch(_:Exception){if(route.accepts(token)){actionNeedsRead=true;actionMessage="Não foi possível conferir a proposta."}}
             finally {
-                if(route.accepts(token)){actionBusy=false;if(reload)reloadDetail()}
+                if(route.accepts(token)){refreshing=false;if(reload)reloadDetail()}
             }
         }
     }
     fun confirmAction(reviewed:MarketTrade,action:MarketAction){
         val repository=actionRepository?.takeIf{it===source} ?: return
         val reviewedDetail=detail ?: return
-        if(actionBusy || openingChat || actionNeedsRead || !reviewable(reviewedDetail,reviewed) || action !in reviewed.actions())return
+        if(actionBusy || refreshing || openingChat || actionNeedsRead || !reviewable(reviewedDetail,reviewed) || action !in reviewed.actions())return
         val token=route.issue() ?: return
         actionBusy=true;actionReview=null;actionMessage=""
         scope.launch {
@@ -158,20 +169,23 @@ import kotlinx.coroutines.launch
         if(actionMessage.isNotBlank())item {Text(actionMessage)}
         val row=detail
         if(row==null){
-            item {if(errorText==null)CircularProgressIndicator() else {Text(errorText.orEmpty());TextButton(onClick={route.leave();revision++}){Text("Tentar novamente")}}}
+            item {if(errorText==null)CircularProgressIndicator() else {Text(errorText.orEmpty());TextButton(onClick={reloadDetail()}){Text("Tentar novamente")}}}
         }else {
             item { Text(row.statusText,style=MaterialTheme.typography.titleMedium) }
-            if(actionRepository===source && (row.status in listOf("proposal","accepted") || actionNeedsRead))item {
-                if(actionBusy)Text("Conferindo proposta…")
-                else if(actionNeedsRead || !reviewable(row,actionCandidate)){
-                    TextButton(enabled=!openingChat,onClick={refreshActions()}){Text("Atualizar proposta")}
-                }else actionCandidate?.let{candidate->candidate.actions().forEach{action->
-                    TextButton(enabled=!openingChat,onClick={actionReview=candidate to action}){Text(action.label)}
-                }}
+            if(row.status in listOf("proposal","accepted") || actionRepository===source && actionNeedsRead)item {
+                if(actionBusy || refreshing)Text("Conferindo proposta…")
+                else {
+                    TextButton(enabled=!openingChat,onClick={refreshContract()}){Text("Atualizar proposta")}
+                    if(actionRepository===source && !actionNeedsRead && reviewable(row,actionCandidate)){
+                        actionCandidate?.let{candidate->candidate.actions().forEach{action->
+                            TextButton(enabled=!openingChat,onClick={actionReview=candidate to action}){Text(action.label)}
+                        }}
+                    }
+                }
             }
             if(row.status=="accepted" && chatResolver!=null) item {
-                OutlinedButton(enabled=!openingChat && !actionBusy,onClick={
-                    if(!openingChat && !actionBusy){
+                OutlinedButton(enabled=!openingChat && !actionBusy && !refreshing,onClick={
+                    if(!openingChat && !actionBusy && !refreshing){
                         val token=route.issue()
                         if(token!=null){
                             openingChat=true;chatError=false

@@ -18,6 +18,9 @@ class AndroidTradeDetailActionTest {
     private inner class Port(sideA:Boolean=false,status:String="proposal"):MarketRepository by MarketFixture(),MarketTradeDetailsSource {
         var row=MarketTrade(id,"Livro ↔ Dinheiro",status,sideA)
         @Volatile var listReads=0
+        @Volatile var detailReads=0
+        @Volatile var lateDetailReturned=false
+        var holdThirdDetail:CompletableDeferred<Unit>?=null
         @Volatile var writes=0
         @Volatile var heldReturned=false
         var holdSecondRead:CompletableDeferred<Unit>?=null
@@ -37,6 +40,10 @@ class AndroidTradeDetailActionTest {
         }
         override suspend fun tradeDetail(id:String):MarketTradeDetail{
             check(id==this@AndroidTradeDetailActionTest.id)
+            detailReads++
+            if(detailReads==3)holdThirdDetail?.let{
+                withContext(NonCancellable){it.await();lateDetailReturned=true}
+            }
             return MarketTradeDetail(row.id,row.status,listOf(detailLine.copy(quantity=quantity)),emptyList(),0,cash,0,
                 row.mineConfirmed,row.otherConfirmed,null)
         }
@@ -141,6 +148,64 @@ class AndroidTradeDetailActionTest {
         ui.onNodeWithText("Concluída").assertDoesNotExist()
         ui.onNodeWithText("Confirmar entrega").assertDoesNotExist()
         checkWrites(p,1,MarketAction.CONFIRM)
+    }
+    @Test fun explicitRefreshUpdatesCounterpartWithoutMutating(){
+        val p=Port(status="accepted");mount(p);details()
+        ui.runOnIdle{
+            check(p.detailReads==1 && p.listReads==1 && p.writes==0)
+            p.row=p.row.copy(confirmedA=true)
+        }
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Sua confirmação: pendente · Outra pessoa: pendente"))
+        ui.onNodeWithText("Sua confirmação: pendente · Outra pessoa: pendente").assertExists()
+        action("Atualizar proposta")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Sua confirmação: pendente · Outra pessoa: confirmou"))
+        ui.onNodeWithText("Sua confirmação: pendente · Outra pessoa: confirmou").assertExists()
+        ui.runOnIdle{check(p.detailReads==2 && p.listReads==2 && p.writes==0)}
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Confirmar entrega"))
+        ui.onNodeWithText("Confirmar entrega").assertExists()
+        checkWrites(p,0)
+    }
+    @Test fun readOnlyContractRefreshesAndLateDetailAfterBackIsDropped(){
+        val p=Port(status="accepted");val held=CompletableDeferred<Unit>();p.holdThirdDetail=held
+        var backs=0
+        // Keep the composable mounted after Back to exercise the synchronous route fence,
+        // not merely cancellation of a removed composable.
+        ui.setContent{MaterialTheme{MarketContractScreen(p,id,onBack={backs++})}}
+        try {
+            ui.onNodeWithText("Negociação aceita").assertExists()
+            ui.runOnIdle{check(p.detailReads==1 && p.listReads==0);p.row=p.row.copy(confirmedA=true)}
+            action("Atualizar proposta")
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Sua confirmação: pendente · Outra pessoa: confirmou"))
+            ui.onNodeWithText("Sua confirmação: pendente · Outra pessoa: confirmou").assertExists()
+            ui.runOnIdle{check(p.detailReads==2 && p.listReads==0);p.row=p.row.copy(status="completed",confirmedB=true)}
+            action("Atualizar proposta")
+            ui.waitUntil(timeoutMillis=5_000L){p.detailReads==3}
+            action("Voltar")
+            ui.runOnIdle{check(backs==1)}
+            held.complete(Unit)
+            ui.waitUntil(timeoutMillis=5_000L){p.lateDetailReturned}
+            ui.waitForIdle()
+            ui.onNodeWithText("Concluída").assertDoesNotExist()
+            ui.onNodeWithText("Avaliar a troca").assertDoesNotExist()
+            ui.runOnIdle{check(p.detailReads==3 && p.listReads==0 && p.writes==0)}
+        }finally{held.complete(Unit)}
+    }
+    @Test fun leavingDuringManualListRefreshCannotApplyLateReceipt(){
+        val p=Port(status="accepted");val held=CompletableDeferred<Unit>();p.holdSecondRead=held
+        mount(p)
+        try {
+            details()
+            ui.runOnIdle{p.row=p.row.copy(status="completed",confirmedA=true,confirmedB=true)}
+            action("Atualizar proposta")
+            ui.waitUntil(timeoutMillis=5_000L){p.listReads==2}
+            action("Voltar")
+            ui.onNodeWithText("Aguardando entrega").assertExists()
+            held.complete(Unit)
+            ui.waitUntil(timeoutMillis=5_000L){p.heldReturned}
+            ui.waitForIdle()
+            ui.onNodeWithText("Aguardando entrega").assertExists()
+            ui.runOnIdle{check(p.detailReads==1 && p.listReads==2 && p.writes==0)}
+        }finally{held.complete(Unit)}
     }
     @Test fun statusChangeAfterReviewNeverInheritsConfirmation(){
         val p=Port();mount(p);details();action("Aceitar proposta")

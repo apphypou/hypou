@@ -23,9 +23,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,6 +38,72 @@ import java.io.ByteArrayInputStream
 import java.util.UUID
 
 private fun uniqueID()=UUID.randomUUID().toString()
+private enum class MarketReadPhase { IDLE, LOADING, READY, FAILED }
+
+/** UI-private, owner-composition-bound section read. Latest issued receipt wins;
+ * a failed refresh retains only the last confirmed snapshot, never invents
+ * emptiness. All callers run on the composition's Main coroutine context.
+ */
+private class MarketReadSlot<T> {
+    var rows by mutableStateOf<List<T>>(emptyList())
+        private set
+    var phase by mutableStateOf(MarketReadPhase.IDLE)
+        private set
+    private var generation=0L
+    val fresh get()=phase==MarketReadPhase.READY
+    val loading get()=phase==MarketReadPhase.LOADING
+    suspend fun refresh(read:suspend ()->List<T>,onFresh:(List<T>)->Unit={}){
+        val ticket=++generation
+        phase=MarketReadPhase.LOADING
+        try{
+            val confirmed=read().toList()
+            currentCoroutineContext().ensureActive()
+            if(ticket==generation){
+                rows=confirmed
+                phase=MarketReadPhase.READY
+                onFresh(confirmed)
+            }
+        }catch(e:CancellationException){
+            // A retired composition never publishes. A service-local timeout
+            // or cancellation while the caller is still active must not leave
+            // this section stuck loading forever.
+            currentCoroutineContext().ensureActive()
+            if(ticket==generation)phase=MarketReadPhase.FAILED
+            throw e
+        }catch(_:Exception){
+            currentCoroutineContext().ensureActive()
+            if(ticket==generation)phase=MarketReadPhase.FAILED
+        }
+    }
+    /** Exact read from the existing independently verified detail contract. */
+    fun reviewed(confirmed:List<T>){generation++;rows=confirmed.toList();phase=MarketReadPhase.READY}
+    /** A detail action has an uncertain outcome until its new list read. Older
+     * in-flight reads must never clear the existing dispatched-action fence. */
+    fun mutationDispatched(){generation++;phase=MarketReadPhase.FAILED}
+    /** A verified specific mutation may remove its own row, not validate the rest. */
+    fun removeConfirmed(keep:(T)->Boolean){
+        generation++
+        rows=rows.filter(keep)
+        if(phase==MarketReadPhase.LOADING)phase=MarketReadPhase.IDLE
+    }
+}
+
+@Composable private fun MarketSectionReadStatus(slot:MarketReadSlot<*>,loading:String,failure:String,
+    empty:String?,isEmpty:Boolean,canRetry:Boolean,retryLabel:String,retry:()->Unit){
+    when(slot.phase){
+        MarketReadPhase.IDLE,MarketReadPhase.LOADING->{
+            Text(loading,style=MaterialTheme.typography.bodySmall)
+            if(slot.rows.isNotEmpty())Text("Exibindo a última lista confirmada.",style=MaterialTheme.typography.bodySmall)
+        }
+        MarketReadPhase.FAILED->{
+            Text(failure,style=MaterialTheme.typography.bodySmall)
+            if(slot.rows.isNotEmpty())Text("Exibindo a última lista confirmada.",style=MaterialTheme.typography.bodySmall)
+            TextButton(enabled=canRetry,onClick=retry){Text(retryLabel)}
+        }
+        MarketReadPhase.READY->if(isEmpty && empty!=null)Text(empty)
+    }
+}
+
 /** Local-only smoke, not a signed-in production route. */
 @Composable fun MarketScreen() { val fixture=remember { MarketFixture() }; MarketScreen(fixture,{_,_ -> },true) }
 /** stagePhoto puts bytes in the authenticated transport's private upload store, not in navigation/state. */
@@ -46,37 +114,62 @@ private fun uniqueID()=UUID.randomUUID().toString()
 }
 
 @Composable private fun MarketContent(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean, offerTarget:String?,expectedSeller:String?,chatResolver:MarketTradeChatResolver?,onOpenChat:(MarketConversationRoute)->Unit,
-    onOfferLifecycle:(String,MarketOfferLifecycle)->Boolean) {
+    onOfferLifecycle:(String,MarketOfferLifecycle)->Boolean,onProfileBack:(()->Unit)?=null) {
+    val profileItemsOnly=onProfileBack!=null
     val scope=rememberCoroutineScope()
-    var listings by remember(service) { mutableStateOf(emptyList<MarketListing>()) }
-    var wishes by remember(service) { mutableStateOf(emptyList<MarketWish>()) }
+    val listingRead=remember(service){MarketReadSlot<MarketListing>()}
+    val wishRead=remember(service){MarketReadSlot<MarketWish>()}
+    val listings=listingRead.rows
+    val wishes=wishRead.rows
     val managedWishes=service as? MarketWishManagement
     var openWishes by remember(service){mutableStateOf(false)}
     var newWishOnOpen by remember(service){mutableStateOf(false)}
-    var trades by remember(service) { mutableStateOf(emptyList<MarketTrade>()) }
+    val tradeRead=remember(service){MarketReadSlot<MarketTrade>()}
+    val trades=tradeRead.rows
     val ownership=service as? MarketOwnedListingActions
     var removalReview by remember(service){mutableStateOf<MarketListing?>(null)}
     var pendingRemoval by remember(service){mutableStateOf<MarketListing?>(null)}
-    val outbox=service as? DurableMarketplace;var attempts by remember(service){mutableStateOf(emptyList<MarketPendingAttempt>())};var chosen by remember{mutableStateOf<MarketPendingAttempt?>(null)}
+    val outbox=service as? DurableMarketplace
+    val localRead=remember(service){MarketReadSlot<MarketPendingAttempt>()}
+    val attempts=localRead.rows
+    var chosen by remember{mutableStateOf<MarketPendingAttempt?>(null)}
     var busy by remember { mutableStateOf(false) }; var message by remember { mutableStateOf("") }
     var edit by remember { mutableStateOf<MarketListing?>(null) }; var creating by remember { mutableStateOf(false) }
     var wish by remember { mutableStateOf<MarketWish?>(null) }; var action by remember { mutableStateOf<Pair<MarketTrade,MarketAction>?>(null) }
     var filter by remember { mutableStateOf(TradeFilter.RECEIVED) }
     var detailId by remember { mutableStateOf<String?>(null) }
     var detailNeedsTradeRead by remember(service){mutableStateOf<Set<String>>(emptySet())}
-    var loaded by remember { mutableStateOf(false) }
     var offer by remember(offerTarget) { mutableStateOf(offerTarget!=null) }
-    suspend fun refresh() { attempts=outbox?.pending().orEmpty();listings=service.listings(); wishes=if(managedWishes==null)service.wishes() else emptyList(); trades=service.trades();detailNeedsTradeRead=detailNeedsTradeRead-trades.groupingBy{it.id}.eachCount().filterValues{it==1}.keys;loaded=true }
+    suspend fun refreshTrades(){
+        tradeRead.refresh(service::trades){latest->
+            detailNeedsTradeRead=detailNeedsTradeRead-latest.groupingBy{it.id}.eachCount().filterValues{it==1}.keys
+        }
+    }
+    suspend fun refreshListings()=listingRead.refresh(service::listings)
+    suspend fun refreshWishes(){if(managedWishes==null)wishRead.refresh(service::wishes)}
+    suspend fun refreshLocal(){if(outbox!=null)localRead.refresh({outbox.pending()})}
+    // One unavailable section cannot suppress the other independent confirmed
+    // reads. The managed-wishes screen keeps its own typed owner paging.
+    suspend fun refresh()=coroutineScope{
+        if(!profileItemsOnly)launch{refreshTrades()}
+        launch{refreshListings()}
+        if(!profileItemsOnly && managedWishes==null)launch{refreshWishes()}
+        if(outbox!=null)launch{refreshLocal()}
+        Unit
+    }
+    fun readAgain(slot:MarketReadSlot<*>,job:suspend ()->Unit){
+        if(!busy && !slot.loading)scope.launch{job()}
+    }
     fun run(job:suspend ()->Unit) {
         if(busy) return; busy=true; scope.launch { try { job() } catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Não foi possível atualizar."} finally{busy=false} }
     }
-    LaunchedEffect(service,offerTarget) { if(offerTarget!=null)return@LaunchedEffect;try { refresh() } catch(e:CancellationException){throw e} catch(e:Exception){message="Falha ao atualizar."} }
+    LaunchedEffect(service,offerTarget) { if(offerTarget==null)refresh() }
     if(detailId!=null && service is MarketTradeDetailsSource) {
         val id=requireNotNull(detailId)
         MarketContractScreen(service,id,chatResolver=chatResolver,onOpenChat=onOpenChat,
-            actionRepository=service,actionCandidate=trades.singleOrNull{it.id==id && id !in detailNeedsTradeRead},
-            onActionDispatched={detailNeedsTradeRead=detailNeedsTradeRead+id},
-            onTradesReviewed={latest->trades=latest;if(latest.count{it.id==id}==1)detailNeedsTradeRead=detailNeedsTradeRead-id},onBack={detailId=null})
+            actionRepository=service,actionCandidate=trades.singleOrNull{tradeRead.fresh && it.id==id && id !in detailNeedsTradeRead},
+            onActionDispatched={detailNeedsTradeRead=detailNeedsTradeRead+id;tradeRead.mutationDispatched()},
+            onTradesReviewed={latest->tradeRead.reviewed(latest);if(latest.count{it.id==id}==1)detailNeedsTradeRead=detailNeedsTradeRead-id},onBack={detailId=null})
         return
     }
     if(openWishes && managedWishes!=null) {ManagedWishesScreen(managedWishes,newWishOnOpen){openWishes=false;newWishOnOpen=false};return}
@@ -104,7 +197,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
                             return@run
                         }
                         pendingRemoval=null
-                        listings=listings.filterNot{it.id==target.id}
+                        listingRead.removeConfirmed{it.id!=target.id}
                         message="Anúncio removido."
                         refresh()
                     }
@@ -129,20 +222,26 @@ private fun uniqueID()=UUID.randomUUID().toString()
     action?.let { (t,a)-> AlertDialog(onDismissRequest={action=null},title={Text(a.label+"?")},text={Text(if(a==MarketAction.CONFIRM) "Confirme somente se você já entregou a sua parte. A troca termina quando os dois participantes confirmarem." else t.title)},
         confirmButton={TextButton(enabled=!busy,onClick={action=null;run {try {service.act(a,t)} finally {refresh()} }}){Text("Confirmar")}},
         dismissButton={TextButton(onClick={action=null}){Text("Voltar")}}) }
-    LazyColumn(modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    BackHandler(enabled=profileItemsOnly){if(!busy)onProfileBack?.invoke()}
+    LazyColumn(modifier=Modifier.fillMaxSize().testTag("market.root"),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        if(profileItemsOnly)item {
+            TextButton(enabled=!busy,onClick={onProfileBack?.invoke()}){Text("Voltar ao perfil")}
+        }
+        if(!profileItemsOnly){
         item { Text("Propostas",style=MaterialTheme.typography.headlineMedium); if(fixture) Text("Demonstração local · sem conexão com sua conta") }
         item { Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             TradeFilter.entries.forEach { tab-> FilterChip(selected=filter==tab,onClick={filter=tab},label={Text(tab.label)}) }
         } }
         val visible=trades.filter(filter::includes)
-        if(loaded && visible.isEmpty()) item {Text("Nenhuma proposta nesta aba.")}
+        item {MarketSectionReadStatus(tradeRead,"Carregando propostas…","Não foi possível carregar as propostas.",
+            "Nenhuma proposta nesta aba.",visible.isEmpty(),!busy,"Tentar propostas novamente"){readAgain(tradeRead,::refreshTrades)}}
         visible.forEach { t->item(key="trade-"+t.id) {
             OutlinedCard(modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text(t.title,style=MaterialTheme.typography.titleMedium)
                 t.otherDisplayName?.let{Text(it)}
                 Text(t.statusLabel())
                 if(service is MarketTradeDetailsSource) TextButton(enabled=!busy,onClick={detailId=t.id}){Text("Ver detalhes")}
-                if(t.id in detailNeedsTradeRead)Text("Atualize a proposta antes de agir novamente.")
+                if(!tradeRead.fresh || t.id in detailNeedsTradeRead)Text("Atualize a proposta antes de agir novamente.")
                 else if(service is MarketTradeDetailsSource || fixture) t.actions().forEach{ a->
                     // Production actions must use the freshly read detail and its explicit review.
                     // The shortcut opens that detail, never a preselected dialog or a write.
@@ -153,9 +252,17 @@ private fun uniqueID()=UUID.randomUUID().toString()
                 }
             } }
         } }
-        if(attempts.isNotEmpty())item{Text("Envios neste aparelho",style=MaterialTheme.typography.titleMedium)}
-        attempts.forEach{a->item(key="local-"+a.key){TextButton(enabled=!busy,onClick={chosen=a}){Text(a.label+" · "+if(a.completed)"Concluído · limpar" else "Retomar")}}}
-        item { Text("Meus anúncios",style=MaterialTheme.typography.titleMedium);Button(enabled=!busy,onClick={creating=true}) {Text("Criar anúncio")} }
+        }
+        val shownAttempts=if(profileItemsOnly)attempts.filter{it.kind=="listing"} else attempts
+        if(outbox!=null && (shownAttempts.isNotEmpty() || !localRead.fresh))item{
+            Text("Envios neste aparelho",style=MaterialTheme.typography.titleMedium)
+            MarketSectionReadStatus(localRead,"Conferindo envios neste aparelho…","Não foi possível conferir os envios neste aparelho.",
+                null,shownAttempts.isEmpty(),!busy,"Conferir envios locais"){readAgain(localRead,::refreshLocal)}
+        }
+        shownAttempts.forEach{a->item(key="local-"+a.key){TextButton(enabled=!busy && localRead.fresh,onClick={chosen=a}){Text(a.label+" · "+if(a.completed)"Concluído · limpar" else "Retomar")}}}
+        item { Text(if(profileItemsOnly)"Meus Itens" else "Meus anúncios",style=MaterialTheme.typography.titleMedium);Button(enabled=!busy,onClick={creating=true}) {Text(if(profileItemsOnly)"Cadastrar novo item" else "Criar anúncio")} }
+        item {MarketSectionReadStatus(listingRead,"Carregando anúncios…","Não foi possível carregar os anúncios.",
+            "Nenhum anúncio cadastrado.",listings.isEmpty(),!busy,"Tentar anúncios novamente"){readAgain(listingRead,::refreshListings)}}
         pendingRemoval?.let { pending ->
             item(key="removal-"+pending.id) {
                 OutlinedCard(Modifier.fillMaxWidth()) {Column(Modifier.padding(12.dp)){
@@ -166,7 +273,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
                                 val result=ownership.isOwnedListingRemoved(pending.id)
                                 pendingRemoval=null
                                 if(result.removed){
-                                    listings=listings.filterNot{it.id==pending.id}
+                                    listingRead.removeConfirmed{it.id!=pending.id}
                                     message="Anúncio removido."
                                 }else message="O anúncio continua cadastrado. Você pode revisar outra remoção."
                                 refresh()
@@ -186,18 +293,52 @@ private fun uniqueID()=UUID.randomUUID().toString()
                 Text(labels.reserved,style=MaterialTheme.typography.bodySmall)
                 Text(labels.available,style=MaterialTheme.typography.bodySmall)
                 val waiting=pendingRemoval?.id==l.id
-                TextButton(enabled=!busy && !waiting,onClick={edit=l}){Text(l.name+" · Editar")}
-                if(ownership!=null)TextButton(enabled=!busy && pendingRemoval==null,onClick={removalReview=l}){Text("Remover anúncio")}
+                TextButton(enabled=!busy && listingRead.fresh && !waiting,onClick={edit=l}){Text(l.name+" · Editar")}
+                if(ownership!=null)TextButton(enabled=!busy && listingRead.fresh && pendingRemoval==null,onClick={removalReview=l}){Text("Remover anúncio")}
             }}
         } }
+        if(!profileItemsOnly){
         item { Text("Quero na troca",style=MaterialTheme.typography.titleMedium);TextButton(onClick={message=""
             if(managedWishes!=null){newWishOnOpen=true;openWishes=true}else if(fixture)wish=MarketWish(uniqueID(),"")
         },enabled=!busy&&(fixture||managedWishes is MarketWishCreation)){Text("Adicionar desejo")} }
         if(managedWishes!=null)item{TextButton(enabled=!busy,onClick={newWishOnOpen=false;openWishes=true}){Text("Gerenciar desejos")}}
-        else wishes.forEach { w->item(key="wish-"+w.id){TextButton(onClick={message="";wish=w}){Text(w.name)}} }
-        item { if(message.isNotBlank())Text(message); TextButton(enabled=!busy,onClick={run {refresh()}}){Text("Atualizar")} }
+        else {
+            item {MarketSectionReadStatus(wishRead,"Carregando desejos…","Não foi possível carregar os desejos.",
+                "Nenhum desejo cadastrado.",wishes.isEmpty(),!busy,"Tentar desejos novamente"){readAgain(wishRead,::refreshWishes)}}
+            wishes.forEach { w->item(key="wish-"+w.id){TextButton(enabled=!busy && wishRead.fresh,onClick={message="";wish=w}){Text(w.name)}} }
+        }
+        }
+        item { if(message.isNotBlank())Text(message); TextButton(enabled=!busy && !tradeRead.loading && !listingRead.loading && !wishRead.loading && !localRead.loading,
+            onClick={if(!busy)scope.launch{refresh()}}){Text("Atualizar")} }
     }
 }
+/** A Profile-owned screen reuses existing listing/edit/removal/outbox and wish
+ * controls. It does not create a second repository, proposal path, or write flow. */
+enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
+@Composable fun MarketProfileCommerceScreen(session:AndroidMarketSession,entry:MarketProfileDestination,onBack:()->Unit){
+    MarketProfileCommerceContent(session.service,session.service::stagePhoto,entry,onBack)
+}
+@Composable internal fun MarketProfileCommerceContent(service:MarketRepository,stagePhoto:(String,ByteArray)->Unit,
+    entry:MarketProfileDestination,onBack:()->Unit){
+    key(service,entry){
+        when(entry){
+            MarketProfileDestination.CREATE->ListingForm(service,null,stagePhoto){onBack()}
+            MarketProfileDestination.ITEMS->MarketContent(service,stagePhoto,false,null,null,null,{},{_,_->true},onBack)
+            MarketProfileDestination.WISHES->{
+                val management=service as? MarketWishManagement
+                if(management!=null)ManagedWishesScreen(management,onBack=onBack)
+                else{
+                    BackHandler(onBack=onBack)
+                    Column(Modifier.padding(16.dp)){
+                        Text("Desejos indisponíveis nesta conta.")
+                        TextButton(onClick=onBack){Text("Voltar")}
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable private fun ListingForm(service:MarketRepository, initial:MarketListing?, stage:(String,ByteArray)->Unit, onClose:(refreshNeeded:Boolean)->Unit) {
     val scope=rememberCoroutineScope();val resolver=LocalContext.current.contentResolver
     val id=remember { initial?.id ?: uniqueID() };var name by remember { mutableStateOf(initial?.name ?: "") }

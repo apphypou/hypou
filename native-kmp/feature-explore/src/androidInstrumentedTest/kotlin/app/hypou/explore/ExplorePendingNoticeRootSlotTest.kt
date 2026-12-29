@@ -1,11 +1,13 @@
 package app.hypou.explore
 
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -16,32 +18,94 @@ import org.junit.Test
 /** Synthetic renderer test for the optional actual feed root slot.
  * No authenticated production account, network or notice reader. */
 class ExplorePendingNoticeRootSlotTest {
-    @get:Rule val ui=createComposeRule()
+    @get:Rule val ui=createAndroidComposeRule<ComponentActivity>()
     private val tag="explore.notice.root.fixture"
-    private fun awaitRoot(){ui.waitUntil(5000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}}
+    private fun actualWindowFocused():Boolean {
+        var focused=false
+        ui.activityRule.scenario.onActivity{focused=it.window.decorView.hasWindowFocus()}
+        return focused
+    }
+    private fun awaitFocusedWindow(){
+        try{ui.waitUntil(5000){actualWindowFocused()}}
+        catch(e:Exception){throw AssertionError("Actual synthetic Activity window never focused",e)}
+        check(actualWindowFocused()){"Synthetic Activity window is not focused"}
+    }
+    private fun confirmedFeed(controller:ExploreController):Boolean {
+        var ready=false
+        ui.activityRule.scenario.onActivity { ready=controller.state.feedPhase==ExplorePhase.READY && controller.state.rows.isNotEmpty() }
+        return ready
+    }
+    private fun awaitRoot(controller:ExploreController){
+        // The production predicate deliberately rejects an unfocused host.
+        // Wait for actual Activity focus, not a fake focus callback or relaxed gate.
+        awaitFocusedWindow()
+        ui.runOnIdle {
+            check(controller.state.surface==ExploreSurface.FEED &&
+                controller.state.feedPhase==ExplorePhase.READY &&
+                !controller.state.accessDenied &&
+                controller.state.offerPhase!=ExplorePhase.LOADING){"Root fixture is not a confirmed eligible feed"}
+        }
+        try{ui.waitUntil(5000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}}
+        catch(e:Exception){
+            val state=ui.runOnIdle{controller.state}
+            throw AssertionError("Root slot absent after preconditions: windowFocused="+actualWindowFocused()+
+                ", surface="+state.surface+", feed="+state.feedPhase+", offer="+state.offerPhase+
+                ", accessDenied="+state.accessDenied,e)
+        }
+        ui.onNodeWithTag(tag).assertIsDisplayed()
+    }
 
     @Test fun noticeRootSlotIsHiddenForSearchFiltersAndNestedDetail() {
         val controller=ExploreController(ExploreFixturePort())
-        ui.setContent{MaterialTheme{
-            ExploreScreenWithRootNotice(controller,rootNotice={live->
-                if(live())Text("Root notice fixture",Modifier.testTag(tag))
-            })
-        }}
-        awaitRoot()
-        ui.onNodeWithTag(tag).assertIsDisplayed()
-        ui.onNodeWithText("Busca",substring=false).performClick()
-        ui.onNodeWithTag(tag).assertDoesNotExist()
-        ui.onNodeWithText("Fechar busca",substring=false).performClick()
-        awaitRoot()
-        ui.onNodeWithText("Filtros",substring=false).performClick()
-        ui.onNodeWithTag(tag).assertDoesNotExist()
-        ui.onNodeWithText("Cancelar",substring=false).performClick()
-        awaitRoot()
-        val selected=ui.runOnIdle{checkNotNull(controller.state.rows.firstOrNull()?.id)}
-        ui.runOnIdle{controller.openListing(selected)}
-        ui.waitUntil(5000){ui.onAllNodesWithTag("explore.detail."+selected).fetchSemanticsNodes().isNotEmpty()}
-        ui.onNodeWithTag(tag).assertDoesNotExist()
-        ui.runOnIdle{controller.back()}
-        awaitRoot()
+        // The real root slot is tested against a deterministic already confirmed
+        // synthetic feed, not preference state left by another instrumented test.
+        awaitFocusedWindow()
+        ui.activityRule.scenario.onActivity {controller.start()}
+        ui.waitUntil(5000){confirmedFeed(controller)}
+        check(confirmedFeed(controller)){"Synthetic feed was not confirmed"}
+        val prefsName="hypou.explore.categories-price.v1"
+        var categories:Set<String>?=null
+        var minimum:String?=null
+        var maximum:String?=null
+        ui.activityRule.scenario.onActivity { activity->
+            val prefs=activity.getSharedPreferences(prefsName,0)
+            categories=prefs.getStringSet("categories",null)?.toSet()
+            minimum=prefs.getString("minimum",null);maximum=prefs.getString("maximum",null)
+        }
+        val mounted=mutableStateOf(true)
+        try {
+            ui.setContent{MaterialTheme{
+                if(mounted.value)ExploreScreenWithRootNotice(controller,rootNotice={live->
+                    if(live())Text("Root notice fixture",Modifier.testTag(tag))
+                })
+            }}
+            awaitRoot(controller)
+            ui.onNodeWithText("Busca",substring=false).performClick()
+            ui.onNodeWithTag(tag).assertDoesNotExist()
+            ui.onNodeWithText("Fechar busca",substring=false).performClick()
+            awaitRoot(controller)
+            ui.onNodeWithText("Filtros",substring=false).performClick()
+            ui.onNodeWithTag(tag).assertDoesNotExist()
+            ui.onNodeWithText("Cancelar",substring=false).performClick()
+            awaitRoot(controller)
+            val selected=ui.runOnIdle{checkNotNull(controller.state.rows.firstOrNull()?.id)}
+            ui.runOnIdle{controller.openListing(selected)}
+            ui.waitUntil(5000){ui.onAllNodesWithTag("explore.detail."+selected).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag(tag).assertDoesNotExist()
+            ui.runOnIdle{controller.back()}
+            awaitRoot(controller)
+        } finally {
+            // Remove the renderer before restoring only its three known preference
+            // keys. Do not leak this synthetic fixture's defaults into later cases.
+            try{ui.runOnIdle{mounted.value=false};ui.waitForIdle()}finally{
+                ui.activityRule.scenario.onActivity { activity->
+                val edit=activity.getSharedPreferences(prefsName,0).edit()
+                if(categories==null)edit.remove("categories") else edit.putStringSet("categories",categories)
+                if(minimum==null)edit.remove("minimum") else edit.putString("minimum",minimum)
+                if(maximum==null)edit.remove("maximum") else edit.putString("maximum",maximum)
+                check(edit.commit()){"Synthetic filter preferences could not be restored"}
+                }
+            }
+        }
     }
 }

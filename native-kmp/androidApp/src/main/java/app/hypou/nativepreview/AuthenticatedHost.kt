@@ -11,6 +11,7 @@ import app.hypou.account.AndroidAccountPreferences
 import app.hypou.account.AccountPreferences
 import app.hypou.account.AccountScreen
 import app.hypou.account.AccountEntry
+import app.hypou.account.ProfileCommerceDestination
 import app.hypou.account.PendingPublicItemAuth
 import app.hypou.account.GuestAuthContinuation
 import app.hypou.account.AndroidSocialFlow
@@ -256,10 +257,25 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             launch { chatCount = read { current.navigationBadges.unreadMessages(current.userID).count } }
             launch { tradeCount = read { current.navigationBadges.pendingTrades(current.userID).count } }
         }
-        BackHandler(enabled = TabTrail.previous(journey.trail) != null) {
+        BackHandler(enabled = journey.profileCommerce!=null || TabTrail.previous(journey.trail) != null) {
             journey=journey.back()
         }
-        HypouScaffold(tab, onTab={dest ->
+        val profileCommerce=journey.profileCommerce
+        if(tab==Tab.PROFILE && profileCommerce!=null){
+            // The focused Profile flow has no bottom tab bar. Child listing/wish Back
+            // handlers retain existing busy/unsaved review semantics before host Back.
+            val profileRoute=journey.routeGeneration
+            val destination=when(profileCommerce){
+                ProfileCommerceDestination.CREATE->MarketProfileDestination.CREATE
+                ProfileCommerceDestination.ITEMS->MarketProfileDestination.ITEMS
+                ProfileCommerceDestination.WISHES->MarketProfileDestination.WISHES
+            }
+            Column(Modifier.fillMaxSize().safeDrawingPadding()){
+                MarketProfileCommerceScreen(market,destination){
+                    journey=journey.closeProfileCommerce(current,profileRoute)
+                }
+            }
+        }else HypouScaffold(tab, onTab={dest ->
             if(dest==tab) refreshBadges++ else journey=journey.select(dest)
         }, chatCount=chatCount, tradeCount=tradeCount) {
             when(tab){
@@ -339,7 +355,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                     onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)
                 Tab.PROFILE -> AccountScreen(controller=graph.accountController,
                     onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser,
-                    profileStats=current.profileStats)
+                    profileStats=current.profileStats,onOpenCommerce={owner,destination->
+                        journey=journey.openProfileCommerce(current,tradeRoute,owner,destination)
+                    })
             }
         }
     }

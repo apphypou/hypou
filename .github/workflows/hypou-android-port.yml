@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '9eaee5590a4692b6a7f7d33692691ca6969d45ba' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '3f3adf4ed829b04237130ed235d864973516d019' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 9eaee5590a4692b6a7f7d33692691ca6969d45ba
+          test "$parent" = 3f3adf4ed829b04237130ed235d864973516d019
           test "$GITHUB_RUN_ATTEMPT" = 1
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -36,7 +36,7 @@ jobs:
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           mkdir "$RUNNER_TEMP/hypou-proof"
           cd native-kmp
-          echo '77de2f6e9817234fed6b8f32287bdaf6dd23d882542dea66a8733755fb5a28b6  qa/android/expected-instrumentation.json' | sha256sum -c -
+          echo '2e3c12a813158f99c7c9733df2fb2dcf7247c7a91578e5fdc587bd5bc3fcb7ab  qa/android/expected-instrumentation.json' | sha256sum -c -
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
       - name: Assemble offline debug APK and instrumentation
@@ -321,7 +321,7 @@ jobs:
           assert re.fullmatch('[0-9a-f]{40}',source) and re.fullmatch('[1-9][0-9]{0,20}',run) and attempt=='1'
           proof=pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof'
           jvm={'bridge':23,'shared':10,'feature-account':107,'feature-explore':108,'feature-market':166,'feature-comms':44}
-          emu={'androidApp':29,'feature-account':27,'feature-comms':34,'feature-explore':44,'feature-market':60}
+          emu={'androidApp':30,'feature-account':28,'feature-comms':34,'feature-explore':44,'feature-market':71}
           MARKET = {
               'app.hypou.market.AndroidListingVideoVaultTest': ('vault-unit.json','android-variant-host-unit-synthetic-vault',['boundedStreamAcceptsLimitAndRejectsOversizeWithoutTruncation', 'cancellationInterruptsSyntheticBlockingSourceClosesAndRetiresTemp', 'cancellationRevokesReaderAndReleasesLockWithoutDeletingStage', 'emptyStalledAndUnverifiedFrameOrModifiedTempNeverCommit', 'foreignOrChangedStageNeverCallsSuspendConsumer', 'lockRemainsHeldAcrossSuspensionUntilConsumerAndFdFinish', 'partialOrInvalidConsumerNeverSealsAndStageCanBeReopened', 'reopenedVaultRehashesAndNeverReturnsTamperedStage', 'scopeIsolatedAcrossOriginOwnerAndItemAndExactDiscardOnly', 'stagesExactBytesDigestAndReopensWithoutOverwritingSameUuid', 'streamDigestRejectsSameLengthCorruptionAfterInitialRehash', 'suspendLeaseStreamsExactChunksAndRevokesReaderAfterEof']),
               'app.hypou.market.AndroidListingVideoByteProofTest': ('video-byte-unit.json','android-variant-host-unit-synthetic-byte-proof',['cancellationOfActualChunkSourcePropagates', 'exactMultiChunkDigestAndEofAreMeasuredWithoutWholeFileReads', 'repeatedEmptyAndOutOfContractReadsFailClosed', 'shortExtraOrChangedBytesNeverSealEvidence', 'withdrawalAfterActualReadCannotForwardChunkOrProduceReceipt']),
@@ -369,7 +369,7 @@ jobs:
               assert len(cases)==len(set(cases))==n
           inventory=pathlib.Path('qa/android/expected-instrumentation.json').read_bytes()
           inv_sha=hashlib.sha256(inventory).hexdigest()
-          assert inv_sha=='77de2f6e9817234fed6b8f32287bdaf6dd23d882542dea66a8733755fb5a28b6'
+          assert inv_sha=='2e3c12a813158f99c7c9733df2fb2dcf7247c7a91578e5fdc587bd5bc3fcb7ab'
           expected=json.loads(inventory)
           assert {m:len(v) for m,v in expected.items()}==emu
           for module,keys in expected.items():
@@ -377,7 +377,7 @@ jobs:
               assert sorted(cases)==sorted(keys)
           instrument=load(proof/'instrumentation.json')
           assert instrument['valid'] is True and instrument['gradleExitCode']==0 and instrument['inventorySha256']==inv_sha
-          assert instrument['expected']==instrument['passed']==194 and all(instrument[k]==0 for k in ('failed','errored','skipped','notRun'))
+          assert instrument['expected']==instrument['passed']==207 and all(instrument[k]==0 for k in ('failed','errored','skipped','notRun'))
           for module,defs in [('feature-market',MARKET),('feature-comms',COMMS)]:
               actual=files(module,'build/test-results/testDebugUnitTest')
               assert {p.name for p in actual}=={'TEST-'+c+'.xml' for c in defs} and len(actual)==len(defs)
@@ -389,15 +389,15 @@ jobs:
                       'passed':len(names),'expected':names,'rawSha256':hashes[str(p)],'scope':scope,
                       'actualMediaDecoded':False,'emulator':False,'production':False,'provider':False}
           market=sum(len(d[2]) for d in MARKET.values());comms=sum(len(d[2]) for d in COMMS.values())
-          assert sum(jvm.values())==458 and sum(emu.values())==194 and market==83 and comms==40
+          assert sum(jvm.values())==458 and sum(emu.values())==207 and market==83 and comms==40
           off=load(proof/'ordinary-off.json')
           assert off['manifestVerified'] is True and all(off[k] is False for k in ('voiceSdkResolved','fcmSdkResolved','staging','providerConfig','appLaunchedByThisCheck'))
           assert hashlib.sha256((proof/'Hypou-offline-debug.apk').read_bytes()).hexdigest()==off['apkSha256']
           r={'source':source,'runId':run,'runAttempt':attempt,'inventorySha256':inv_sha,'apkSha256':off['apkSha256'],
-             'jvm':458,'emulator':194,'marketHost':83,'commsHost':40,'passed':775,'rawXmlSha256':hashes,
+             'jvm':458,'emulator':207,'marketHost':83,'commsHost':40,'passed':788,'rawXmlSha256':hashes,
              'staging':False,'provider':False,'physical':False}
           with (proof/'serial-evidence.json').open('x') as f:json.dump(r,f,sort_keys=True);f.write('\n')
-          print('Exact ordinary serial evidence: 775/775 passed')
+          print('Exact ordinary serial evidence: 788/788 passed')
           PY
       - name: Preserve test receipts
         if: always()

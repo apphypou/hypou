@@ -32,18 +32,21 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
-@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}, null) }
+@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}, null, null) }
+/** Android-only home destinations. No Market repository is available in Account. */
+enum class ProfileCommerceDestination { CREATE, ITEMS, WISHES }
 class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
 interface AndroidSocialFlow {
     fun supports(provider:SocialProvider):Boolean
     suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt
 }
-@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={},browser:AndroidBrowserSocialFlow?=null,initialEntry:AccountEntry=AccountEntry.LOGIN,onGuestAuthOwner:(String?)->Unit={},onGuestAuthCancelled:()->Unit={},profileStats:ProfileStatsReader?=null) {
-    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser, initialEntry, onGuestAuthOwner, onGuestAuthCancelled, profileStats) }
+@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={},browser:AndroidBrowserSocialFlow?=null,initialEntry:AccountEntry=AccountEntry.LOGIN,onGuestAuthOwner:(String?)->Unit={},onGuestAuthCancelled:()->Unit={},profileStats:ProfileStatsReader?=null,
+    onOpenCommerce:((String,ProfileCommerceDestination)->Unit)?=null) {
+    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser, initialEntry, onGuestAuthOwner, onGuestAuthCancelled, profileStats,onOpenCommerce) }
 }
 
 @Composable private fun AccountForm(controller: AccountController?, onIdentityChanged:(String?)->Unit,
-    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?, initialEntry:AccountEntry, onGuestAuthOwner:(String?)->Unit, onGuestAuthCancelled:()->Unit, profileStats:ProfileStatsReader?) {
+    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?, initialEntry:AccountEntry, onGuestAuthOwner:(String?)->Unit, onGuestAuthCancelled:()->Unit, profileStats:ProfileStatsReader?,onOpenCommerce:((String,ProfileCommerceDestination)->Unit)?) {
     val preview = controller == null
     val notifyOwner by rememberUpdatedState(onIdentityChanged)
     val consumed by rememberUpdatedState(onCallbackConsumed)
@@ -210,6 +213,15 @@ interface AndroidSocialFlow {
                 if(shareFailed)Text("Não foi possível confirmar seu perfil público para compartilhar.")
             }
             if(profileStats!=null && readyOwner!=null)OwnProfileStatsPanel(profileStats,readyOwner)
+            if(controller!=null && readyOwner!=null && onOpenCommerce!=null){
+                ProfileCommerceActions(active && latestCallback==null){destination->
+                    if(active && foreground() && !settingsOpen && latestCallback==null &&
+                        state.page==AccountPage.HOME && state.hostOwner()==readyOwner){
+                        shareRoute.retire()
+                        onOpenCommerce(readyOwner,destination)
+                    }
+                }
+            }
             if(settings!=null)TextButton({shareRoute.retire();settingsOpen=true}){Text("Preferências e bloqueios")}
         }
         if(state.status.isNotEmpty())Text(state.status,Modifier.semantics { liveRegion=LiveRegionMode.Polite })
@@ -263,4 +275,18 @@ private fun accountActivity(context:Context):Activity?=when(context){
 }
 private fun AccountPage.title()=when(this){
     AccountPage.LOGIN->"Entre no Hypou";AccountPage.REGISTER->"Crie sua conta";AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE->"Confirme seu e-mail";AccountPage.RECOVER->"Recupere o acesso";AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD->"Nova senha";AccountPage.LOAD_PROFILE->"Carregar perfil";AccountPage.EDIT_PROFILE->"Seu perfil";AccountPage.INTERESTS->"Seus interesses";AccountPage.HOME->"Minha conta";AccountPage.DELETE_CONFIRM->"Excluir conta"
+}
+
+/** Only the verified HOME renderer can expose these navigation actions. */
+@Composable internal fun ProfileCommerceActions(enabled:Boolean,onOpen:(ProfileCommerceDestination)->Unit){
+    Button(onClick={onOpen(ProfileCommerceDestination.CREATE)},enabled=enabled,
+        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("account.commerce.create")){
+        Text("Cadastrar novo item")
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        OutlinedButton(onClick={onOpen(ProfileCommerceDestination.ITEMS)},enabled=enabled,
+            modifier=Modifier.weight(1f).heightIn(min=48.dp).testTag("account.commerce.items")){Text("Meus Itens")}
+        OutlinedButton(onClick={onOpen(ProfileCommerceDestination.WISHES)},enabled=enabled,
+            modifier=Modifier.weight(1f).heightIn(min=48.dp).testTag("account.commerce.wishes")){Text("Meus desejos")}
+    }
 }

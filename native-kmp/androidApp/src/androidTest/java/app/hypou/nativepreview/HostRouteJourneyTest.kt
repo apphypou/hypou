@@ -356,7 +356,17 @@ class HostRouteJourneyTest {
                     }
                     listOf("rest","v1","conversations")-> {
                         assertEquals("eq.$trade",q.query["match_id"])
-                        ApiResponse(200,"""[{"id":"$servedConversation","match_id":"$trade","matches":{"id":"$trade","status":"accepted","user_a_id":"$a","user_b_id":"$b","confirmed_by_a":false,"confirmed_by_b":true}}]""")
+                        assertEquals("2",q.query["limit"])
+                        assertEquals(setOf("select","match_id","limit"),q.query.keys)
+                        // The notice reader and the existing reverse CTA request different
+                        // exact projections. Return only the keys actually requested.
+                        when(q.query["select"]){
+                            "id,match_id,matches:match_id(id,status,user_a_id,user_b_id,confirmed_by_a,confirmed_by_b)"->
+                                ApiResponse(200,"""[{"id":"$servedConversation","match_id":"$trade","matches":{"id":"$trade","status":"accepted","user_a_id":"$a","user_b_id":"$b","confirmed_by_a":false,"confirmed_by_b":true}}]""")
+                            "id,match_id,matches:match_id(id,user_a_id,user_b_id,status)"->
+                                ApiResponse(200,"""[{"id":"$servedConversation","match_id":"$trade","matches":{"id":"$trade","status":"accepted","user_a_id":"$a","user_b_id":"$b"}}]""")
+                            else->error("Unexpected conversation projection")
+                        }
                     }
                     else->error("Unexpected notice route")
                 }
@@ -423,5 +433,51 @@ class HostRouteJourneyTest {
             }finally{j=j.clear();g.close()}
         }
     }
+
+
+    @Test fun profileCommerceRouteRequiresCurrentAdmittedOwnerAndReturnsToProfile()=runBlocking {
+        withContext(Dispatchers.Main.immediate){
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val mem=Memory().apply{owner=a;onboarded=true}
+            val g=graph(mem,ApiTransport{error("Profile navigation must not read or mutate Market")})
+            var j=AndroidHostJourney()
+            try{
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a).select(Tab.PROFILE)
+                val member=requireNotNull(j.member)
+                val firstRoute=j.routeGeneration
+                for(entry in ProfileCommerceDestination.entries){
+                    val root=j
+                    assertSame(root,root.openProfileCommerce(member,root.routeGeneration,b,entry))
+                    j=root.openProfileCommerce(member,root.routeGeneration,a,entry)
+                    assertEquals(Tab.PROFILE,j.tab);assertEquals(root.trail,j.trail)
+                    assertSame(member,j.member);assertEquals(entry,j.profileCommerce)
+                    assertSame(j,j.openProfileCommerce(member,root.routeGeneration,a,entry))
+                    assertSame(j,j.closeProfileCommerce(member,root.routeGeneration))
+                    val occupied=j
+                    j=j.closeProfileCommerce(member,j.routeGeneration)
+                    assertEquals(Tab.PROFILE,j.tab);assertNull(j.profileCommerce);assertSame(member,j.member)
+                    assertSame(j,j.openProfileCommerce(member,occupied.routeGeneration,a,entry))
+                }
+                assertSame(j,j.openProfileCommerce(member,firstRoute,a,ProfileCommerceDestination.CREATE))
+                j=j.openProfileCommerce(member,j.routeGeneration,a,ProfileCommerceDestination.ITEMS)
+                val hardwareBack=j.back()
+                assertEquals(Tab.PROFILE,hardwareBack.tab);assertNull(hardwareBack.profileCommerce)
+                val switched=j.select(Tab.EXPLORE)
+                assertNull(switched.profileCommerce)
+                assertSame(switched,switched.openProfileCommerce(member,switched.routeGeneration,a,ProfileCommerceDestination.WISHES))
+                j=j.clear().enterGuest()
+                assertNull(j.profileCommerce)
+                assertSame(j,j.openProfileCommerce(member,j.routeGeneration,a,ProfileCommerceDestination.ITEMS))
+                mem.owner=b
+                g.account.login("fixture-b@example.invalid","Synthetic-password1")
+                j=admit(g,j,b).select(Tab.PROFILE)
+                assertSame(j,j.openProfileCommerce(member,j.routeGeneration,a,ProfileCommerceDestination.CREATE))
+                val replacement=requireNotNull(j.member)
+                assertSame(j,j.openProfileCommerce(replacement,j.routeGeneration,a,ProfileCommerceDestination.CREATE))
+            }finally{j=j.clear();g.close()}
+        }
+    }
+
 
 }

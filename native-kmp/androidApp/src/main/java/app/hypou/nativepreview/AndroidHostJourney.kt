@@ -2,6 +2,7 @@ package app.hypou.nativepreview
 
 import app.hypou.account.GuestAuthContinuation
 import app.hypou.account.PendingPublicItemAuth
+import app.hypou.account.ProfileCommerceDestination
 import app.hypou.bridge.HostMember
 import app.hypou.market.MarketConversationRoute
 import app.hypou.market.MarketChatTradeRoute
@@ -31,6 +32,7 @@ internal data class AndroidHostJourney(
     val offer:ProposalTarget?=null,
     val chatConversation:String?=null,
     val chatTrade:MarketChatTradeRoute?=null,
+    val profileCommerce:ProfileCommerceDestination?=null,
     val pendingReminder:PendingProposalReminder?=null,
     val error:String?=null
 ) {
@@ -79,12 +81,24 @@ internal data class AndroidHostJourney(
         if(tab==Tab.TRADES && chatTrade!=null && destination==Tab.CHAT &&
             TabTrail.previous(trail)?.let{TabTrail.selected(it)}==Tab.CHAT)return back()
         return copy(routeGeneration=routeGeneration+1,trail=TabTrail.go(trail,destination),
-            offer=offer.takeIf{destination==Tab.TRADES},chatConversation=null,chatTrade=null)
+            offer=offer.takeIf{destination==Tab.TRADES},chatConversation=null,chatTrade=null,profileCommerce=null)
     }
-    fun back():AndroidHostJourney=TabTrail.previous(trail)?.let { previous->
-        val returnThread=chatTrade?.conversation?.takeIf{tab==Tab.TRADES && TabTrail.selected(previous)==Tab.CHAT}
-        copy(routeGeneration=routeGeneration+1,trail=previous,offer=null,chatConversation=returnThread,chatTrade=null)
-    } ?: this
+    fun back():AndroidHostJourney {
+        if(profileCommerce!=null)return copy(routeGeneration=routeGeneration+1,profileCommerce=null)
+        return TabTrail.previous(trail)?.let { previous->
+            val returnThread=chatTrade?.conversation?.takeIf{tab==Tab.TRADES && TabTrail.selected(previous)==Tab.CHAT}
+            copy(routeGeneration=routeGeneration+1,trail=previous,offer=null,chatConversation=returnThread,chatTrade=null)
+        } ?: this
+    }
+    /** Profile opens the same admitted member's Market session, without selecting
+     * Trades or creating a new owner/session. Nothing is restored after logout. */
+    fun openProfileCommerce(origin:HostMember,route:Long,owner:String,destination:ProfileCommerceDestination):AndroidHostJourney {
+        if(member!==origin || browseGuest || tab!=Tab.PROFILE || route!=routeGeneration ||
+            owner!=origin.userID || profileCommerce!=null || offer!=null || chatConversation!=null || chatTrade!=null)return this
+        return copy(routeGeneration=routeGeneration+1,profileCommerce=destination)
+    }
+    fun closeProfileCommerce(origin:HostMember,route:Long):AndroidHostJourney =
+        if(member===origin && tab==Tab.PROFILE && route==routeGeneration && profileCommerce!=null)back() else this
     /** The feature's scoped offer read is necessary but not sufficient: still the same member
      * and the exact originating route generation when the async callback reaches the host. */
     fun chooseOffer(origin:HostMember,route:Long,ad:ExploreAd):AndroidHostJourney {
@@ -177,7 +191,7 @@ internal data class AndroidHostJourney(
         val current=member
         return if(current!=null) {
             current.explore.openSharedListing(delivery.id)
-            copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=null,trail=TabTrail.go(trail,Tab.EXPLORE))
+            copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=null,profileCommerce=null,trail=TabTrail.go(trail,Tab.EXPLORE))
         } else copy(generation=generation+1,routeGeneration=routeGeneration+1,
             accountEntryGeneration=accountEntryGeneration+1,browseGuest=true,guestDelivery=delivery)
     }
