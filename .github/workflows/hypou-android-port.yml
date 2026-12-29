@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '8599291142839c4167df2c3052a8110ee14232b0' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '06aa1394ee87bef5f435d38a23e71dbcea5b35e4' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:

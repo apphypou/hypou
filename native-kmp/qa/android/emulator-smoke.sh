@@ -8,34 +8,46 @@ if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
 [[ -r /dev/kvm && -w /dev/kvm ]]
+# Official ubuntu-24.04 runner installs CLI under cmdline-tools/latest; PATH is not guaranteed.
+cli="$ANDROID_HOME/cmdline-tools/latest/bin"
+sdkmanager="$cli/sdkmanager"
+avdmanager="$cli/avdmanager"
+adb_bin="$ANDROID_HOME/platform-tools/adb"
+emulator_bin="$ANDROID_HOME/emulator/emulator"
+[[ -x "$sdkmanager" && -x "$avdmanager" && -x "$adb_bin" ]]
+"$sdkmanager" --version
+"$adb_bin" version
+export PATH="$ANDROID_HOME/platform-tools:$cli:$PATH"
 image='system-images;android-35;google_apis;x86_64'
 # Hosted SDK licenses only; do not accept new terms or install Play Store images.
-sdkmanager --sdk_root="$ANDROID_HOME" 'emulator' "$image" </dev/null
+"$sdkmanager" --sdk_root="$ANDROID_HOME" 'emulator' "$image" </dev/null
+[[ -x "$emulator_bin" ]]
+"$emulator_bin" -version
 export ANDROID_AVD_HOME="$RUNNER_TEMP/hypou-native-avd"
 mkdir -m 700 "$ANDROID_AVD_HOME"
-printf 'no\n' | avdmanager create avd -n hypou_native_qa -k "$image" --device pixel_4 >/dev/null
-adb start-server
-[[ "$(adb devices | awk 'NR>1&&NF {print $1}')" == '' ]]
-"$ANDROID_HOME/emulator/emulator" -avd hypou_native_qa -port 5556 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none >"$RUNNER_TEMP/hypou-emulator.log" 2>&1 &
+printf 'no\n' | "$avdmanager" create avd -n hypou_native_qa -k "$image" --device pixel_4 >/dev/null
+"$adb_bin" start-server
+[[ "$("$adb_bin" devices | awk 'NR>1&&NF {print $1}')" == '' ]]
+"$emulator_bin" -avd hypou_native_qa -port 5556 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none >"$RUNNER_TEMP/hypou-emulator.log" 2>&1 &
 pid=$!
 export ANDROID_SERIAL=emulator-5556
-stop() { adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true; }
+stop() { "$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true; }
 trap stop EXIT
-timeout 150s adb -s "$ANDROID_SERIAL" wait-for-device
+timeout 150s "$adb_bin" -s "$ANDROID_SERIAL" wait-for-device
 for i in {1..90}; do
   kill -0 "$pid" || { echo 'Emulator stopped before ready'; exit 3; }
-  if [[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]; then break; fi
+  if [[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]; then break; fi
   sleep 3
 done
-[[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
-[[ "$(adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
-adb shell input keyevent KEYCODE_WAKEUP
-adb shell wm dismiss-keyguard
-adb shell cmd connectivity airplane-mode enable
-adb shell svc wifi disable
-adb shell svc data disable
-[[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
-for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$k" 0; done
+[[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+[[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
+"$adb_bin" shell input keyevent KEYCODE_WAKEUP
+"$adb_bin" shell wm dismiss-keyguard
+"$adb_bin" shell cmd connectivity airplane-mode enable
+"$adb_bin" shell svc wifi disable
+"$adb_bin" shell svc data disable
+[[ "$("$adb_bin" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb_bin" shell settings put global "$k" 0; done
 tasks=()
 while read -r module; do
   tasks+=(":${module}:connectedDebugAndroidTest")
