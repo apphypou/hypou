@@ -21,38 +21,60 @@ import java.util.UUID
 import kotlin.math.*
 
 @Composable internal fun AccountSettingsPanel(bridge:SettingsBridge,owner:String,close:()->Unit) {
-    var model by remember(bridge,owner){mutableStateOf<SettingsResult?>(null)}
-    var busy by remember {mutableStateOf(false)};var message by remember {mutableStateOf("")}
-    var interests by remember(owner){mutableStateOf(setOf<String>())}
-    var unblock by remember(owner){mutableStateOf<BlockedAccount?>(null)}
+    // Each resource has its own result. A failed blocked-user read must not prevent an
+    // interest edit, local reminder or avatar action; no success based on another endpoint.
+    var blocked by remember(bridge,owner){mutableStateOf<SettingsResult?>(null)}
+    var blockedBusy by remember(bridge,owner){mutableStateOf(false)}
+    var unblock by remember(bridge,owner){mutableStateOf<BlockedAccount?>(null)}
+    var avatarBusy by remember(bridge,owner){mutableStateOf(false)}
+    var avatarMessage by remember(bridge,owner){mutableStateOf("")}
     val scope=rememberCoroutineScope();val resolver=LocalContext.current.contentResolver
-    val action: (suspend ()->SettingsResult)->Unit={operation->if(!busy){busy=true;scope.launch {try{
-        val r=operation();model=r;interests=r.interests.toSet();message=r.status
-    }catch(e:CancellationException){throw e}catch(e:Exception){model=null;message="Não foi possível confirmar as configurações."}finally{busy=false}}} }
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri:Uri?-> if(uri!=null)action {
-        val jpeg=withContext(Dispatchers.IO){readAvatar(resolver,uri)}
-        bridge.avatar(owner,UUID.randomUUID().toString(),jpeg)
-    } }
-    LaunchedEffect(bridge,owner){ action {bridge.load(owner)} }
+    fun blockedAction(operation:suspend ()->SettingsResult){
+        if(blockedBusy)return
+        blockedBusy=true
+        scope.launch {try{
+            val r=operation();currentCoroutineContext().ensureActive();blocked=r
+        }catch(e:CancellationException){throw e}
+         catch(_:Exception){blocked=SettingsResult(false,emptyList(),emptyList(),false,"Não foi possível confirmar as pessoas bloqueadas.")}
+         finally{blockedBusy=false}}
+    }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri:Uri?->
+        if(uri!=null && !avatarBusy){
+            avatarBusy=true;avatarMessage=""
+            scope.launch{
+                try{
+                    val jpeg=withContext(Dispatchers.IO){readAvatar(resolver,uri)}
+                    val r=bridge.updateAvatarOnly(owner,UUID.randomUUID().toString(),jpeg)
+                    currentCoroutineContext().ensureActive()
+                    avatarMessage=if(r.ready)"Foto de perfil atualizada." else r.status
+                }catch(e:CancellationException){throw e}
+                 catch(_:Exception){avatarMessage="Não foi possível confirmar a foto de perfil."}
+                 finally{avatarBusy=false}
+            }
+        }
+    }
     BackHandler { close() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Configurações",style=MaterialTheme.typography.headlineMedium);TextButton(close){Text("Voltar")}
-        if(busy)CircularProgressIndicator()
-        if(message.isNotEmpty())Text(message)
         AccountDeviceReminder(bridge,owner)
-        val r=model
-        if(r?.ready==true) {
-            Text("Interesses",style=MaterialTheme.typography.titleMedium)
-            bridge.choices().forEach{item->Row{Checkbox(item in interests,{on->interests=if(on)interests+item else interests-item},enabled=!busy);Text(item)}}
-            Button({action {bridge.interests(owner,interests.toList())}},enabled=!busy){Text("Salvar interesses")}
-            OutlinedButton({picker.launch("image/*")},enabled=!busy){Text("Escolher foto de perfil")}
-            Text("Pessoas bloqueadas",style=MaterialTheme.typography.titleMedium)
+        AccountInterestSettings(bridge,owner)
+        if(avatarBusy)CircularProgressIndicator()
+        OutlinedButton({picker.launch("image/*")},enabled=!avatarBusy){Text("Escolher foto de perfil")}
+        if(avatarMessage.isNotEmpty())Text(avatarMessage)
+        Text("Pessoas bloqueadas",style=MaterialTheme.typography.titleMedium)
+        val r=blocked
+        if(blockedBusy)CircularProgressIndicator()
+        if(r?.ready==true){
             if(r.blocked.isEmpty())Text("Nenhuma pessoa bloqueada.")
-            r.blocked.forEach{user->TextButton({unblock=user},enabled=!busy){Text("Desbloquear "+user.name)}}
-        } else if(!busy)Button({action {bridge.load(owner)}}){Text("Atualizar")}
+            r.blocked.forEach{user->TextButton({unblock=user},enabled=!blockedBusy){Text("Desbloquear "+user.name)}}
+        }else if(!blockedBusy){
+            if(r!=null)Text(r.status)
+            TextButton({blockedAction {bridge.blockedPeople(owner)}}){Text(if(r==null)"Ver pessoas bloqueadas" else "Atualizar pessoas bloqueadas")}
+        }
     }
     unblock?.let {user->AlertDialog(onDismissRequest={unblock=null},title={Text("Desbloquear "+user.name+"?")},
-        confirmButton={TextButton({unblock=null;action {bridge.unblock(owner,user.id)}}){Text("Desbloquear")}},dismissButton={TextButton({unblock=null}){Text("Cancelar")}})}
+        confirmButton={TextButton({unblock=null;blockedAction {bridge.confirmUnblock(owner,user.id)}},enabled=!blockedBusy){Text("Desbloquear")}},
+        dismissButton={TextButton({unblock=null}){Text("Cancelar")}})}
 }
 /** A device-local, owner-scoped preference remains available when remote profile settings fail. */
 @Composable private fun AccountDeviceReminder(bridge:SettingsBridge,owner:String) {

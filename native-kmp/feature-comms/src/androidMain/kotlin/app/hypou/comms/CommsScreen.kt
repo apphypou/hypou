@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Composable fun CommsScreen() { val fixture=remember{CommsFixture()}; CommsScreen(fixture,fixture=true) }
-@Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={}) {
+@Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null) {
     val engine=remember(service){CommsSession(service.account)}
     var s by remember(engine){mutableStateOf(engine.snapshot())}
     var text by remember(engine,s.thread){mutableStateOf(s.pending?.content?:"")}
@@ -154,6 +154,14 @@ import java.util.UUID
         } else {
             Row{TextButton(onClick={back()}){Text("Voltar")}
                 if(admin!=null){TextButton(onClick={showReport=true}){Text("Denunciar")};TextButton(onClick={showBlock=true}){Text("Bloquear")}}}
+            if(!accessDenied && s.terms==true) {
+                val thread=s.thread!!
+                key(engine,thread,stamp) {
+                    voiceControls?.invoke(thread) {
+                        current() && engine.snapshot().thread==thread && engine.snapshot().terms==true && !accessDenied
+                    }
+                }
+            }
             LazyColumn(Modifier.weight(1f)){if(s.mayLoadMessages)item{TextButton(onClick={scope.launch{refresh(true)}}){Text("Mensagens anteriores")}}
                 items(s.messages,key={it.id}){m->
                     val file=service as? AndroidChatFiles

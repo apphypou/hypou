@@ -34,6 +34,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
     val tab=journey.tab
     val offerRoute=journey.routeGeneration
     val tradeRoute=journey.routeGeneration
+    val voiceRoute=journey.routeGeneration
     fun clear() {
         if(journey.member!=null)guestAuth=null
         journey=journey.clear()
@@ -169,6 +170,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             AndroidCommsGateway(current.config.origin,current.config.publishableKey,uid,auth,rt::observe)
         }
         DisposableEffect(current) { onDispose { market.close() } }
+        val voiceSlot: @Composable (String, () -> Boolean) -> Unit = { thread, activeThread ->
+            HostVoicePanel(current,thread,voiceRoute,BuildConfig.HYPOU_ANDROID_LIVEKIT_HOST) {
+                journey.member===current && journey.tab==Tab.CHAT && journey.routeGeneration==voiceRoute && activeThread()
+            }
+        }
+        val voiceControls=voiceSlot.takeIf {
+            VoiceHostPolicy.enabled(BuildConfig.DEBUG,BuildConfig.HYPOU_STAGING_ENABLED,
+                BuildConfig.HYPOU_ANDROID_VOICE_SDK,BuildConfig.HYPOU_ANDROID_VOICE_ENABLED,
+                BuildConfig.HYPOU_ANDROID_LIVEKIT_HOST,current.config.origin)
+        }
         var chatCount by remember(current) { mutableStateOf<NavCount?>(null) }
         var tradeCount by remember(current) { mutableStateOf<NavCount?>(null) }
         var refreshBadges by remember(current) { mutableStateOf(0L) }
@@ -192,7 +203,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 Tab.TRADES -> MarketScreen(session=market,target=journey.offer?.listingID,expectedSeller=journey.offer?.sellerID,
                     chatResolver=chatResolver,onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)})
                 Tab.CHAT -> CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
-                    onPeerBlocked={peer->retireBlocked(current,peer)})
+                    onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls)
                 Tab.PROFILE -> AccountScreen(controller=graph.accountController,
                     onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser,
                     profileStats=current.profileStats)

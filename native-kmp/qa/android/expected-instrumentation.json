@@ -12,7 +12,9 @@
     "app.hypou.nativepreview.HostSmokeTest#orbitalNavigationReturnsToSameFourTabsAfterRecreation",
     "app.hypou.nativepreview.PublicItemLinkTest#exactCanonicalParsingRejectsUnsafeVariants",
     "app.hypou.nativepreview.PublicItemLinkTest#offlineColdIntentDoesNotUseNetwork",
-    "app.hypou.nativepreview.PublicItemLinkTest#offlineWarmIntentDoesNotReplayAfterRecreate"
+    "app.hypou.nativepreview.PublicItemLinkTest#offlineWarmIntentDoesNotReplayAfterRecreate",
+    "app.hypou.nativepreview.VoiceHostPolicyTest#defaultVoiceOffRequiresAllFlagsAndDistinctExplicitMediaHost",
+    "app.hypou.nativepreview.VoiceHostPolicyTest#incomingRowsOnlyYieldOneExactOwnerThreadAudioRingingHint"
   ],
   "feature-account": [
     "app.hypou.account.NativeAccountFlowTest#appleBrowserLaunchWaitsForCallbackWithoutAuthenticating",
@@ -25,6 +27,10 @@
     "app.hypou.account.NativeAccountFlowTest#recoveryRequiresOtpThenConfirmedPasswordBeforeShowingProfile",
     "app.hypou.account.NativeAccountFlowTest#sameOwnerOnboardingNotifiesHostOnlyAfterFreshProfile",
     "app.hypou.account.NativeAccountFlowTest#staleEditorAfterIdentitySwitchCannotMutateNewAccount",
+    "app.hypou.account.NativeInterestSettingsUiTest#failedBlockedReadDoesNotPreventIndependentInterestsOrAvatarEntry",
+    "app.hypou.account.NativeInterestSettingsUiTest#replacingOwnerClosesUnsavedDraftAndReopensOnlyOwnSelection",
+    "app.hypou.account.NativeInterestSettingsUiTest#unblockRequiresExplicitConfirmationAndFreshOwnerReadback",
+    "app.hypou.account.NativeInterestSettingsUiTest#uncertainInterestWritePreservesDraftAndReadOnlyCheckBeforeExplicitRetry",
     "app.hypou.account.NativeProfileStatsUiTest#failedNextReviewPageRetainsConfirmedRowsAndExplicitRetry",
     "app.hypou.account.NativeProfileStatsUiTest#obsoleteOwnerResultAndMalformedCountNeverAppearAsZero",
     "app.hypou.account.NativeProfileStatsUiTest#verifiedCountsAndEmptyReviewsAreNotUnavailable"
@@ -36,7 +42,16 @@
     "app.hypou.comms.CommsUIProof#archiveAndModerationRequireUserActions",
     "app.hypou.comms.CommsUIProof#permissionCancelAndExplicitSendAreSeparate",
     "app.hypou.comms.CommsUIProof#signingOutDiscardsStagedAudioWithoutSendingItToEitherAccount",
-    "app.hypou.comms.CommsUIProof#stalePermissionAfterBackgroundCannotStartCapture"
+    "app.hypou.comms.CommsUIProof#stalePermissionAfterBackgroundCannotStartCapture",
+    "app.hypou.comms.ForegroundVoiceProof#ambiguousAcceptDoesNotRequestRoomOrRetry",
+    "app.hypou.comms.ForegroundVoiceProof#backgroundDuringSuspendedConnectDropsLatePeerAndCloses",
+    "app.hypou.comms.ForegroundVoiceProof#disabledDeniedMicAndWrongOwnerNeverSignal",
+    "app.hypou.comms.ForegroundVoiceProof#explicitEndBeforeStartReceiptCannotConnect",
+    "app.hypou.comms.ForegroundVoiceProof#foregroundPeerReentryAndLogoutRejectOldEvents",
+    "app.hypou.comms.ForegroundVoiceProof#incomingRequiresCalleeAndExplicitConfirmedAcceptBeforeRoom",
+    "app.hypou.comms.ForegroundVoiceProof#incomingWrongThreadOrCallerNeverOpensRoom",
+    "app.hypou.comms.ForegroundVoiceProof#localConnectionIsNotPeerAndExplicitEndCleansUp",
+    "app.hypou.comms.ForegroundVoiceProof#staleMicPermissionDoesNotAcceptReplacementCall"
   ],
   "feature-explore": [
     "app.hypou.explore.ExploreCardGalleryUiTest#photoControlsKeepCurrentAdAndVideoOpensOnlyAfterExplicitTap",
@@ -58,6 +73,8 @@
     "app.hypou.explore.ExploreNavigationUiTest#soldTargetNeverOpensTheMarketComposer",
     "app.hypou.explore.ExplorePublicImageUiTest#publicItemPhotoAndVariantsDecodeTheExactAuthorizedSyntheticPixels",
     "app.hypou.explore.ExplorePublicImageUiTest#redirectBoundariesAndResponseSizeNeverBroadenTheFetch",
+    "app.hypou.explore.ExploreSavedAnchorUiTest#freshReorderedCatalogRestoresSelectedItemRatherThanOldIndex",
+    "app.hypou.explore.ExploreSavedAnchorUiTest#removedAnchorReturnsToFreshStartAndOwnerReplacementNeverInheritsAnchor",
     "app.hypou.explore.ExploreSavedUiTest#receiptGatesMembershipAndSavedDetailReturnsToFreshCatalog",
     "app.hypou.explore.ExploreSavedUiTest#unknownMembershipRetriesOnlyReadAndIdentityReplacementClosesCatalog",
     "app.hypou.explore.ExploreSellerSafetyUiTest#exactOwnerReportAndBlockReceiptsWithoutConversationOrRetryWrite",

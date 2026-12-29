@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
     var saved by remember { mutableStateOf(controller.savedItems.state) }
     var catalogOpen by remember { mutableStateOf(false) }
     var returnToCatalog by remember { mutableStateOf<String?>(null) }
+    var savedCatalogAnchor by remember { mutableStateOf<String?>(null) }
     var matches by remember { mutableStateOf(controller.wishMatches.state) }
     var matchesOpen by remember { mutableStateOf(false) }
     var useList by remember { mutableStateOf(false) }
@@ -52,7 +53,7 @@ import androidx.compose.ui.unit.dp
         }
         controller.savedItems.attach {
             saved=it
-            if (!it.enabled) { catalogOpen=false; returnToCatalog=null }
+            if (!it.enabled) { catalogOpen=false; returnToCatalog=null; savedCatalogAnchor=null }
         }
         controller.wishMatches.attach {matches=it;if(!it.enabled)matchesOpen=false}
         controller.attach { state=it }
@@ -115,11 +116,12 @@ import androidx.compose.ui.unit.dp
         if(state.surface!=ExploreSurface.FEED || state.accessDenied) {
             matchesOpen=false
             if(catalogOpen) {catalogOpen=false;controller.savedItems.closeCatalog()}
-            if(state.accessDenied || state.surface==ExploreSurface.DETAIL && returnToCatalog!=state.active?.id)
-                returnToCatalog=null
+            if(state.accessDenied || state.surface==ExploreSurface.DETAIL && returnToCatalog!=state.active?.id){
+                returnToCatalog=null;savedCatalogAnchor=null
+            }
         }
         if (returnToCatalog!=null && state.surface==ExploreSurface.FEED) {
-            returnToCatalog=null
+            savedCatalogAnchor=returnToCatalog;returnToCatalog=null
             if (saved.enabled && !state.accessDenied) { controller.savedItems.openCatalog(); catalogOpen=true }
         }
     }
@@ -137,7 +139,7 @@ import androidx.compose.ui.unit.dp
                     Text("Explorar",Modifier.weight(1f),style=MaterialTheme.typography.headlineLarge)
                     if (saved.enabled && !state.accessDenied)
                         TextButton(modifier=Modifier.testTag("explore.saved.open"),onClick={
-                            controller.cancelFeedOffer();controller.savedItems.openCatalog(); catalogOpen=true
+                            controller.cancelFeedOffer();savedCatalogAnchor=null;controller.savedItems.openCatalog(); catalogOpen=true
                         }) { Text("Itens salvos") }
                 }
                 val matchAction=ExploreMatchesAction.from(matches)
@@ -238,13 +240,13 @@ import androidx.compose.ui.unit.dp
         }
     }
     if(catalogOpen && saved.enabled && !state.accessDenied && state.surface==ExploreSurface.FEED) {
-        SavedCatalog(saved=saved, close={catalogOpen=false;controller.savedItems.closeCatalog()},
+        SavedCatalog(saved=saved, close={catalogOpen=false;savedCatalogAnchor=null;controller.savedItems.closeCatalog()},
             retry={controller.savedItems.openCatalog()}, open={id->
                 controller.openSavedListing(id)
                 if(controller.state.surface==ExploreSurface.DETAIL) {
                     catalogOpen=false;returnToCatalog=id;controller.savedItems.closeCatalog()
                 }
-            },toggle={controller.toggleSaved(it)})
+            },toggle={controller.toggleSaved(it)},restoreID=savedCatalogAnchor)
     }
     if(matchesOpen && matches.enabled && !state.accessDenied && state.surface==ExploreSurface.FEED)
         WishMatchesCatalog(matches=matches,close={matchesOpen=false},more={controller.wishMatches.more()},refresh={controller.wishMatches.open()},

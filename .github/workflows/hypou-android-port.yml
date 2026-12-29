@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '03daec8932998f7ca38477c0bf1752f0d9711682' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '36e728a1e37f00dda5fbe29de028b9cba385f653' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -30,6 +30,7 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -d "$ANDROID_HOME/build-tools/34.0.0"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           mkdir "$RUNNER_TEMP/hypou-proof"
           cd native-kmp
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
@@ -42,11 +43,39 @@ jobs:
           set -euo pipefail
           tasks=(:androidApp:assembleDebug)
           while read -r m; do tasks+=(":${m}:assembleDebugAndroidTest"); done < <(python3 -c 'import json; print("\n".join(json.load(open("qa/android/expected-instrumentation.json"))))')
-          bash gradlew --console=plain -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= "${tasks[@]}"
+          python3 -I -B qa/android/ordinary-off/test-ordinary-off-proof.py
+          mkdir -m 700 "$RUNNER_TEMP/hypou-ordinary-off"
+          export HYPOU_ORDINARY_OFF_RECEIPT="$RUNNER_TEMP/hypou-ordinary-off/resolved.json"
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          bash gradlew --console=plain "${flags[@]}" -I "$PWD/qa/android/ordinary-off/ordinary-off-provenance.init.gradle" "${tasks[@]}" :androidApp:hypouOrdinaryOffArtifacts
           apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
           test -s "$apk"
           test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
           unzip -tqq "$apk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/hypou-ordinary-off/packaged-manifest.xml"
+          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/*')
+          test "$(printf '%s\n' "$cfg" | wc -l)" = 1
+          test -f "$cfg"
+          python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$RUNNER_TEMP/hypou-ordinary-off/packaged-manifest.xml" "$HYPOU_ORDINARY_OFF_RECEIPT" "$cfg" "$apk" > "$RUNNER_TEMP/hypou-proof/ordinary-off.json"
           cp "$apk" "$RUNNER_TEMP/hypou-proof/Hypou-offline-debug.apk"
           cd "$RUNNER_TEMP/hypou-proof"
           sha256sum Hypou-offline-debug.apk > SHA256SUMS.txt
@@ -77,7 +106,28 @@ jobs:
       - name: Run reviewed Compose journeys on an API 35 emulator
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         timeout-minutes: 20
-        run: bash native-kmp/qa/android/emulator-smoke.sh
+        run: |
+          set -euo pipefail
+          env \
+            'ORG_GRADLE_PROJECT_hypou.enableStaging=false' \
+            'ORG_GRADLE_PROJECT_hypou.stagingHost=' \
+            'ORG_GRADLE_PROJECT_hypou.stagingPublicKey=' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleWebClientId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidPreviewLinks=false' \
+            'ORG_GRADLE_PROJECT_hypou.enableVoiceSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidVoiceEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidLiveKitHost=' \
+            'ORG_GRADLE_PROJECT_hypou.enableFcmSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedOrigin=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmSenderId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmPublicClientKey=' \
+            bash native-kmp/qa/android/emulator-smoke.sh
       - name: Preserve test receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -85,6 +135,7 @@ jobs:
           name: hypou-native-android-test-results
           path: |
             ${{ runner.temp }}/hypou-proof/*.json
+            ${{ runner.temp }}/hypou-ordinary-off/
             native-kmp/*/build/outputs/androidTest-results/connected/**/TEST-*.xml
             native-kmp/*/build/test-results/jvmTest/TEST-*.xml
           if-no-files-found: warn

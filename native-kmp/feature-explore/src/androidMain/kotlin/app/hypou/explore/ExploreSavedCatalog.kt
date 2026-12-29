@@ -4,8 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -29,7 +30,18 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun SavedCatalog(saved:ExploreSavedState, close:()->Unit, retry:()->Unit,
-                                     open:(String)->Unit, toggle:(String)->Unit) {
+                                     open:(String)->Unit, toggle:(String)->Unit, restoreID:String?=null) {
+    val list=rememberLazyListState()
+    var restored by remember(restoreID){mutableStateOf(false)}
+    LaunchedEffect(saved.phase,saved.catalogPhase,restoreID){
+        if(!restored && restoreID!=null && saved.phase==ExplorePhase.READY && saved.catalogPhase==ExplorePhase.READY){
+            // Reopen using fresh owner-scoped membership and the selected item's identity.
+            // Never reuse the prior index when order changed or the saved item disappeared.
+            val index=saved.catalog.indexOfFirst{it.id==restoreID}
+            if(index>=0)list.scrollToItem(index)
+            restored=true
+        }
+    }
     ModalBottomSheet(onDismissRequest=close) {
         Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).testTag("explore.saved.catalog"),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -46,7 +58,7 @@ import androidx.compose.ui.unit.dp
                     LinearProgressIndicator(Modifier.fillMaxWidth());Text("Carregando salvos…")
                 }
                 saved.catalog.isEmpty() -> Text("Nenhum anúncio ativo nos seus salvos.")
-                else -> LazyColumn(Modifier.weight(1f,fill=false),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                else -> LazyColumn(Modifier.weight(1f,fill=false).testTag("explore.saved.list"),state=list,verticalArrangement=Arrangement.spacedBy(4.dp)) {
                     items(saved.catalog,key={it.id}) { ad ->
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable{open(ad.id)}.testTag("explore.saved.item."+ad.id).padding(8.dp)) {

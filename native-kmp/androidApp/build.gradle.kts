@@ -19,6 +19,10 @@ android {
         buildConfigField("boolean","HYPOU_ANDROID_GOOGLE_ENABLED",(providers.gradleProperty("hypou.androidGoogleEnabled").orNull=="true").toString())
         buildConfigField("String","HYPOU_ANDROID_GOOGLE_WEB_CLIENT_ID",configString(providers.gradleProperty("hypou.androidGoogleWebClientId").orNull.orEmpty()))
         buildConfigField("boolean","HYPOU_ANDROID_PREVIEW_LINKS",(providers.gradleProperty("hypou.androidPreviewLinks").orNull=="true").toString())
+        // Optional foreground staging audio; SDK and operator flags are independently required.
+        buildConfigField("boolean","HYPOU_ANDROID_VOICE_SDK",(providers.gradleProperty("hypou.enableVoiceSdk").orNull=="true").toString())
+        buildConfigField("boolean","HYPOU_ANDROID_VOICE_ENABLED",(providers.gradleProperty("hypou.androidVoiceEnabled").orNull=="true").toString())
+        buildConfigField("String","HYPOU_ANDROID_LIVEKIT_HOST",configString(providers.gradleProperty("hypou.androidLiveKitHost").orNull.orEmpty()))
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }
@@ -29,6 +33,7 @@ dependencies {
     implementation(project(":bridge"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation(libs.coroutines)
+    implementation(libs.json) // Existing pinned KMP JSON parser for scoped call hints.
     listOf(":feature-account",":feature-explore",":feature-market",":feature-comms").forEach { implementation(project(it)) }
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material)

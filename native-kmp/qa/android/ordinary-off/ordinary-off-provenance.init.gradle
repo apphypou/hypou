@@ -1,0 +1,53 @@
+// Read-only same-graph OFF proof; original module-only artifact view is compile-validated.
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.project(':androidApp')
+    p.tasks.register('hypouOrdinaryOffArtifacts') {
+        doLast {
+            def expected = [
+                'hypou.enableStaging':'false',
+                'hypou.stagingHost':'',
+                'hypou.stagingPublicKey':'',
+                'hypou.androidGoogleEnabled':'false',
+                'hypou.androidGoogleWebClientId':'',
+                'hypou.androidPreviewLinks':'false',
+                'hypou.enableVoiceSdk':'false',
+                'hypou.androidVoiceEnabled':'false',
+                'hypou.androidLiveKitHost':'',
+                'hypou.enableFcmSdk':'false',
+                'hypou.androidFcmEnabled':'false',
+                'hypou.androidFcmExpectedOrigin':'',
+                'hypou.androidFcmProjectId':'',
+                'hypou.androidFcmExpectedProjectId':'',
+                'hypou.androidFcmSenderId':'',
+                'hypou.androidFcmAppId':'',
+                'hypou.androidFcmExpectedAppId':'',
+                'hypou.androidFcmPublicClientKey':''
+            ]
+            def actual = expected.collectEntries { key, value ->
+                [(key): p.providers.gradleProperty(key).orNull]
+            }
+            assert actual == expected : 'Ordinary OFF property mismatch'
+            def conf = p.configurations.getByName('debugRuntimeClasspath')
+            def artifacts = conf.incoming.artifactView { componentFilter { it instanceof ModuleComponentIdentifier } }.artifacts.artifacts
+            def rows = artifacts.findAll {
+                it.id.componentIdentifier instanceof ModuleComponentIdentifier
+            }.collect { a ->
+                def c = a.id.componentIdentifier
+                def md = MessageDigest.getInstance('SHA-256')
+                a.file.withInputStream { stream ->
+                    byte[] data = new byte[65536]
+                    int n
+                    while ((n = stream.read(data)) != -1) md.update(data, 0, n)
+                }
+                [group: c.group, module: c.module, version: c.version,
+                 file: a.file.name, sha256: md.digest().encodeHex().toString()]
+            }.sort { a, b -> (a.group + ':' + a.module + ':' + a.file) <=> (b.group + ':' + b.module + ':' + b.file) }
+            def outfile=System.getenv('HYPOU_ORDINARY_OFF_RECEIPT')
+            assert outfile
+            new File(outfile).text=JsonOutput.prettyPrint(JsonOutput.toJson([properties:actual,artifacts:rows]))
+        }
+    }
+}
