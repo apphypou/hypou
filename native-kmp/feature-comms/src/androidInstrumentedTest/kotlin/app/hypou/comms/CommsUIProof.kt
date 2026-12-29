@@ -71,6 +71,83 @@ import org.junit.runner.RunWith
         compose.onNodeWithText("Gravar áudio").assertExists();compose.onNodeWithText("Enviar anexo").assertDoesNotExist()
         compose.runOnIdle{assertEquals(0,first.uploads);assertEquals(0,first.posts);assertEquals(0,second.uploads);assertEquals(0,second.posts)}
     }
+    private class UncertainAttachmentFiles:AndroidChatFiles {
+        val uploads=mutableListOf<SelectedChatFile>()
+        val posts=mutableListOf<SelectedChatFile>()
+        var reads=0
+        var receipt:CommsMessage?=null
+        override suspend fun uploadMedia(f:SelectedChatFile,bytes:ByteArray){
+            assertArrayEquals(byteArrayOf(1,2,3,4),bytes);uploads+=f
+        }
+        override suspend fun sendMedia(f:SelectedChatFile):CommsMessage{
+            posts+=f;error("synthetic ambiguous receipt")
+        }
+        override suspend fun mediaReceipt(f:SelectedChatFile):CommsMessage? {
+            assertEquals(uploads.single(),f);reads++;return receipt
+        }
+        override suspend fun playback(m:CommsMessage):String=error("not used")
+        override suspend fun deleteMine(m:CommsMessage)=error("not used")
+        fun ack(f:SelectedChatFile,request:String?)=CommsMessage(
+            "00000000-0000-4000-8000-000000000090",f.thread,f.owner,"2026-01-01T00:00:00Z",
+            "Anexo",f.kind,false,request,f.reference
+        )
+    }
+    @Test fun uncertainAudioVerificationIsReadOnlyAndExplicitRetryReusesOriginalRequest(){
+        val f=CommsFixture();val perm=Permission().apply{allowed=true};val capture=Capture();val files=UncertainAttachmentFiles()
+        var refreshes=0
+        compose.setContent{Column{FilePicker(LocalContext.current,f.thread,f.account,files,true,true,capture,perm){refreshes++}}}
+        compose.onNodeWithText("Gravar áudio").performClick()
+        compose.onNodeWithText("Concluir gravação").performClick()
+        compose.runOnIdle{assertEquals(0,files.uploads.size);assertEquals(0,files.posts.size)}
+        compose.onNodeWithText("Enviar anexo").performClick()
+        compose.onNodeWithText("Envio não confirmado.").assertExists()
+        compose.runOnIdle{
+            assertEquals(1,files.uploads.size);assertEquals(1,files.posts.size);assertEquals(0,files.reads)
+            assertEquals(files.uploads.single(),files.posts.single());assertEquals("audio/mp4",files.posts.single().mime)
+        }
+        compose.onNodeWithText("Verificar envio").performClick()
+        compose.onNodeWithText("Aguardando confirmação. Não foi reenviado.").assertExists()
+        compose.runOnIdle{
+            assertEquals(1,files.reads);assertEquals(1,files.posts.size);assertEquals(0,refreshes)
+            files.receipt=files.ack(files.uploads.single(),"00000000-0000-4000-8000-000000000099")
+        }
+        compose.onNodeWithText("Verificar envio").performClick()
+        compose.onNodeWithText("Aguardando confirmação. Não foi reenviado.").assertExists()
+        compose.runOnIdle{assertEquals(2,files.reads);assertEquals(1,files.posts.size);assertEquals(0,refreshes)}
+        compose.onNodeWithText("Tentar reenviar áudio").performClick() // Wrong non-null receipt never permits a write.
+        compose.onNodeWithText("Envio não confirmado.").assertExists()
+        compose.runOnIdle{assertEquals(3,files.reads);assertEquals(1,files.posts.size);files.receipt=null}
+        compose.onNodeWithText("Tentar reenviar áudio").performClick()
+        compose.onNodeWithText("Envio não confirmado.").assertExists()
+        compose.runOnIdle{
+            assertEquals(4,files.reads);assertEquals(1,files.uploads.size);assertEquals(2,files.posts.size)
+            assertEquals(files.posts.first(),files.posts.last())
+            assertEquals(files.uploads.single().id,files.posts.last().id)
+            assertEquals(0,refreshes)
+            files.receipt=files.ack(files.uploads.single(),files.uploads.single().id)
+        }
+        compose.onNodeWithText("Verificar envio").performClick()
+        compose.onNodeWithText("Anexo enviado.").assertExists()
+        compose.onNodeWithText("Tentar reenviar áudio").assertDoesNotExist()
+        compose.runOnIdle{assertEquals(5,files.reads);assertEquals(1,files.uploads.size);assertEquals(2,files.posts.size);assertEquals(1,refreshes)}
+    }
+    @Test fun uncertainPhotoAndVideoVerificationNeverPostsAgain()=kotlinx.coroutines.test.runTest {
+        val fixture=CommsFixture()
+        for(mime in listOf("image/jpeg","video/mp4")){
+            val file=checkNotNull(ChatMediaRules().select(fixture.thread,fixture.account,"00000000-0000-4000-8000-000000000042",mime,4))
+            val a=ChatMediaAttempt(file);val files=UncertainAttachmentFiles()
+            assertTrue(runCatching{performChatAttachmentAction(a,ChatAttachmentAction.SEND,byteArrayOf(1,2,3,4),files)}.isFailure)
+            assertEquals(1,files.uploads.size);assertEquals(1,files.posts.size);assertEquals(MediaStage.AWAITING_RECEIPT,a.stage)
+            assertNull(performChatAttachmentAction(a,ChatAttachmentAction.VERIFY,null,files))
+            assertNull(performChatAttachmentAction(a,ChatAttachmentAction.SEND,null,files))
+            assertNull(performChatAttachmentAction(a,ChatAttachmentAction.RETRY_AUDIO,null,files))
+            assertEquals(1,files.reads);assertEquals(1,files.uploads.size);assertEquals(1,files.posts.size)
+            files.receipt=files.ack(file,null)
+            val ack=checkNotNull(performChatAttachmentAction(a,ChatAttachmentAction.VERIFY,null,files))
+            assertTrue(a.confirm(ack));assertEquals(MediaStage.DELIVERED,a.stage)
+            assertEquals(2,files.reads);assertEquals(1,files.posts.size)
+        }
+    }
     private class AdminFixture(private val base:CommsFixture=CommsFixture()):CommsGateway by base,ChatAdministration {
         val id=base.thread;var archived=false;var reportCalls=0;var blocked=0
         override suspend fun inboxMode(before:ChatPageKey?,archived:Boolean)=if(this.archived==archived)base.inbox(before)else emptyList()

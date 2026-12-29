@@ -55,13 +55,26 @@ private suspend fun prepare(context:Context,uri:Uri):Pair<String,ByteArray> = wi
             if(f!=null){attempt=ChatMediaAttempt(f);bytes=recorded;note="Áudio gravado. Toque em enviar para compartilhar."}
         }}
     else{
-        TextButton(enabled=enabled && !busy,onClick={busy=true;scope.launch{
-            try{if(a.startUpload()){try{service.uploadMedia(a.file,requireNotNull(bytes));a.uploadConfirmed()}catch(e:Exception){a.uploadFailed();throw e}}
-                val receipt=if(a.stage==MediaStage.AWAITING_RECEIPT)service.mediaReceipt(a.file) else null
-                val result=receipt?:if(a.beginWrite())service.sendMedia(a.file) else null
-                if(result!=null&&a.confirm(result)){attempt=null;bytes=null;note="Anexo enviado.";refresh()}else{note="Aguardando confirmação. Não foi reenviado."}
-            }catch(e:CancellationException){throw e}catch(_:Exception){note="Envio não confirmado."}finally{busy=false}
-        }}){Text(if(a.stage==MediaStage.AWAITING_RECEIPT)"Verificar envio" else "Enviar anexo")}
+        fun execute(action:ChatAttachmentAction){
+            if(busy || !enabled)return
+            busy=true;scope.launch{
+                try{
+                    val result=performChatAttachmentAction(a,action,bytes,service)
+                    if(result!=null && a.confirm(result)){
+                        attempt=null;bytes=null;note="Anexo enviado."
+                        try{refresh()}catch(e:CancellationException){throw e}catch(_:Exception){note="Anexo enviado. Não foi possível atualizar."}
+                    }else note=if(action==ChatAttachmentAction.VERIFY)"Aguardando confirmação. Não foi reenviado." else "Envio não confirmado."
+                }catch(e:CancellationException){throw e}catch(_:Exception){
+                    note=if(action==ChatAttachmentAction.VERIFY)"Não foi possível verificar o envio." else "Envio não confirmado."
+                }finally{busy=false}
+            }
+        }
+        val awaiting=a.stage==MediaStage.AWAITING_RECEIPT
+        TextButton(enabled=enabled && !busy,onClick={execute(if(awaiting)ChatAttachmentAction.VERIFY else ChatAttachmentAction.SEND)}){
+            Text(if(awaiting)"Verificar envio" else "Enviar anexo")
+        }
+        if(awaiting && a.file.usesRpcRequestId && !a.discardRequested)
+            TextButton(enabled=enabled && !busy,onClick={execute(ChatAttachmentAction.RETRY_AUDIO)}){Text("Tentar reenviar áudio")}
         if(a.stage==MediaStage.SELECTED)TextButton(enabled=!busy,onClick={attempt=null;bytes=null;note=""}){Text("Remover anexo")}
     }
     if(note.isNotEmpty())Text(note,style=MaterialTheme.typography.labelSmall)

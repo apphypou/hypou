@@ -6,6 +6,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
@@ -159,7 +167,7 @@ import androidx.compose.ui.unit.dp
                 }
                 if(showSearch) OutlinedTextField(input,{input=it},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
                     keyboardActions=KeyboardActions(onSearch={controller.search(input);focusManager.clearFocus()}),
-                    label={Text("Buscar anúncios")},modifier=Modifier.fillMaxWidth())
+                    label={Text("Buscar anúncios")},modifier=Modifier.fillMaxWidth().testTag("explore.search"))
                 if(showSearch) TextButton(onClick={controller.search(input);focusManager.clearFocus()}){Text("Buscar")}
                 ExploreFeedStatus(state,onRetry={controller.retry()},onFilters={showFilters=true},
                     onClear={input="";controller.filters("",emptyList(),"","","","recent")},onRefresh={controller.refresh()})
@@ -270,25 +278,68 @@ import androidx.compose.ui.unit.dp
     var selected by remember{mutableStateOf(q.categories)}
     var minimum by remember{mutableStateOf(if(q.min==0L) "" else ExploreRules.formatCents(q.min))}
     var maximum by remember{mutableStateOf(if(q.max<0) "" else ExploreRules.formatCents(q.max))}
-    var condition by remember{mutableStateOf(q.condition)}; var order by remember{mutableStateOf(q.order)}
-    var error by remember{mutableStateOf(false)}
-    AlertDialog(onDismissRequest=close,title={Text("Filtros")},text={
+    var condition by remember{mutableStateOf(q.condition)};var order by remember{mutableStateOf(q.order)}
+    var attempted by remember{mutableStateOf(false)}
+    var applyFailed by remember{mutableStateOf(false)}
+    val validation=ExploreFilterValidation.from(minimum,maximum)
+    AlertDialog(onDismissRequest=close,title={
+        Column{
+            Text("Filtros")
+            if(attempted&&!validation.valid)Text("Confira a faixa de valores.",
+                Modifier.testTag("explore.filter.error").semantics{liveRegion=LiveRegionMode.Polite},
+                color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodyMedium)
+            else if(applyFailed)Text("Não foi possível aplicar os filtros.",color=MaterialTheme.colorScheme.error,
+                style=MaterialTheme.typography.bodyMedium)
+        }
+    },text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Categorias",style=MaterialTheme.typography.titleSmall)
             ExploreRules.categories.forEach { label ->
-                Row(Modifier.fillMaxWidth().clickable { selected=if(label in selected) selected-label else selected+label }) {
-                    Checkbox(label in selected,null); Spacer(Modifier.width(6.dp)); Text(label)
+                val checked=label in selected
+                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("explore.filter.category."+label)
+                    .toggleable(checked,role=Role.Checkbox,onValueChange={value->selected=if(value)selected+label else selected-label}),
+                    verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked,null);Spacer(Modifier.width(6.dp));Text(label)
                 }
             }
-            OutlinedTextField(minimum,{minimum=it},label={Text("Mínimo (R$)")},singleLine=true)
-            OutlinedTextField(maximum,{maximum=it},label={Text("Máximo (sem limite)")},singleLine=true)
-            listOf("" to "Todas as condições","new" to "Novo","like_new" to "Seminovo","used" to "Usado","worn" to "Bem usado").forEach { (id,title) ->
-                Row(Modifier.fillMaxWidth().clickable{condition=id}.padding(5.dp)){RadioButton(condition==id,null);Text(title)}
+            OutlinedTextField(minimum,{minimum=it;applyFailed=false},label={Text("Mínimo (R$)")},singleLine=true,
+                modifier=Modifier.fillMaxWidth().testTag("explore.filter.minimum"),
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal,imeAction=ImeAction.Next),
+                isError=attempted&&validation.minimumError!=null,
+                supportingText={Text(if(attempted)validation.minimumError?:"Ex.: 1.250,50" else "Ex.: 1.250,50",
+                    Modifier.testTag("explore.filter.minimum.support"))})
+            OutlinedTextField(maximum,{maximum=it;applyFailed=false},label={Text("Máximo (sem limite)")},singleLine=true,
+                modifier=Modifier.fillMaxWidth().testTag("explore.filter.maximum"),
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal,imeAction=ImeAction.Done),
+                isError=attempted&&validation.maximumError!=null,
+                supportingText={Text(if(attempted)validation.maximumError?:"Deixe em branco para não limitar." else "Deixe em branco para não limitar.",
+                    Modifier.testTag("explore.filter.maximum.support"))})
+            Text("Condição",style=MaterialTheme.typography.titleSmall)
+            Column(Modifier.selectableGroup()){
+                listOf("" to "Todas as condições","new" to "Novo","like_new" to "Seminovo","used" to "Usado","worn" to "Bem usado").forEach { (id,title) ->
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("explore.filter.condition."+id.ifEmpty{"all"})
+                        .selectable(condition==id,role=Role.RadioButton,onClick={condition=id}),
+                        verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                        RadioButton(condition==id,null);Spacer(Modifier.width(6.dp));Text(title)
+                    }
+                }
             }
-            listOf("recent" to "Recentes","price_asc" to "Menor valor","price_desc" to "Maior valor").forEach { (id,title) ->
-                Row(Modifier.fillMaxWidth().clickable{order=id}.padding(5.dp)){RadioButton(order==id,null);Text(title)}
+            Text("Ordenar",style=MaterialTheme.typography.titleSmall)
+            Column(Modifier.selectableGroup()){
+                listOf("recent" to "Recentes","price_asc" to "Menor valor","price_desc" to "Maior valor").forEach { (id,title) ->
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("explore.filter.order."+id)
+                        .selectable(order==id,role=Role.RadioButton,onClick={order=id}),
+                        verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                        RadioButton(order==id,null);Spacer(Modifier.width(6.dp));Text(title)
+                    }
+                }
             }
-            if(error) Text("Confira a faixa de valores.",color=MaterialTheme.colorScheme.error)
         }
-    },confirmButton={TextButton(onClick={if(controller.filters(q.term,selected.toList(),minimum,maximum,condition,order)) close() else error=true}){Text("Aplicar")}},
-    dismissButton={TextButton(onClick=close){Text("Cancelar")}})
+    },confirmButton={TextButton(onClick={
+        attempted=true;applyFailed=false
+        if(validation.valid){
+            if(controller.filters(q.term,selected.toList(),minimum,maximum,condition,order))close()
+            else applyFailed=true
+        }
+    }){Text("Aplicar")}},dismissButton={TextButton(onClick=close){Text("Cancelar")}})
 }
