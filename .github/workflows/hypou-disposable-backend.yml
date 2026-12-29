@@ -1,16 +1,16 @@
-name: Hypou J61 · verify isolated schema through migration 151
+name: Hypou J61D · isolated #147 rollback diagnostic (held)
 on:
   push:
-    branches: [kmp-native/j20-apple-qa]
+    branches: [kmp-native/j61-147-diagnostic]
     paths: ['.github/workflows/hypou-disposable-backend.yml']
 permissions:
   contents: read
 concurrency:
-  group: hypou-disposable-backend-preflight
+  group: hypou-j61-147-diagnostic
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j20-apple-qa' && github.event.before == 'dc44a2d3ccd8d1c3e3219e2a8921f9dae7cd48b7' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j61-147-diagnostic' && github.event.before == '683f9d9752eefa9041b82732cb1e5a14af301a29' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -18,6 +18,7 @@ jobs:
         with:
           path: legacy
           ref: ${{ github.sha }}
+          fetch-depth: 2
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -285,6 +286,7 @@ jobs:
             /.github/hypou-j59/j61_batch.py
             /.github/hypou-j59/j61_catalog.py
             /.github/hypou-j59/j61_control.py
+            /.github/hypou-j59/j61_diagnostic.py
             /.github/hypou-j59/j61_pins.json
             /.github/hypou-j59/j61_shape.py
             /.github/hypou-j59/launch.py
@@ -304,15 +306,29 @@ jobs:
             /supabase/migrations/20260927120000_close_proposal_write_bypass.sql
             /supabase/migrations/20260927121000_paginate_conversations.sql
             /supabase/migrations/20260927122000_ai_consent.sql
-            /supabase/migrations/20260927123000_background_jobs.sql
-            /supabase/migrations/20260927124000_scope_message_events.sql
-            /supabase/migrations/20260927125000_restore_staff_mfa.sql
-            /supabase/migrations/20260927125100_queue_wishlist.sql
-      - name: Verify isolated platform and exact sterile app schema tranche
+      - name: Verify exact isolated parent and run held rollback diagnostic
         working-directory: legacy
         timeout-minutes: 37
         run: |
-          echo '44b522e105b5eec0ae583795899cea27d9393cf00beab470fd0e549f10772e5f  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          set -euo pipefail
+          BASE=683f9d9752eefa9041b82732cb1e5a14af301a29
+          head=$(git rev-parse HEAD)
+          test "$head" = "$GITHUB_SHA"
+          parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
+          test "$parents" = "$GITHUB_SHA $BASE"
+          status=$(git status --porcelain --untracked-files=all)
+          test -z "$status"
+          python3 -I -B - <<'PY'
+          import os,subprocess
+          base="683f9d9752eefa9041b82732cb1e5a14af301a29"
+          p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
+          assert p[-1]==b"" and len(p)==7
+          assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4)}=={
+              (b"M",".github/workflows/hypou-disposable-backend.yml"),
+              (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
+              (b"A",".github/hypou-j59/j61_diagnostic.py")}
+          PY
+          echo 'ee555ff66e46332070bf98e1ad8604ecb17b54ec5bdde69f600021ad4dd9e89f  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -358,17 +374,41 @@ jobs:
           except Exception: j60='no_verified_marker'
           try:
            tr=read('j61-fixed-trace',4096).decode('ascii').splitlines()
-           expected=['J61:144:base']+['J61:'+str(i)+':'+k for i in range(145,152) for k in ('pre','source_possible','source_ack','post','commit_possible','commit_ack','verify')]+['J61:151:done']
+           expected=['J61:144:base']+['J61:'+str(i)+':'+k for i in (145,146) for k in ('pre','source_possible','source_ack','post','commit_possible','commit_ack','verify')]+['J61:147:'+k for k in ('pre','source_possible','source_ack','post')]
            if not tr or tr!=expected[:len(tr)]: raise ValueError()
            j61=tr[-1]
           except Exception: j61='no_verified_marker'
           print('Hypou J61 diagnosis: j61='+j61+' j60='+j60+'  stage='+phase+' detail='+stage+' prefix='+ordinal+' last='+last+' migration136='+a+' migration137='+b+' cleanup='+clean)
+          # Diagnostic trace is fixed categories only. No observed SQL, rows,
+          # ids, provider or raw errors. Full #147 intentionally never commits.
+          diag='no_verified_marker';rollback=False
+          try:
+           lines=read('j61-diagnostic-trace',8192).decode('ascii').splitlines()
+           base=['scope','sterile_public_rows','sterile_auth_rows','sterile_storage_rows','sterile_table_directory','sterile_identity','sterile_settings','sterile_workers','sterile_vault_presence']
+           end=['sterile_full','catalog_frame','catalog_decode','stock','bucket','routine','shape_rows']+['shape_%02d'%i for i in range(9)]+['shape_full','restore','delta_add','delta_delete','delta_change','delta_full','rollback','fresh146','complete']
+           orders=(base+end,base+['sterile_vault_empty']+end)
+           allowed={'ok','value_hold','frame_invalid','closed','transport_unconfirmed','startup_nonzero','startup_exit127','read_eof','deadline','pipe_closed'}
+           selected=[];i=0
+           while i<len(lines):
+            line=lines[i].split(':')
+            if len(line)!=3 or line[0]!='J61D':raise ValueError()
+            label,outcome=line[1:];selected.append(label)
+            if label=='complete':
+             if outcome!='ok' or i!=len(lines)-1:raise ValueError()
+             i+=1;break
+            if outcome!='enter':raise ValueError()
+            i+=1
+            if i==len(lines):break
+            second=lines[i].split(':')
+            if len(second)!=3 or second[:2]!=['J61D',label] or second[2] not in allowed:raise ValueError()
+            i+=1
+            if second[2]!='ok':
+             if i!=len(lines):raise ValueError()
+             break
+           if not lines or not any(selected==o[:len(selected)] for o in orders):raise ValueError()
+           diag=lines[-1]
+           rollback=(diag=='J61D:complete:ok' and selected in orders and j61=='J61:147:post' and j60=='J60:144:done' and clean=='verified')
+          except Exception:
+           diag='no_verified_marker';rollback=False
+          print('Hypou J61D diagnostic: '+diag+' rollbackVerified='+str(rollback).lower()+' #147Committed=false scope151Verified=false')
           PYDIAG
-      - name: Upload verified migration receipt after cleanup
-        if: success()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: hypou-schema-151
-          path: ${{ runner.temp }}/hypou-j58-receipt/schema-151.json
-          retention-days: 2
-          if-no-files-found: error
