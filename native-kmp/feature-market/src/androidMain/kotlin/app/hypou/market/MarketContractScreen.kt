@@ -12,9 +12,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
-/** A private read, not a payment or a mutation. Each navigation/session starts from an empty state. */
+/** Private detail. Optional trade actions reuse the owner-bound repository and explicit review. */
 @Composable internal fun MarketContractScreen(source:MarketTradeDetailsSource,id:String,chatResolver:MarketTradeChatResolver?=null,
-    onOpenChat:(MarketConversationRoute)->Unit={},onBack:()->Unit) {
+    onOpenChat:(MarketConversationRoute)->Unit={},actionRepository:MarketRepository?=null,
+    actionCandidate:MarketTrade?=null,onActionDispatched:()->Unit={},onTradesReviewed:(List<MarketTrade>)->Unit={},
+    onBack:()->Unit) {
     var detail by remember(source,id){mutableStateOf<MarketTradeDetail?>(null)}
     var errorText by remember(source,id){mutableStateOf<String?>(null)}
     var revision by remember(source,id){mutableStateOf(0)}
@@ -26,27 +28,150 @@ import kotlinx.coroutines.launch
         }catch(e:CancellationException){throw e}catch(_:Exception){errorText="Não foi possível carregar a negociação."}
     }
     val scope=rememberCoroutineScope()
-    val route=remember(source,id,chatResolver,revision){MarketDetailRouteGuard()}
+    val route=remember(source,id,chatResolver,actionRepository,revision){MarketDetailRouteGuard()}
     DisposableEffect(route){onDispose{route.leave()}}
-    fun leave(){route.leave();onBack()}
+    var actionBusy by remember(source,id,actionRepository){mutableStateOf(false)}
+    var actionNeedsRead by remember(source,id,actionRepository){mutableStateOf(false)}
+    var actionMessage by remember(source,id,actionRepository){mutableStateOf("")}
+    var actionReview by remember(source,id,actionRepository){mutableStateOf<Pair<MarketTrade,MarketAction>?>(null)}
+    fun leave(){if(!actionBusy){route.leave();onBack()}}
     var openingChat by remember(route){mutableStateOf(false)}
     var chatError by remember(route){mutableStateOf(false)}
+    fun reloadDetail(){
+        // Retire the current detail token before a fresh private read.
+        detail=null;route.leave();revision++
+    }
+    fun reviewable(row:MarketTradeDetail?,trade:MarketTrade?):Boolean =
+        row!=null && trade!=null && row.id==id && trade.id==id && row.status==trade.status &&
+            row.mineConfirmed==trade.mineConfirmed && row.otherConfirmed==trade.otherConfirmed
+    fun sameActionState(old:MarketTrade,now:MarketTrade):Boolean =
+        old.id==now.id && old.title==now.title && old.sideA==now.sideA && old.status==now.status &&
+            old.mineConfirmed==now.mineConfirmed && old.otherConfirmed==now.otherConfirmed
+    fun checkedList(value:List<MarketTrade>):List<MarketTrade>{
+        check(value.map{it.id}.distinct().size==value.size)
+        return value
+    }
+    fun refreshActions(){
+        val repository=actionRepository?.takeIf{it===source} ?: return
+        if(actionBusy || openingChat)return
+        val token=route.issue() ?: return
+        actionBusy=true;actionReview=null
+        scope.launch {
+            var reload=false
+            try {
+                val latest=checkedList(repository.trades())
+                currentCoroutineContext().ensureActive()
+                if(route.accepts(token)){
+                    onTradesReviewed(latest);actionNeedsRead=false;actionMessage="";reload=true
+                }
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){if(route.accepts(token)){actionNeedsRead=true;actionMessage="Não foi possível conferir a proposta."}}
+            finally {
+                if(route.accepts(token)){actionBusy=false;if(reload)reloadDetail()}
+            }
+        }
+    }
+    fun confirmAction(reviewed:MarketTrade,action:MarketAction){
+        val repository=actionRepository?.takeIf{it===source} ?: return
+        val reviewedDetail=detail ?: return
+        if(actionBusy || openingChat || actionNeedsRead || !reviewable(reviewedDetail,reviewed) || action !in reviewed.actions())return
+        val token=route.issue() ?: return
+        actionBusy=true;actionReview=null;actionMessage=""
+        scope.launch {
+            var reload=false
+            try {
+                // The list is read under the SAME owner-bound repository immediately
+                // before acting. A changed role/state never inherits prior confirmation.
+                val before=checkedList(repository.trades())
+                currentCoroutineContext().ensureActive()
+                if(!route.accepts(token))return@launch
+                val latest=before.singleOrNull{it.id==id}
+                if(latest==null || !sameActionState(reviewed,latest) || action !in latest.actions()){
+                    onTradesReviewed(before);actionMessage="A proposta mudou. Confira os dados antes de agir.";reload=true
+                    return@launch
+                }
+                val currentDetail=source.tradeDetail(id)
+                currentCoroutineContext().ensureActive()
+                if(!route.accepts(token))return@launch
+                if(currentDetail!=reviewedDetail || !reviewable(currentDetail,latest)){
+                    onTradesReviewed(before);actionMessage="A proposta mudou. Confira os dados antes de agir.";reload=true
+                    return@launch
+                }
+                onActionDispatched() // Parent must not expose stale actions if readback fails.
+                try {
+                    repository.act(action,latest)
+                    currentCoroutineContext().ensureActive()
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){
+                    if(route.accepts(token)){
+                        actionNeedsRead=true
+                        actionMessage="Alteração não confirmada. Atualize a proposta antes de agir novamente."
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                if(!route.accepts(token))return@launch
+                try {
+                    val after=checkedList(repository.trades())
+                    currentCoroutineContext().ensureActive()
+                    if(route.accepts(token)){
+                        val observed=after.singleOrNull{it.id==id}
+                        val advanced=observed!=null && observed.sideA==reviewed.sideA && when(action){
+                            MarketAction.ACCEPT->observed.status in listOf("accepted","completed")
+                            MarketAction.REJECT->observed.status=="rejected"
+                            MarketAction.CANCEL->observed.status=="cancelled"
+                            MarketAction.CONFIRM->observed.status in listOf("accepted","completed") && observed.mineConfirmed
+                        }
+                        onTradesReviewed(after)
+                        if(!advanced){
+                            onActionDispatched();actionNeedsRead=true
+                            actionMessage="Não foi possível conferir o resultado. Atualize a proposta."
+                        }
+                        reload=true
+                    }
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){if(route.accepts(token)){
+                    actionNeedsRead=true;actionMessage="Não foi possível conferir o resultado. Atualize a proposta."
+                }}
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){if(route.accepts(token)){
+                actionNeedsRead=true;actionMessage="Não foi possível conferir a proposta."
+            }}
+            finally {
+                if(route.accepts(token)){actionBusy=false;if(reload)reloadDetail()}
+            }
+        }
+    }
     var ratingOpen by remember(source,id){mutableStateOf(false)}
     if(ratingOpen && source is MarketRatingSource && detail?.status=="completed") {
         CompletedTradeRating(source,id){ratingOpen=false}
         return
     }
+    actionReview?.let{(trade,action)->
+        AlertDialog(onDismissRequest={actionReview=null},title={Text(action.label+"?")},
+            text={Text(if(action==MarketAction.CONFIRM)"Confirme somente se você já entregou a sua parte. A troca termina quando os dois participantes confirmarem." else trade.title)},
+            dismissButton={TextButton(onClick={actionReview=null}){Text("Voltar")}},
+            confirmButton={TextButton(enabled=!actionBusy,onClick={confirmAction(trade,action)}){Text("Confirmar")}})
+    }
     BackHandler(onBack={leave()})
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item {TextButton(onClick={leave()}){Text("Voltar")};Text("Detalhes da proposta",style=MaterialTheme.typography.headlineSmall)}
+        item {TextButton(enabled=!actionBusy,onClick={leave()}){Text("Voltar")};Text("Detalhes da proposta",style=MaterialTheme.typography.headlineSmall)}
+        if(actionMessage.isNotBlank())item {Text(actionMessage)}
         val row=detail
         if(row==null){
             item {if(errorText==null)CircularProgressIndicator() else {Text(errorText.orEmpty());TextButton(onClick={route.leave();revision++}){Text("Tentar novamente")}}}
         }else {
             item { Text(row.statusText,style=MaterialTheme.typography.titleMedium) }
+            if(actionRepository===source && (row.status in listOf("proposal","accepted") || actionNeedsRead))item {
+                if(actionBusy)Text("Conferindo proposta…")
+                else if(actionNeedsRead || !reviewable(row,actionCandidate)){
+                    TextButton(enabled=!openingChat,onClick={refreshActions()}){Text("Atualizar proposta")}
+                }else actionCandidate?.let{candidate->candidate.actions().forEach{action->
+                    TextButton(enabled=!openingChat,onClick={actionReview=candidate to action}){Text(action.label)}
+                }}
+            }
             if(row.status=="accepted" && chatResolver!=null) item {
-                OutlinedButton(enabled=!openingChat,onClick={
-                    if(!openingChat){
+                OutlinedButton(enabled=!openingChat && !actionBusy,onClick={
+                    if(!openingChat && !actionBusy){
                         val token=route.issue()
                         if(token!=null){
                             openingChat=true;chatError=false

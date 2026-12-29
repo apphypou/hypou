@@ -118,6 +118,13 @@
     "app.hypou.market.AndroidTradeChatRouteTest#backBeforeSuspendedReceiptCannotOpenChat",
     "app.hypou.market.AndroidTradeChatRouteTest#foreignReceiptDoesNotRoute",
     "app.hypou.market.AndroidTradeChatRouteTest#proposalCannotOpenConversation",
+    "app.hypou.market.AndroidTradeDetailActionTest#changedDetailTermsWithSameStatusAndRoleNeverInheritConfirmation",
+    "app.hypou.market.AndroidTradeDetailActionTest#confirmingDeliveryDoesNotClaimOtherPartyConfirmed",
+    "app.hypou.market.AndroidTradeDetailActionTest#receivedDetailAcceptsOnlyAfterReviewAndReturnsFreshList",
+    "app.hypou.market.AndroidTradeDetailActionTest#replacedOwnerCannotSendLatePrecheck",
+    "app.hypou.market.AndroidTradeDetailActionTest#sentProposalShowsCancelButNeverAcceptOrReject",
+    "app.hypou.market.AndroidTradeDetailActionTest#statusChangeAfterReviewNeverInheritsConfirmation",
+    "app.hypou.market.AndroidTradeDetailActionTest#uncertainWriteAndLostReadbackRequireOrdinaryReadBeforeAnotherAction",
     "app.hypou.market.AndroidWishCreationUiTest#absentAfterLossRequiresExplicitSameIdRetry",
     "app.hypou.market.AndroidWishCreationUiTest#committedLostResponseReopensAndManualCheckNeverReposts",
     "app.hypou.market.AndroidWishCreationUiTest#replacingOwnerNeverExposesOrSendsPriorPendingWish"

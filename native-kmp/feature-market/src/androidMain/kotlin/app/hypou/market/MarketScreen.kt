@@ -61,15 +61,20 @@ private fun uniqueID()=UUID.randomUUID().toString()
     var wish by remember { mutableStateOf<MarketWish?>(null) }; var action by remember { mutableStateOf<Pair<MarketTrade,MarketAction>?>(null) }
     var filter by remember { mutableStateOf(TradeFilter.RECEIVED) }
     var detailId by remember { mutableStateOf<String?>(null) }
+    var detailNeedsTradeRead by remember(service){mutableStateOf<Set<String>>(emptySet())}
     var loaded by remember { mutableStateOf(false) }
     var offer by remember(offerTarget) { mutableStateOf(offerTarget!=null) }
-    suspend fun refresh() { attempts=outbox?.pending().orEmpty();listings=service.listings(); wishes=if(managedWishes==null)service.wishes() else emptyList(); trades=service.trades();loaded=true }
+    suspend fun refresh() { attempts=outbox?.pending().orEmpty();listings=service.listings(); wishes=if(managedWishes==null)service.wishes() else emptyList(); trades=service.trades();detailNeedsTradeRead=detailNeedsTradeRead-trades.groupingBy{it.id}.eachCount().filterValues{it==1}.keys;loaded=true }
     fun run(job:suspend ()->Unit) {
         if(busy) return; busy=true; scope.launch { try { job() } catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Não foi possível atualizar."} finally{busy=false} }
     }
     LaunchedEffect(service,offerTarget) { if(offerTarget!=null)return@LaunchedEffect;try { refresh() } catch(e:CancellationException){throw e} catch(e:Exception){message="Falha ao atualizar."} }
     if(detailId!=null && service is MarketTradeDetailsSource) {
-        MarketContractScreen(service,requireNotNull(detailId),chatResolver=chatResolver,onOpenChat=onOpenChat,onBack={detailId=null})
+        val id=requireNotNull(detailId)
+        MarketContractScreen(service,id,chatResolver=chatResolver,onOpenChat=onOpenChat,
+            actionRepository=service,actionCandidate=trades.singleOrNull{it.id==id && id !in detailNeedsTradeRead},
+            onActionDispatched={detailNeedsTradeRead=detailNeedsTradeRead+id},
+            onTradesReviewed={latest->trades=latest;if(latest.count{it.id==id}==1)detailNeedsTradeRead=detailNeedsTradeRead-id},onBack={detailId=null})
         return
     }
     if(openWishes && managedWishes!=null) {ManagedWishesScreen(managedWishes,newWishOnOpen){openWishes=false;newWishOnOpen=false};return}
@@ -131,7 +136,8 @@ private fun uniqueID()=UUID.randomUUID().toString()
                 t.otherDisplayName?.let{Text(it)}
                 Text(t.statusLabel())
                 if(service is MarketTradeDetailsSource) TextButton(enabled=!busy,onClick={detailId=t.id}){Text("Ver detalhes")}
-                t.actions().forEach{ a->TextButton(enabled=!busy,onClick={action=t to a}){Text(a.label)} }
+                if(t.id in detailNeedsTradeRead)Text("Atualize a proposta antes de agir novamente.")
+                else t.actions().forEach{ a->TextButton(enabled=!busy,onClick={action=t to a}){Text(a.label)} }
             } }
         } }
         if(attempts.isNotEmpty())item{Text("Envios neste aparelho",style=MaterialTheme.typography.titleMedium)}
