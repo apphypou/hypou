@@ -1,0 +1,213 @@
+name: Hypou Android · preflight TLS descartável com KVM autorizado
+on:
+  push:
+    branches: [kmp-native/android-tls-preflight]
+    paths: ['.github/workflows/hypou-android-tls-preflight-kvm.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-native-android-tls-preflight
+  cancel-in-progress: false
+jobs:
+  tls-sentinel:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-tls-preflight' && github.event.before == '36e728a1e37f00dda5fbe29de028b9cba385f653' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            native-kmp
+      - name: Verify exact isolated source-only overlay
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          printf '%s\n' source-gate > "$RUNNER_TEMP/hypou-tls-stage"
+          [[ "$GITHUB_ACTIONS" == true && "$GITHUB_REPOSITORY" == apphypou/hypou && "$GITHUB_REF" == refs/heads/kmp-native/android-tls-preflight ]]
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          test "$(id -u)" != 0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess
+          before=json.load(open(os.environ['GITHUB_EVENT_PATH']))['before']
+          assert re.fullmatch(r'[0-9a-f]{40}',before)
+          assert subprocess.check_output(['git','rev-list','--parents','-n','1','HEAD'],text=True).split()==[os.environ['GITHUB_SHA'],before]
+          pkg='native-kmp/qa/android/staging-tls-preflight/'
+          expected={'A\t.github/workflows/hypou-android-tls-preflight-kvm.yml','M\t'+pkg+'preflight.py','M\t'+pkg+'MANIFEST.sha256'}
+          delta=subprocess.check_output(['git','diff-tree','--no-commit-id','--name-status','-r','HEAD'],text=True).splitlines()
+          assert len(delta)==3 and set(delta)==expected
+          # No spoofed environment: the reviewed original controller has only its exact ref guard replaced.
+          previous=subprocess.check_output(['git','show',before+':'+pkg+'preflight.py'])
+          previous_manifest=subprocess.check_output(['git','show',before+':'+pkg+'MANIFEST.sha256'])
+          assert hashlib.sha256(previous).hexdigest()=='bedc5d735916708a9efce2906a9836627b4ea747d91f76d48f0ba5bb1b292b18'
+          assert hashlib.sha256(previous_manifest).hexdigest()=='f51e3045c3bfb9717f35ceaf83a65134425c12f9fa2d7e56a8569f8fd7ce333e'
+          old_ref=b'refs/heads/kmp-native/android-port';new_ref=b'refs/heads/kmp-native/android-tls-preflight'
+          assert previous.count(old_ref)==1 and new_ref not in previous
+          assert pathlib.Path(pkg+'preflight.py').read_bytes()==previous.replace(old_ref,new_ref)
+          assert pathlib.Path(pkg+'MANIFEST.sha256').read_bytes()==previous_manifest.replace(b'bedc5d735916708a9efce2906a9836627b4ea747d91f76d48f0ba5bb1b292b18',b'add2c6d7b0f014b5fd8caae03532857b1a50a00d0ed67eb4a9f530a9099b8174')
+          PY
+          pkg=native-kmp/qa/android/staging-tls-preflight
+          test "$(sha256sum "$pkg/MANIFEST.sha256" | cut -d' ' -f1)" = 992ad4aaa69e0eeb295d458a0c07882b1e4b9a42778e494ce5e7c6cd7ce0d1e8
+          (cd "$pkg"; sha256sum -c MANIFEST.sha256)
+          (cd native-kmp; echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties)
+          [[ -x "$JAVA_HOME_21_X64/bin/java" && -f "$ANDROID_HOME/platforms/android-35/android.jar" && -x "$ANDROID_HOME/build-tools/35.0.0/aapt" ]]
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Prepare existing authorized official API35 emulator prerequisites
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          printf '%s\n' runner-prerequisites > "$RUNNER_TEMP/hypou-tls-stage"
+          # REQUIRE explicit authorization before publishing this dedicated workflow;
+          # only the same current-UID ACL on a fresh official hosted runner as ordinary CI.
+          # A missing/nonstandard device remains HOLD; never create, chmod, or load one.
+          [[ ! -L /dev/kvm ]] || { echo 'HOLD: unexpected KVM device link'; exit 2; }
+          [[ -c /dev/kvm ]] || { echo 'Blocked: no KVM on this runner'; exit 2; }
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          cli="$ANDROID_HOME/cmdline-tools/latest/bin"
+          sdkmanager="$cli/sdkmanager"
+          [[ -x "$sdkmanager" && -x "$cli/avdmanager" && -x "$ANDROID_HOME/platform-tools/adb" ]]
+          "$sdkmanager" --version
+          "$ANDROID_HOME/platform-tools/adb" version
+          # Hosted accepted SDK licenses only. No new terms, alternate image or backend access.
+          timeout 360s "$sdkmanager" --sdk_root="$ANDROID_HOME" 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
+          [[ -x "$ANDROID_HOME/emulator/emulator" && -f "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img" ]]
+          # Same ordinary libpulse0 host dependency as reviewed Android CI, not a microphone or audio daemon.
+          if [[ ! -e /usr/lib/x86_64-linux-gnu/libpulse.so.0 ]]; then
+            timeout 120s sudo -n apt-get -o Acquire::Retries=1 update
+            timeout 120s sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=1 install -y --no-install-recommends libpulse0
+          fi
+          [[ -e /usr/lib/x86_64-linux-gnu/libpulse.so.0 ]]
+          "$ANDROID_HOME/emulator/emulator" -version
+          # Read-only official acceleration check after the same known device gate.
+          accel="$(timeout 30s "$ANDROID_HOME/emulator/emulator" -accel-check)"
+          printf '%s\n' "$accel"
+          printf '%s\n' "$accel" | grep -Fx '0' >/dev/null
+          printf '%s\n' "$accel" | grep -Eq '^KVM \(version [0-9]+\) is installed and usable\.$' || { echo 'HOLD: KVM acceleration not established'; exit 2; }
+      - name: Compile one temporary offline TLS instrumentation fixture
+        working-directory: native-kmp
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          printf '%s\n' offline-fixture-build > "$RUNNER_TEMP/hypou-tls-stage"
+          fixture=androidApp/src/androidTest/java/app/hypou/nativepreview/AndroidTlsPreflightTest.kt
+          pkg=qa/android/staging-tls-preflight
+          [[ ! -e "$fixture" && ! -L "$fixture" ]]
+          cp "$pkg/AndroidTlsPreflightTest.kt.fixture" "$fixture"
+          trap 'rm -f -- "$fixture"' EXIT
+          cmp "$fixture" "$pkg/AndroidTlsPreflightTest.kt.fixture"
+          bash gradlew --no-daemon --console=plain \
+            -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= \
+            -Phypou.androidGoogleEnabled=false -Phypou.androidGoogleWebClientId= -Phypou.androidPreviewLinks=false \
+            -Phypou.enableVoiceSdk=false -Phypou.androidVoiceEnabled=false -Phypou.androidLiveKitHost= \
+            -Phypou.enableFcmSdk=false -Phypou.androidFcmEnabled=false \
+            :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
+          rm -f -- "$fixture"
+          trap - EXIT
+          test ! -e "$fixture"
+          git diff --exit-code
+          app=androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          testapp=androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          [[ -s "$app" && -s "$testapp" && ! -L "$app" && ! -L "$testapp" ]]
+          unzip -tqq "$app"
+          unzip -tqq "$testapp"
+          test "$("$aapt" dump badging "$app" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
+          test "$("$aapt" dump badging "$testapp" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview.test
+          python3 - <<'PY'
+          import pathlib,re
+          p=pathlib.Path('androidApp/build/generated/source/buildConfig/debug/app/hypou/nativepreview/BuildConfig.java')
+          text=p.read_text()
+          found=dict(re.findall(r'public static final (?:boolean|String) (HYPOU_[A-Z0-9_]+)\s*=\s*([^;]+);',text))
+          expected={'HYPOU_STAGING_ENABLED':'false','HYPOU_STAGING_HOST':'""','HYPOU_STAGING_KEY':'""',
+                    'HYPOU_ANDROID_GOOGLE_ENABLED':'false','HYPOU_ANDROID_GOOGLE_WEB_CLIENT_ID':'""','HYPOU_ANDROID_PREVIEW_LINKS':'false'}
+          assert found==expected, 'unexpected provider/staging BuildConfig contract'
+          PY
+          manifest="$RUNNER_TEMP/hypou-tls-app-manifest"
+          "$aapt" dump xmltree "$app" AndroidManifest.xml > "$manifest"
+          grep -Eq '^\s*A: android:debuggable\(0x0101000f\)=\(type 0x12\)0xffffffff\s*$' "$manifest"
+          grep -Eq '^\s*A: android:usesCleartextTraffic\(0x010104ec\)=\(type 0x12\)0x0\s*$' "$manifest"
+          grep -Eq '^\s*A: android:allowBackup\(0x01010280\)=\(type 0x12\)0x0\s*$' "$manifest"
+          ! grep -F 'android:networkSecurityConfig' "$manifest"
+          rm -f -- "$manifest"
+      - name: Run exactly one bounded isolated TLS sentinel
+        id: preflight
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          printf '%s\n' preflight-entered > "$RUNNER_TEMP/hypou-tls-stage"
+          pkg=native-kmp/qa/android/staging-tls-preflight
+          (cd "$pkg"; sha256sum -c MANIFEST.sha256)
+          test ! -e "$RUNNER_TEMP/hypou-android-tls-preflight.json"
+          # Give the exact Python controller one TERM and up to 90s to finish its
+          # own cleanup before the workflow step's 16m hard limit. Never retry.
+          timeout --foreground --signal=TERM --kill-after=90s 780s python3 "$pkg/preflight.py" native-kmp/androidApp/build/outputs/apk/debug/androidApp-debug.apk native-kmp/androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+      - name: Seal exact source-bound receipt (including HOLD)
+        if: always()
+        env:
+          PREFLIGHT_OUTCOME: ${{ steps.preflight.outcome }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, sys
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          src=root/'hypou-android-tls-preflight.json'; stage=root/'hypou-tls-stage'
+          observed=stage.read_text().strip() if stage.is_file() else 'checkout'
+          if observed not in ('checkout','source-gate','runner-prerequisites','offline-fixture-build','preflight-entered'):
+              observed='unknown'
+          entered=observed=='preflight-entered'
+          parent=json.load(open(os.environ['GITHUB_EVENT_PATH']))['before']
+          proof={'source':os.environ['GITHUB_SHA'],'verifiedOrdinaryParent':parent,
+                 'packageManifestSha256':'992ad4aaa69e0eeb295d458a0c07882b1e4b9a42778e494ce5e7c6cd7ce0d1e8',
+                 'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':os.environ['GITHUB_RUN_ATTEMPT'],
+                 'preflightEntered':entered,'workflowStage':observed,
+                 'passed':False,'status':'HOLD','receiptValidation':'missing','scriptReceipt':None}
+          if src.is_file():
+              try:
+                  r=json.loads(src.read_text())
+                  off=('systemTrustModified','androidGatewayTested','backend','auth','production','provider','physical')
+                  on=('passed','cleanupVerified','networkNamespaceLoopbackOnly','localhostReverseVerified','exactCaAndHostnameVerified')
+                  allowed=set(off+on+('scope','deviceApi','stage','failureClass','appApkSha256','testApkSha256'))
+                  assert set(r)<=allowed and r.get('scope')=='android-api35-disposable-tls-sentinel' and r.get('deviceApi')==35
+                  assert all(r.get(k) is False for k in off)
+                  assert all(type(r.get(k)) is bool for k in on)
+                  assert r.get('stage') in ('prerequisites','synthetic-ca','namespace-create','create-avd','boot',
+                      'health-server','adb-reverse','install-isolated-debug','exact-test','retire-route')
+                  assert 'failureClass' not in r or re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}',r['failureClass'])
+                  for field in ('appApkSha256','testApkSha256'):
+                      assert field not in r or re.fullmatch(r'[0-9a-f]{64}',r[field])
+                  if r['passed']:
+                      assert entered and os.environ['PREFLIGHT_OUTCOME']=='success' and all(r[k] for k in on)
+                      assert r['stage']=='retire-route' and 'failureClass' not in r
+                      for field, path in (('appApkSha256','native-kmp/androidApp/build/outputs/apk/debug/androidApp-debug.apk'),
+                                          ('testApkSha256','native-kmp/androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk')):
+                          assert hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==r[field]
+                      proof['passed']=True
+                      proof['status']='PASS'
+                  proof['scriptReceipt']=r
+                  proof['receiptValidation']='verified-shape'
+              except Exception:
+                  # Do not echo malformed/unknown raw data or assert cleanup without a receipt.
+                  proof['passed']=False
+                  proof['status']='HOLD'
+                  proof['receiptValidation']='invalid'
+                  proof['scriptReceipt']=None
+          (root/'hypou-android-tls-result.json').write_text(json.dumps(proof,sort_keys=True)+'\n')
+          print(json.dumps(proof,sort_keys=True))
+          sys.exit(0 if proof['passed'] else 1)
+          PY
+      - name: Preserve inert receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-android-tls-preflight-kvm-receipt
+          path: ${{ runner.temp }}/hypou-android-tls-result.json
+          if-no-files-found: error
+          retention-days: 3

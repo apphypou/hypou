@@ -222,7 +222,7 @@ if __name__=="__main__":
     try:
         require(len(sys.argv)==3 and all(os.environ.get(k)==v for k,v in {
             "GITHUB_ACTIONS":"true","RUNNER_ENVIRONMENT":"github-hosted","GITHUB_REPOSITORY":"apphypou/hypou",
-            "GITHUB_REF":"refs/heads/kmp-native/android-port","RUNNER_OS":"Linux","RUNNER_ARCH":"X64",
+            "GITHUB_REF":"refs/heads/kmp-native/android-tls-preflight","RUNNER_OS":"Linux","RUNNER_ARCH":"X64",
             "GITHUB_RUN_ATTEMPT":"1"}.items()))
         SDK=pathlib.Path(os.environ["ANDROID_HOME"]).resolve(strict=True)
         JAVA=pathlib.Path(os.environ["JAVA_HOME_21_X64"]).resolve(strict=True)
