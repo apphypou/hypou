@@ -206,6 +206,44 @@ internal class ListingVideoPreviewLease(
         assertPersistedReserved:suspend (ListingVideoJournalV2)->Unit,
         casRecordStage:suspend (ListingVideoJournalV2,ListingVideoDraft)->ListingVideoJournalV2
     ):ListingVideoJournalV2=operation{
+        stagePersistedReserved(reserved,vault,verifier,assertPersistedReserved,casRecordStage)
+    }
+
+    /** New local preparation entry: the same EXCLUSIVE captured-preview
+     * operation checks readiness and exact immutable bytes before calling
+     * reserve. No callback for an uncaptured, failed, busy, altered or retired
+     * preview. The owner/write lease is held by the caller throughout.
+     * Stable item/upload UUID is durably reserved before any vault bytes.
+     */
+    suspend fun reserveAndStage(expected:ListingVideoScope,previewIdentity:Any,uploadId:String,
+        vault:AndroidListingVideoVault,verifier:ListingVideoFrameVerifier,
+        reserve:suspend ()->ListingVideoJournalV2,
+        assertPersistedReserved:suspend (ListingVideoJournalV2)->Unit,
+        casRecordStage:suspend (ListingVideoJournalV2,ListingVideoDraft)->ListingVideoJournalV2
+    ):ListingVideoJournalV2=operation{
+        require(matches(expected,previewIdentity) && uploadId==MarketRules.uuid(uploadId))
+        check(reservedRaw==null){"Prévia já reservada."}
+        val ready=checkNotNull(snapshot){"Prévia indisponível."}
+        runInterruptible(Dispatchers.IO){
+            active()
+            check(identity(ready.file,false)==createdKeys[ready.file]){"Prévia local alterada."}
+            val actual=FileInputStream(ready.file).use{measurePreview(it,null,::active)}
+            check(actual==ready.proof){"Prévia alterada."}
+        }
+        active()
+        val reserved=reserve()
+        require(reserved.scope==expected && reserved.uploadId==uploadId &&
+            reserved.phase==ListingVideoJournalPhase.RESERVED)
+        active()
+        stagePersistedReserved(reserved,vault,verifier,assertPersistedReserved,casRecordStage)
+    }
+
+    /** Must already be inside operation(); never acquire its Mutex recursively. */
+    private suspend fun stagePersistedReserved(reserved:ListingVideoJournalV2,vault:AndroidListingVideoVault,
+        verifier:ListingVideoFrameVerifier,
+        assertPersistedReserved:suspend (ListingVideoJournalV2)->Unit,
+        casRecordStage:suspend (ListingVideoJournalV2,ListingVideoDraft)->ListingVideoJournalV2
+    ):ListingVideoJournalV2 {
         require(reserved.scope==scope && reserved.phase==ListingVideoJournalPhase.RESERVED)
         val raw=reserved.encode();check(reservedRaw==null || reservedRaw==raw)
         reservedRaw=raw
@@ -224,7 +262,7 @@ internal class ListingVideoPreviewLease(
         val next=reserved.recordStage(draft)
         val committed=casRecordStage(reserved,draft)
         active();check(committed.encode()==next.encode()){"Preparação local não confirmada."}
-        committed
+        return committed
     }
 
     /** Revoke before waiting for the IO lease; native codec/provider calls may not

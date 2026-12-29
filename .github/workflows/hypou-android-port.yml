@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '1f4ff5b2cf39fbd32c9818a47b71643cc46a8c3e' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '3faba7d85971a45fce8546bdf50061021f59d0be' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -122,6 +122,7 @@ jobs:
           test ! -e "$RUNNER_TEMP/hypou-proof/owner-gate-unit.json"
           test ! -e "$RUNNER_TEMP/hypou-proof/owner-gate-cross-process-unit.json"
           test ! -e "$RUNNER_TEMP/hypou-proof/owner-coordinator-unit.json"
+          test ! -e "$RUNNER_TEMP/hypou-proof/video-local-prep-unit.json"
           test -x "$JAVA_HOME/bin/java"
           "$JAVA_HOME/bin/java" --list-modules | grep -E '^jdk.compiler@'
           xml_dir=feature-market/build/test-results/testDebugUnitTest
@@ -148,7 +149,7 @@ jobs:
             '-Phypou.androidFcmExpectedAppId='
             '-Phypou.androidFcmPublicClientKey='
           )
-          bash gradlew --console=plain --no-build-cache "${flags[@]}" :feature-market:testDebugUnitTest --tests app.hypou.market.AndroidListingVideoVaultTest --tests app.hypou.market.AndroidListingVideoByteProofTest --tests app.hypou.market.ListingVideoPickerGateTest --tests app.hypou.market.ListingVideoPreviewLeaseTest --tests app.hypou.market.AndroidListingOwnerOperationGateTest --tests app.hypou.market.AndroidListingOwnerOperationCrossProcessTest --tests app.hypou.market.AndroidListingOwnerOperationCoordinatorTest
+          bash gradlew --console=plain --no-build-cache "${flags[@]}" :feature-market:testDebugUnitTest --tests app.hypou.market.AndroidListingVideoVaultTest --tests app.hypou.market.AndroidListingVideoByteProofTest --tests app.hypou.market.ListingVideoPickerGateTest --tests app.hypou.market.ListingVideoPreviewLeaseTest --tests app.hypou.market.AndroidListingOwnerOperationGateTest --tests app.hypou.market.AndroidListingOwnerOperationCrossProcessTest --tests app.hypou.market.AndroidListingOwnerOperationCoordinatorTest --tests app.hypou.market.AndroidListingVideoLocalPreparationTest
           python3 - <<'PY'
           import hashlib,json,os,pathlib,xml.etree.ElementTree as ET
           p=pathlib.Path('feature-market/build/test-results/testDebugUnitTest')
@@ -160,9 +161,10 @@ jobs:
               'app.hypou.market.AndroidListingOwnerOperationGateTest': ('owner-gate-unit.json','android-variant-host-unit-synthetic-owner-file-lock',['callbackFailureAndNestedTimeoutPropagateThenRelease', 'cancellationReleasesLockAndRetiresCapturedWitness', 'danglingDirectoryAndLockSymlinksNeverCreateTargets', 'directoryOrLockAliasOutsideCanonicalOwnerPathIsRefused', 'expiredScopeBeforeEntryOrBeforeCompletionNeverClaimsSuccess', 'invalidBudgetOrUnavailableRootNeverInvokesCallback', 'sameInstanceNestedAcquisitionRefusesRatherThanBlocks', 'sameLockInodePersistsAndIsNotARecord', 'timeoutDoesNotReturnSuccessAndCooperativeUnwindReleases', 'twoInstancesSameOwnerBusyAcrossItemsAndOriginsOtherOwnerRuns']),
               'app.hypou.market.AndroidListingOwnerOperationCrossProcessTest': ('owner-gate-cross-process-unit.json','android-variant-host-unit-synthetic-owner-file-lock-two-host-processes',['childLeaseExcludesParentAndProcessDeathReleasesStableInode', 'parentLeaseExcludesChildEvenAfterLocalContender']),
               'app.hypou.market.AndroidListingOwnerOperationCoordinatorTest': ('owner-coordinator-unit.json','android-variant-host-unit-synthetic-owner-coordinator-dual-fence',['cancellationOrCallbackErrorReleasesOwnerAndInstanceLocks', 'exactConnectionStoreIdentityRequiredWithoutCreatingAnyFile', 'nestedCoordinatorUsingSameInstanceMutexRefusesWithoutBlocking', 'occupiedInstanceMutexHeldByLegacyOperationNeverOpensOwnerGate', 'routeOrMemberLeaseExpiryNeverReturnsSuccessAndReleasesBothFences', 'twoInstanceMutexesShareOwnerFenceAndLoserReleasesItsMutex']),
+              'app.hypou.market.AndroidListingVideoLocalPreparationTest': ('video-local-prep-unit.json','android-variant-host-unit-synthetic-local-preparation',['actualLegacyRepositoryWriteMutexBlocksLocalReservation', 'alteredCapturedSnapshotFailsBeforeAnyReservation', 'busyPreviewCannotReserveAndLaterExplicitReadySaveStillWorks', 'confirmedReservationBeforeDurableStageUsesExactlyTheVerifiedPreview', 'consentOrPreviewIdentityMismatchCannotReserveOrStage', 'failedDecoderLeavesReservedTombstoneAndExplicitReadNeverRetries', 'inspectLaterIntentIsOnlyHeldMetadataNoTicketOrMutation', 'inspectRejectsTamperedPrivateBytesWithoutDeletingOrChangingRecord', 'occupiedLegacyListingNeverStagesOrOverwrites', 'retiredAfterVaultRenameLeavesReservedRecordAndExactBytesForHeldInspection', 'uncapturedOrFailedPreviewCannotCreateReservedTombstone']),
           }
           files=sorted(p.glob('TEST-*.xml'))
-          assert len(files)==7 and {f.name for f in files}=={'TEST-'+cls+'.xml' for cls in expected}
+          assert len(files)==8 and {f.name for f in files}=={'TEST-'+cls+'.xml' for cls in expected}
           receipts={}
           for cls,(filename,scope,tests) in expected.items():
               f=p/('TEST-'+cls+'.xml');assert f.is_file() and not f.is_symlink()
@@ -175,7 +177,7 @@ jobs:
               receipts[filename]={'source':os.environ['GITHUB_SHA'],'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':os.environ['GITHUB_RUN_ATTEMPT'],
                                   'task':':feature-market:testDebugUnitTest','class':cls,'passed':len(tests),'expected':tests,'rawSha256':hashlib.sha256(raw).hexdigest(),
                                   'scope':scope,'actualMediaDecoded':False,'emulator':False,'production':False,'provider':False}
-          assert sum(r['passed'] for r in receipts.values())==49
+          assert sum(r['passed'] for r in receipts.values())==60
           root=pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof'
           for filename,receipt in receipts.items():
               (root/filename).write_text(json.dumps(receipt,sort_keys=True)+'\n')
@@ -223,5 +225,6 @@ jobs:
             native-kmp/feature-market/build/test-results/testDebugUnitTest/TEST-app.hypou.market.AndroidListingOwnerOperationGateTest.xml
             native-kmp/feature-market/build/test-results/testDebugUnitTest/TEST-app.hypou.market.AndroidListingOwnerOperationCrossProcessTest.xml
             native-kmp/feature-market/build/test-results/testDebugUnitTest/TEST-app.hypou.market.AndroidListingOwnerOperationCoordinatorTest.xml
+            native-kmp/feature-market/build/test-results/testDebugUnitTest/TEST-app.hypou.market.AndroidListingVideoLocalPreparationTest.xml
           if-no-files-found: warn
           retention-days: 3

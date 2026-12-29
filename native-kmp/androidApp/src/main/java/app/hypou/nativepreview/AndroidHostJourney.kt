@@ -4,6 +4,7 @@ import app.hypou.account.GuestAuthContinuation
 import app.hypou.account.PendingPublicItemAuth
 import app.hypou.bridge.HostMember
 import app.hypou.market.MarketConversationRoute
+import app.hypou.market.MarketChatTradeRoute
 import app.hypou.bridge.ProposalTarget
 import app.hypou.explore.ExploreAd
 import app.hypou.shared.Tab
@@ -25,6 +26,7 @@ internal data class AndroidHostJourney(
     val guestDelivery:PublicItemDelivery?=null,
     val offer:ProposalTarget?=null,
     val chatConversation:String?=null,
+    val chatTrade:MarketChatTradeRoute?=null,
     val error:String?=null
 ) {
     val tab:Tab get()=TabTrail.selected(trail)
@@ -65,15 +67,22 @@ internal data class AndroidHostJourney(
     fun failRefresh(ticket:Long):AndroidHostJourney =
         if(ticket==generation)clear("Não foi possível restaurar a sessão.") else this
 
-    fun select(destination:Tab)=if(member==null || destination==tab)this else copy(
-        routeGeneration=routeGeneration+1,trail=TabTrail.go(trail,destination),offer=offer.takeIf { destination==Tab.TRADES },chatConversation=null)
-    fun back():AndroidHostJourney=TabTrail.previous(trail)?.let { copy(routeGeneration=routeGeneration+1,trail=it,offer=null,chatConversation=null) } ?: this
+    fun select(destination:Tab):AndroidHostJourney {
+        if(member==null || destination==tab)return this
+        if(tab==Tab.TRADES && chatTrade!=null && destination==Tab.CHAT)return back()
+        return copy(routeGeneration=routeGeneration+1,trail=TabTrail.go(trail,destination),
+            offer=offer.takeIf{destination==Tab.TRADES},chatConversation=null,chatTrade=null)
+    }
+    fun back():AndroidHostJourney=TabTrail.previous(trail)?.let { previous->
+        val returnThread=chatTrade?.conversation?.takeIf{tab==Tab.TRADES && TabTrail.selected(previous)==Tab.CHAT}
+        copy(routeGeneration=routeGeneration+1,trail=previous,offer=null,chatConversation=returnThread,chatTrade=null)
+    } ?: this
     /** The feature's scoped offer read is necessary but not sufficient: still the same member
      * and the exact originating route generation when the async callback reaches the host. */
     fun chooseOffer(origin:HostMember,route:Long,ad:ExploreAd):AndroidHostJourney {
         if(member!==origin || tab!=Tab.EXPLORE || route!=routeGeneration)return this
         val target=origin.proposalFor(ad) ?:return this
-        return copy(routeGeneration=routeGeneration+1,offer=target,chatConversation=null,trail=TabTrail.go(trail,Tab.TRADES))
+        return copy(routeGeneration=routeGeneration+1,offer=target,chatConversation=null,chatTrade=null,trail=TabTrail.go(trail,Tab.TRADES))
     }
     /** A receipt comes from Market's current owner-scoped accepted trade lookup. The owner and
      * original route generation remain mandatory after the suspended resolver returns. */
@@ -81,8 +90,23 @@ internal data class AndroidHostJourney(
         if(member!==origin || tab!=Tab.TRADES || route!=routeGeneration || receipt.owner!=origin.userID)return this
         val id=receipt.conversation.takeIf { uuid.matches(it) } ?:return this
         if(!uuid.matches(receipt.match))return this
-        return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=id,trail=TabTrail.go(trail,Tab.CHAT))
+        if(chatTrade!=null){
+            if(chatTrade.match!=receipt.match || chatTrade.conversation!=id)return this
+            return back()
+        }
+        return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=id,chatTrade=null,trail=TabTrail.go(trail,Tab.CHAT))
     }
+
+    /** Chat supplies only a current, verified conversation->match read receipt; no action is performed by navigation. */
+    fun openChatTrade(origin:HostMember,route:Long,receipt:MarketChatTradeRoute):AndroidHostJourney {
+        if(member!==origin || tab!=Tab.CHAT || route!=routeGeneration || receipt.owner!=origin.userID)return this
+        if(!uuid.matches(receipt.match) || !uuid.matches(receipt.conversation))return this
+        // The Chat screen has its own inbox selection; chatConversation is only an incoming route hint.
+        return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=receipt,
+            trail=TabTrail.go(trail,Tab.TRADES))
+    }
+    fun closeChatTrade(origin:HostMember,route:Long):AndroidHostJourney =
+        if(member===origin && tab==Tab.TRADES && route==routeGeneration && chatTrade!=null)back() else this
 
     /** The captured guest-auth request must have been bound to the independently admitted
      * owner. Caller removes the slot synchronously before requesting the fresh listing. */
@@ -93,7 +117,7 @@ internal data class AndroidHostJourney(
     fun resumeGuestItem(origin:HostMember,id:String):AndroidHostJourney {
         if(member!==origin || tab!=Tab.EXPLORE || !uuid.matches(id))return this
         if(!origin.explore.openSharedListing(id))return this
-        return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,trail=TabTrail.go(trail,Tab.EXPLORE))
+        return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=null,trail=TabTrail.go(trail,Tab.EXPLORE))
     }
 
     fun acceptsAnonymousAccount(entry:Long)=member==null && !browseGuest && accountEntryGeneration==entry
@@ -107,7 +131,7 @@ internal data class AndroidHostJourney(
         val current=member
         return if(current!=null) {
             current.explore.openSharedListing(delivery.id)
-            copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,trail=TabTrail.go(trail,Tab.EXPLORE))
+            copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=null,trail=TabTrail.go(trail,Tab.EXPLORE))
         } else copy(generation=generation+1,routeGeneration=routeGeneration+1,
             accountEntryGeneration=accountEntryGeneration+1,browseGuest=true,guestDelivery=delivery)
     }

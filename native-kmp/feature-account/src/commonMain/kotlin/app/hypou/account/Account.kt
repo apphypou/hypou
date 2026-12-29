@@ -2,6 +2,7 @@ package app.hypou.account
 
 import app.hypou.shared.AccessTokenProvider
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
@@ -345,6 +346,34 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         return rows.map { val r=it as? JsonObject ?: fail(AccountIssue.UNCONFIRMED_WRITE)
             if(r.str("user_id") != id) fail(AccountIssue.UNCONFIRMED_WRITE)
             AccountProfile(id,r.str("display_name").orEmpty(),r.str("location").orEmpty(),r.str("bio").orEmpty(),(r["onboarding_completed"] as? JsonPrimitive)?.booleanOrNull == true) }
+    }
+    /** Explicit own-profile share only. Public-view lookup and the synchronous
+     * local chooser callback remain inside the same account/service lease.
+     * Never return a private-profile fallback or a reusable URL grant. */
+    internal suspend fun shareOwnPublicProfile(expected:String,stillVisible:()->Boolean,
+        deliver:(OwnPublicProfileShare)->Unit):Boolean = mutex.withLock {
+        if(expected!=expected.lowercase() || !userID.matches(expected) || !stillVisible())return@withLock false
+        val observed=saved() ?:return@withLock false
+        if(observed.account.userId!=expected)return@withLock false
+        // active may refresh an expiring token using the existing auth lane. No
+        // profile mutation or provider action belongs to this share method.
+        val s=active(expected)
+        if(!stillVisible())return@withLock false
+        val exactSession=vault.load() ?:return@withLock false
+        val authorized=decode(exactSession)
+        if(authorized.account.userId!=expected || authorized.access!=s.access)return@withLock false
+        val reply=whileCurrent(exactSession){
+            wire.send(AccountRequest("GET","rest/v1/public_profiles",
+                mapOf("select" to "user_id,display_name","user_id" to "eq."+expected,"limit" to "2"),
+                null,s.access))
+        }
+        val share=parseOwnPublicProfileShare(expected,reply) ?:return@withLock false
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if(!stillVisible() || vault.load()!=exactSession ||
+            authorized.expires<=life.nowEpochSeconds())return@withLock false
+        // Non-suspending UI callback only: the real caller constructs a plain text
+        // Android chooser; it must never call this account service recursively.
+        deliver(share);true
     }
     suspend fun profile(): AccountProfile? = profileFor(null)
     internal suspend fun profileFor(expected:String?): AccountProfile? = mutex.withLock {

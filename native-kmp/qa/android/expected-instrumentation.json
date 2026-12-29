@@ -8,6 +8,7 @@
     "app.hypou.nativepreview.HostOwnerJourneyTest#verifiedOwnerJourneyDropsOfferAndLateCallbacksAcrossLogoutAndReplacement",
     "app.hypou.nativepreview.HostRouteJourneyTest#acceptedTradeUsesRealConversationAndRejectsStaleRouteAndRetiredMember",
     "app.hypou.nativepreview.HostRouteJourneyTest#cancelAndExternalGuestLinkFenceSuspendedAdmissionAndOldAccountCallbacks",
+    "app.hypou.nativepreview.HostRouteJourneyTest#chatTradeUsesExactConversationFkAndBackRestoresThatThreadOnlyForCurrentOwner",
     "app.hypou.nativepreview.HostRouteJourneyTest#pendingGuestRouteRequiresVerifiedHomeAndFreshScopedItemRead",
     "app.hypou.nativepreview.HostSmokeTest#orbitalNavigationReturnsToSameFourTabsAfterRecreation",
     "app.hypou.nativepreview.PublicItemLinkTest#exactCanonicalParsingRejectsUnsafeVariants",
@@ -39,7 +40,11 @@
     "app.hypou.account.NativePasswordVisibilityUiTest#recoveryFieldsRevealIndependentlyAndPageChangeHidesBoth",
     "app.hypou.account.NativeProfileStatsUiTest#failedNextReviewPageRetainsConfirmedRowsAndExplicitRetry",
     "app.hypou.account.NativeProfileStatsUiTest#obsoleteOwnerResultAndMalformedCountNeverAppearAsZero",
-    "app.hypou.account.NativeProfileStatsUiTest#verifiedCountsAndEmptyReviewsAreNotUnavailable"
+    "app.hypou.account.NativeProfileStatsUiTest#verifiedCountsAndEmptyReviewsAreNotUnavailable",
+    "app.hypou.account.OwnPublicProfileShareUiTest#explicitTapReadsPublicProfileThenBuildsExactChooserWithoutSending",
+    "app.hypou.account.OwnPublicProfileShareUiTest#lifecycleRouteEpochRetiresOldTapEvenAfterSameOwnerResumes",
+    "app.hypou.account.OwnPublicProfileShareUiTest#missingPublicRowNeverLaunchesChooserOrFallsBackToDisplayedPrivateName",
+    "app.hypou.account.OwnPublicProfileShareUiTest#pendingPublicReadCannotLaunchAfterActivityRetiresAndResumesUntilNewExplicitTap"
   ],
   "feature-comms": [
     "app.hypou.comms.AndroidInboxProof#consentRequiresCorrectOwnerAndValidTimestamp",
@@ -86,6 +91,12 @@
     "app.hypou.explore.ExploreGuestActionUiTest#externalItemChangeClosesStaleGuestPromptAndSellerIntentUsesDetailOnly",
     "app.hypou.explore.ExploreGuestActionUiTest#guestSavedCancelThenRegisterPreservesExactItemOnly",
     "app.hypou.explore.ExploreGuestActionUiTest#typedGuestOfferChoosesLoginWithoutInvokingLegacyOrWriting",
+    "app.hypou.explore.ExploreNativeShareUiTest#chooserUnavailableShowsErrorWithoutAutomaticRetry",
+    "app.hypou.explore.ExploreNativeShareUiTest#deckSecurityExceptionIsHandledWithoutAutomaticRetryOrExternalLaunch",
+    "app.hypou.explore.ExploreNativeShareUiTest#deckSharesOnlyItsCurrentCardViaFakeChooserAndNeverAutomatically",
+    "app.hypou.explore.ExploreNativeShareUiTest#demoDoesNotExposeDeckListDetailOrSellerShareEvenForUuidFixture",
+    "app.hypou.explore.ExploreNativeShareUiTest#explicitReadyListAndDetailTapsBuildExactChooserWithoutSending",
+    "app.hypou.explore.ExploreNativeShareUiTest#sellerShareIsExactPublicProfileAndNeverIncludesItemOrPrivateBio",
     "app.hypou.explore.ExploreNavigationUiTest#deepScrollSellerBackRestoresTheMeasuredRowPosition",
     "app.hypou.explore.ExploreNavigationUiTest#defaultDeckSwipesAndButtonsUseAFreshDraftAndNeverAutoSubmit",
     "app.hypou.explore.ExploreNavigationUiTest#guestDeckOfferRoutesToLoginWithoutRequestOrComposer",
@@ -112,6 +123,10 @@
     "app.hypou.explore.ExploreWishMatchesUiTest#unknownTotalWithNoPreviewsPresentsAnExplicitRefreshNotAnEmptyClaim"
   ],
   "feature-market": [
+    "app.hypou.market.AndroidChatTradeRouteTest#chatContractUsesFreshExistingDetailAndCannotMutateOnEntryOrBack",
+    "app.hypou.market.AndroidChatTradeRouteTest#exactFkCurrentOwnerAndKnownConversationStatusRequired",
+    "app.hypou.market.AndroidChatTradeRouteTest#onlyExplicitTapCanOpenAndLeavingEntryDropsDelayedReceipt",
+    "app.hypou.market.AndroidChatTradeRouteTest#staleRouteOrRetiredOwnerCannotReturnNavigationReceipt",
     "app.hypou.market.AndroidCompletedRatingTest#acceptedTradeHasNoRatingEntry",
     "app.hypou.market.AndroidCompletedRatingTest#completedPartyRatesOnceAndGetsSameReceiptWhenReopened",
     "app.hypou.market.AndroidCompletedRatingTest#successfulStatusWithoutReadbackDoesNotClaimPersistedRating",

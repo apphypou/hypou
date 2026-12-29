@@ -29,7 +29,8 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Composable fun CommsScreen() { val fixture=remember{CommsFixture()}; CommsScreen(fixture,fixture=true) }
-@Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null) {
+@Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null,
+    tradeControls:(@Composable (String,()->Boolean)->Unit)?=null) {
     val engine=remember(service){CommsSession(service.account)}
     var s by remember(engine){mutableStateOf(engine.snapshot())}
     var text by remember(engine,s.thread){mutableStateOf(s.pending?.content?:"")}
@@ -54,11 +55,12 @@ import java.util.UUID
     val timeline=key(engine,s.thread,privateEpoch){rememberLazyListState()}
     val guard=remember(engine){AndroidChatContinuations()}
     val stamp=guard.route
+    var tradeReady by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
     fun current()=guard.currentRoute(stamp)
     fun invalidate(){guard.invalidate();busy=false;adminBusy=false}
     val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
     fun forgetPrivateUi(){
-        previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;text="";play=null;confirmDelete=null;showTerms=false
+        previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;tradeReady=false;text="";play=null;confirmDelete=null;showTerms=false
         showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;invalidate();privateEpoch++
     }
     fun sync(older:Boolean=false){
@@ -103,7 +105,7 @@ import java.util.UUID
                 val messages=service.messages(id,p.cursor)
                 if(!current() || !engine.messageResult(p,messages))return
                 if(accepted!=null)engine.setTerms(accepted)
-                if(!older){sync()
+                if(!older){if(latest())tradeReady=true;sync()
                     // A rejected read-receipt write is not a confirmed read. It does not
                     // retroactively deny the earlier successful authenticated message read.
                     try{service.read(id)}catch(e:CancellationException){throw e}
@@ -129,11 +131,11 @@ import java.util.UUID
     }
     fun openThread(id:String,markOpening:Boolean){
         if(engine.open(id)){
-            pendingOpening=id.lowercase().takeIf{markOpening && service is AndroidCommsGateway}
+            tradeReady=false;pendingOpening=id.lowercase().takeIf{markOpening && service is AndroidCommsGateway}
             invalidate();sync()
         }
     }
-    fun back(){pendingOpening=null;invalidate();engine.back();sync()}
+    fun back(){pendingOpening=null;tradeReady=false;invalidate();engine.back();sync()}
     BackHandler(s.thread!=null){back()}
     // A host-restored route is not proof that the user tapped a known new Hype.
     LaunchedEffect(engine,conversation){if(conversation!=null)openThread(conversation,false)}
@@ -217,6 +219,12 @@ import java.util.UUID
         } else {
             Row{TextButton(onClick={back()}){Text("Voltar")}
                 if(admin!=null){TextButton(onClick={showReport=true}){Text("Denunciar")};TextButton(onClick={showBlock=true}){Text("Bloquear")}}}
+            if(tradeReady && !accessDenied && visible){
+                val thread=s.thread!!
+                key(engine,thread,stamp){tradeControls?.invoke(thread){
+                    current() && visible && tradeReady && !accessDenied && engine.snapshot().thread==thread
+                }}
+            }
             if(!accessDenied && s.terms==true) {
                 val thread=s.thread!!
                 key(engine,thread,stamp) {

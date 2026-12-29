@@ -80,12 +80,18 @@ interface AndroidSocialFlow {
     val visibility=remember(page,controller,state.userId){AccountPasswordVisibility()}
     val context=LocalContext.current
     val activityOwner=remember(context){accountActivity(context) as? LifecycleOwner}
-    DisposableEffect(activityOwner,visibility){
+    val shareRoute=remember(controller,state.userId,activityOwner){OwnProfileShareRoute()}
+    val shareLaunch=LocalOwnProfileShareLauncher.current
+    val latestCallback by rememberUpdatedState(callbackUrl)
+    var shareFailed by remember(controller,state.userId,state.page){mutableStateOf(false)}
+    DisposableEffect(activityOwner,visibility,shareRoute){
         val observer=LifecycleEventObserver{_,event->
-            if(event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY))visibility.hide()
+            if(event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
+                visibility.hide();shareRoute.retire()
+            }
         }
         activityOwner?.lifecycle?.addObserver(observer)
-        onDispose{activityOwner?.lifecycle?.removeObserver(observer);visibility.hide()}
+        onDispose{activityOwner?.lifecycle?.removeObserver(observer);visibility.hide();shareRoute.retire()}
     }
     fun foreground()=activityOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true
     var code by remember(page,controller,state.userId){mutableStateOf("")};var accepted by remember(page,controller,state.userId){mutableStateOf(false)}
@@ -104,7 +110,7 @@ interface AndroidSocialFlow {
             if(target!=null) state=AccountSnapshot(target,"",null,"",null)
         } else if(restored && !busy) {
             if(action==AccountAction.LOGOUT)cancelGuestAuth() // explicit cancellation, irrespective of RPC outcome
-            visibility.hide();busy=true
+            visibility.hide();shareRoute.retire();busy=true
             scope.launch { try {
                 val owner=state.userId
                 val result=when {
@@ -124,7 +130,7 @@ interface AndroidSocialFlow {
     }
     LaunchedEffect(controller,callbackUrl) {
         if(controller!=null && (callbackUrl!=null || !restored)) {
-            visibility.hide();busy=true
+            visibility.hide();shareRoute.retire();busy=true
             try {
                 val selected=initial;initial=AccountEntry.LOGIN
                 val result=if(callbackUrl!=null)controller.callback(callbackUrl) else
@@ -180,8 +186,31 @@ interface AndroidSocialFlow {
             state.profile?.location?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
             state.profile?.bio?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodyMedium)}
             val readyOwner=state.hostOwner()
+            if(controller!=null && readyOwner!=null) {
+                TextButton(modifier=Modifier.testTag("account.share.public"),
+                    enabled=active && latestCallback==null,onClick={
+                    if(busy || !foreground() || latestCallback!=null)return@TextButton
+                    val ticket=shareRoute.ticket()
+                    fun current()=shareRoute.accepts(ticket) && foreground() && !settingsOpen &&
+                        latestCallback==null && state.page==AccountPage.HOME && state.hostOwner()==readyOwner
+                    if(!current())return@TextButton
+                    shareFailed=false;busy=true
+                    scope.launch {
+                        try {
+                            val accepted=controller.shareOwnPublicProfile(readyOwner,::current){share->
+                                val chooser=ownProfileShareChooser(share)
+                                if(shareLaunch!=null)shareLaunch(chooser) else context.startActivity(chooser)
+                            }
+                            if(current())shareFailed=!accepted
+                        } catch(e:CancellationException){throw e}
+                          catch(_:Exception){if(current())shareFailed=true}
+                        finally{busy=false}
+                    }
+                }){Text("Compartilhar meu perfil")}
+                if(shareFailed)Text("Não foi possível confirmar seu perfil público para compartilhar.")
+            }
             if(profileStats!=null && readyOwner!=null)OwnProfileStatsPanel(profileStats,readyOwner)
-            if(settings!=null)TextButton({settingsOpen=true}){Text("Preferências e bloqueios")}
+            if(settings!=null)TextButton({shareRoute.retire();settingsOpen=true}){Text("Preferências e bloqueios")}
         }
         if(state.status.isNotEmpty())Text(state.status,Modifier.semantics { liveRegion=LiveRegionMode.Polite })
         if(busy)CircularProgressIndicator()

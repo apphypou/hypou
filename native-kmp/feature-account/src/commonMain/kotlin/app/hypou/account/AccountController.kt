@@ -61,6 +61,20 @@ class AccountController(private val service:AccountService) {
           catch(e:Exception){return snapshot("Não foi possível entrar com o provedor.")}
         finally{guard.unlock()}
     }
+    /** Only the currently admitted, onboarded HOME owner may trigger the exact
+     * public read. Hold the existing UI workflow guard through chooser admission. */
+    internal suspend fun shareOwnPublicProfile(expected:String,stillVisible:()->Boolean,
+        deliver:(OwnPublicProfileShare)->Unit):Boolean {
+        if(!guard.tryLock())return false
+        try {
+            fun current()=page==AccountPage.HOME && owner?.userId==expected &&
+                profile?.userId==expected && profile?.onboarded==true && stillVisible()
+            if(!current())return false
+            return service.shareOwnPublicProfile(expected,::current,deliver)
+        } catch(e:CancellationException){throw e}
+          catch(_:Exception){return false}
+        finally{guard.unlock()}
+    }
     suspend fun perform(action:AccountAction,fields:AccountFields):AccountSnapshot = performInternal(action,fields,null)
     /** Security settings actions are scoped to the account that opened the settings sheet. */
     suspend fun performSettings(action:AccountAction,expectedOwner:String):AccountSnapshot =

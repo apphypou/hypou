@@ -170,6 +170,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             AndroidCommsGateway(current.config.origin,current.config.publishableKey,uid,auth,rt::observe)
         }
         DisposableEffect(current) { onDispose { market.close() } }
+        val chatTradeResolver=remember(current) {
+            MarketConversationTradeResolver(current.userID,current.api){current.requireCallMember(current.userID)}
+        }
+        val tradeSlot: @Composable (String,()->Boolean)->Unit = { thread,activeThread ->
+            MarketChatTradeEntry(chatTradeResolver,thread,
+                stillCurrent={journey.member===current && journey.tab==Tab.CHAT &&
+                    journey.routeGeneration==tradeRoute && activeThread()},
+                onOpenTrade={receipt->journey=journey.openChatTrade(current,tradeRoute,receipt)})
+        }
         val voiceSlot: @Composable (String, () -> Boolean) -> Unit = { thread, activeThread ->
             HostVoicePanel(current,thread,voiceRoute,BuildConfig.HYPOU_ANDROID_LIVEKIT_HOST) {
                 journey.member===current && journey.tab==Tab.CHAT && journey.routeGeneration==voiceRoute && activeThread()
@@ -200,10 +209,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             when(tab){
                 Tab.EXPLORE -> ExploreScreen(controller=current.explore,onOffer={ad->journey=journey.chooseOffer(current,offerRoute,ad)},
                     onSellerBlocked={peer->retireBlocked(current,peer)})
-                Tab.TRADES -> MarketScreen(session=market,target=journey.offer?.listingID,expectedSeller=journey.offer?.sellerID,
-                    chatResolver=chatResolver,onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)})
+                Tab.TRADES -> {
+                    val selected=journey.chatTrade
+                    if(selected!=null)MarketChatTradeScreen(market,selected.match,chatResolver=chatResolver,
+                        onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)},
+                        onBack={journey=journey.closeChatTrade(current,tradeRoute)})
+                    else MarketScreen(session=market,target=journey.offer?.listingID,expectedSeller=journey.offer?.sellerID,
+                        chatResolver=chatResolver,onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)})
+                }
                 Tab.CHAT -> CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
-                    onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls)
+                    onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot)
                 Tab.PROFILE -> AccountScreen(controller=graph.accountController,
                     onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser,
                     profileStats=current.profileStats)

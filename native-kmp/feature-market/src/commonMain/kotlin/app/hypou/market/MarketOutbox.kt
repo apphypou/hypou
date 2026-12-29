@@ -127,6 +127,14 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     }
     override suspend fun previews(itemId:String):Map<String,String> = whileOpen{(api as? MarketPreviewSource)?.previews(itemId) ?: emptyMap()}
     private val owner=MarketRules.uuid(owner);private val writes=Mutex()
+    /** Dormant internal construction seam: use this repository's actual
+     * write mutex, never allocate a second one. The factory does not acquire
+     * or expose a public mutation; coordinator must enter it once later.
+     */
+    internal fun <T> buildHeldListingOwnerOperation(factory:(Mutex)->T):T {
+        checkLease()
+        return factory(writes).also{checkLease()}
+    }
     private sealed interface LocalRecord {
         data class Legacy(val row:Record):LocalRecord
         data class VideoHeld(val row:ListingVideoJournalV2):LocalRecord

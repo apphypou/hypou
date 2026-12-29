@@ -188,7 +188,7 @@ import androidx.compose.ui.unit.dp
                                     chooseGuest(it.id,ExploreGuestIntent.OFFER){if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."}
                                 })
                             },
-                            saveGuest={chooseGuest(first.id,ExploreGuestIntent.SAVED){loginPrompt="Entre na sua conta para salvar este item."}})
+                            saveGuest={chooseGuest(first.id,ExploreGuestIntent.SAVED){loginPrompt="Entre na sua conta para salvar este item."}},allowShare=!demo,shareState=state)
                     } else if(state.cursor!=null && state.feedPhase==ExplorePhase.READY) {
                         Button(onClick={controller.more()}){Text("Ver mais anúncios")}
                     }
@@ -211,6 +211,7 @@ import androidx.compose.ui.unit.dp
                                 else if(onGuestAction!=null && controller.guestTicket(item.id)!=null)
                                     TextButton(onClick={chooseGuest(item.id,ExploreGuestIntent.SAVED){}}){Text("Salvar item")}
                             }
+                            if(!demo)ExploreItemShareAction(controller,state,item.id,ExploreSurface.FEED)
                         }
                     }
                     if(state.cursor!=null && state.feedPhase==ExplorePhase.READY)
@@ -234,6 +235,7 @@ import androidx.compose.ui.unit.dp
                                 if(saved.enabled) SaveItemButton(item.id,saved,controller)
                                 else if(onGuestAction!=null && controller.guestTicket(item.id)!=null)
                                     TextButton(onClick={chooseGuest(item.id,ExploreGuestIntent.SAVED){}}){Text("Salvar item")}
+                                if(!demo)ExploreItemShareAction(controller,state,item.id,ExploreSurface.DETAIL)
                                 Button(modifier=Modifier.testTag("explore.seller.open"),onClick={controller.requestSeller(detail.value){ chooseGuest(it.id,ExploreGuestIntent.SELLER){if(onGuestSeller!=null) onGuestSeller(it) else loginPrompt="Entre na sua conta para ver o perfil do anunciante."} }}){Text("Ver perfil do anunciante")}
                                 if(onOffer!=null || onGuestOffer!=null || onGuestAction!=null) Button(modifier=Modifier.testTag("explore.offer"),enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
                                     controller.requestOffer({onOffer?.invoke(it)},{chooseGuest(it.id,ExploreGuestIntent.OFFER){if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."}})
@@ -244,6 +246,7 @@ import androidx.compose.ui.unit.dp
                     } else state.seller?.let { seller ->
                       Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text(seller.name,modifier=Modifier.testTag("explore.seller."+seller.id),style=MaterialTheme.typography.headlineLarge); Text(seller.location); Text(seller.bio)
+                        if(!demo)ExploreSellerShareAction(controller,state,seller.id)
                         state.reputation?.let { r -> Text(r.label()); r.completed?.let { Text(if(it==1) "1 troca" else "$it trocas") } }
                         if(state.reputationPhase==ExplorePhase.FAILED) TextButton(onClick={controller.retryReputation()}) {Text("Tentar carregar resumo das avaliações")}
                         if(state.reputationPhase==ExplorePhase.LOADING) Text("Carregando resumo…")

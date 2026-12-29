@@ -150,6 +150,48 @@ class HostRouteJourneyTest {
             } finally {j=j.clear();g.close()}
         }
     }
+    @Test fun chatTradeUsesExactConversationFkAndBackRestoresThatThreadOnlyForCurrentOwner()=runBlocking {
+        withContext(Dispatchers.Main.immediate) {
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val mem=Memory().apply{owner=a;onboarded=true}
+            var reads=0
+            val g=graph(mem,ApiTransport{q->
+                reads++;assertEquals("GET",q.method);assertTrue(q.authenticated)
+                assertEquals(listOf("rest","v1","conversations"),q.path)
+                assertTrue(q.query["id"]=="eq.$conversation" || q.query["match_id"]=="eq.$trade")
+                ApiResponse(200,"""[{"id":"$conversation","match_id":"$trade","matches":{"id":"$trade","user_a_id":"$a","user_b_id":"$b","status":"accepted"}}]""")
+            })
+            var j=AndroidHostJourney()
+            try {
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a).select(Tab.CHAT)
+                val member=requireNotNull(j.member)
+                val resolver=MarketConversationTradeResolver(a,member.api){member.requireCallMember(a)}
+                val route=j.routeGeneration;val receipt=requireNotNull(resolver.resolve(conversation){true})
+                assertEquals(conversation,receipt.conversation);assertEquals(trade,receipt.match);assertNotEquals(conversation,trade)
+                j=j.select(Tab.PROFILE).select(Tab.CHAT)
+                assertSame(j,j.openChatTrade(member,route,receipt))
+                val current=j.routeGeneration
+                j=j.openChatTrade(member,current,requireNotNull(resolver.resolve(conversation){true}))
+                assertEquals(Tab.TRADES,j.tab);assertEquals(trade,j.chatTrade?.match);assertNull(j.offer)
+                assertSame(j,j.closeChatTrade(member,current))
+                j=j.closeChatTrade(member,j.routeGeneration)
+                assertEquals(Tab.CHAT,j.tab);assertEquals(conversation,j.chatConversation);assertNull(j.chatTrade)
+                j=j.openChatTrade(member,j.routeGeneration,receipt)
+                j=j.select(Tab.CHAT)
+                assertEquals(conversation,j.chatConversation);assertNull(j.chatTrade)
+                j=j.openChatTrade(member,j.routeGeneration,receipt)
+                val reverse=MarketTradeChatResolver(a,member.api){member.requireCallMember(a)}
+                j=j.openMarketChat(member,j.routeGeneration,requireNotNull(reverse.resolve(trade)))
+                assertEquals(Tab.CHAT,j.tab);assertEquals(conversation,j.chatConversation);assertNull(j.chatTrade)
+                j=j.openChatTrade(member,j.routeGeneration,receipt)
+                assertNotNull(j.chatTrade);j=j.clear();assertNull(j.chatTrade);assertNull(j.chatConversation)
+                assertTrue(runCatching{resolver.resolve(conversation){true}}.isFailure)
+                j=admit(g,j,a).select(Tab.CHAT)
+                assertSame(j,j.openChatTrade(member,j.routeGeneration,receipt));assertEquals(3,reads)
+            }finally{j=j.clear();g.close()}
+        }
+    }
     @Test fun cancelAndExternalGuestLinkFenceSuspendedAdmissionAndOldAccountCallbacks()=runBlocking {
         withContext(Dispatchers.Main.immediate) {
             assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
