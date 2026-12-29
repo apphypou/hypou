@@ -1,0 +1,102 @@
+package app.hypou.nativepreview
+
+import android.os.Build
+import android.util.Base64
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.hypou.bridge.StagingConfig
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.net.Proxy
+import java.net.URL
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManagerFactory
+
+/**
+ * Intentionally outside the regular debug instrumentation source set.
+ * Copy only into a separate disposable build; never change OS/app-wide trust.
+ * No account, API key on wire, app data, protected or backend API request.
+ */
+@RunWith(AndroidJUnit4::class)
+class AndroidTlsPreflightTest {
+    @Test fun exactLocalhostTlsRequiresTrustedCaAndCorrectHostname() {
+        assertEquals(35, Build.VERSION.SDK_INT)
+        assertTrue(BuildConfig.DEBUG)
+        assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+        val origin = StagingConfig("https://localhost", "sb_publishable_preflight_sentinel_only").origin
+        assertEquals("https://localhost", origin)
+        val args = InstrumentationRegistry.getArguments()
+        val nonce = requireNotNull(args.getString("qaNonce")).also { require(it.matches(Regex("[a-f0-9]{32}"))) }
+        val encoded = requireNotNull(args.getString("qaCaDer")).also {
+            require(it.length in 100..8192 && it.matches(Regex("[A-Za-z0-9+/]+={0,2}")))
+        }
+        val der = Base64.decode(encoded, Base64.NO_WRAP)
+        val cert = CertificateFactory.getInstance("X.509")
+            .generateCertificate(ByteArrayInputStream(der)) as X509Certificate
+        cert.checkValidity()
+        require(cert.basicConstraints == 0)
+        cert.verify(cert.publicKey)
+        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null, null)
+            setCertificateEntry("isolated-qa-ca", cert)
+        }
+        val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+        val localFactory = SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }.socketFactory
+        val path = "/qa-health/" + nonce
+        // A fresh synthetic CA is NOT installed in any system/app trust store.
+        rejectTls(URL(origin + path), null)
+        // The same trusted CA does not authorize an IP absent from the leaf's DNS SAN.
+        rejectTls(URL("https://127.0.0.1" + path), localFactory)
+
+        val conn = connection(URL(origin + path), localFactory)
+        try {
+            assertEquals(200, conn.responseCode)
+            assertEquals("application/json", conn.contentType)
+            val expected = "{\"scope\":\"hypou-android-tls-preflight\",\"nonce\":\"" + nonce + "\"}"
+            val bytes = ByteArrayOutputStream()
+            conn.inputStream.use { stream ->
+                while (true) {
+                    val byte = stream.read()
+                    if (byte < 0) break
+                    require(bytes.size() < 256)
+                    bytes.write(byte)
+                }
+            }
+            assertEquals(expected, bytes.toString("UTF-8"))
+        } finally { conn.disconnect() }
+    }
+    private fun connection(url: URL, trust: SSLSocketFactory?): HttpsURLConnection {
+        require(url.protocol == "https" && url.host in setOf("localhost", "127.0.0.1") &&
+            url.port == -1 && url.query == null && url.userInfo == null && url.ref == null)
+        return (url.openConnection(Proxy.NO_PROXY) as HttpsURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = false
+            useCaches = false
+            connectTimeout = 5000
+            readTimeout = 5000
+            setRequestProperty("Accept", "application/json")
+            if (trust != null) sslSocketFactory = trust
+            // Keep Android's default hostname verifier; never trust-all.
+        }
+    }
+    private fun rejectTls(url: URL, factory: SSLSocketFactory?) {
+        val conn = connection(url, factory)
+        try {
+            try {
+                conn.responseCode
+            } catch (expected: SSLException) {
+                return
+            }
+            fail("Synthetic TLS endpoint was accepted without exact CA and hostname")
+        } finally { conn.disconnect() }
+    }
+}
