@@ -15,7 +15,7 @@ data class ChatIdentity(val accountId:String,val accessToken:String)
 class AndroidCommsGateway internal constructor(baseURL:String,private val publishableKey:String,override val account:String,
     private val identity:suspend ()->ChatIdentity,
     private val changes:(String,()->Unit)->CommsSubscription,
-    private val open:(java.net.URL)->HttpsURLConnection):CommsGateway, AndroidChatFiles, ChatAdministration {
+    private val open:(java.net.URL)->HttpsURLConnection):CommsGateway, AndroidChatFiles, ChatAdministration, AndroidMissedCallHistorySource, AndroidBulkArchiveSource {
     constructor(baseURL:String,publishableKey:String,account:String,identity:suspend ()->ChatIdentity,changes:(String,()->Unit)->CommsSubscription)
         :this(baseURL,publishableKey,account,identity,changes,{it.openConnection() as HttpsURLConnection})
     private val base=URI(baseURL)
@@ -25,7 +25,7 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         return identity().also { require(it.accountId.equals(account,true) && it.accessToken.isNotBlank()) }
     }
     private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null,prefer:String?=null,
-                                stillCurrent:(()->Boolean)?=null):String {
+                                stillCurrent:(()->Boolean)?=null,responseLimit:Int?=null, boundedStatus:Int=200):String {
         // The optional opening permit is atomic and safe on both Main and IO. It cannot undo a request already dispatched.
         fun currentRoute(){if(stillCurrent?.invoke()==false)throw kotlinx.coroutines.CancellationException("Opening route retired.")}
         currentRoute();val current=credential();currentRoute()
@@ -44,13 +44,18 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
                 currentRoute();kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val status=conn.responseCode
                 if(status==401 || status==403)throw ChatReadDenied()
-                check(status in 200..299) {"Não foi possível confirmar a solicitação."}
-                conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
+                check(if(responseLimit==null)status in 200..299 else status==boundedStatus) {"Não foi possível confirmar a solicitação."}
+                if(responseLimit==null) conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
+                else conn.inputStream.use{readMissedCallUtf8(it,responseLimit)}
             } finally { conn.disconnect() }
         }
         credential() // Drop a late response after account replacement, including private media URLs.
         currentRoute();return result
     }
+    override suspend fun missedCallHistory(stillCurrent:()->Boolean):List<AndroidMissedCall> =
+        AndroidMissedCallReader(account,AndroidMissedCallRead{path,q,limit->
+            request(path,q=q,stillCurrent=stillCurrent,responseLimit=limit)
+        }).load(stillCurrent)
     private fun JSONObject.stringOrNull(k:String) = if(isNull(k)) null else getString(k)
     private fun row(j:JSONObject)=CommsMessage(j.getString("id"),j.getString("conversation_id"),j.getString("sender_id"),j.getString("created_at"),
         j.optString("content",""),j.getString("message_type"),!j.isNull("deleted_at"),j.stringOrNull("request_id"),j.stringOrNull("media_url"),j.stringOrNull("read_at"))
@@ -128,6 +133,18 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         catch(_:Exception){}
         currentRoute();check(confirmed()){"Não foi possível confirmar a abertura."}
         return true
+    }
+    override suspend fun archiveSelected(ids:List<String>,stillCurrent:()->Boolean):AndroidArchiveBatchResult {
+        val path="/rest/v1/conversation_archives"
+        return AndroidArchiveBatch(account,read={id,permit->
+            request(path,q=mapOf("user_id" to "eq.$account","conversation_id" to "eq.$id",
+                "select" to "user_id,conversation_id","limit" to "2"),stillCurrent=permit,responseLimit=4096)
+        },write={id,permit->
+            val body=JSONObject().put("user_id",account).put("conversation_id",id)
+            val response=request(path,"POST",mapOf("on_conflict" to "user_id,conversation_id"),body,
+                "resolution=ignore-duplicates,return=minimal",stillCurrent=permit,responseLimit=4096,boundedStatus=201)
+            check(response.isEmpty())
+        }).submit(ids,stillCurrent)
     }
     override suspend fun archive(thread:String,archived:Boolean){
         require(ChatMediaRules().validMessageId(thread));val path="/rest/v1/conversation_archives"

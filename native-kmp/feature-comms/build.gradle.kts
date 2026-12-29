@@ -48,6 +48,13 @@ kotlin.sourceSets.getByName("androidInstrumentedTest").dependencies {
     implementation("androidx.test.ext:junit:1.2.1")
     implementation("androidx.test:runner:1.6.2")
 }
+// JVM-only Android variant tests use a real pinned org.json instead of the
+// mockable Android platform stub. No production/API/Android instrumented
+// test dependency or APK runtime classpath is changed.
+kotlin.sourceSets.getByName("androidUnitTest").dependencies {
+    implementation("junit:junit:4.13.2")
+    implementation("org.json:json:20240303")
+}
 dependencies {
     add("debugImplementation",platform(libs.compose.bom))
     add("debugImplementation","androidx.compose.ui:ui-test-manifest")

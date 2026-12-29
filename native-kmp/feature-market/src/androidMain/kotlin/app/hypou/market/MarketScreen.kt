@@ -40,11 +40,13 @@ private fun uniqueID()=UUID.randomUUID().toString()
 @Composable fun MarketScreen() { val fixture=remember { MarketFixture() }; MarketScreen(fixture,{_,_ -> },true) }
 /** stagePhoto puts bytes in the authenticated transport's private upload store, not in navigation/state. */
 @Composable fun MarketScreen(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean=false, offerTarget:String?=null,expectedSeller:String?=null,
-    chatResolver:MarketTradeChatResolver?=null,onOpenChat:(MarketConversationRoute)->Unit={}) {
-    key(service, offerTarget, expectedSeller,chatResolver) { MarketContent(service, stagePhoto, fixture, offerTarget, expectedSeller,chatResolver,onOpenChat) }
+    chatResolver:MarketTradeChatResolver?=null,onOpenChat:(MarketConversationRoute)->Unit={},
+    onOfferLifecycle:(String,MarketOfferLifecycle)->Boolean={_,_->true}) {
+    key(service, offerTarget, expectedSeller,chatResolver) { MarketContent(service, stagePhoto, fixture, offerTarget, expectedSeller,chatResolver,onOpenChat,onOfferLifecycle) }
 }
 
-@Composable private fun MarketContent(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean, offerTarget:String?,expectedSeller:String?,chatResolver:MarketTradeChatResolver?,onOpenChat:(MarketConversationRoute)->Unit) {
+@Composable private fun MarketContent(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean, offerTarget:String?,expectedSeller:String?,chatResolver:MarketTradeChatResolver?,onOpenChat:(MarketConversationRoute)->Unit,
+    onOfferLifecycle:(String,MarketOfferLifecycle)->Boolean) {
     val scope=rememberCoroutineScope()
     var listings by remember(service) { mutableStateOf(emptyList<MarketListing>()) }
     var wishes by remember(service) { mutableStateOf(emptyList<MarketWish>()) }
@@ -79,7 +81,11 @@ private fun uniqueID()=UUID.randomUUID().toString()
     }
     if(openWishes && managedWishes!=null) {ManagedWishesScreen(managedWishes,newWishOnOpen){openWishes=false;newWishOnOpen=false};return}
     if(creating || edit!=null) { ListingForm(service,edit,stagePhoto,onClose={refreshNeeded -> creating=false; edit=null; if(refreshNeeded) run {refresh()} });return }
-    if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto){sent->offer=false;if(sent)filter=TradeFilter.SENT;run {refresh()}};return }
+    if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto,
+        lifecycle={event->onOfferLifecycle(offerTarget,event)}){sent->
+            if(!sent && !onOfferLifecycle(offerTarget,MarketOfferLifecycle.CLOSED))false
+            else{offer=false;if(sent)filter=TradeFilter.SENT;run{refresh()};true}
+        };return }
     removalReview?.let { target->
         AlertDialog(onDismissRequest={if(!busy)removalReview=null},title={Text("Remover anúncio?")},
             text={Text("O anúncio ${target.name} será removido da busca. A remoção pode encerrar negociações relacionadas; o histórico é preservado.")},
@@ -301,7 +307,8 @@ private fun uniqueID()=UUID.randomUUID().toString()
     }
 }
 private fun money(cents:Long)= "R$ "+(cents/100)+","+(cents%100).toString().padStart(2,'0')
-@Composable private fun OfferForm(service:MarketRepository,target:String,expectedSeller:String?,stagePhoto:(String,ByteArray)->Unit,close:(Boolean)->Unit) {
+@Composable private fun OfferForm(service:MarketRepository,target:String,expectedSeller:String?,stagePhoto:(String,ByteArray)->Unit,
+    lifecycle:(MarketOfferLifecycle)->Boolean,close:(Boolean)->Boolean) {
     val scope=rememberCoroutineScope();val source=service as? MarketProposals
     var context by remember(service,target){mutableStateOf<MarketProposalContext?>(null)}
     var amounts by remember(service,target){mutableStateOf(mapOf<String,Int>())};var cash by remember(service,target){mutableStateOf("")}
@@ -320,13 +327,14 @@ private fun money(cents:Long)= "R$ "+(cents/100)+","+(cents%100).toString().padS
     val summary=reviewed?.assess(lines,cents)
     var confirm by remember(reviewed,attempt){mutableStateOf(false)}
     var receipt by remember(service,target){mutableStateOf<String?>(null)}
-    BackHandler { if(!busy) close(receipt!=null) }
+    fun closeOffer(sent:Boolean){if(!close(sent))message="Não foi possível descartar o lembrete. Tente novamente."}
+    BackHandler { if(!busy) closeOffer(receipt!=null) }
     if(receipt!=null) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Proposta enviada",style=MaterialTheme.typography.headlineSmall)
             Text("Aguardando resposta da outra pessoa.")
             Text("Comprovante: "+receipt)
-            Button(onClick={close(true)}){Text("Ver propostas")}
+            Button(onClick={closeOffer(true)}){Text("Ver propostas")}
         }
         return
     }
@@ -340,7 +348,11 @@ private fun money(cents:Long)= "R$ "+(cents/100)+","+(cents%100).toString().padS
         }},dismissButton={TextButton(enabled=!busy,onClick={confirm=false}){Text("Revisar itens")}},
         confirmButton={Button(enabled=!busy,onClick={
             if(!busy) {busy=true;confirm=false;scope.launch{
-                try {receipt=MarketRules.uuid(source.confirmProposal(reviewed,MarketOffer(attempt,target,lines,cents)))}
+                try {
+                    check(lifecycle(MarketOfferLifecycle.DISPATCHED)){"Não foi possível preparar o estado do lembrete. Tente novamente."}
+                    receipt=MarketRules.uuid(source.confirmProposal(reviewed,MarketOffer(attempt,target,lines,cents)))
+                    lifecycle(MarketOfferLifecycle.CONFIRMED)
+                }
                 catch(e:CancellationException){throw e}catch(e:Exception){message=e.message ?: "Não foi possível confirmar a proposta."}
                 finally{busy=false}
             }}
@@ -365,7 +377,7 @@ private fun money(cents:Long)= "R$ "+(cents/100)+","+(cents%100).toString().padS
             summary?.let{Text("Total: "+money(it.totalCents)+" · "+it.notice)}
             if(amounts.isNotEmpty())TextButton(enabled=!busy,onClick={amounts=emptyMap()}){Text("Limpar itens selecionados")}
         };if(message.isNotBlank())Text(message)
-        Button(enabled=!busy && source!=null && reviewed!=null && summary?.enabled==true,onClick={confirm=true}){Text("Enviar proposta")};TextButton(enabled=!busy,onClick={loaded++}){Text("Recarregar anúncio")};TextButton(enabled=!busy,onClick={close(false)}){Text("Voltar")}
+        Button(enabled=!busy && source!=null && reviewed!=null && summary?.enabled==true,onClick={confirm=true}){Text("Enviar proposta")};TextButton(enabled=!busy,onClick={loaded++}){Text("Recarregar anúncio")};TextButton(enabled=!busy,onClick={closeOffer(false)}){Text("Voltar")}
         }
     }
 }

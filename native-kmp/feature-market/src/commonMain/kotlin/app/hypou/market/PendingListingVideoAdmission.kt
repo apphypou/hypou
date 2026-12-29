@@ -43,7 +43,8 @@ internal fun pendingListingVideoAdmission(
     if (texts.any { (key, value) -> row[key] != value }) return null
     // Actual A1 parser represents JSON integers as Long. No Double coercion,
     // fractional or textual values accepted as a matching listing.
-    val numbers = mapOf("stock_quantity" to listing.stock, "market_value" to listing.priceCents,
+    val numbers = mapOf("stock_quantity" to listing.stock, "reserved_quantity" to 0,
+        "market_value" to listing.priceCents,
         "margin_up" to listing.marginUp, "margin_down" to listing.marginDown)
     if (numbers.any { (key, value) ->
         when (val actual = row[key]) {

@@ -47,6 +47,10 @@ class MarketConnection(owner:String,origin:String,private val publicKey:String?,
         ListingVideoHttpLane(base,user,publicKey,tokens,client){
             isCurrent() && runCatching{repository.requireActiveOwner(user)}.isSuccess
         }
+    internal fun listingVideoPendingItemLane(isCurrent:()->Boolean):OwnedListingVideoPendingItemLane =
+        remote.listingVideoPendingItemLane {
+            isCurrent() && runCatching{repository.requireActiveOwner(user)}.isSuccess
+        }
     /** Dormant internal seam for the Android owner-operation adapter. */
     internal fun listingOwnerConnectionBinding():ListingOwnerConnectionBinding =
         ListingOwnerConnectionBinding(base,user,journalIdentity,photoVaultIdentity){

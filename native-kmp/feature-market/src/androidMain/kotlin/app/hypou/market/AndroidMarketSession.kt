@@ -18,6 +18,7 @@ class AndroidMarketSession {
     fun close(){service.closeProposalSession();connection?.close()}
 }
 @Composable fun MarketScreen(session:AndroidMarketSession,target:String?=null,expectedSeller:String?=null,
-    chatResolver:MarketTradeChatResolver?=null,onOpenChat:(MarketConversationRoute)->Unit={}) {
-    MarketScreen(service=session.service, stagePhoto=session.service::stagePhoto, fixture=false, offerTarget=target,expectedSeller=expectedSeller, chatResolver=chatResolver,onOpenChat=onOpenChat)
+    chatResolver:MarketTradeChatResolver?=null,onOpenChat:(MarketConversationRoute)->Unit={},
+    onOfferLifecycle:(String,MarketOfferLifecycle)->Boolean={_,_->true}) {
+    MarketScreen(service=session.service, stagePhoto=session.service::stagePhoto, fixture=false, offerTarget=target,expectedSeller=expectedSeller, chatResolver=chatResolver,onOpenChat=onOpenChat,onOfferLifecycle=onOfferLifecycle)
 }

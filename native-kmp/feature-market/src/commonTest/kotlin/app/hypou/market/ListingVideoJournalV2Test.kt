@@ -14,7 +14,7 @@ class ListingVideoJournalV2Test {
     private fun row(rel: Any? = emptyList<Any?>()) : Map<String,Any?> = mapOf(
         "id" to id(2), "user_id" to id(1), "status" to "pending_moderation", "deleted_at" to null,
         "name" to "Câmera", "description" to "Descrição", "location" to "São Paulo",
-        "category" to "Eletrônicos", "condition" to "used", "stock_quantity" to 2L,
+        "category" to "Eletrônicos", "condition" to "used", "stock_quantity" to 2L, "reserved_quantity" to 0L,
         "market_value" to 10000L, "margin_up" to 15L, "margin_down" to 10L, "item_videos" to rel)
     private fun reply(row: Map<String,Any?> = row()) = MarketReply(200, listOf(row), listOf(row))
     private fun plan(d: ListingVideoDraft = draft) = assertIs<ListingVideoPlan.Replace>(
@@ -118,11 +118,14 @@ class ListingVideoJournalV2Test {
         val mutations: Map<String,Any?> = mapOf("id" to id(9), "user_id" to id(9),
             "status" to "active", "deleted_at" to "deleted", "name" to "wrong",
             "description" to "wrong", "location" to "wrong", "category" to "wrong",
-            "condition" to "wrong", "stock_quantity" to 2.1, "market_value" to "10000",
+            "condition" to "wrong", "stock_quantity" to 2.1, "reserved_quantity" to 1L, "market_value" to "10000",
             "margin_up" to 14L, "margin_down" to 11L, "item_videos" to listOf(video()))
         for ((field, value) in mutations) {
             assertNull(pendingListingVideoAdmission(binding, listing, reply(row() + (field to value))), field)
             assertNull(pendingListingVideoAdmission(binding, listing, reply(row() - field)), field)
+        }
+        for (reserved in listOf(null, -1L, 0.0, 0.5, "0", false)) {
+            assertNull(pendingListingVideoAdmission(binding, listing, reply(row() + ("reserved_quantity" to reserved))))
         }
         for (bad in listOf(MarketReply(204), MarketReply(403), MarketReply(200, listOf(row())),
             MarketReply(200, listOf(row()), row()), MarketReply(200, emptyList(), emptyList<Any?>()),

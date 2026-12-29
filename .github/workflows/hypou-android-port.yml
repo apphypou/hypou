@@ -10,9 +10,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '3faba7d85971a45fce8546bdf50061021f59d0be' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == 'd3adff93be566bd40bf220012f98c749c492fedb' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -123,11 +123,15 @@ jobs:
           test ! -e "$RUNNER_TEMP/hypou-proof/owner-gate-cross-process-unit.json"
           test ! -e "$RUNNER_TEMP/hypou-proof/owner-coordinator-unit.json"
           test ! -e "$RUNNER_TEMP/hypou-proof/video-local-prep-unit.json"
+          test ! -e "$RUNNER_TEMP/hypou-proof/video-pending-item-unit.json"
+          test ! -L "$RUNNER_TEMP/hypou-proof/video-pending-item-unit.json"
           test -x "$JAVA_HOME/bin/java"
           "$JAVA_HOME/bin/java" --list-modules | grep -E '^jdk.compiler@'
           xml_dir=feature-market/build/test-results/testDebugUnitTest
+          test ! -L "$xml_dir"
           if [[ -d "$xml_dir" ]]; then
-            test -z "$(find "$xml_dir" -maxdepth 1 -name 'TEST-*.xml' -print -quit)"
+            prior_xml=$(find "$xml_dir" -maxdepth 1 -name 'TEST-*.xml' -print -quit)
+            test -z "$prior_xml"
           fi
           flags=(
             '-Phypou.enableStaging=false'
@@ -149,9 +153,10 @@ jobs:
             '-Phypou.androidFcmExpectedAppId='
             '-Phypou.androidFcmPublicClientKey='
           )
-          bash gradlew --console=plain --no-build-cache "${flags[@]}" :feature-market:testDebugUnitTest --tests app.hypou.market.AndroidListingVideoVaultTest --tests app.hypou.market.AndroidListingVideoByteProofTest --tests app.hypou.market.ListingVideoPickerGateTest --tests app.hypou.market.ListingVideoPreviewLeaseTest --tests app.hypou.market.AndroidListingOwnerOperationGateTest --tests app.hypou.market.AndroidListingOwnerOperationCrossProcessTest --tests app.hypou.market.AndroidListingOwnerOperationCoordinatorTest --tests app.hypou.market.AndroidListingVideoLocalPreparationTest
+          bash gradlew --console=plain --no-build-cache "${flags[@]}" :feature-market:testDebugUnitTest --tests app.hypou.market.AndroidListingVideoVaultTest --tests app.hypou.market.AndroidListingVideoByteProofTest --tests app.hypou.market.ListingVideoPickerGateTest --tests app.hypou.market.ListingVideoPreviewLeaseTest --tests app.hypou.market.AndroidListingOwnerOperationGateTest --tests app.hypou.market.AndroidListingOwnerOperationCrossProcessTest --tests app.hypou.market.AndroidListingOwnerOperationCoordinatorTest --tests app.hypou.market.AndroidListingVideoLocalPreparationTest --tests app.hypou.market.AndroidListingVideoPendingItemPhaseTest
           python3 - <<'PY'
-          import hashlib,json,os,pathlib,xml.etree.ElementTree as ET
+          import hashlib,json,os,pathlib,re,xml.etree.ElementTree as ET
+          assert re.fullmatch('[0-9a-f]{40}',os.environ['GITHUB_SHA']) and re.fullmatch('[1-9][0-9]{0,20}',os.environ['GITHUB_RUN_ID']) and os.environ['GITHUB_RUN_ATTEMPT']=='1'
           p=pathlib.Path('feature-market/build/test-results/testDebugUnitTest')
           expected={
               'app.hypou.market.AndroidListingVideoVaultTest': ('vault-unit.json','android-variant-host-unit-synthetic-vault',['boundedStreamAcceptsLimitAndRejectsOversizeWithoutTruncation', 'cancellationInterruptsSyntheticBlockingSourceClosesAndRetiresTemp', 'cancellationRevokesReaderAndReleasesLockWithoutDeletingStage', 'emptyStalledAndUnverifiedFrameOrModifiedTempNeverCommit', 'foreignOrChangedStageNeverCallsSuspendConsumer', 'lockRemainsHeldAcrossSuspensionUntilConsumerAndFdFinish', 'partialOrInvalidConsumerNeverSealsAndStageCanBeReopened', 'reopenedVaultRehashesAndNeverReturnsTamperedStage', 'scopeIsolatedAcrossOriginOwnerAndItemAndExactDiscardOnly', 'stagesExactBytesDigestAndReopensWithoutOverwritingSameUuid', 'streamDigestRejectsSameLengthCorruptionAfterInitialRehash', 'suspendLeaseStreamsExactChunksAndRevokesReaderAfterEof']),
@@ -162,9 +167,11 @@ jobs:
               'app.hypou.market.AndroidListingOwnerOperationCrossProcessTest': ('owner-gate-cross-process-unit.json','android-variant-host-unit-synthetic-owner-file-lock-two-host-processes',['childLeaseExcludesParentAndProcessDeathReleasesStableInode', 'parentLeaseExcludesChildEvenAfterLocalContender']),
               'app.hypou.market.AndroidListingOwnerOperationCoordinatorTest': ('owner-coordinator-unit.json','android-variant-host-unit-synthetic-owner-coordinator-dual-fence',['cancellationOrCallbackErrorReleasesOwnerAndInstanceLocks', 'exactConnectionStoreIdentityRequiredWithoutCreatingAnyFile', 'nestedCoordinatorUsingSameInstanceMutexRefusesWithoutBlocking', 'occupiedInstanceMutexHeldByLegacyOperationNeverOpensOwnerGate', 'routeOrMemberLeaseExpiryNeverReturnsSuccessAndReleasesBothFences', 'twoInstanceMutexesShareOwnerFenceAndLoserReleasesItsMutex']),
               'app.hypou.market.AndroidListingVideoLocalPreparationTest': ('video-local-prep-unit.json','android-variant-host-unit-synthetic-local-preparation',['actualLegacyRepositoryWriteMutexBlocksLocalReservation', 'alteredCapturedSnapshotFailsBeforeAnyReservation', 'busyPreviewCannotReserveAndLaterExplicitReadySaveStillWorks', 'confirmedReservationBeforeDurableStageUsesExactlyTheVerifiedPreview', 'consentOrPreviewIdentityMismatchCannotReserveOrStage', 'failedDecoderLeavesReservedTombstoneAndExplicitReadNeverRetries', 'inspectLaterIntentIsOnlyHeldMetadataNoTicketOrMutation', 'inspectRejectsTamperedPrivateBytesWithoutDeletingOrChangingRecord', 'occupiedLegacyListingNeverStagesOrOverwrites', 'retiredAfterVaultRenameLeavesReservedRecordAndExactBytesForHeldInspection', 'uncapturedOrFailedPreviewCannotCreateReservedTombstone']),
+              'app.hypou.market.AndroidListingVideoPendingItemPhaseTest': ('video-pending-item-unit.json','android-variant-host-unit-synthetic-pending-item-phase',['actualLegacyWriteMutexBlocksAndConsentIsRequiredBeforeClaim', 'completeStagedMediaOneIntentThenExactReadbackAndNoStorageOrModerationCalls', 'missingOrInvalidJpegOrChangedVideoNeverClaimsItemIntent', 'routeRetiredAfterPostLeavesIntentUntilFreshVerifyOnly', 'uncertainEmptyReadHoldsIntentAndExplicitVerificationNeverResends']),
           }
+          assert p.is_dir() and not p.is_symlink()
           files=sorted(p.glob('TEST-*.xml'))
-          assert len(files)==8 and {f.name for f in files}=={'TEST-'+cls+'.xml' for cls in expected}
+          assert len(files)==9 and {f.name for f in files}=={'TEST-'+cls+'.xml' for cls in expected}
           receipts={}
           for cls,(filename,scope,tests) in expected.items():
               f=p/('TEST-'+cls+'.xml');assert f.is_file() and not f.is_symlink()
@@ -173,14 +180,92 @@ jobs:
               assert all(suite.get(k)==v for k,v in {'tests':str(len(tests)),'failures':'0','errors':'0','skipped':'0'}.items())
               cases=list(suite.iter('testcase'))
               actual=[c.get('name') for c in cases]
-              assert len(cases)==len(tests) and sorted(actual)==tests and all(c.get('classname')==cls and all(c.find(k) is None for k in ('skipped','failure','error')) for c in cases)
+              assert len(cases)==len(tests) and sorted(actual)==tests and all(c.get('classname')==cls and all(next(c.iter(k),None) is None for k in ('skipped','failure','error')) for c in cases)
+              assert all(next(suite.iter(k),None) is None for k in ('skipped','failure','error'))
               receipts[filename]={'source':os.environ['GITHUB_SHA'],'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':os.environ['GITHUB_RUN_ATTEMPT'],
                                   'task':':feature-market:testDebugUnitTest','class':cls,'passed':len(tests),'expected':tests,'rawSha256':hashlib.sha256(raw).hexdigest(),
                                   'scope':scope,'actualMediaDecoded':False,'emulator':False,'production':False,'provider':False}
-          assert sum(r['passed'] for r in receipts.values())==60
+          assert sum(r['passed'] for r in receipts.values())==65
           root=pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof'
+          assert root.is_dir() and not root.is_symlink()
           for filename,receipt in receipts.items():
-              (root/filename).write_text(json.dumps(receipt,sort_keys=True)+'\n')
+              target=root/filename
+              assert not target.exists() and not target.is_symlink()
+              target.write_text(json.dumps(receipt,sort_keys=True)+'\n')
+              print(json.dumps(receipt,sort_keys=True))
+          PY
+      - name: Run Android communications synthetic host unit tests
+        id: comms_unit
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        working-directory: native-kmp
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/hypou-proof/ordinary-off.json"
+          test ! -e "$RUNNER_TEMP/hypou-proof/missed-call-unit.json"
+          test ! -L "$RUNNER_TEMP/hypou-proof/missed-call-unit.json"
+          test ! -e "$RUNNER_TEMP/hypou-proof/bulk-archive-unit.json"
+          test ! -L "$RUNNER_TEMP/hypou-proof/bulk-archive-unit.json"
+          test -x "$JAVA_HOME/bin/java"
+          "$JAVA_HOME/bin/java" --list-modules | grep -E '^jdk.compiler@'
+          xml_dir=feature-comms/build/test-results/testDebugUnitTest
+          test ! -L "$xml_dir"
+          if [[ -d "$xml_dir" ]]; then
+            prior_xml=$(find "$xml_dir" -maxdepth 1 -name 'TEST-*.xml' -print -quit)
+            test -z "$prior_xml"
+          fi
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          bash gradlew --console=plain --no-build-cache "${flags[@]}" :feature-comms:testDebugUnitTest --tests app.hypou.comms.AndroidMissedCallReaderTest --tests app.hypou.comms.AndroidBulkArchiveTest
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,xml.etree.ElementTree as ET
+          assert re.fullmatch('[0-9a-f]{40}',os.environ['GITHUB_SHA']) and re.fullmatch('[1-9][0-9]{0,20}',os.environ['GITHUB_RUN_ID']) and os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          p=pathlib.Path('feature-comms/build/test-results/testDebugUnitTest')
+          expected={
+              'app.hypou.comms.AndroidMissedCallReaderTest': ('missed-call-unit.json','android-variant-host-unit-synthetic-missed-call-history',['boundedUtf8AndActualTimeOrdering', 'duplicateUnorderedMalformedOrOverLimitCallsFailClosed', 'exactReadsOnlyCalleeMissedDeclinedAndUniquePublicNames', 'foreignOutgoingOrLiveRowsNeverReturnOrFetchPublicProfiles', 'gatewayRequiresHttp200BeforeReadingHistoryBody', 'nullOrBlankPublicNameIsGenericNotInvented', 'partialProfileLookupDoesNotPublishCallsOrInventNames', 'profileForeignDuplicateOrMalformedRowsFailClosed', 'retiredRouteNeverDispatchesOrPublishesStaleRows', 'strictGrammarRejectsLenientDuplicateAndEscapedEquivalentFields', 'transportFailureCannotMasqueradeAsEmptyHistory', 'trulyEmptyCallsNeverFetchProfiles', 'validJsonEscapedNamesAndWhitespaceStillWork']),
+              'app.hypou.comms.AndroidBulkArchiveTest': ('bulk-archive-unit.json','android-variant-host-unit-synthetic-bulk-archive',['actualGatewayScopeAndReceiptThroughSyntheticTransport', 'ambiguousReceiptStopsRemainderWithConfirmedCount', 'deniedWriteNeverUsesReadAsSuccessOrTouchesFollowingRows', 'lostReceiptOnlyReadsAndConfirmsNeverReplays', 'malformedOrForeignReceiptNeverDispatchesWrite', 'oneWritePerUnarchivedRowAndNoWriteForExistingReceipt', 'partialHttpReadNeverWrites', 'routeRetirementAfterWriteStopsReadAndFurtherWrites', 'selectsUniqueVisibleIdsAndBoundsSelection']),
+          }
+          assert p.is_dir() and not p.is_symlink()
+          files=sorted(p.glob('TEST-*.xml'))
+          assert len(files)==2 and {f.name for f in files}=={'TEST-'+cls+'.xml' for cls in expected}
+          receipts={}
+          for cls,(filename,scope,tests) in expected.items():
+              f=p/('TEST-'+cls+'.xml');assert f.is_file() and not f.is_symlink()
+              raw=f.read_bytes();assert len(raw) in range(1,1_000_001)
+              suite=ET.fromstring(raw);assert suite.tag=='testsuite' and suite.get('name')==cls
+              assert all(suite.get(k)==v for k,v in {'tests':str(len(tests)),'failures':'0','errors':'0','skipped':'0'}.items())
+              cases=list(suite.iter('testcase'))
+              actual=[c.get('name') for c in cases]
+              assert len(cases)==len(tests) and sorted(actual)==tests and all(c.get('classname')==cls and all(next(c.iter(k),None) is None for k in ('skipped','failure','error')) for c in cases)
+              assert all(next(suite.iter(k),None) is None for k in ('skipped','failure','error'))
+              receipts[filename]={'source':os.environ['GITHUB_SHA'],'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':os.environ['GITHUB_RUN_ATTEMPT'],
+                                  'task':':feature-comms:testDebugUnitTest','class':cls,'passed':len(tests),'expected':tests,'rawSha256':hashlib.sha256(raw).hexdigest(),
+                                  'scope':scope,'actualMediaDecoded':False,'emulator':False,'production':False,'provider':False}
+          assert sum(r['passed'] for r in receipts.values())==22
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof'
+          assert root.is_dir() and not root.is_symlink()
+          for filename,receipt in receipts.items():
+              target=root/filename
+              assert not target.exists() and not target.is_symlink()
+              target.write_text(json.dumps(receipt,sort_keys=True)+'\n')
               print(json.dumps(receipt,sort_keys=True))
           PY
       - name: Run reviewed Compose journeys on an API 35 emulator
@@ -226,5 +311,8 @@ jobs:
             native-kmp/feature-market/build/test-results/testDebugUnitTest/TEST-app.hypou.market.AndroidListingOwnerOperationCrossProcessTest.xml
             native-kmp/feature-market/build/test-results/testDebugUnitTest/TEST-app.hypou.market.AndroidListingOwnerOperationCoordinatorTest.xml
             native-kmp/feature-market/build/test-results/testDebugUnitTest/TEST-app.hypou.market.AndroidListingVideoLocalPreparationTest.xml
+            native-kmp/feature-market/build/test-results/testDebugUnitTest/TEST-app.hypou.market.AndroidListingVideoPendingItemPhaseTest.xml
+            native-kmp/feature-comms/build/test-results/testDebugUnitTest/TEST-app.hypou.comms.AndroidMissedCallReaderTest.xml
+            native-kmp/feature-comms/build/test-results/testDebugUnitTest/TEST-app.hypou.comms.AndroidBulkArchiveTest.xml
           if-no-files-found: warn
           retention-days: 3

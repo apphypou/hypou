@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.hypou.account.AndroidAccountPreferences
+import app.hypou.account.AccountPreferences
 import app.hypou.account.AccountScreen
 import app.hypou.account.AccountEntry
 import app.hypou.account.PendingPublicItemAuth
@@ -27,7 +28,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
     social:AndroidSocialFlow?=null,browser:AndroidBrowserSocialFlow?=null,
     callback:AccountCallbackDelivery?=null,callbackConsumed:(AccountCallbackDelivery)->Unit={}) {
     val graph=installation.graph; val jobs=rememberCoroutineScope()
+    val appContext=LocalContext.current.applicationContext
+    val reminderStore=remember(graph,appContext){PendingProposalStore(appContext)}
     var journey by remember(graph) { mutableStateOf(AndroidHostJourney()) }
+    var reminderNotice by remember(graph){mutableStateOf("")}
+    var reminderBinding by remember(graph){mutableStateOf<Pair<HostMember,String>?>(null)}
+    fun reminderSession(origin:HostMember)=reminderBinding?.takeIf{it.first===origin}?.second
     // Public UUID + entry only. The transient first-owner fence survives anonymous authentication
     // resets/onboarding but not explicit cancel, logout, replacement, or another public route.
     var guestAuth by remember(graph){mutableStateOf<GuestAuthContinuation?>(null)}
@@ -35,19 +41,26 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
     val offerRoute=journey.routeGeneration
     val tradeRoute=journey.routeGeneration
     val voiceRoute=journey.routeGeneration
+    fun transition(next:AndroidHostJourney){
+        val previous=journey.member
+        if(previous!=null && previous!==next.member){
+            reminderStore.retire(previous.userID,reminderSession(previous));reminderBinding=null;reminderNotice=""
+        }
+        journey=next
+    }
     fun clear() {
         if(journey.member!=null)guestAuth=null
-        journey=journey.clear()
+        transition(journey.clear())
     }
     fun sync(hint:String?) {
-        journey=journey.beginRefresh(hint)
+        transition(journey.beginRefresh(hint))
         val task=journey.generation
         val request=guestAuth?.request
         jobs.launch {
             try {
                 // Read the *current* journey after the suspended graph check returns.
                 val next=graph.refresh(hint)
-                journey=journey.finishRefresh(task,next)
+                transition(journey.finishRefresh(task,next))
                 if(next!=null && journey.member===next && journey.generation==task) {
                     val item=journey.pendingGuestItem(guestAuth,request,task,next)
                     // A verified Home retires this pending slot even if owner/request mismatch.
@@ -57,13 +70,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 }
             }
             catch(e:CancellationException){throw e}
-            catch(_:Exception){journey=journey.failRefresh(task)}
+            catch(_:Exception){transition(journey.failRefresh(task))}
         }
     }
     DisposableEffect(graph) {
         val obs=graph.observeInvalidation {
             if(journey.member!=null)guestAuth=null
-            journey=journey.graphInvalidated()
+            transition(journey.graphInvalidated())
         }
         onDispose {obs.cancel();journey.member?.close()}
     }
@@ -158,7 +171,39 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
         }
     } else key(current) {
         val context=LocalContext.current
-        val settings = remember(current, context) { graph.settings(AndroidAccountPreferences(context.applicationContext)) }
+        val preferences=remember(current,context) {
+            val backing=AndroidAccountPreferences(context.applicationContext)
+            object:AccountPreferences by backing {
+                override fun setReminderDisabled(disabled:Boolean){
+                    // Atomic setting+slot removal: a later re-enable cannot expose an old record.
+                    val committed=reminderStore.setReminderDisabled(disabled)
+                    jobs.launch(Dispatchers.Main.immediate){journey=journey.clearReminder(current)}
+                    check(committed)
+                }
+                override fun clearPendingProposal(){
+                    backing.clearPendingProposal()
+                    jobs.launch(Dispatchers.Main.immediate){journey=journey.clearReminder(current)}
+                }
+            }
+        }
+        val settings=remember(current,preferences){graph.settings(preferences)}
+        LaunchedEffect(current){
+            // This uses the already admitted member's scoped credential source. Parsing
+            // session_id only correlates a local draft; it does not authenticate the member.
+            val session=try{proposalReminderSession(current.accessToken(),current.userID)}
+                catch(e:CancellationException){throw e}catch(_:Exception){null}
+            currentCoroutineContext().ensureActive()
+            if(journey.member===current && session!=null){
+                reminderBinding=current to session
+                if(journey.offer==null)journey=journey.restoreReminder(current,reminderStore.load(current.userID,session))
+            }
+        }
+        suspend fun readReminderSetting():app.hypou.account.DeviceReminderResult? {
+            val session=reminderSession(current) ?: return null
+            val proof=proposalReminderSession(current.accessToken(),current.userID)
+            if(journey.member!==current || reminderSession(current)!=session || proof!=session || reminderStore.enabled()==null)return null
+            return settings?.deviceReminder(current.userID)
+        }
         val market=remember(current){AndroidMarketSession(context,installation.market(current))}
         val chatResolver=remember(current) {
             MarketTradeChatResolver(current.userID,current.api) { current.requireCallMember(current.userID) }
@@ -207,15 +252,68 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             if(dest==tab) refreshBadges++ else journey=journey.select(dest)
         }, chatCount=chatCount, tradeCount=tradeCount) {
             when(tab){
-                Tab.EXPLORE -> ExploreScreen(controller=current.explore,onOffer={ad->journey=journey.chooseOffer(current,offerRoute,ad)},
-                    onSellerBlocked={peer->retireBlocked(current,peer)})
+                Tab.EXPLORE -> Column(Modifier.fillMaxSize()) {
+                    if(reminderNotice.isNotBlank())Text(reminderNotice)
+                    val pending=journey.pendingReminder
+                    if(pending!=null)key(pending) {
+                        PendingProposalReminderCard(pending,current.userID,readSetting={readReminderSetting()},
+                            stillCurrent={journey.member===current && journey.tab==Tab.EXPLORE &&
+                                journey.routeGeneration==offerRoute && journey.pendingReminder===pending},
+                            review={market.service.reviewedTarget(pending.target.listingID,pending.target.sellerID)},
+                            onResume={fresh->
+                                if(reminderSession(current)!=null && reminderStore.enabled()==true)
+                                    journey=journey.resumeReminder(current,offerRoute,pending,fresh)
+                            },
+                            onDiscard={
+                                if(journey.member===current && journey.tab==Tab.EXPLORE && journey.routeGeneration==offerRoute &&
+                                    journey.pendingReminder===pending && reminderStore.clear(current.userID,reminderSession(current))){
+                                    journey=journey.discardReminder(current,offerRoute,pending);true
+                                }else false
+                            },
+                            onPending={if(journey.member===current && journey.tab==Tab.EXPLORE &&
+                                journey.routeGeneration==offerRoute && journey.pendingReminder===pending)journey=journey.select(Tab.TRADES)})
+                    }
+                    Box(Modifier.weight(1f)) {
+                        ExploreScreen(controller=current.explore,onOffer={ad->
+                            val chosen=journey.chooseOffer(current,offerRoute,ad)
+                            if(chosen!==journey){
+                                val draft=checkNotNull(chosen.pendingReminder)
+                                val reminderEnabled=reminderStore.enabled()
+                                if(reminderEnabled==true && reminderStore.save(current.userID,reminderSession(current),draft)){
+                                    reminderNotice="";journey=chosen
+                                }else if(reminderStore.clear(current.userID,reminderSession(current))){
+                                    reminderNotice=if(reminderEnabled==true)"Não foi possível guardar o lembrete neste dispositivo." else ""
+                                    journey=chosen.clearReminder(current)
+                                }else reminderNotice="Não foi possível preparar o lembrete. Tente novamente."
+                            }
+                        },onSellerBlocked={peer->retireBlocked(current,peer)})
+                    }
+                }
                 Tab.TRADES -> {
                     val selected=journey.chatTrade
                     if(selected!=null)MarketChatTradeScreen(market,selected.match,chatResolver=chatResolver,
                         onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)},
                         onBack={journey=journey.closeChatTrade(current,tradeRoute)})
                     else MarketScreen(session=market,target=journey.offer?.listingID,expectedSeller=journey.offer?.sellerID,
-                        chatResolver=chatResolver,onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)})
+                        chatResolver=chatResolver,onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)},
+                        onOfferLifecycle={target,event->
+                            if(journey.member!==current || journey.tab!=Tab.TRADES || journey.routeGeneration!=tradeRoute || journey.offer?.listingID!=target)false
+                            else {
+                                val next=journey.offerLifecycle(current,tradeRoute,target,event)
+                                when(event){
+                                    MarketOfferLifecycle.DISPATCHED->{
+                                        val marked=next.pendingReminder
+                                        if(marked!=null && marked.target===journey.offer && marked.attempted && reminderStore.save(current.userID,reminderSession(current),marked)) {journey=next;true}
+                                        else if(reminderStore.clear(current.userID,reminderSession(current))){
+                                            if(marked!=null)reminderNotice="O envio será acompanhado em Trocas; lembrete indisponível."
+                                            journey=next.clearReminder(current);true
+                                        }else false
+                                    }
+                                    MarketOfferLifecycle.CONFIRMED->{reminderStore.clear(current.userID,reminderSession(current));journey=next;true}
+                                    MarketOfferLifecycle.CLOSED->{if(reminderStore.clear(current.userID,reminderSession(current))){journey=next;true}else false}
+                                }
+                            }
+                        })
                 }
                 Tab.CHAT -> CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
                     onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot)

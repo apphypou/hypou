@@ -38,7 +38,7 @@ class ListingVideoJournalCasTest {
     private fun row(rel:Any?=emptyList<Any?>()):Map<String,Any?> = mapOf(
         "id" to id(2),"user_id" to scope.owner,"status" to "pending_moderation","deleted_at" to null,
         "name" to "Câmera","description" to "Descrição","location" to "São Paulo","category" to "Eletrônicos",
-        "condition" to "used","stock_quantity" to 2L,"market_value" to 10000L,"margin_up" to 15L,
+        "condition" to "used","stock_quantity" to 2L,"reserved_quantity" to 0L,"market_value" to 10000L,"margin_up" to 15L,
         "margin_down" to 10L,"item_videos" to rel)
     private fun response(r:Map<String,Any?>)=MarketReply(200,listOf(r),listOf(r))
     private fun plan()=assertIs<ListingVideoPlan.Replace>(planListingVideo(scope,

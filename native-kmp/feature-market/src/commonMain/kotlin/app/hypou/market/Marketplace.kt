@@ -32,6 +32,9 @@ interface MarketRepository {
 class RemoteMarketplace(owner:String, private val origin:String, private val transport:MarketTransport):MarketRepository, MarketPages, MarketReplay, MarketPreviewSource, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions, MarketVideoPreviewSource {
     private val owner=MarketRules.uuid(owner)
     init { require(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(origin)) }
+    /** Dormant typed pending-item lane over the exact same owner/origin transport. */
+    internal fun listingVideoPendingItemLane(isCurrent:()->Boolean)=
+        OwnedListingVideoPendingItemLane(origin,owner,transport,isCurrent)
     private val repr=mapOf("Prefer" to "return=representation")
     private val items="rest/v1/items"; private val images="rest/v1/item_images"; private val matches="rest/v1/matches"
     private val wants="rest/v1/wishlist_items"

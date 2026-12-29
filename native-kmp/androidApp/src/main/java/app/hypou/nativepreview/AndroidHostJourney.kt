@@ -5,6 +5,8 @@ import app.hypou.account.PendingPublicItemAuth
 import app.hypou.bridge.HostMember
 import app.hypou.market.MarketConversationRoute
 import app.hypou.market.MarketChatTradeRoute
+import app.hypou.market.MarketOfferLifecycle
+import app.hypou.market.MarketProposalContext
 import app.hypou.bridge.ProposalTarget
 import app.hypou.explore.ExploreAd
 import app.hypou.shared.Tab
@@ -14,6 +16,8 @@ import app.hypou.shared.Tab
  * A callback's captured member is an object-identity fence, not merely an account ID.
  * All transitions are Main-thread confined. Nothing here is saved in the Activity Bundle.
  */
+internal data class PendingProposalReminder(val target:ProposalTarget,val attempted:Boolean=false)
+
 internal data class AndroidHostJourney(
     val member:HostMember?=null,
     val generation:Long=0L,
@@ -27,6 +31,7 @@ internal data class AndroidHostJourney(
     val offer:ProposalTarget?=null,
     val chatConversation:String?=null,
     val chatTrade:MarketChatTradeRoute?=null,
+    val pendingReminder:PendingProposalReminder?=null,
     val error:String?=null
 ) {
     val tab:Tab get()=TabTrail.selected(trail)
@@ -82,7 +87,30 @@ internal data class AndroidHostJourney(
     fun chooseOffer(origin:HostMember,route:Long,ad:ExploreAd):AndroidHostJourney {
         if(member!==origin || tab!=Tab.EXPLORE || route!=routeGeneration)return this
         val target=origin.proposalFor(ad) ?:return this
-        return copy(routeGeneration=routeGeneration+1,offer=target,chatConversation=null,chatTrade=null,trail=TabTrail.go(trail,Tab.TRADES))
+        return copy(routeGeneration=routeGeneration+1,offer=target,chatConversation=null,chatTrade=null,
+            pendingReminder=PendingProposalReminder(target),trail=TabTrail.go(trail,Tab.TRADES))
+    }
+    fun restoreReminder(origin:HostMember,draft:PendingProposalReminder?):AndroidHostJourney =
+        if(member===origin && pendingReminder==null && draft!=null)copy(pendingReminder=draft) else this
+    fun offerLifecycle(origin:HostMember,route:Long,targetID:String,event:MarketOfferLifecycle):AndroidHostJourney {
+        val draft=pendingReminder ?: return this
+        if(member!==origin || tab!=Tab.TRADES || route!=routeGeneration || offer!==draft.target ||
+            draft.target.listingID!=targetID)return this
+        return when(event){
+            MarketOfferLifecycle.DISPATCHED->copy(pendingReminder=draft.copy(attempted=true))
+            MarketOfferLifecycle.CONFIRMED,MarketOfferLifecycle.CLOSED->copy(pendingReminder=null)
+        }
+    }
+    fun discardReminder(origin:HostMember,route:Long,draft:PendingProposalReminder):AndroidHostJourney =
+        if(member===origin && tab==Tab.EXPLORE && route==routeGeneration && pendingReminder===draft)copy(pendingReminder=null) else this
+    /** Explicit preference off retires the target even before returning to Explore. */
+    fun clearReminder(origin:HostMember):AndroidHostJourney =
+        if(member===origin)copy(pendingReminder=null) else this
+    fun resumeReminder(origin:HostMember,route:Long,draft:PendingProposalReminder,fresh:MarketProposalContext):AndroidHostJourney {
+        if(member!==origin || tab!=Tab.EXPLORE || route!=routeGeneration || pendingReminder!==draft || draft.attempted ||
+            fresh.buyer!=origin.userID || fresh.target.id!=draft.target.listingID || fresh.target.seller!=draft.target.sellerID)return this
+        return copy(routeGeneration=routeGeneration+1,offer=draft.target,chatConversation=null,chatTrade=null,
+            trail=TabTrail.go(trail,Tab.TRADES))
     }
     /** A receipt comes from Market's current owner-scoped accepted trade lookup. The owner and
      * original route generation remain mandatory after the suspended resolver returns. */

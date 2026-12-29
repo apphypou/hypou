@@ -43,6 +43,13 @@ import java.util.UUID
     var reason by remember(engine,s.thread){mutableStateOf("Golpe")};var detail by remember(engine,s.thread){mutableStateOf("")}
     var adminBusy by remember(engine){mutableStateOf(false)};var archiveTab by remember(engine){mutableStateOf(false)}
     val admin=service as? ChatAdministration
+    val historySource=service as? AndroidMissedCallHistorySource
+    val bulkArchive=service as? AndroidBulkArchiveSource
+    var selecting by remember(engine,archiveTab){mutableStateOf(false)}
+    var selected by remember(engine,archiveTab){mutableStateOf(emptySet<String>())}
+    var confirmArchive by remember(engine,archiveTab){mutableStateOf<List<String>?>(null)}
+    fun clearSelection(){selecting=false;selected=emptySet();confirmArchive=null}
+    var historyOpen by remember(engine){mutableStateOf(false)}
     var previews by remember(engine){mutableStateOf(emptyMap<String,String?>())}
     var hypeTitles by remember(engine){mutableStateOf(emptyMap<String,String?>())}
     var confirmedOpenings by remember(engine){mutableStateOf(emptySet<String>())}
@@ -57,10 +64,10 @@ import java.util.UUID
     val stamp=guard.route
     var tradeReady by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
     fun current()=guard.currentRoute(stamp)
-    fun invalidate(){guard.invalidate();busy=false;adminBusy=false}
+    fun invalidate(){guard.invalidate();busy=false;adminBusy=false;clearSelection()}
     val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
     fun forgetPrivateUi(){
-        previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;tradeReady=false;text="";play=null;confirmDelete=null;showTerms=false
+        historyOpen=false;previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;tradeReady=false;text="";play=null;confirmDelete=null;showTerms=false
         showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;invalidate();privateEpoch++
     }
     fun sync(older:Boolean=false){
@@ -131,12 +138,14 @@ import java.util.UUID
     }
     fun openThread(id:String,markOpening:Boolean){
         if(engine.open(id)){
+            historyOpen=false;
             tradeReady=false;pendingOpening=id.lowercase().takeIf{markOpening && service is AndroidCommsGateway}
             invalidate();sync()
         }
     }
     fun back(){pendingOpening=null;tradeReady=false;invalidate();engine.back();sync()}
     BackHandler(s.thread!=null){back()}
+    BackHandler(s.thread==null && selecting && !historyOpen){if(!adminBusy)clearSelection()}
     // A host-restored route is not proof that the user tapped a known new Hype.
     LaunchedEffect(engine,conversation){if(conversation!=null)openThread(conversation,false)}
     LaunchedEffect(engine,s.thread,visible,archiveTab){if(visible)refresh()}
@@ -146,7 +155,7 @@ import java.util.UUID
         val own=activity(context)
         val observer=object:Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a:Activity){if(a===own && !visible){invalidate();engine.foreground();sync();visible=true}}
-            override fun onActivityStopped(a:Activity){if(a===own){pendingOpening=null;guard.invalidate();visible=false}}
+            override fun onActivityStopped(a:Activity){if(a===own){pendingOpening=null;clearSelection();guard.invalidate();visible=false}}
             override fun onActivityCreated(a:Activity,b:Bundle?){};override fun onActivityResumed(a:Activity){}
             override fun onActivityPaused(a:Activity){};override fun onActivitySaveInstanceState(a:Activity,b:Bundle){}
             override fun onActivityDestroyed(a:Activity){}
@@ -178,12 +187,46 @@ import java.util.UUID
     if(showTerms)AlertDialog(onDismissRequest={showTerms=false},title={Text("Termos de uso do chat")},
         text={Text(ChatTermsCopy.text,Modifier.verticalScroll(rememberScrollState()))},confirmButton={TextButton(onClick={showTerms=false;scope.launch{try{service.acceptTerms();refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível salvar seu aceite."}}}){Text("Li e aceito")}},
         dismissButton={TextButton(onClick={showTerms=false}){Text("Cancelar")}})
+    val eligible=AndroidArchiveSelection.eligible(s.threads.filterNot{r->
+        hypeTitles[r.id.lowercase()]!=null && r.id.lowercase() !in confirmedOpenings
+    }.map{it.id})
+    LaunchedEffect(eligible){selected=selected.intersect(eligible.toSet());if(eligible.isEmpty() && !adminBusy)clearSelection()}
+    confirmArchive?.let{ids->
+        AlertDialog(onDismissRequest={if(!adminBusy)confirmArchive=null},
+            title={Text("Arquivar ${ids.size} conversa(s)?")},
+            text={Text("As conversas ficam guardadas em Arquivadas. Nenhuma mensagem será excluída.")},
+            confirmButton={TextButton(enabled=!adminBusy && visible && !accessDenied && !archiveTab &&
+                current() && ids.all{it in eligible && it in selected},onClick={
+                if(adminBusy || bulkArchive==null || !current() || !visible || accessDenied || archiveTab ||
+                    ids.any{it !in eligible || it !in selected})return@TextButton
+                confirmArchive=null;adminBusy=true
+                scope.launch{
+                    try{
+                        val result=bulkArchive.archiveSelected(ids){guard.currentRoute(stamp)}
+                        if(!current())return@launch
+                        clearSelection();refresh()
+                        if(current() && !accessDenied)notice=if(result.confirmed==result.total)
+                            "${result.confirmed} conversa(s) arquivada(s)."
+                        else "${result.confirmed} de ${result.total} confirmadas. Verifique a lista antes de tentar novamente."
+                    }catch(e:CancellationException){throw e}
+                    catch(_:Exception){if(current()){clearSelection();notice="Não foi possível confirmar o arquivamento."}}
+                    finally{if(current())adminBusy=false}
+                }
+            },modifier=Modifier.testTag("comms.archive-confirm")){Text("Arquivar")}},
+            dismissButton={TextButton(enabled=!adminBusy,onClick={confirmArchive=null}){Text("Cancelar")}})
+    }
+    if(historyOpen && s.thread==null && historySource!=null && !fixture){
+        AndroidMissedCallHistoryScreen(historySource,visible && !accessDenied,stamp,{current()},{historyOpen=false})
+        return
+    }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         if(fixture)Text("Demonstração local",style=MaterialTheme.typography.labelMedium)
         Text(if(s.thread==null)"Conversas" else s.threads.firstOrNull{it.id==s.thread}?.name?:"Conversa",style=MaterialTheme.typography.headlineMedium)
         if(s.thread==null) {
+            if(historySource!=null && !fixture)TextButton(enabled=visible && !accessDenied && !adminBusy && !selecting,onClick={historyOpen=true},
+                modifier=Modifier.testTag("comms.calls")){Text("Chamadas")}
             TextButton(onClick={try{context.startActivity(Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:hypouapp@gmail.com")))}catch(_:android.content.ActivityNotFoundException){notice="Contato: hypouapp@gmail.com."}}){Text("Falar com o suporte")}
-            if(admin!=null)TextButton(onClick={if(engine.showArchive(!archiveTab)){invalidate();archiveTab=engine.archived;sync()}}){Text(if(archiveTab)"Voltar para conversas" else "Ver arquivadas")}
+            if(admin!=null)TextButton(enabled=!adminBusy && !selecting,onClick={if(engine.showArchive(!archiveTab)){invalidate();archiveTab=engine.archived;sync()}}){Text(if(archiveTab)"Voltar para conversas" else "Ver arquivadas")}
             if(inboxReady && s.threads.isEmpty() && !accessDenied){
                 Text(if(archiveTab)"Nenhuma conversa arquivada" else "Comece uma conversa por uma troca",style=MaterialTheme.typography.bodyLarge)
             }
@@ -191,10 +234,24 @@ import java.util.UUID
                 hypeTitles[r.id.lowercase()]!=null && r.id.lowercase() !in confirmedOpenings
             }
             val newIds=newHypes.map{it.id}.toSet()
+            if(bulkArchive!=null && !fixture && !archiveTab && visible && inboxReady && !accessDenied && eligible.isNotEmpty()){
+                if(!selecting)TextButton(enabled=!adminBusy,onClick={selecting=true},modifier=Modifier.testTag("comms.archive-select")){Text("Selecionar conversas")}
+                else {
+                    Text("${selected.size} selecionada(s)",style=MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        TextButton(enabled=!adminBusy,onClick={selected=if(eligible.all{it in selected})emptySet() else eligible.toSet()},
+                            modifier=Modifier.testTag("comms.archive-select-all")){Text(if(eligible.all{it in selected})"Limpar seleção" else "Selecionar visíveis")}
+                        TextButton(enabled=!adminBusy,onClick={clearSelection()}){Text("Cancelar")}
+                    }
+                    Button(enabled=!adminBusy && selected.isNotEmpty(),onClick={
+                        if(current() && !adminBusy)confirmArchive=eligible.filter{it in selected}.takeIf{it.isNotEmpty()}
+                    },modifier=Modifier.testTag("comms.archive-selected")){Text("Arquivar (${selected.size})")}
+                }
+            }
             LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 if(newHypes.isNotEmpty())item(key="new-hypes-heading"){Text("Novos hypes",style=MaterialTheme.typography.titleMedium)}
                 items(newHypes,key={it.id}){r->
-                    OutlinedButton(onClick={openThread(r.id,true)},modifier=Modifier.fillMaxWidth().testTag("comms.new-hype."+r.id)){
+                    OutlinedButton(enabled=!selecting && !adminBusy,onClick={openThread(r.id,true)},modifier=Modifier.fillMaxWidth().testTag("comms.new-hype."+r.id)){
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                             Text(hypeTitles[r.id.lowercase()].orEmpty(),style=MaterialTheme.typography.titleMedium)
                             Text(r.name,style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -204,8 +261,12 @@ import java.util.UUID
                 }
                 items(s.threads.filterNot{it.id in newIds},key={it.id}){r->Column{
                 Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceContainer){
-                    Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick={openThread(r.id,false)}).padding(14.dp),
+                    Row(Modifier.fillMaxWidth().clickable(enabled=!adminBusy && (!selecting || r.id in eligible),role=Role.Button,onClick={
+                        if(selecting){selected=if(r.id in selected)selected-r.id else selected+r.id}
+                        else openThread(r.id,false)
+                    }).padding(14.dp),
                         horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+                        if(selecting && r.id in eligible)Checkbox(checked=r.id in selected,enabled=!adminBusy,onCheckedChange={checked->selected=if(checked)selected+r.id else selected-r.id},modifier=Modifier.testTag("comms.archive-choice."+r.id))
                         Column(Modifier.weight(1f)){
                             Text(r.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             previews[r.id]?.let{Text(it,style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)}
@@ -213,9 +274,9 @@ import java.util.UUID
                         if(r.unread>0)Badge{Text(if(r.unread==1)"1 não lida" else "${r.unread} não lidas")}
                     }
                 }
-                if(admin!=null)TextButton(enabled=!adminBusy,onClick={val archive = !archiveTab;adminBusy=true;scope.launch{try{admin.archive(r.id,archive);refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar a alteração."}finally{if(current())adminBusy=false}}}){Text(if(archiveTab)"Desarquivar" else "Arquivar")}
+                if(admin!=null && !selecting)TextButton(enabled=!adminBusy,onClick={val archive = !archiveTab;adminBusy=true;scope.launch{try{admin.archive(r.id,archive);refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar a alteração."}finally{if(current())adminBusy=false}}}){Text(if(archiveTab)"Desarquivar" else "Arquivar")}
             }}
-                if(s.mayLoadThreads)item{TextButton(onClick={scope.launch{refresh(true)}}){Text("Mais conversas")}}}
+                if(s.mayLoadThreads)item{TextButton(enabled=!adminBusy && !selecting,onClick={scope.launch{refresh(true)}}){Text("Mais conversas")}}}
         } else {
             Row{TextButton(onClick={back()}){Text("Voltar")}
                 if(admin!=null){TextButton(onClick={showReport=true}){Text("Denunciar")};TextButton(onClick={showBlock=true}){Text("Bloquear")}}}
@@ -255,6 +316,6 @@ import java.util.UUID
                 }}
             }){Text(if(s.pending!=null)"Tentar novamente" else "Enviar")}
         }
-        if(notice.isNotBlank()) TextButton(onClick={scope.launch{refresh()}}){Text(notice)}
+        if(notice.isNotBlank()) TextButton(enabled=!adminBusy && !selecting,onClick={scope.launch{refresh()}}){Text(notice)}
     }
 }

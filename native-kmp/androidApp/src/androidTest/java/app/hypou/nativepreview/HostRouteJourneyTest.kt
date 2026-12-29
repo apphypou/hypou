@@ -192,6 +192,42 @@ class HostRouteJourneyTest {
             }finally{j=j.clear();g.close()}
         }
     }
+    @Test fun ownerReminderSurvivesTabNavigationButOnlyFreshExactTargetCanResume()=runBlocking {
+        withContext(Dispatchers.Main.immediate){
+            val mem=Memory().apply{owner=a;onboarded=true}
+            val g=graph(mem,ApiTransport{error("No feature request in host transitions")})
+            var j=AndroidHostJourney()
+            try{
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a);val member=requireNotNull(j.member)
+                val ad=app.hypou.explore.ExploreAd(item,b,"Livro","Livros",2000)
+                j=j.chooseOffer(member,j.routeGeneration,ad)
+                val pending=checkNotNull(j.pendingReminder);assertEquals(Tab.TRADES,j.tab)
+                j=j.select(Tab.EXPLORE);assertSame(pending,j.pendingReminder);assertNull(j.offer)
+                fun fresh(buyer:String=a,seller:String=b,target:String=item)=MarketProposalContext(buyer,
+                    MarketTarget(target,seller,"Atualizado",2000,10,15),emptyList(),true)
+                assertSame(j,j.resumeReminder(member,j.routeGeneration-1,pending,fresh()))
+                assertSame(j,j.resumeReminder(member,j.routeGeneration,pending,fresh(buyer=b)))
+                assertSame(j,j.resumeReminder(member,j.routeGeneration,pending,fresh(seller=a)))
+                assertSame(j,j.resumeReminder(member,j.routeGeneration,pending,fresh(target=trade)))
+                j=j.resumeReminder(member,j.routeGeneration,pending,fresh());assertEquals(Tab.TRADES,j.tab)
+                val route=j.routeGeneration
+                assertSame(j,j.offerLifecycle(member,route-1,item,MarketOfferLifecycle.DISPATCHED))
+                j=j.offerLifecycle(member,route,item,MarketOfferLifecycle.DISPATCHED)
+                assertTrue(checkNotNull(j.pendingReminder).attempted)
+                j=j.offerLifecycle(member,route,item,MarketOfferLifecycle.CONFIRMED);assertNull(j.pendingReminder)
+                j=j.select(Tab.EXPLORE).chooseOffer(member,j.routeGeneration,ad)
+                j=j.offerLifecycle(member,j.routeGeneration,item,MarketOfferLifecycle.DISPATCHED).select(Tab.EXPLORE)
+                val awaiting=checkNotNull(j.pendingReminder)
+                assertSame(j,j.resumeReminder(member,j.routeGeneration,awaiting,fresh()))
+                j=j.discardReminder(member,j.routeGeneration,awaiting);assertNull(j.pendingReminder)
+                val restored=PendingProposalReminder(checkNotNull(ProposalTarget.checked(item,b,a)))
+                j=j.restoreReminder(member,restored);assertSame(restored,j.pendingReminder)
+                j=j.clearReminder(member);assertNull(j.pendingReminder)
+                j=j.restoreReminder(member,restored);j=j.clear();assertNull(j.pendingReminder)
+            }finally{j=j.clear();g.close()}
+        }
+    }
     @Test fun cancelAndExternalGuestLinkFenceSuspendedAdmissionAndOldAccountCallbacks()=runBlocking {
         withContext(Dispatchers.Main.immediate) {
             assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
