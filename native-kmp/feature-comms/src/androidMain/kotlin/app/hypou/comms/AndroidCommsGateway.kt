@@ -24,15 +24,24 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         return identity().also { require(it.accountId.equals(account,true) && it.accessToken.isNotBlank()) }
     }
-    private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null,prefer:String?=null):String {
-        val current=credential()
+    private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null,prefer:String?=null,
+                                stillCurrent:(()->Boolean)?=null):String {
+        // The optional opening permit is atomic and safe on both Main and IO. It cannot undo a request already dispatched.
+        fun currentRoute(){if(stillCurrent?.invoke()==false)throw kotlinx.coroutines.CancellationException("Opening route retired.")}
+        currentRoute();val current=credential();currentRoute()
         val query=q.entries.joinToString("&"){(k,v)->URLEncoder.encode(k,"UTF-8")+"="+URLEncoder.encode(v,"UTF-8")}
         val result = withContext(Dispatchers.IO) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive();currentRoute()
             val conn=open(base.resolve(path+(if(query.isEmpty()) "" else "?"+query)).toURL())
-            try {conn.instanceFollowRedirects=false;conn.connectTimeout=8000;conn.readTimeout=8000;conn.requestMethod=method
+            try {currentRoute();conn.instanceFollowRedirects=false;conn.connectTimeout=8000;conn.readTimeout=8000;conn.requestMethod=method
                 conn.setRequestProperty("Authorization","Bearer "+current.accessToken);conn.setRequestProperty("apikey",publishableKey)
                 if(prefer!=null)conn.setRequestProperty("Prefer",prefer)
-                if(body!=null){conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json");conn.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}}
+                if(body!=null){
+                    conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json")
+                    currentRoute();kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    conn.outputStream.use{out->currentRoute();kotlinx.coroutines.currentCoroutineContext().ensureActive();out.write(body.toString().toByteArray(Charsets.UTF_8))}
+                }
+                currentRoute();kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val status=conn.responseCode
                 if(status==401 || status==403)throw ChatReadDenied()
                 check(status in 200..299) {"Não foi possível confirmar a solicitação."}
@@ -40,7 +49,7 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
             } finally { conn.disconnect() }
         }
         credential() // Drop a late response after account replacement, including private media URLs.
-        return result
+        currentRoute();return result
     }
     private fun JSONObject.stringOrNull(k:String) = if(isNull(k)) null else getString(k)
     private fun row(j:JSONObject)=CommsMessage(j.getString("id"),j.getString("conversation_id"),j.getString("sender_id"),j.getString("created_at"),
@@ -52,7 +61,7 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
     internal suspend fun inboxDetails(before:ChatPageKey?,archived:Boolean):List<AndroidInboxDetail>{
         val b=JSONObject().put("p_mode",if(archived)"archived" else "main").put("p_limit",30);if(before!=null)b.put("p_before",before.stamp).put("p_before_id",before.id)
         val a=JSONArray(request("/rest/v1/rpc/conversation_page","POST",body=b))
-        return List(a.length()) {
+        val entries=List(a.length()) {
             val j=a.getJSONObject(it)
             val t=CommsThread(j.getString("id"),j.optJSONObject("other_user")?.stringOrNull("display_name")?.takeIf(String::isNotBlank)?:"Usuário",j.getString("last_message_at"),j.getInt("unread_count"))
             val m=j.optJSONObject("last_message")
@@ -62,8 +71,13 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
                 m?.stringOrNull("message_type"),m?.stringOrNull("content"),m!=null && !m.isNull("deleted_at"),
                 j.optJSONObject("my_item")?.stringOrNull("name"),j.optJSONObject("other_item")?.stringOrNull("name"),
                 j.optBoolean("cash_only",false))
-            AndroidInboxDetail(t,preview)
+            val hype=AndroidInboxDetail.newHypeTitle(j.opt("match_status") as? String,
+                j.has("last_message") && j.isNull("last_message"),j.has("hype_opened_at") && j.isNull("hype_opened_at"),
+                j.optJSONObject("other_item")?.opt("name") as? String)
+            AndroidInboxDetail(t,preview,hype)
         }
+        val counts=entries.groupingBy{it.thread.id.lowercase()}.eachCount()
+        return entries.map{if(counts[it.thread.id.lowercase()]!=1)it.copy(newHypeTitle=null) else it}
     }
     override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage>{
         val q=mutableMapOf("conversation_id" to "eq.$thread","order" to "created_at.desc,id.desc","limit" to "50","select" to "id,conversation_id,sender_id,created_at,content,message_type,deleted_at,request_id,media_url,read_at")
@@ -77,6 +91,44 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
     override suspend fun acceptTerms(){request("/rest/v1/profiles","PATCH",mapOf("user_id" to "eq.$account"),JSONObject().put("chat_terms_accepted_at",now()));check(acceptedTerms())}
     override suspend fun send(p:PendingSend):CommsMessage {check(p.account==account && acceptedTerms());return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread).put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request))))}
     override suspend fun read(thread:String){request("/rest/v1/messages","PATCH",mapOf("conversation_id" to "eq.$thread","sender_id" to "neq.$account","read_at" to "is.null"),JSONObject().put("read_at",now()))}
+    /** Personal opening receipt, called only after an explicit thread opening and successful message read.
+     * Fresh accepted-state and exact membership precede a single idempotent write. Never replay an uncertain write. */
+    internal suspend fun markHypeOpened(thread:String,stillCurrent:()->Boolean):Boolean {
+        fun currentRoute(){if(!stillCurrent())throw kotlinx.coroutines.CancellationException("Opening route retired.")}
+        currentRoute();require(ChatMediaRules().validMessageId(thread))
+        val selected=JSONArray(request("/rest/v1/conversations",q=mapOf("id" to "eq.$thread",
+            "select" to "id,matches!inner(user_a_id,user_b_id,status)","limit" to "2"),stillCurrent=stillCurrent))
+        currentRoute();check(selected.length()==1)
+        val row=selected.getJSONObject(0);check((row.opt("id") as? String)?.equals(thread,true)==true)
+        val match=row.getJSONObject("matches")
+        requireNotNull(ChatSafetyRules().target(account,match.getString("user_a_id"),match.getString("user_b_id")))
+        val status=match.opt("status") as? String
+        check(status in setOf("accepted","completed","cancelled","rejected"))
+        if(status!="accepted")return false
+        val path="/rest/v1/conversation_hype_states"
+        val filters=mapOf("conversation_id" to "eq.$thread","user_id" to "eq.$account",
+            "select" to "conversation_id,user_id,opened_at","limit" to "2")
+        suspend fun confirmed():Boolean {
+            currentRoute();val rows=JSONArray(request(path,q=filters,stillCurrent=stillCurrent));currentRoute();check(rows.length()<=1)
+            if(rows.length()==0)return false
+            val proof=rows.getJSONObject(0)
+            check((proof.opt("conversation_id") as? String)?.equals(thread,true)==true &&
+                (proof.opt("user_id") as? String)?.equals(account,true)==true &&
+                (proof.opt("opened_at") as? String)?.let(ChatConsentTime::valid)==true)
+            return true
+        }
+        if(confirmed())return true
+        currentRoute()
+        // The lease is checked in each request before and after I/O. A failed/uncertain
+        // POST is checked once; authentication denial never produces an apparent receipt.
+        try{request(path,"POST",mapOf("on_conflict" to "conversation_id,user_id"),
+            JSONObject().put("conversation_id",thread).put("user_id",account),"resolution=ignore-duplicates",stillCurrent=stillCurrent)}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:ChatReadDenied){throw e}
+        catch(_:Exception){}
+        currentRoute();check(confirmed()){"Não foi possível confirmar a abertura."}
+        return true
+    }
     override suspend fun archive(thread:String,archived:Boolean){
         require(ChatMediaRules().validMessageId(thread));val path="/rest/v1/conversation_archives"
         val where=mapOf("user_id" to "eq.$account","conversation_id" to "eq.$thread")

@@ -1,8 +1,12 @@
 package app.hypou.comms
 
 /** Android projection of conversation_page; media references and signed URLs never enter the preview. */
-internal data class AndroidInboxDetail(val thread: CommsThread, val preview: String?) {
+internal data class AndroidInboxDetail(val thread: CommsThread, val preview: String?,val newHypeTitle:String?=null) {
     companion object {
+        // Only explicit JSON nulls and the accepted lifecycle prove a personal new Hype.
+        // Unknown/malformed metadata belongs in the normal inbox, never an invented new Hype.
+        fun newHypeTitle(matchStatus:String?,messageNull:Boolean,openedNull:Boolean,itemName:String?):String? =
+            if(matchStatus=="accepted" && messageNull && openedNull) itemName?.takeIf{it.isNotBlank()} ?: "Item" else null
         fun caption(
             thread: CommsThread, account: String, sourceThread: String?, sender: String?,
             kind: String?, text: String?, deleted: Boolean, myItem: String?, otherItem: String?, cashOnly: Boolean
@@ -39,13 +43,14 @@ internal object ChatConsentTime {
     }
 }
 
-/** Main-thread UI continuations. A completed message page can still be awaiting a read receipt. */
+/** UI mutation stays on Main. Monotonic atomic route/head counters also let the opening
+ * gateway reject a retired route at its IO dispatch boundary without reading Compose state off Main. */
 internal class AndroidChatContinuations {
-    var route = 0L
-        private set
-    private var head = 0L
-    fun invalidate() { route++ }
-    fun beginHead() = ++head
-    fun currentRoute(stamp:Long) = stamp == route
-    fun currentHead(stamp:Long, request:Long) = currentRoute(stamp) && head == request
+    private val routeCounter=java.util.concurrent.atomic.AtomicLong(0L)
+    private val headCounter=java.util.concurrent.atomic.AtomicLong(0L)
+    val route:Long get()=routeCounter.get()
+    fun invalidate(){routeCounter.incrementAndGet()}
+    fun beginHead():Long=headCounter.incrementAndGet()
+    fun currentRoute(stamp:Long)=routeCounter.get()==stamp
+    fun currentHead(stamp:Long,request:Long)=currentRoute(stamp) && headCounter.get()==request && currentRoute(stamp)
 }

@@ -37,12 +37,20 @@ class MarketConnection(owner:String,origin:String,private val publicKey:String?,
           catch(e:IllegalArgumentException){throw e} catch(e:IllegalStateException){throw e}
           catch(e:Exception){0}
     })
+    // Identity only; keep public constructor parameters and behavior unchanged.
+    private val journalIdentity=journal
+    private val photoVaultIdentity=vault
     private val remote=RemoteMarketplace(user,base,json)
     private val guarded=ScopedProposalMarket(user,remote,json)
     val repository=DurableMarketplace(user,guarded,guarded,journal,vault)
     internal fun listingVideoLane(isCurrent:()->Boolean):ListingVideoHttpLane =
         ListingVideoHttpLane(base,user,publicKey,tokens,client){
             isCurrent() && runCatching{repository.requireActiveOwner(user)}.isSuccess
+        }
+    /** Dormant internal seam for the Android owner-operation adapter. */
+    internal fun listingOwnerConnectionBinding():ListingOwnerConnectionBinding =
+        ListingOwnerConnectionBinding(base,user,journalIdentity,photoVaultIdentity){
+            runCatching{repository.requireActiveOwner(user)}.isSuccess
         }
     fun close(){repository.closeProposalSession();client.close();api.close()}
 }

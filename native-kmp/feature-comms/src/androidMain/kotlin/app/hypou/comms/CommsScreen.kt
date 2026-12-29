@@ -43,6 +43,10 @@ import java.util.UUID
     var adminBusy by remember(engine){mutableStateOf(false)};var archiveTab by remember(engine){mutableStateOf(false)}
     val admin=service as? ChatAdministration
     var previews by remember(engine){mutableStateOf(emptyMap<String,String?>())}
+    var hypeTitles by remember(engine){mutableStateOf(emptyMap<String,String?>())}
+    var confirmedOpenings by remember(engine){mutableStateOf(emptySet<String>())}
+    var pendingOpening by remember(engine){mutableStateOf<String?>(null)}
+    var visible by remember(engine){ mutableStateOf(true) }
     var inboxReady by remember(engine,archiveTab){mutableStateOf(false)}
     var accessDenied by remember(engine,s.thread,archiveTab){mutableStateOf(false)}
     var privateEpoch by remember(engine){mutableIntStateOf(0)}
@@ -54,7 +58,7 @@ import java.util.UUID
     fun invalidate(){guard.invalidate();busy=false;adminBusy=false}
     val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
     fun forgetPrivateUi(){
-        previews=emptyMap();text="";play=null;confirmDelete=null;showTerms=false
+        previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;text="";play=null;confirmDelete=null;showTerms=false
         showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;invalidate();privateEpoch++
     }
     fun sync(older:Boolean=false){
@@ -92,6 +96,7 @@ import java.util.UUID
                 val rows=detail?.map{it.thread} ?: admin?.inboxMode(p.cursor,engine.archived) ?: service.inbox(p.cursor)
                 if(!current() || !engine.inboxResult(p,rows))return
                 previews=(if(older)previews else emptyMap()) + detail.orEmpty().associate{it.thread.id to it.preview}
+                hypeTitles=(if(older)hypeTitles else emptyMap()) + detail.orEmpty().associate{it.thread.id.lowercase() to it.newHypeTitle}
                 inboxReady=true
             } else {
                 val accepted=if(!older)service.acceptedTerms() else null
@@ -102,19 +107,36 @@ import java.util.UUID
                     // A rejected read-receipt write is not a confirmed read. It does not
                     // retroactively deny the earlier successful authenticated message read.
                     try{service.read(id)}catch(e:CancellationException){throw e}
-                    catch(_:Exception){if(latest()){accessDenied=false;notice="Não foi possível confirmar a leitura."};return}
+                    catch(_:Exception){if(latest()){if(pendingOpening==id)pendingOpening=null;accessDenied=false;notice="Não foi possível confirmar a leitura."};return}
+                    // Never mark from a mere inbox read, a stale route or an older message page.
+                    val gateway=service as? AndroidCommsGateway
+                    fun openingCurrent()=latest() && visible && !accessDenied && engine.snapshot().thread==id
+                    if(gateway!=null && pendingOpening==id && openingCurrent()){
+                        pendingOpening=null
+                        // Only the atomic lease crosses into IO; never read Compose state or the session from IO.
+                        val openingHead=checkNotNull(head)
+                        try{if(gateway.markHypeOpened(id){guard.currentHead(stamp,openingHead)} && openingCurrent())confirmedOpenings=confirmedOpenings+id}
+                        catch(e:CancellationException){throw e}
+                        catch(_:Exception){if(latest()){accessDenied=false;notice="Não foi possível confirmar a abertura do hype."};return}
+                    }
                 }
             }
             if(!latest())return
             sync(older);if(!older){accessDenied=false;notice=""}
         } catch(e:CancellationException){engine.fail(p);throw e}
         catch(_:ChatReadDenied){if(current() && engine.denyRead(p)){forgetPrivateUi();accessDenied=true;sync();notice="Sem acesso. Toque para tentar novamente."}}
-        catch(_:Exception){engine.fail(p);if(latest()){sync();notice="Não foi possível atualizar. Tente novamente."}}
+        catch(_:Exception){engine.fail(p);if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}}
     }
-    fun back(){invalidate();engine.back();sync()}
+    fun openThread(id:String,markOpening:Boolean){
+        if(engine.open(id)){
+            pendingOpening=id.lowercase().takeIf{markOpening && service is AndroidCommsGateway}
+            invalidate();sync()
+        }
+    }
+    fun back(){pendingOpening=null;invalidate();engine.back();sync()}
     BackHandler(s.thread!=null){back()}
-    LaunchedEffect(engine,conversation){if(conversation!=null && engine.open(conversation)){invalidate();sync()}}
-    var visible by remember(engine){ mutableStateOf(true) }
+    // A host-restored route is not proof that the user tapped a known new Hype.
+    LaunchedEffect(engine,conversation){if(conversation!=null)openThread(conversation,false)}
     LaunchedEffect(engine,s.thread,visible,archiveTab){if(visible)refresh()}
     DisposableEffect(engine){onDispose{guard.invalidate();engine.logout()}}
     DisposableEffect(engine,context){
@@ -122,7 +144,7 @@ import java.util.UUID
         val own=activity(context)
         val observer=object:Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a:Activity){if(a===own && !visible){invalidate();engine.foreground();sync();visible=true}}
-            override fun onActivityStopped(a:Activity){if(a===own)visible=false}
+            override fun onActivityStopped(a:Activity){if(a===own){pendingOpening=null;guard.invalidate();visible=false}}
             override fun onActivityCreated(a:Activity,b:Bundle?){};override fun onActivityResumed(a:Activity){}
             override fun onActivityPaused(a:Activity){};override fun onActivitySaveInstanceState(a:Activity,b:Bundle){}
             override fun onActivityDestroyed(a:Activity){}
@@ -163,9 +185,24 @@ import java.util.UUID
             if(inboxReady && s.threads.isEmpty() && !accessDenied){
                 Text(if(archiveTab)"Nenhuma conversa arquivada" else "Comece uma conversa por uma troca",style=MaterialTheme.typography.bodyLarge)
             }
-            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){items(s.threads,key={it.id}){r->Column{
+            val newHypes=if(archiveTab)emptyList() else s.threads.filter{r->
+                hypeTitles[r.id.lowercase()]!=null && r.id.lowercase() !in confirmedOpenings
+            }
+            val newIds=newHypes.map{it.id}.toSet()
+            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                if(newHypes.isNotEmpty())item(key="new-hypes-heading"){Text("Novos hypes",style=MaterialTheme.typography.titleMedium)}
+                items(newHypes,key={it.id}){r->
+                    OutlinedButton(onClick={openThread(r.id,true)},modifier=Modifier.fillMaxWidth().testTag("comms.new-hype."+r.id)){
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            Text(hypeTitles[r.id.lowercase()].orEmpty(),style=MaterialTheme.typography.titleMedium)
+                            Text(r.name,style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                        if(r.unread>0)Badge{Text(if(r.unread==1)"1 não lida" else "${r.unread} não lidas")}
+                    }
+                }
+                items(s.threads.filterNot{it.id in newIds},key={it.id}){r->Column{
                 Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceContainer){
-                    Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick={if(engine.open(r.id)){invalidate();sync()}}).padding(14.dp),
+                    Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick={openThread(r.id,false)}).padding(14.dp),
                         horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
                         Column(Modifier.weight(1f)){
                             Text(r.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)

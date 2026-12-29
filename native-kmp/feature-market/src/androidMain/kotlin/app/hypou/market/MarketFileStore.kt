@@ -11,6 +11,8 @@ import java.io.RandomAccessFile
 class MarketFileStore(appPrivateRoot:File):MarketJournalStorage, MarketPhotoVault {
     private val root=File(appPrivateRoot,"hypou-market-v1")
     companion object {private val localLock=Any()}
+    /** Dormant internal factory; the fence must use this exact store root. */
+    internal fun listingOwnerOperationGate()=AndroidListingOwnerOperationGate(checkNotNull(root.parentFile))
     private fun validKey(s:String) {require(s.length in 3..210 && (s.startsWith("l-") || s.startsWith("o-") || s=="w-pending") && s.all{it in '0'..'9' || it in 'a'..'z' || it=='-'})}
     private fun account(id:String)=File(root,MarketRules.uuid(id))
     private fun <T> locked(owner:String,f:(File)->T):T = synchronized(localLock) {
