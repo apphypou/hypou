@@ -33,9 +33,11 @@ receipt={"scope":"android-api35-disposable-tls-sentinel","passed":False,
 
 def require(ok):
     if not ok: raise RuntimeError("precondition")
-def call(args,timeout=15,env=ENV):
+def call(args,timeout=15,env=ENV,observed=None):
+    if observed is not None: observed['attempted']=True
     result=sp.run(list(map(str,args)),stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.PIPE,
                    timeout=timeout,env=env,check=False)
+    if observed is not None: observed['commandOk']=result.returncode==0
     require(result.returncode==0)
     return "\n".join(result.stdout.decode("utf-8").splitlines()).strip()
 def sudo(*args,timeout=15):
@@ -69,16 +71,18 @@ def pki(w):
     for p in (ca_key,csr,ext): p.unlink()
     return base64.b64encode(der.read_bytes()).decode("ascii")
 
-def guest(w,*args,timeout=15):
-    return call(setup+list(args),timeout=timeout)
-def adb(w,*args,timeout=15):
-    return guest(w,ADB,"-s","emulator-5556",*args,timeout=timeout)
+def guest(w,*args,timeout=15,observed=None):
+    return call(setup+list(args),timeout=timeout,observed=observed)
+def adb(w,*args,timeout=15,observed=None):
+    return guest(w,ADB,"-s","emulator-5556",*args,timeout=timeout,observed=observed)
 def start(w,args,log):
     with (w/log).open("xb") as out:
         return sp.Popen(list(map(str,setup+args)),stdin=sp.DEVNULL,stdout=out,stderr=out,env=ENV)
-def exact_devices(w):
-    data=guest(w,ADB,"devices").splitlines()
-    return data==["List of devices attached","emulator-5556\tdevice"]
+def exact_devices(w,observed=None):
+    data=guest(w,ADB,"devices",observed=observed).splitlines()
+    ok=data==["List of devices attached","emulator-5556\tdevice"]
+    if observed is not None: observed['shapeOk']=ok
+    return ok
 def wait_until(predicate,seconds):
     finish=time.monotonic()+seconds
     while time.monotonic()<finish:
@@ -151,12 +155,20 @@ def run(w,apk,testapk):
     wait_until(ready,10)
     require(ports().count("127.0.0.1:8443")==1 and all(not p.endswith(":8443") or p=="127.0.0.1:8443" for p in ports()))
     stage="adb-reverse"
-    require(exact_devices(w) and not adb(w,"reverse","--list"))
+    # Record only booleans for the existing ordered predicates. Never emit ADB output.
+    checks={k:{"attempted":False,"commandOk":None,"shapeOk":None} for k in (
+        "deviceInventory","initialReverseEmpty","installNoRebind","postReverseShape")}
+    receipt["adbReverseChecks"]=checks
+    require(exact_devices(w,observed=checks["deviceInventory"]))
+    initial=adb(w,"reverse","--list",observed=checks["initialReverseEmpty"])
+    checks["initialReverseEmpty"]["shapeOk"]=not initial
+    require(not initial)
     # If API35 adbd cannot listen on port443, HOLD here: never adb root,
     # sysctl changes, guest DNS/host overrides, extra listeners or fallback origin.
-    adb(w,"reverse","--no-rebind","tcp:443","tcp:8443")
-    row=adb(w,"reverse","--list").split()
-    require(len(row)==3 and row[-2:]==["tcp:443","tcp:8443"])
+    adb(w,"reverse","--no-rebind","tcp:443","tcp:8443",observed=checks["installNoRebind"])
+    row=adb(w,"reverse","--list",observed=checks["postReverseShape"]).split()
+    checks["postReverseShape"]["shapeOk"]=len(row)==3 and row[-2:]==["tcp:443","tcp:8443"]
+    require(checks["postReverseShape"]["shapeOk"])
     receipt["localhostReverseVerified"]=True
     stage="install-isolated-debug"
     # Instrumentation APK is a verified separate test package; permit its testOnly manifest.

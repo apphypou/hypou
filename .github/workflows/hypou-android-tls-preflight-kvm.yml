@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tls-sentinel:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-tls-preflight' && github.event.before == '36e728a1e37f00dda5fbe29de028b9cba385f653' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-tls-preflight' && github.event.before == '5aaa6918406259fb31489208eee7bb87ea6410b5' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -36,21 +36,22 @@ jobs:
           assert re.fullmatch(r'[0-9a-f]{40}',before)
           assert subprocess.check_output(['git','rev-list','--parents','-n','1','HEAD'],text=True).split()==[os.environ['GITHUB_SHA'],before]
           pkg='native-kmp/qa/android/staging-tls-preflight/'
-          expected={'A\t.github/workflows/hypou-android-tls-preflight-kvm.yml','M\t'+pkg+'preflight.py','M\t'+pkg+'MANIFEST.sha256'}
+          expected={'M\t.github/workflows/hypou-android-tls-preflight-kvm.yml','M\t'+pkg+'preflight.py','M\t'+pkg+'MANIFEST.sha256'}
           delta=subprocess.check_output(['git','diff-tree','--no-commit-id','--name-status','-r','HEAD'],text=True).splitlines()
           assert len(delta)==3 and set(delta)==expected
-          # No spoofed environment: the reviewed original controller has only its exact ref guard replaced.
+          assert before=='5aaa6918406259fb31489208eee7bb87ea6410b5'
+          # Exact reviewed diagnostic diff; no ref, fixture, trust, command or route change.
           previous=subprocess.check_output(['git','show',before+':'+pkg+'preflight.py'])
           previous_manifest=subprocess.check_output(['git','show',before+':'+pkg+'MANIFEST.sha256'])
-          assert hashlib.sha256(previous).hexdigest()=='bedc5d735916708a9efce2906a9836627b4ea747d91f76d48f0ba5bb1b292b18'
-          assert hashlib.sha256(previous_manifest).hexdigest()=='f51e3045c3bfb9717f35ceaf83a65134425c12f9fa2d7e56a8569f8fd7ce333e'
-          old_ref=b'refs/heads/kmp-native/android-port';new_ref=b'refs/heads/kmp-native/android-tls-preflight'
-          assert previous.count(old_ref)==1 and new_ref not in previous
-          assert pathlib.Path(pkg+'preflight.py').read_bytes()==previous.replace(old_ref,new_ref)
-          assert pathlib.Path(pkg+'MANIFEST.sha256').read_bytes()==previous_manifest.replace(b'bedc5d735916708a9efce2906a9836627b4ea747d91f76d48f0ba5bb1b292b18',b'add2c6d7b0f014b5fd8caae03532857b1a50a00d0ed67eb4a9f530a9099b8174')
+          current=pathlib.Path(pkg+'preflight.py').read_bytes()
+          assert hashlib.sha256(previous).hexdigest()=='add2c6d7b0f014b5fd8caae03532857b1a50a00d0ed67eb4a9f530a9099b8174'
+          assert hashlib.sha256(previous_manifest).hexdigest()=='992ad4aaa69e0eeb295d458a0c07882b1e4b9a42778e494ce5e7c6cd7ce0d1e8'
+          assert hashlib.sha256(current).hexdigest()=='17c1aef7f5780092d20f952ae4b572819abbfda41f18575a7b50a893bcfdfe2a'
+          assert previous_manifest.count(b'add2c6d7b0f014b5fd8caae03532857b1a50a00d0ed67eb4a9f530a9099b8174')==1
+          assert pathlib.Path(pkg+'MANIFEST.sha256').read_bytes()==previous_manifest.replace(b'add2c6d7b0f014b5fd8caae03532857b1a50a00d0ed67eb4a9f530a9099b8174',b'17c1aef7f5780092d20f952ae4b572819abbfda41f18575a7b50a893bcfdfe2a')
           PY
           pkg=native-kmp/qa/android/staging-tls-preflight
-          test "$(sha256sum "$pkg/MANIFEST.sha256" | cut -d' ' -f1)" = 992ad4aaa69e0eeb295d458a0c07882b1e4b9a42778e494ce5e7c6cd7ce0d1e8
+          test "$(sha256sum "$pkg/MANIFEST.sha256" | cut -d' ' -f1)" = ff8ddc479282ddbef49970bdc1194866267fc44a50b7d2a685e253882392cf7c
           (cd "$pkg"; sha256sum -c MANIFEST.sha256)
           (cd native-kmp; echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties)
@@ -164,17 +165,62 @@ jobs:
               observed='unknown'
           entered=observed=='preflight-entered'
           parent=json.load(open(os.environ['GITHUB_EVENT_PATH']))['before']
-          proof={'source':os.environ['GITHUB_SHA'],'verifiedOrdinaryParent':parent,
-                 'packageManifestSha256':'992ad4aaa69e0eeb295d458a0c07882b1e4b9a42778e494ce5e7c6cd7ce0d1e8',
+          proof={'source':os.environ['GITHUB_SHA'],'verifiedOrdinaryParent':'36e728a1e37f00dda5fbe29de028b9cba385f653',
+                 'diagnosticParent':parent,'priorRunId':'52585182966',
+                 'priorReceiptZipSha256':'c66ad8cc63efde9ac292e2f6cb5f59969e952e329ca3415eba5a660e0bec9187',
+                 'packageManifestSha256':'ff8ddc479282ddbef49970bdc1194866267fc44a50b7d2a685e253882392cf7c',
                  'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':os.environ['GITHUB_RUN_ATTEMPT'],
                  'preflightEntered':entered,'workflowStage':observed,
                  'passed':False,'status':'HOLD','receiptValidation':'missing','scriptReceipt':None}
+          def unique_object(pairs):
+              obj={}
+              for key,value in pairs:
+                  if key in obj: raise ValueError("duplicate field")
+                  obj[key]=value
+              return obj
+          def validate_progress(r,entered):
+              assert entered
+              assert type(r["deviceApi"]) is int and r["deviceApi"]==35
+              stage=r["stage"]
+              hashes=("appApkSha256","testApkSha256")
+              hash_present=[k in r for k in hashes]
+              assert hash_present[0]==hash_present[1]
+              if stage!="prerequisites": assert all(hash_present)
+              if stage in ("prerequisites","synthetic-ca"): assert not r["networkNamespaceLoopbackOnly"]
+              if stage in ("create-avd","boot","health-server","adb-reverse",
+                           "install-isolated-debug","exact-test","retire-route"):
+                  assert r["networkNamespaceLoopbackOnly"]
+              if stage!="retire-route": assert not r["exactCaAndHostnameVerified"]
+          def validate_reverse(r):
+              names=("deviceInventory","initialReverseEmpty","installNoRebind","postReverseShape")
+              data=r.get("adbReverseChecks")
+              stage=r["stage"]
+              if stage not in ("adb-reverse","install-isolated-debug","exact-test","retire-route"):
+                  assert "adbReverseChecks" not in r and not r["localhostReverseVerified"]
+                  return
+              assert type(data) is dict and set(data)==set(names)
+              complete=True
+              for name in names:
+                  state=data[name]
+                  assert type(state) is dict and set(state)=={"attempted","commandOk","shapeOk"}
+                  attempted,command,shape=(state[k] for k in ("attempted","commandOk","shapeOk"))
+                  assert type(attempted) is bool
+                  assert command is None or type(command) is bool
+                  assert shape is None or type(shape) is bool
+                  assert attempted or (command is None and shape is None)
+                  assert command is True or shape is None
+                  assert name!="installNoRebind" or shape is None
+                  if not complete: assert not attempted
+                  complete=complete and attempted and command is True and (name=="installNoRebind" or shape is True)
+              assert not r["localhostReverseVerified"] or complete
+              if stage!="adb-reverse": assert complete and r["localhostReverseVerified"]
           if src.is_file():
               try:
-                  r=json.loads(src.read_text())
+                  r=json.loads(src.read_text(),object_pairs_hook=unique_object)
+                  assert entered
                   off=('systemTrustModified','androidGatewayTested','backend','auth','production','provider','physical')
                   on=('passed','cleanupVerified','networkNamespaceLoopbackOnly','localhostReverseVerified','exactCaAndHostnameVerified')
-                  allowed=set(off+on+('scope','deviceApi','stage','failureClass','appApkSha256','testApkSha256'))
+                  allowed=set(off+on+('scope','deviceApi','stage','failureClass','appApkSha256','testApkSha256','adbReverseChecks'))
                   assert set(r)<=allowed and r.get('scope')=='android-api35-disposable-tls-sentinel' and r.get('deviceApi')==35
                   assert all(r.get(k) is False for k in off)
                   assert all(type(r.get(k)) is bool for k in on)
@@ -183,6 +229,9 @@ jobs:
                   assert 'failureClass' not in r or re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}',r['failureClass'])
                   for field in ('appApkSha256','testApkSha256'):
                       assert field not in r or re.fullmatch(r'[0-9a-f]{64}',r[field])
+                  assert parent=='5aaa6918406259fb31489208eee7bb87ea6410b5'
+                  validate_progress(r,entered)
+                  validate_reverse(r)
                   if r['passed']:
                       assert entered and os.environ['PREFLIGHT_OUTCOME']=='success' and all(r[k] for k in on)
                       assert r['stage']=='retire-route' and 'failureClass' not in r
