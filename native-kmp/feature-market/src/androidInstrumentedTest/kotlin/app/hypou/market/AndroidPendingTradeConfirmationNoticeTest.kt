@@ -16,7 +16,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Rule
 import org.junit.Test
-import kotlin.test.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 
 class AndroidPendingTradeConfirmationNoticeTest {
     @get:Rule val ui=createComposeRule()
@@ -52,7 +53,7 @@ class AndroidPendingTradeConfirmationNoticeTest {
         assertEquals(1,sink.reads.get());assertEquals(0,sink.opens.get());assertNull(opened.get())
         ui.onNodeWithTag("market.pending-trade.open").performClick()
         ui.waitUntil(5000){opened.get()!=null}
-        val route=assertNotNull(opened.get())
+        val route=checkNotNull(opened.get())
         assertEquals(owner,route.owner);assertEquals(match,route.match);assertEquals(thread,route.conversation)
         assertEquals(1,sink.reads.get());assertEquals(1,sink.opens.get())
     }
