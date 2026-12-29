@@ -84,7 +84,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     private var pushVault: AccountVault? = null
     @Throws(Exception::class)
     suspend fun configurePushJournal(journal:AccountVault) = mutex.withLock {
-        require(pushVault == null || pushVault === journal)
+        require((pushVault == null || pushVault === journal) && journal !== androidPushVault)
         pushVault=journal
     }
     private fun checkedPushRecord():Pair<String,String>? {
@@ -119,6 +119,55 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         // Write before sending: a lost HTTP acknowledgement must still allow cleanup on logout.
         guardedRequest(s.access){slot.store(s.account.userId+":"+tokenHex)}
         requireVoidPushReceipt(call("POST","rest/v1/rpc/register_device_token",obj("p_platform" to "ios","p_token" to tokenHex),s.access))
+        Unit
+    }
+    // Android FCM tokens are opaque native SDK strings, not APNs hex. The two
+    // journals are deliberately separate and only the Android staging host can
+    // provision this slot at construction, before any identity operations.
+    private var androidPushVault:AccountVault?=null
+    private var androidPushRegistrationAllowed=false
+    constructor(wire:AccountWire,vault:AccountVault,life:AccountLifecycle,
+                androidJournal:AccountVault,allowAndroidRegistration:Boolean):this(wire,vault,life) {
+        require(androidJournal !== vault)
+        androidPushVault=androidJournal
+        androidPushRegistrationAllowed=allowAndroidRegistration
+    }
+    // Existing RPC contract permits 16..4096 characters. FCM registration
+    // tokens are opaque; preserve exact printable ASCII bytes including ':'.
+    private fun validFcmToken(value:String)=value.length in 16..4096 && value.all { it in '!'..'~' }
+    private fun checkedAndroidPushRecord():Pair<String,String>? {
+        val raw=androidPushVault?.load() ?: return null
+        val parts=raw.split(':',limit=2)
+        if(parts.size!=2 || !userID.matches(parts[0]) || !validFcmToken(parts[1]))
+            fail(AccountIssue.UNCONFIRMED_WRITE)
+        return parts[0] to parts[1]
+    }
+    private suspend fun removeAndroidPush(s:Session) {
+        val record=checkedAndroidPushRecord() ?: return
+        if(record.first!=s.account.userId)return
+        requireVoidPushReceipt(call("POST","rest/v1/rpc/unregister_device_token",obj("p_token" to record.second),s.access))
+        guardedRequest(s.access){androidPushVault!!.store(null)}
+    }
+    @Throws(Exception::class)
+    suspend fun disableAndroidPush(expectedOwner:String)=mutex.withLock {
+        removeAndroidPush(active(expectedOwner))
+    }
+    /** Pure registration foundation; obtaining consent and the actual FCM token are
+     * the responsibility of a future explicitly enabled Android SDK integration.
+     * Never use this for APNs, fake delivery, or direct client notification sends. */
+    @Throws(Exception::class)
+    suspend fun registerAndroidPush(expectedOwner:String,rawToken:String)=mutex.withLock {
+        if(!androidPushRegistrationAllowed)fail(AccountIssue.UNAVAILABLE)
+        val slot=androidPushVault ?: fail(AccountIssue.UNAVAILABLE)
+        if(!validFcmToken(rawToken))fail(AccountIssue.UNCONFIRMED_WRITE)
+        val s=active(expectedOwner)
+        val prior=checkedAndroidPushRecord()
+        if(prior!=null && prior.first!=s.account.userId)fail(AccountIssue.UNAUTHORIZED)
+        if(prior!=null && prior.second!=rawToken)removeAndroidPush(s)
+        // Retain exact owner/token before RPC: an ambiguous receipt must never
+        // lose the only revocation record, even after app restart.
+        guardedRequest(s.access){slot.store(s.account.userId+":"+rawToken)}
+        requireVoidPushReceipt(call("POST","rest/v1/rpc/register_device_token",obj("p_platform" to "android","p_token" to rawToken),s.access))
         Unit
     }
     private var recovery: Session? = null
@@ -157,6 +206,9 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         if(old!=null && next!=null && old!=next.account.userId && checkedPushRecord()?.first==old){
             // Never silently abandon a registered device during an explicit account switch.
             removePush(saved() ?: fail(AccountIssue.UNAUTHORIZED))
+        }
+        if(old!=null && next!=null && old!=next.account.userId && checkedAndroidPushRecord()?.first==old){
+            removeAndroidPush(saved() ?: fail(AccountIssue.UNAUTHORIZED))
         }
         if (next == null || old != next.account.userId) { vault.store(null); whileCurrent(null){life.clearPrivateData(old)} }
         vault.store(next?.wire); recovery = null;recoveryOwner=null;links?.forget()
@@ -271,6 +323,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     internal suspend fun logoutFor(expected:String?) = mutex.withLock {
         val s=active(expected)
         removePush(s)
+        removeAndroidPush(s)
         guardedRequest(s.access){life.devicePushToken()}?.let {
             call("POST","rest/v1/rpc/unregister_device_token",obj("p_token" to it),s.access)
             guardedRequest(s.access){life.forgetDevicePushToken()}
@@ -285,7 +338,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         if(s.account.appleLinked && appleCode.isNullOrBlank()) fail(AccountIssue.NEED_APPLE)
         val b=if(s.account.appleLinked) obj("apple_authorization_code" to appleCode.orEmpty()) else obj()
         if (parsed(call("POST","functions/v1/delete-account",b,s.access))["success"] != JsonPrimitive(true)) fail(AccountIssue.UNCONFIRMED_WRITE)
-        guardedRequest(s.access){if(checkedPushRecord()?.first==s.account.userId)pushVault?.store(null);life.forgetDevicePushToken()}; install(s.account.userId,null)
+        guardedRequest(s.access){if(checkedPushRecord()?.first==s.account.userId)pushVault?.store(null);if(checkedAndroidPushRecord()?.first==s.account.userId)androidPushVault?.store(null);life.forgetDevicePushToken()}; install(s.account.userId,null)
     }
     private fun profiles(raw:String,id:String):List<AccountProfile> {
         val rows=runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrElse { fail(AccountIssue.UNCONFIRMED_WRITE) }

@@ -22,18 +22,18 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
-@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}) }
+@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null) }
 class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
 interface AndroidSocialFlow {
     fun supports(provider:SocialProvider):Boolean
     suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt
 }
-@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={}) {
-    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed) }
+@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={},browser:AndroidBrowserSocialFlow?=null) {
+    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser) }
 }
 
 @Composable private fun AccountForm(controller: AccountController?, onIdentityChanged:(String?)->Unit,
-    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit) {
+    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?) {
     val preview = controller == null
     val notifyOwner by rememberUpdatedState(onIdentityChanged)
     val consumed by rememberUpdatedState(onCallbackConsumed)
@@ -122,11 +122,21 @@ interface AndroidSocialFlow {
             TextButton({uri.openUri("https://app.hypou.app/termos")}){Text("Ler Termos de Uso")}
             TextButton({uri.openUri("https://app.hypou.app/privacidade")}){Text("Política de Privacidade")}
         }
-        if(page==AccountPage.LOGIN && social!=null && controller!=null) SocialProvider.entries.filter { social.supports(it) }.forEach { provider ->
+        if(page in setOf(AccountPage.LOGIN,AccountPage.REGISTER) && social!=null && controller!=null) SocialProvider.entries.filter { social.supports(it) }.forEach { provider ->
             OutlinedButton(onClick={if(!busy){busy=true;scope.launch { try {
                 val c=social.authorize(provider);val r=controller.signInSocial(provider,c.idToken,c.nonce,c.accessToken)
                 accept(r)
             }catch(e:CancellationException){throw e}catch(e:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)}finally{busy=false} } }},enabled=active){Text("Continuar com "+provider.wire.replaceFirstChar { it.uppercase() })}
+        }
+        if(page in setOf(AccountPage.LOGIN,AccountPage.REGISTER) && browser?.supports(SocialProvider.APPLE)==true && controller!=null) {
+            OutlinedButton(onClick={if(!busy){busy=true;scope.launch {
+                try {
+                    browser.open(SocialProvider.APPLE)
+                    state=AccountSnapshot(state.page,state.email,state.profile,"Conclua a autorização no navegador e retorne ao Hypou.",state.userId,state.needsApple)
+                } catch(e:CancellationException){throw e}
+                  catch(_:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)}
+                finally {busy=false}
+            }}},enabled=active){Text("Continuar com Apple")}
         }
         if(page==AccountPage.INTERESTS) Text("Etapa 2 de 2: Interesses")
         if(page==AccountPage.INTERESTS) AccountRules.interests.forEach { label -> Row { Checkbox(label in interests,{yes->interests=if(yes)interests+label else interests-label},enabled=active,modifier=Modifier.testTag("account.interest."+label));Text(label) } }

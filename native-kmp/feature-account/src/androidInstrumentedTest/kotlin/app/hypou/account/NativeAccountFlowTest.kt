@@ -86,4 +86,41 @@ class NativeAccountFlowTest {
         ui.onNodeWithTag("account.email").assertIsNotEnabled()
         ui.onNodeWithTag("account.submit").assertIsNotEnabled()
     }
+
+    @Test fun googleExplicitChoiceOnlyExchangesOnceAndRequiresActualProfile(){
+        val f=F();var choices=0
+        val flow=object:AndroidSocialFlow {
+            override fun supports(provider:SocialProvider)=provider==SocialProvider.GOOGLE
+            override suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt {
+                check(provider==SocialProvider.GOOGLE);choices++
+                return AndroidSocialReceipt("fixture-id","fixture-raw-nonce",null,null)
+            }
+        }
+        ui.setContent{MaterialTheme {AccountScreen(controller=f.controller,social=flow)}}
+        ui.waitForIdle()
+        assertEquals(0,choices);assertTrue(f.requests.isEmpty())
+        f.responses+=token(a);f.responses+=profile(a)
+        click("Continuar com Google")
+        ui.onNodeWithText("Minha conta").assertExists()
+        assertEquals(1,choices)
+        assertEquals(listOf("POST","GET"),f.requests.map{it.method})
+        val q=f.requests.first()
+        assertEquals(mapOf("grant_type" to "id_token"),q.query)
+        val payload=kotlinx.serialization.json.Json.parseToJsonElement(checkNotNull(q.payload)) as kotlinx.serialization.json.JsonObject
+        assertEquals(kotlinx.serialization.json.JsonPrimitive("fixture-raw-nonce"),payload["nonce"])
+        assertEquals(kotlinx.serialization.json.JsonPrimitive("google"),payload["provider"])
+    }
+    @Test fun appleBrowserLaunchWaitsForCallbackWithoutAuthenticating(){
+        val f=F();var opens=0
+        val browser=object:AndroidBrowserSocialFlow {
+            override fun supports(provider:SocialProvider)=provider==SocialProvider.APPLE
+            override suspend fun open(provider:SocialProvider){check(provider==SocialProvider.APPLE);opens++}
+        }
+        ui.setContent{MaterialTheme {AccountScreen(controller=f.controller,browser=browser)}}
+        ui.waitForIdle()
+        assertEquals(0,opens);click("Continuar com Apple")
+        ui.onNodeWithText("Conclua a autorização no navegador e retorne ao Hypou.").assertExists()
+        ui.onNodeWithText("Minha conta").assertDoesNotExist()
+        assertEquals(1,opens);assertNull(f.raw);assertTrue(f.requests.isEmpty())
+    }
 }

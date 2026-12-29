@@ -35,7 +35,9 @@ import androidx.compose.ui.unit.dp
     photo:@Composable (String)->Unit, onGuestSeller:((ExploreAd)->Unit)?, onGuestOffer:((ExploreAd)->Unit)?, onOffer:((ExploreAd)->Unit)?) {
     var saved by remember { mutableStateOf(controller.savedItems.state) }
     var catalogOpen by remember { mutableStateOf(false) }
-    var returnToCatalog by remember { mutableStateOf(false) }
+    var returnToCatalog by remember { mutableStateOf<String?>(null) }
+    var matches by remember { mutableStateOf(controller.wishMatches.state) }
+    var matchesOpen by remember { mutableStateOf(false) }
     var useList by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     val focusManager=LocalFocusManager.current
@@ -49,13 +51,15 @@ import androidx.compose.ui.unit.dp
         }
         controller.savedItems.attach {
             saved=it
-            if (!it.enabled) { catalogOpen=false; returnToCatalog=false }
+            if (!it.enabled) { catalogOpen=false; returnToCatalog=null }
         }
+        controller.wishMatches.attach {matches=it;if(!it.enabled)matchesOpen=false}
         controller.attach { state=it }
         controller.start()
         controller.savedItems.refresh()
         onDispose {
             controller.cancelFeedOffer()
+            controller.wishMatches.detach()
             controller.savedItems.detach()
             controller.savedItems.closeCatalog()
             controller.detach()
@@ -78,8 +82,8 @@ import androidx.compose.ui.unit.dp
         }
     }
     var input by remember(controller){mutableStateOf(state.criteria.term)}
-    var showFilters by remember { mutableStateOf(false) }
-    var loginPrompt by remember(controller) { mutableStateOf<String?>(null) }
+    var showFilters by remember(state.surface,state.accessDenied) { mutableStateOf(false) }
+    var loginPrompt by remember(controller,state.surface,state.active?.id,state.accessDenied) { mutableStateOf<String?>(null) }
     val view=LocalView.current
     var focused by remember(view){mutableStateOf(view.hasWindowFocus())}
     DisposableEffect(view) {
@@ -87,9 +91,19 @@ import androidx.compose.ui.unit.dp
         view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
         onDispose {if(view.viewTreeObserver.isAlive)view.viewTreeObserver.removeOnWindowFocusChangeListener(listener)}
     }
-    LaunchedEffect(state.surface) {
-        if (returnToCatalog && state.surface==ExploreSurface.FEED) {
-            returnToCatalog=false
+    LaunchedEffect(matches.enabled,state.accessDenied,state.feedPhase==ExplorePhase.READY) {
+        if(matches.enabled && !state.accessDenied && state.feedPhase==ExplorePhase.READY && matches.phase==ExplorePhase.IDLE)
+            controller.wishMatches.open()
+    }
+    LaunchedEffect(state.surface,state.active?.id,state.accessDenied) {
+        if(state.surface!=ExploreSurface.FEED || state.accessDenied) {
+            matchesOpen=false
+            if(catalogOpen) {catalogOpen=false;controller.savedItems.closeCatalog()}
+            if(state.accessDenied || state.surface==ExploreSurface.DETAIL && returnToCatalog!=state.active?.id)
+                returnToCatalog=null
+        }
+        if (returnToCatalog!=null && state.surface==ExploreSurface.FEED) {
+            returnToCatalog=null
             if (saved.enabled && !state.accessDenied) { controller.savedItems.openCatalog(); catalogOpen=true }
         }
     }
@@ -110,6 +124,13 @@ import androidx.compose.ui.unit.dp
                             controller.cancelFeedOffer();controller.savedItems.openCatalog(); catalogOpen=true
                         }) { Text("Itens salvos") }
                 }
+                val matchAction=ExploreMatchesAction.from(matches)
+                if(!state.accessDenied && matchAction!=null)
+                    TextButton(onClick={
+                        controller.cancelFeedOffer();matchesOpen=true
+                        if(matches.phase==ExplorePhase.FAILED)controller.wishMatches.retry()
+                        else if(matchAction.refreshOnOpen)controller.wishMatches.open()
+                    },modifier=Modifier.testTag("explore.matches.open")) { Text(matchAction.title) }
                 if(demo) Text("Dados de demonstração",style=MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick={controller.cancelFeedOffer();useList=!useList},modifier=Modifier.testTag("explore.viewMode")) {
@@ -209,10 +230,15 @@ import androidx.compose.ui.unit.dp
             retry={controller.savedItems.openCatalog()}, open={id->
                 controller.openSavedListing(id)
                 if(controller.state.surface==ExploreSurface.DETAIL) {
-                    catalogOpen=false;returnToCatalog=true;controller.savedItems.closeCatalog()
+                    catalogOpen=false;returnToCatalog=id;controller.savedItems.closeCatalog()
                 }
             },toggle={controller.toggleSaved(it)})
     }
+    if(matchesOpen && matches.enabled && !state.accessDenied && state.surface==ExploreSurface.FEED)
+        WishMatchesCatalog(matches=matches,close={matchesOpen=false},more={controller.wishMatches.more()},refresh={controller.wishMatches.open()},
+            retry={controller.wishMatches.retry()},open={id->
+                if(controller.openWishMatch(id))matchesOpen=false
+            })
     if(loginPrompt!=null) AlertDialog(onDismissRequest={loginPrompt=null},text={Text(loginPrompt.orEmpty())},
         confirmButton={TextButton(onClick={loginPrompt=null}){Text("Entendi")}})
     if(showFilters) ExploreFilters(controller,state.criteria) {showFilters=false}

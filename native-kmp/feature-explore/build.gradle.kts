@@ -20,6 +20,7 @@ kotlin {
             
         }
         androidMain.dependencies {
+            implementation("com.squareup.okhttp3:okhttp:4.12.0")
             implementation(project.dependencies.platform(libs.compose.bom))
             implementation(libs.compose.material)
             implementation(libs.compose.foundation)

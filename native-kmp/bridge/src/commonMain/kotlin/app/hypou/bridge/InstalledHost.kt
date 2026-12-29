@@ -22,14 +22,18 @@ class InstalledHost internal constructor(val graph:HostGraph,private val engine:
     suspend fun close() { try { graph.close() } finally { engine.close() } }
     companion object {
         @OptIn(ExperimentalTime::class)
-        internal fun create(config: StagingConfig,engine: HttpClientEngine,vault: AccountVault):InstalledHost {
+        internal fun create(config: StagingConfig,engine: HttpClientEngine,vault: AccountVault):InstalledHost =
+            createConfigured(config,engine,vault,null,false)
+        @OptIn(ExperimentalTime::class)
+        internal fun createConfigured(config:StagingConfig,engine:HttpClientEngine,vault:AccountVault,
+                                      androidPushJournal:AccountVault?,allowAndroidRegistration:Boolean):InstalledHost {
             val lifecycle=object:AccountLifecycle {
                 override fun nowEpochSeconds()=Clock.System.now().epochSeconds
                 override suspend fun clearPrivateData(previousUserId:String?)=Unit // graph's decorator invalidates leases/cancels signed-in views
                 override suspend fun devicePushToken():String?=null
                 override suspend fun forgetDevicePushToken()=Unit
             }
-            return try { InstalledHost(HostGraph.create(config,engine,vault,lifecycle) { svc ->
+            return try { InstalledHost(HostGraph.createConfigured(config,engine,vault,lifecycle,androidPushJournal,allowAndroidRegistration) { svc ->
                 CredentialSource { owner -> svc.tokenFor(owner) }
             },engine) } catch(e:Exception) { engine.close(); throw e }
         }

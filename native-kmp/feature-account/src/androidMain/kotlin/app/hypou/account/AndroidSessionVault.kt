@@ -13,10 +13,11 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** The non-exportable key is kept in AndroidKeyStore; ciphertext lives in noBackupFilesDir, not SharedPreferences. */
-class AndroidSessionVault(context:Context, namespace:String):AccountVault {
-    private val alias="hypou.native.session."+namespace
-    private val file=AtomicFile(File(context.noBackupFilesDir,"hypou-session-"+namespace+".vault"))
-    init { require(namespace.matches(Regex("[A-Za-z0-9_-]{1,64}"))) }
+class AndroidSessionVault(context:Context, namespace:String, category:String):AccountVault {
+    constructor(context:Context,namespace:String):this(context,namespace,"session")
+    private val alias="hypou.native."+category+"."+namespace
+    private val file=AtomicFile(File(context.noBackupFilesDir,"hypou-"+category+"-"+namespace+".vault"))
+    init { require(category in setOf("session","fcm"));require(namespace.matches(Regex("[A-Za-z0-9_-]{1,64}"))) }
     private fun key(create:Boolean):SecretKey {
         val store=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val existing=store.getKey(alias,null) as? SecretKey

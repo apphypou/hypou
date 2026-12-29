@@ -1,8 +1,17 @@
 {
   "androidApp": [
-    "app.hypou.nativepreview.HostSmokeTest#orbitalNavigationReturnsToSameFourTabsAfterRecreation"
+    "app.hypou.nativepreview.AccountCallbackHostTest#canonicalAccountRoutesAndSeparatePendingNamespace",
+    "app.hypou.nativepreview.AccountCallbackHostTest#offlineDebugCallbackIsIgnoredAndRemovedFromLaunchIntent",
+    "app.hypou.nativepreview.AccountCallbackHostTest#pendingCallbackDisablesSessionShortcuts",
+    "app.hypou.nativepreview.HostOwnerJourneyTest#verifiedOwnerJourneyDropsOfferAndLateCallbacksAcrossLogoutAndReplacement",
+    "app.hypou.nativepreview.HostSmokeTest#orbitalNavigationReturnsToSameFourTabsAfterRecreation",
+    "app.hypou.nativepreview.PublicItemLinkTest#exactCanonicalParsingRejectsUnsafeVariants",
+    "app.hypou.nativepreview.PublicItemLinkTest#offlineColdIntentDoesNotUseNetwork",
+    "app.hypou.nativepreview.PublicItemLinkTest#offlineWarmIntentDoesNotReplayAfterRecreate"
   ],
   "feature-account": [
+    "app.hypou.account.NativeAccountFlowTest#appleBrowserLaunchWaitsForCallbackWithoutAuthenticating",
+    "app.hypou.account.NativeAccountFlowTest#googleExplicitChoiceOnlyExchangesOnceAndRequiresActualProfile",
     "app.hypou.account.NativeAccountFlowTest#loginAndLogoutEraseCredentialsAndProfile",
     "app.hypou.account.NativeAccountFlowTest#offlinePreviewCanBrowseWithoutCollectingCredentials",
     "app.hypou.account.NativeAccountFlowTest#recoveryOtpRequiresSixDigitsAndExplicitSubmit",
@@ -20,16 +29,31 @@
     "app.hypou.comms.CommsUIProof#stalePermissionAfterBackgroundCannotStartCapture"
   ],
   "feature-explore": [
+    "app.hypou.explore.ExploreCardGalleryUiTest#photoControlsKeepCurrentAdAndVideoOpensOnlyAfterExplicitTap",
+    "app.hypou.explore.ExploreCardGalleryUiTest#switchingItemResetsGalleryAndEmptyMediaHasNoNavigation",
     "app.hypou.explore.ExploreNavigationUiTest#deepScrollSellerBackRestoresTheMeasuredRowPosition",
     "app.hypou.explore.ExploreNavigationUiTest#defaultDeckSwipesAndButtonsUseAFreshDraftAndNeverAutoSubmit",
     "app.hypou.explore.ExploreNavigationUiTest#guestDeckOfferRoutesToLoginWithoutRequestOrComposer",
     "app.hypou.explore.ExploreNavigationUiTest#guestGetsItemBoundLoginAndNoOfferRead",
     "app.hypou.explore.ExploreNavigationUiTest#signedInOfferRoutesTheSelectedFreshItemExactlyOnce",
     "app.hypou.explore.ExploreNavigationUiTest#soldTargetNeverOpensTheMarketComposer",
+    "app.hypou.explore.ExplorePublicImageUiTest#publicItemPhotoAndVariantsDecodeTheExactAuthorizedSyntheticPixels",
+    "app.hypou.explore.ExplorePublicImageUiTest#redirectBoundariesAndResponseSizeNeverBroadenTheFetch",
     "app.hypou.explore.ExploreSavedUiTest#receiptGatesMembershipAndSavedDetailReturnsToFreshCatalog",
-    "app.hypou.explore.ExploreSavedUiTest#unknownMembershipRetriesOnlyReadAndIdentityReplacementClosesCatalog"
+    "app.hypou.explore.ExploreSavedUiTest#unknownMembershipRetriesOnlyReadAndIdentityReplacementClosesCatalog",
+    "app.hypou.explore.ExploreWishMatchesUiTest#externalListingClosesOpenFiltersAndRetiredMatchesDisappearForGuest",
+    "app.hypou.explore.ExploreWishMatchesUiTest#ownerMatchPaginationAndOpenUseNewScopedListingRead",
+    "app.hypou.explore.ExploreWishMatchesUiTest#unavailableMatchKeepsRemainingPreviewsAccessibleWithoutInventingCount",
+    "app.hypou.explore.ExploreWishMatchesUiTest#unknownTotalWithNoPreviewsPresentsAnExplicitRefreshNotAnEmptyClaim"
   ],
   "feature-market": [
+    "app.hypou.market.AndroidCompletedRatingTest#acceptedTradeHasNoRatingEntry",
+    "app.hypou.market.AndroidCompletedRatingTest#completedPartyRatesOnceAndGetsSameReceiptWhenReopened",
+    "app.hypou.market.AndroidCompletedRatingTest#successfulStatusWithoutReadbackDoesNotClaimPersistedRating",
+    "app.hypou.market.AndroidCompletedRatingTest#uncertainWriteRequiresManualReadBeforeAnotherAttempt",
+    "app.hypou.market.AndroidDraftPhotoTest#matrixTransformsActualPixelsForEveryExifOrientation",
+    "app.hypou.market.AndroidListingRemovalTest#ownerRemovalNeedsExplicitConfirmationAndVerifiedTombstone",
+    "app.hypou.market.AndroidListingRemovalTest#statusOnlyRemovalRemainsUnconfirmedAndManualCheckNeverPosts",
     "app.hypou.market.AndroidMarketParityTest#cashProposalIsSentOnlyAfterExplicitReviewAndShowsItsReceipt",
     "app.hypou.market.AndroidMarketParityTest#contractReadsTheSelectedTradeAndReturnsToSameTab",
     "app.hypou.market.AndroidMarketParityTest#receivedOfferRequiresTwoSeparateDeliveryConfirmations"

@@ -15,6 +15,10 @@ android {
         buildConfigField("boolean","HYPOU_STAGING_ENABLED", (providers.gradleProperty("hypou.enableStaging").orNull=="true").toString())
         buildConfigField("String","HYPOU_STAGING_HOST",configString(providers.gradleProperty("hypou.stagingHost").orNull.orEmpty()))
         buildConfigField("String","HYPOU_STAGING_KEY",configString(providers.gradleProperty("hypou.stagingPublicKey").orNull.orEmpty()))
+        // All provider integration is an explicit debug + staging opt-in. No provider config is embedded by default.
+        buildConfigField("boolean","HYPOU_ANDROID_GOOGLE_ENABLED",(providers.gradleProperty("hypou.androidGoogleEnabled").orNull=="true").toString())
+        buildConfigField("String","HYPOU_ANDROID_GOOGLE_WEB_CLIENT_ID",configString(providers.gradleProperty("hypou.androidGoogleWebClientId").orNull.orEmpty()))
+        buildConfigField("boolean","HYPOU_ANDROID_PREVIEW_LINKS",(providers.gradleProperty("hypou.androidPreviewLinks").orNull=="true").toString())
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }

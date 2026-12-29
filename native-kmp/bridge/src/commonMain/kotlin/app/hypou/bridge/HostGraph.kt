@@ -66,7 +66,11 @@ class HostGraph private constructor(
         /** Independent engines for Account and JSON feature requests; owned by the caller. */
         @Throws(IllegalArgumentException::class)
         fun create(config:StagingConfig, engine:HttpClientEngine, vault:AccountVault, lifecycle:AccountLifecycle,
-                   bindCredentials:(AccountService)->CredentialSource):HostGraph {
+                   bindCredentials:(AccountService)->CredentialSource):HostGraph =
+            createConfigured(config,engine,vault,lifecycle,null,false,bindCredentials)
+        internal fun createConfigured(config:StagingConfig, engine:HttpClientEngine, vault:AccountVault, lifecycle:AccountLifecycle,
+                                      androidPushJournal:AccountVault?, allowAndroidRegistration:Boolean,
+                                      bindCredentials:(AccountService)->CredentialSource):HostGraph {
             val gate=SessionGate()
             val scoped=object:AccountLifecycle by lifecycle {
                 override suspend fun clearPrivateData(previousUserId:String?) {
@@ -75,7 +79,8 @@ class HostGraph private constructor(
                 }
             }
             val auth=AccountHttp(engine,config.origin,config.publishableKey)
-            val service=AccountService(auth,vault,scoped)
+            val service=if(androidPushJournal==null)AccountService(auth,vault,scoped)
+                else AccountService(auth,vault,scoped,androidPushJournal,allowAndroidRegistration)
             return HostGraph(config,service,gate,bindCredentials(service),{ provider ->
                 val http=KtorApiTransport(config.origin,config.publishableKey,provider,engine)
                 ClientSlot(http,http::close)

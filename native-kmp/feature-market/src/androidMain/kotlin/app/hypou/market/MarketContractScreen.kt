@@ -21,6 +21,11 @@ import kotlinx.coroutines.CancellationException
             if(current?.id==id)detail=current else errorText="Negociação indisponível nesta conta."
         }catch(e:CancellationException){throw e}catch(_:Exception){errorText="Não foi possível carregar a negociação."}
     }
+    var ratingOpen by remember(source,id){mutableStateOf(false)}
+    if(ratingOpen && source is MarketRatingSource && detail?.status=="completed") {
+        CompletedTradeRating(source,id){ratingOpen=false}
+        return
+    }
     BackHandler(onBack=onBack)
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item {TextButton(onClick=onBack){Text("Voltar")};Text("Detalhes da proposta",style=MaterialTheme.typography.headlineSmall)}
@@ -29,6 +34,9 @@ import kotlinx.coroutines.CancellationException
             item {if(errorText==null)CircularProgressIndicator() else {Text(errorText.orEmpty());TextButton(onClick={revision++}){Text("Tentar novamente")}}}
         }else {
             item { Text(row.statusText,style=MaterialTheme.typography.titleMedium) }
+            if(row.status=="completed" && source is MarketRatingSource) item {
+                OutlinedButton(onClick={ratingOpen=true}) { Text("Avaliar a troca") }
+            }
             for(mine in listOf(true,false)){
                 val lines=if(mine)row.mine else row.theirs
                 val cash=if(mine)row.myCash else row.theirCash

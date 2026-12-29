@@ -16,32 +16,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
-import java.io.ByteArrayOutputStream
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
-
-/** Read-only HTTPS image that already passed the composition-configured ExploreReadPort origin allowlist.
- * No authorization, cookies, redirects, original-size decode or persistence.
- */
+/** Source came through the approved media-origin gate. Only the exact same-origin signed object may follow. */
 @Composable internal fun ExploreThumbnail(source:String, frame:ExplorePhotoFrame?=null) {
     val bitmap by produceState<Bitmap?>(null,source) {
         value=null
         value=withContext(Dispatchers.IO) {
-            val url=runCatching { URL(source) }.getOrNull() ?: return@withContext null
-            if(url.protocol!="https" || url.userInfo!=null || url.host.isBlank()) return@withContext null
-            val connection=url.openConnection() as? HttpsURLConnection ?: return@withContext null
             try {
-                connection.instanceFollowRedirects=false; connection.connectTimeout=3500; connection.readTimeout=4500
-                connection.useCaches=false
-                if(connection.responseCode!=200 || connection.contentLengthLong>1_500_000) return@withContext null
-                val bytes=connection.inputStream.use { input ->
-                    val output=ByteArrayOutputStream(); val buf=ByteArray(8192)
-                    while(true) {
-                        ensureActive(); val n=input.read(buf); if(n<0) break
-                        if(output.size()+n>1_500_000) return@withContext null
-                        output.write(buf,0,n)
-                    };output.toByteArray()
-                }
+                val bytes=ExplorePublicImageFetch.read(source,{url->
+                    ensureActive();ExploreImageHttp.get(url)
+                },{ensureActive()}) ?: return@withContext null
                 val bounds=BitmapFactory.Options().also { it.inJustDecodeBounds=true }
                 BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
                 if(bounds.outWidth !in 1..16384 || bounds.outHeight !in 1..16384) return@withContext null
@@ -50,7 +33,7 @@ import javax.net.ssl.HttpsURLConnection
                 ensureActive()
                 BitmapFactory.decodeByteArray(bytes,0,bytes.size, BitmapFactory.Options().also { it.inSampleSize=scale })
             } catch(e:CancellationException) { throw e }
-            catch(_:Exception) { null } finally { connection.disconnect() }
+            catch(_:Exception) { null }
         }
     }
     val image=bitmap

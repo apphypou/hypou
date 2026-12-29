@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -22,8 +24,17 @@ import kotlin.math.abs
 @Composable internal fun ExploreDiscoveryDeck(
     ad:ExploreAd,saved:ExploreSavedState,controller:ExploreController,
     canOffer:Boolean,offer:()->Unit,saveGuest:()->Unit,
+    renderPhoto:@Composable (String,ExplorePhotoFrame)->Unit={source,frame->ExploreThumbnail(source,frame)},
 ) {
     val context=LocalContext.current
+    val slides=remember(ad.id,ad.imageUrls,ad.photoFrames,ad.video){ExploreCardGallery.slides(ad)}
+    var selected by remember(ad.id) {mutableStateOf<ExploreMediaKey?>(null)}
+    val index=ExploreCardGallery.indexOf(slides,selected)
+    val slide=slides.getOrNull(index)
+    val position=ExploreCardGallery.position(slides,index)
+    LaunchedEffect(slides,selected) {
+        if(selected!=null && slides.none{it.key==selected})selected=null
+    }
     var shareError by remember(ad.id) {mutableStateOf(false)}
     val currentOffer by rememberUpdatedState(offer)
     val currentCanOffer by rememberUpdatedState(canOffer)
@@ -40,10 +51,27 @@ import kotlin.math.abs
                         }
                         drag=0f
                     }) {change,delta->change.consume();drag+=delta}
-                }.clickable { controller.openListing(ad.id) },
+                }.clickable(onClickLabel="Ver detalhes do item") { controller.openListing(ad.id) },
                 contentAlignment=Alignment.Center) {
-                val image=ad.imageUrls.firstOrNull()
-                if(image!=null) ExploreThumbnail(image,ad.photoFrame(0)) else Text("Sem foto disponível")
+                key(slide?.key) { when{
+                    slide==null -> Text("Sem foto disponível")
+                    slide.key.video -> {
+                        slide.preview?.let { renderPhoto(it,ExplorePhotoFrame()) }
+                        Button(onClick={controller.openListing(ad.id)},modifier=Modifier.testTag("explore.gallery.video")) {
+                            Text("Ver vídeo nos detalhes")
+                        }
+                    }
+                    else -> renderPhoto(slide.key.source,slide.frame)
+                } }
+            }
+            if(slides.size>1) Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),
+                horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+                TextButton(modifier=Modifier.testTag("explore.gallery.previous"),
+                    onClick={selected=ExploreCardGallery.step(slides,index,-1)}){Text("Anterior")}
+                Text(position,Modifier.testTag("explore.gallery.position").semantics {stateDescription=position},
+                    style=MaterialTheme.typography.labelMedium)
+                TextButton(modifier=Modifier.testTag("explore.gallery.next"),
+                    onClick={selected=ExploreCardGallery.step(slides,index,1)}){Text("Próxima")}
             }
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text(ad.category + (if(ad.location.isBlank()) "" else " · "+ad.location), style=MaterialTheme.typography.labelLarge)
