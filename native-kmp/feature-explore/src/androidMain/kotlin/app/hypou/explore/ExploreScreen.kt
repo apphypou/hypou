@@ -159,17 +159,8 @@ import androidx.compose.ui.unit.dp
                     keyboardActions=KeyboardActions(onSearch={controller.search(input);focusManager.clearFocus()}),
                     label={Text("Buscar anúncios")},modifier=Modifier.fillMaxWidth())
                 if(showSearch) TextButton(onClick={controller.search(input);focusManager.clearFocus()}){Text("Buscar")}
-                if(state.feedPhase==ExplorePhase.LOADING) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(state.feedPhase==ExplorePhase.FAILED) {
-                    Text(if(state.accessDenied) "Acesso não confirmado. Entre novamente ou tente atualizar." else if(state.rows.isEmpty()) "Não foi possível carregar os anúncios." else "Sem atualização. Mostrando os anúncios já carregados.")
-                    TextButton(onClick={controller.retry()}){Text("Tentar novamente")}
-                }
-                if(state.rows.isEmpty() && state.feedPhase==ExplorePhase.READY) {
-                    val filtered=state.criteria!=ExploreCriteria()
-                    Text(if(filtered) "Não encontramos itens com esses filtros." else "Ainda não há itens por aqui",
-                        style=MaterialTheme.typography.titleMedium)
-                    if(filtered) TextButton(onClick={input="";controller.filters("",emptyList(),"","","","recent")}) {Text("Limpar filtros")}
-                }
+                ExploreFeedStatus(state,onRetry={controller.retry()},onFilters={showFilters=true},
+                    onClear={input="";controller.filters("",emptyList(),"","","","recent")},onRefresh={controller.refresh()})
                 if(!useList) {
                     val first=state.rows.firstOrNull()
                     if(first!=null) key(first.id){
@@ -185,8 +176,6 @@ import androidx.compose.ui.unit.dp
                         Button(onClick={controller.more()}){Text("Ver mais anúncios")}
                     }
                     if(state.offerPhase==ExplorePhase.FAILED)Text("Não foi possível verificar o anúncio. Tente novamente.")
-                    if(first==null && state.feedPhase==ExplorePhase.READY)
-                        TextButton(onClick={controller.refresh()}){Text("Atualizar anúncios")}
                 } else LazyColumn(modifier=Modifier.testTag("explore.feed"),state=feed,verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     items(state.rows,key={it.id}) { item ->
                         ElevatedCard(Modifier.fillMaxWidth().testTag("explore.item."+item.id)) {

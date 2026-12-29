@@ -22,18 +22,18 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
-@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}) }
+@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}, null) }
 class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
 interface AndroidSocialFlow {
     fun supports(provider:SocialProvider):Boolean
     suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt
 }
-@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={},browser:AndroidBrowserSocialFlow?=null,initialEntry:AccountEntry=AccountEntry.LOGIN,onGuestAuthOwner:(String?)->Unit={},onGuestAuthCancelled:()->Unit={}) {
-    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser, initialEntry, onGuestAuthOwner, onGuestAuthCancelled) }
+@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={},browser:AndroidBrowserSocialFlow?=null,initialEntry:AccountEntry=AccountEntry.LOGIN,onGuestAuthOwner:(String?)->Unit={},onGuestAuthCancelled:()->Unit={},profileStats:ProfileStatsReader?=null) {
+    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser, initialEntry, onGuestAuthOwner, onGuestAuthCancelled, profileStats) }
 }
 
 @Composable private fun AccountForm(controller: AccountController?, onIdentityChanged:(String?)->Unit,
-    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?, initialEntry:AccountEntry, onGuestAuthOwner:(String?)->Unit, onGuestAuthCancelled:()->Unit) {
+    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?, initialEntry:AccountEntry, onGuestAuthOwner:(String?)->Unit, onGuestAuthCancelled:()->Unit, profileStats:ProfileStatsReader?) {
     val preview = controller == null
     val notifyOwner by rememberUpdatedState(onIdentityChanged)
     val consumed by rememberUpdatedState(onCallbackConsumed)
@@ -149,7 +149,15 @@ interface AndroidSocialFlow {
         }
         if(page==AccountPage.INTERESTS) Text("Etapa 2 de 2: Interesses")
         if(page==AccountPage.INTERESTS) AccountRules.interests.forEach { label -> Row { Checkbox(label in interests,{yes->interests=if(yes)interests+label else interests-label},enabled=active,modifier=Modifier.testTag("account.interest."+label));Text(label) } }
-        if(page==AccountPage.HOME){Text(state.profile?.name.orEmpty());Text(state.email);if(settings!=null)TextButton({settingsOpen=true}){Text("Preferências e bloqueios")}}
+        if(page==AccountPage.HOME){
+            Text(state.profile?.name.orEmpty(),style=MaterialTheme.typography.titleLarge)
+            Text(state.email,style=MaterialTheme.typography.bodyMedium)
+            state.profile?.location?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
+            state.profile?.bio?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodyMedium)}
+            val readyOwner=state.hostOwner()
+            if(profileStats!=null && readyOwner!=null)OwnProfileStatsPanel(profileStats,readyOwner)
+            if(settings!=null)TextButton({settingsOpen=true}){Text("Preferências e bloqueios")}
+        }
         if(state.status.isNotEmpty())Text(state.status,Modifier.semantics { liveRegion=LiveRegionMode.Polite })
         if(busy)CircularProgressIndicator()
         if(page!=AccountPage.HOME)Button({run(AccountAction.SUBMIT)},modifier=Modifier.fillMaxWidth().testTag("account.submit"),

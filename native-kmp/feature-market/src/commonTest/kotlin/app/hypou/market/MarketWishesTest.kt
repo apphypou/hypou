@@ -29,10 +29,13 @@ class MarketWishesTest{
         assertEquals(b.attempt,WishAttempts(another,d).begin(entry.copy(id=b.attempt)))
         assertEquals(2,d.data.size);WishAttempts(owner,d).acknowledge(one);assertEquals(1,d.data.size)}
     @Test fun closedAndReopenedAuthenticatedFactoryUsesStableWishIdentity()=runBlocking{
-        val journal=Journal();val keys=mutableListOf<String>();var readFails=true
-        val wire=MarketTransport{q->when(q.method){
-            "POST"->{keys+=q.body["id"] as String;MarketReply(if(keys.size==1)0 else 409)}
-            "GET"->{if(readFails)MarketReply(503) else MarketReply(200,listOf(mapOf("name" to "Violão","details" to null)))}
+        val journal=Journal();val keys=mutableListOf<String>();var readFails=true;val ops=mutableListOf<String>()
+        val wire=MarketTransport{q->ops+=q.method;when(q.method){
+            "POST"->{keys+=q.body["id"] as String;MarketReply(0)}
+            "GET"->{assertEquals("eq."+owner,q.query["user_id"]);assertEquals("eq."+a,q.query["id"])
+                if(keys.isEmpty())MarketReply(200,value=emptyList<Any>())
+                else if(readFails)MarketReply(503)
+                else listOf(row(a)).let{MarketReply(200,it,it)}}
             else->error("unexpected write")}}
         val vault=object:MarketPhotoVault{override fun stage(owner:String,id:String,jpeg:ByteArray)=error("no photos");override fun load(owner:String,id:String):ByteArray?=null;override fun remove(owner:String,id:String){}}
         fun member():DurableMarketplace{val api=RemoteMarketplace(owner,"https://fixture.invalid",wire);val scoped=ScopedProposalMarket(owner,api,wire)
@@ -41,7 +44,7 @@ class MarketWishesTest{
         assertFails{first.saveManagedWish(wish)};assertTrue(first.pending().isEmpty());first.closeProposalSession()
         assertFails{first.saveManagedWish(wish)};assertEquals(1,keys.size)
         readFails=false;val next=member();assertTrue(next.pending().isEmpty());next.saveManagedWish(wish.copy(id=b.attempt))
-        assertEquals(listOf(a,a),keys);assertTrue(journal.data.isEmpty())
+        assertEquals(listOf(a),keys);assertEquals(listOf("GET","POST","GET","GET"),ops);assertTrue(journal.data.isEmpty())
     }
     @Test fun authenticatedTransportAllowsOnlyParticipantRatings()=runBlocking{
         val calls=mutableListOf<ApiRequest>();val bridge=A1MarketTransport(owner,object:ApiTransport{override suspend fun execute(request:ApiRequest):ApiResponse{

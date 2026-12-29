@@ -194,7 +194,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 Tab.CHAT -> CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
                     onPeerBlocked={peer->retireBlocked(current,peer)})
                 Tab.PROFILE -> AccountScreen(controller=graph.accountController,
-                    onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser)
+                    onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser,
+                    profileStats=current.profileStats)
             }
         }
     }

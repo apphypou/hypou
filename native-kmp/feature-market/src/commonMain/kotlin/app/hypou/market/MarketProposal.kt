@@ -47,6 +47,10 @@ class ScopedProposalMarket(owner:String,private val remote:RemoteMarketplace,pri
     private val member=MarketRules.uuid(owner);private val active=MutableStateFlow(true)
     fun invalidate(){active.value=false}
     internal fun checkMember(){check(active.value){"Sua sessão mudou. Abra o anúncio novamente."}}
+    internal suspend fun createVerifiedWish(wish:MarketWish,guard:()->Unit):MarketWishRow =
+        remote.createVerifiedWish(wish){checkMember();guard()}
+    internal suspend fun checkVerifiedWish(wish:MarketWish,guard:()->Unit):MarketWishRow? =
+        remote.checkVerifiedWish(wish){checkMember();guard()}
     private suspend fun get(q:Map<String,String>):MarketReply {
         checkMember();val r=wire.send(MarketRequest("GET","rest/v1/items",q));checkMember();return r
     }

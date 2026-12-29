@@ -1,5 +1,8 @@
 package app.hypou.market
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
 data class MarketWishRow(val id:String,val name:String,val details:String,val active:Boolean,val version:String)
 data class MarketWishPage(val rows:List<MarketWishRow>,val next:MarketCursor?)
 interface MarketWishManagement {
@@ -7,6 +10,12 @@ interface MarketWishManagement {
     @Throws(Exception::class) suspend fun saveManagedWish(wish:MarketWish)
     @Throws(Exception::class) suspend fun setWishActive(id:String,version:String,active:Boolean)
     @Throws(Exception::class) suspend fun deleteWish(id:String,version:String)
+}
+/** New wishes alone: typed persisted receipt, explicit mutation and read-only recovery. */
+interface MarketWishCreation {
+    @Throws(Exception::class) fun pendingWishCreations():List<MarketWish>
+    @Throws(Exception::class) suspend fun createReviewedWish(wish:MarketWish,userConfirmed:Boolean):MarketWishRow
+    @Throws(Exception::class) suspend fun checkWishCreation(wish:MarketWish):MarketWishRow?
 }
 private const val endpoint="rest/v1/wishlist_items"
 private const val columns="id,user_id,name,details,is_active,created_at,updated_at"
@@ -34,6 +43,41 @@ internal class OwnedWishes(owner:String,private val wire:MarketTransport){
         val r=wire.send(MarketRequest("GET",endpoint,filter(id)+("select" to columns)));r.requireSuccess()
         require(r.rows.size<=1);return r.rows.singleOrNull()?.let(::readRow)?.also{check(it.id==id)}
     }
+    /** Only an authoritative HTTP200 JSON array can prove absence or presence. A1
+     * supplies both rows and the decoded JSON value. Empty 2xx bodies, objects and
+     * status-only 202 are not absence, and are never authority to issue another POST. */
+    suspend fun creationReceipt(wish:MarketWish,guard:()->Unit):MarketWishRow? {
+        wish.validate();require(wish.version==null)
+        val id=MarketRules.uuid(wish.id)
+        currentCoroutineContext().ensureActive();guard()
+        val result=wire.send(MarketRequest("GET",endpoint,filter(id)+("select" to columns)))
+        currentCoroutineContext().ensureActive();guard()
+        require(result.status==200 && result.value is List<*> && result.value==result.rows && result.rows.size<=1) {
+            "Não foi possível conferir a tentativa do desejo."
+        }
+        val row=result.rows.singleOrNull() ?:return null
+        require(row.keys==columns.split(',').toSet() && (row["details"]==null || row["details"] is String))
+        MarketCursor(row["created_at"] as? String ?:error("Criação não confirmada."),id)
+        val saved=readRow(row)
+        check(saved.id==id && saved.name==wish.name.trim() && saved.details==wish.details.trim() && saved.active) {
+            "Este desejo já existe com outros dados. Confira a lista antes de repetir."
+        }
+        return saved
+    }
+    /** Insert-only UUID, no overwrite or upsert, no auto retry. The explicit user
+     * retry first re-reads the same existing UUID, so a committed lost acknowledgement
+     * has no second write. Even a successful POST requires fresh persisted readback. */
+    suspend fun createVerified(wish:MarketWish,guard:()->Unit):MarketWishRow {
+        creationReceipt(wish,guard)?.let{return it}
+        val id=MarketRules.uuid(wish.id)
+        currentCoroutineContext().ensureActive();guard()
+        val r=wire.send(MarketRequest("POST",endpoint,body=mapOf("id" to id,"user_id" to me,
+            "name" to wish.name.trim(),"details" to wish.details.trim().ifEmpty{null}),
+            headers=mapOf("Prefer" to "return=representation")))
+        currentCoroutineContext().ensureActive();guard()
+        if(!r.ok() && r.status!=0 && r.status!=409 && r.status<500)r.requireSuccess()
+        return creationReceipt(wish,guard) ?:error("Cadastro não confirmado. Confira antes de tentar novamente.")
+    }
     suspend fun change(id:String,version:String,active:Boolean?){
         val key=MarketRules.uuid(id);MarketCursor(version,key)
         val delete=active==null
@@ -53,8 +97,17 @@ internal class OwnedWishes(owner:String,private val wire:MarketTransport){
 internal class WishAttempts(private val owner:String,private val store:MarketJournalStorage){
     companion object {const val KEY="w-pending"}
     private data class Pick(val id:String,val name:String,val detail:String)
-    private fun decode(s:String?)=s?.let{unpacked(it).chunked(3).map{r->require(r.size==3);Pick(MarketRules.uuid(r[0]),r[1],r[2])}}?:emptyList()
+    private fun decode(s:String?)=(s?.let{unpacked(it).chunked(3).map{r->require(r.size==3);Pick(MarketRules.uuid(r[0]),r[1],r[2])}}?:emptyList()).also{rows->
+        require(rows.size<=32 && rows.map{it.id}.distinct().size==rows.size &&
+            rows.map{it.name to it.detail}.distinct().size==rows.size)
+        rows.forEach{require(it.name==it.name.trim() && it.detail==it.detail.trim());MarketWish(it.id,it.name,it.detail).validate()}
+    }
     private fun encode(rows:List<Pick>)=if(rows.isEmpty())null else packed(rows.flatMap{listOf(it.id,it.name,it.detail)})
+    fun pending():List<MarketWish> = decode(store.read(owner,KEY)).map{MarketWish(it.id,it.name,it.detail)}
+    fun existing(w:MarketWish):String? {
+        w.validate();require(w.version==null)
+        return decode(store.read(owner,KEY)).singleOrNull{it.name==w.name.trim() && it.detail==w.details.trim()}?.id
+    }
     fun begin(w:MarketWish):String{
         w.validate();require(w.version==null);val proposed=Pick(MarketRules.uuid(w.id),w.name.trim(),w.details.trim())
         repeat(8){val old=store.read(owner,KEY);val rows=decode(old)

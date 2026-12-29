@@ -1,5 +1,7 @@
 package app.hypou.market
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -58,7 +60,7 @@ private fun offerKey(o:MarketOffer)="o-"+MarketRules.uuid(o.target)+"-"+o.cash+o
 
 /** Only save/submit/resume send requests. Constructing this object, listing attempts, stage or acknowledge never does. */
 class DurableMarketplace(owner:String,private val api:MarketRepository,private val replay:MarketReplay,
-    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions, MarketVideoPreviewSource {
+    private val store:MarketJournalStorage,private val media:MarketPhotoVault):MarketRepository by api, MarketPreviewSource, MarketProposals, MarketTradeDetailsSource, MarketRatingSource, MarketWishManagement, MarketOwnedListingActions, MarketVideoPreviewSource, MarketWishCreation {
     /** No fallback to challenge data when a host did not supply an authenticated account. */
     private val lifetime=kotlinx.coroutines.flow.MutableStateFlow(true)
     private fun checkLease(){check(lifetime.value){"Sua sessão mudou. Reabra o Mercado."}}
@@ -72,10 +74,32 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     override suspend fun wishPage(before:MarketCursor?)=whileOpen{managed().wishPage(before)}
     override suspend fun setWishActive(id:String,version:String,active:Boolean)=writes.withLock{whileOpen{managed().setWishActive(id,version,active)}}
     override suspend fun deleteWish(id:String,version:String)=writes.withLock{whileOpen{managed().deleteWish(id,version)}}
-    override suspend fun saveManagedWish(wish:MarketWish)=writes.withLock{whileOpen{
-        if(wish.version!=null)managed().saveManagedWish(wish)
-        else {val attempts=WishAttempts(owner,store);val id=attempts.begin(wish);checkLease()
-            managed().saveManagedWish(wish.copy(id=id));checkLease();attempts.acknowledge(id)}
+    override suspend fun saveManagedWish(wish:MarketWish) {
+        if(wish.version==null){createReviewedWish(wish,true);return}
+        writes.withLock{whileOpen{managed().saveManagedWish(wish)}}
+    }
+    override fun pendingWishCreations():List<MarketWish>{
+        checkLease();scoped().checkMember()
+        val rows=WishAttempts(owner,store).pending()
+        checkLease();scoped().checkMember();return rows
+    }
+    override suspend fun createReviewedWish(wish:MarketWish,userConfirmed:Boolean):MarketWishRow=writes.withLock{whileOpen{
+        require(userConfirmed){"Confirme o cadastro do desejo."}
+        require(wish.version==null);wish.validate();val member=scoped();member.checkMember()
+        val attempts=WishAttempts(owner,store);val id=attempts.begin(wish);checkLease()
+        val receipt=member.createVerifiedWish(wish.copy(id=id),::checkLease)
+        currentCoroutineContext().ensureActive();checkLease();member.checkMember()
+        attempts.acknowledge(id)
+        receipt
+    }}
+    override suspend fun checkWishCreation(wish:MarketWish):MarketWishRow?=writes.withLock{whileOpen{
+        require(wish.version==null);wish.validate();val member=scoped();member.checkMember()
+        val attempts=WishAttempts(owner,store)
+        val id=attempts.existing(wish) ?:return@whileOpen null
+        val receipt=member.checkVerifiedWish(wish.copy(id=id),::checkLease)
+        currentCoroutineContext().ensureActive();checkLease();member.checkMember()
+        if(receipt!=null)attempts.acknowledge(id)
+        receipt
     }}
     private fun ratings()=api as? MarketRatingSource ?:error("Avaliações indisponíveis.")
     override suspend fun ratingContext(id:String)=whileOpen{ratings().ratingContext(id)}
@@ -85,7 +109,7 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     override suspend fun wishes()=whileOpen{api.wishes()}
     override suspend fun trades()=whileOpen{api.trades()}
     override suspend fun price(listing:MarketListing)=whileOpen{api.price(listing)}
-    override suspend fun saveWish(wish:MarketWish)=whileOpen{api.saveWish(wish)}
+    override suspend fun saveWish(wish:MarketWish)=saveManagedWish(wish)
     override suspend fun act(action:MarketAction,trade:MarketTrade)=whileOpen{api.act(action,trade)}
     private fun scoped()=api as? ScopedProposalMarket ?: error("É necessário entrar na sua conta para fazer uma proposta.")
     override suspend fun proposalContext(target:String):MarketProposalContext=scoped().open(target)

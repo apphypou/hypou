@@ -12,12 +12,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import java.util.UUID
 
-/** Existing native typed management only: no fake create receipt or owner switch persistence. */
-@Composable internal fun ManagedWishesScreen(service:MarketWishManagement,onBack:()->Unit){
-    key(service){WishManagementContent(service,onBack)}
+/** Typed owner-bound management. Creation is available only when a durable verified contract exists. */
+@Composable internal fun ManagedWishesScreen(service:MarketWishManagement,initialCreation:Boolean=false,onBack:()->Unit){
+    key(service){WishManagementContent(service,initialCreation,onBack)}
 }
-@Composable private fun WishManagementContent(service:MarketWishManagement,onBack:()->Unit){
+@Composable private fun WishManagementContent(service:MarketWishManagement,initialCreation:Boolean,onBack:()->Unit){
     val scope=rememberCoroutineScope()
     var rows by remember{mutableStateOf(emptyList<MarketWishRow>())}
     var next by remember{mutableStateOf<MarketCursor?>(null)}
@@ -27,6 +28,16 @@ import kotlinx.coroutines.launch
     var review by remember{mutableStateOf<ManagedWishChange?>(null)}
     var pending by remember{mutableStateOf<ManagedWishChange?>(null)}
     var editor by remember{mutableStateOf<MarketWishRow?>(null)}
+    val creation=service as? MarketWishCreation
+    var newDraft by remember{mutableStateOf<MarketWish?>(null)}
+    var creationReview by remember{mutableStateOf<MarketWish?>(null)}
+    var pendingCreate by remember{mutableStateOf<MarketWish?>(null)}
+    var creationUnavailable by remember{mutableStateOf(false)}
+    fun loadPendingCreation(){
+        if(creation==null)return
+        try{pendingCreate=creation.pendingWishCreations().firstOrNull();creationUnavailable=false}
+        catch(_:Exception){creationUnavailable=true;notice="Não foi possível conferir os cadastros pendentes."}
+    }
     suspend fun page(append:Boolean){
         val result=service.wishPage(if(append)next else null)
         currentCoroutineContext().ensureActive()
@@ -43,7 +54,11 @@ import kotlinx.coroutines.launch
         scope.launch{try{job()}catch(e:CancellationException){throw e}
           catch(_:Exception){notice="Não foi possível carregar os desejos. Tente novamente."}finally{busy=false}}
     }
-    LaunchedEffect(service){busy=true;try{page(false)}catch(e:CancellationException){throw e}
+    LaunchedEffect(service){busy=true;try{
+        loadPendingCreation()
+        if(initialCreation && creation!=null && pendingCreate==null && !creationUnavailable)newDraft=MarketWish(UUID.randomUUID().toString(),"")
+        page(false)
+    }catch(e:CancellationException){throw e}
         catch(_:Exception){notice="Não foi possível carregar os desejos. Tente novamente."}finally{busy=false}}
     suspend fun finish(change:ManagedWishChange,receipt:ManagedWishReceipt){
         when(receipt){
@@ -66,6 +81,51 @@ import kotlinx.coroutines.launch
             }
             ManagedWishReceipt.UNKNOWN->{pending=change;notice="Alteração não confirmada. Confira o registro antes de tentar novamente."}
         }
+    }
+    suspend fun finishCreation(draft:MarketWish,receipt:MarketWishRow?){
+        currentCoroutineContext().ensureActive()
+        if(receipt==null){
+            pendingCreate=draft;notice="Cadastro ainda não confirmado. Você pode conferir ou revisar o mesmo envio."
+            return
+        }
+        require(MarketRules.uuid(receipt.id)==receipt.id)
+        MarketCursor(receipt.version,receipt.id)
+        require(receipt.active && receipt.name==draft.name.trim() && receipt.details==draft.details.trim())
+        pendingCreate=null
+        notice="Desejo adicionado."
+        loadPendingCreation()
+        // Do not pretend the full list refreshed when only the specific receipt succeeded.
+        try{page(false)}catch(e:CancellationException){throw e}
+        catch(_:Exception){loaded=false;rows=emptyList();next=null;notice+=" Não foi possível recarregar a lista."}
+    }
+    suspend fun createOrCheck(draft:MarketWish,write:Boolean){
+        pendingCreate=draft
+        try{
+            val receipt=if(write)requireNotNull(creation).createReviewedWish(draft,true)
+                else requireNotNull(creation).checkWishCreation(draft)
+            finishCreation(draft,receipt)
+        }catch(e:CancellationException){throw e}
+        catch(_:Exception){notice="Cadastro não confirmado. Confira o mesmo pedido antes de tentar novamente."}
+    }
+    newDraft?.let { draft->
+        var name by remember(draft.id){mutableStateOf(draft.name)}
+        var details by remember(draft.id){mutableStateOf(draft.details)}
+        val reviewed=draft.copy(name=name,details=details)
+        val valid=runCatching{reviewed.validate()}.isSuccess
+        AlertDialog(onDismissRequest={if(!busy)newDraft=null},title={Text("Adicionar desejo")},
+            text={Column{
+                OutlinedTextField(name,{name=it},label={Text("Produto desejado")},modifier=Modifier.testTag("market.wish.new.name"),enabled=!busy,singleLine=true)
+                OutlinedTextField(details,{details=it},label={Text("Detalhes opcionais")},modifier=Modifier.testTag("market.wish.new.details"),enabled=!busy)
+            }},dismissButton={TextButton(enabled=!busy,onClick={newDraft=null}){Text("Voltar")}},
+            confirmButton={Button(enabled=!busy && valid,onClick={newDraft=null;creationReview=reviewed}){Text("Revisar cadastro")}})
+    }
+    creationReview?.let{draft->
+        AlertDialog(onDismissRequest={if(!busy)creationReview=null},title={Text("Cadastrar desejo?")},
+            text={Column{Text(draft.name.trim());Text(draft.details.trim().ifBlank{"Sem detalhes"});Text("Este desejo poderá aparecer nas correspondências de troca.")}},
+            dismissButton={TextButton(enabled=!busy,onClick={creationReview=null}){Text("Cancelar")}},
+            confirmButton={Button(enabled=!busy,onClick={
+                if(!busy){creationReview=null;run{createOrCheck(draft,true)}}
+            }){Text("Confirmar cadastro")}})
     }
     fun leave(){if(!busy)onBack()}
     BackHandler{leave()}
@@ -105,12 +165,21 @@ import kotlinx.coroutines.launch
         item {TextButton(enabled=!busy,onClick={leave()}){Text("Voltar")};Text("Meus desejos",style=MaterialTheme.typography.headlineSmall)
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(notice.isNotBlank())Text(notice)}
+        if(creation!=null)item{
+            TextButton(enabled=!busy && pending==null && pendingCreate==null && !creationUnavailable,onClick={newDraft=MarketWish(UUID.randomUUID().toString(),"");notice=""}){Text("Adicionar desejo")}
+        }
+        if(creationUnavailable)item{TextButton(enabled=!busy,onClick={loadPendingCreation()}){Text("Conferir registros locais")}}
+        pendingCreate?.let{draft->item{
+            Text("Cadastro pendente: "+draft.name.trim())
+            TextButton(enabled=!busy,onClick={run{createOrCheck(draft,false)}}){Text("Conferir cadastro")}
+            TextButton(enabled=!busy,onClick={creationReview=draft}){Text("Revisar mesmo envio")}
+        }}
         pending?.let { change->item{
             TextButton(enabled=!busy,onClick={run{finish(change,service.confirmReviewedWish(change))}}){Text("Conferir alteração")}
         }}
         if(loaded&&rows.isEmpty())item{Text("Nenhum desejo cadastrado.")}
         rows.forEach{ target->item(key=target.id){
-            val enabled=!busy&&pending==null
+            val enabled=!busy&&pending==null&&pendingCreate==null&&!creationUnavailable
             OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
                 Text(target.name,style=MaterialTheme.typography.titleMedium)
                 Text(if(target.active)"Ativo" else "Pausado")

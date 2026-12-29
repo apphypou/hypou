@@ -50,6 +50,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
     var wishes by remember(service) { mutableStateOf(emptyList<MarketWish>()) }
     val managedWishes=service as? MarketWishManagement
     var openWishes by remember(service){mutableStateOf(false)}
+    var newWishOnOpen by remember(service){mutableStateOf(false)}
     var trades by remember(service) { mutableStateOf(emptyList<MarketTrade>()) }
     val ownership=service as? MarketOwnedListingActions
     var removalReview by remember(service){mutableStateOf<MarketListing?>(null)}
@@ -71,7 +72,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
         MarketContractScreen(service,requireNotNull(detailId),chatResolver=chatResolver,onOpenChat=onOpenChat,onBack={detailId=null})
         return
     }
-    if(openWishes && managedWishes!=null) {ManagedWishesScreen(managedWishes){openWishes=false};return}
+    if(openWishes && managedWishes!=null) {ManagedWishesScreen(managedWishes,newWishOnOpen){openWishes=false;newWishOnOpen=false};return}
     if(creating || edit!=null) { ListingForm(service,edit,stagePhoto,onClose={editing -> creating=false; edit=null; if(editing) run {refresh()} });return }
     if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto){sent->offer=false;if(sent)filter=TradeFilter.SENT;run {refresh()}};return }
     removalReview?.let { target->
@@ -165,8 +166,10 @@ private fun uniqueID()=UUID.randomUUID().toString()
                 if(ownership!=null)TextButton(enabled=!busy && pendingRemoval==null,onClick={removalReview=l}){Text("Remover anúncio")}
             }}
         } }
-        item { Text("Quero na troca",style=MaterialTheme.typography.titleMedium);TextButton(onClick={message="";wish=MarketWish(uniqueID(),"")}){Text("Adicionar desejo")} }
-        if(managedWishes!=null)item{TextButton(enabled=!busy,onClick={openWishes=true}){Text("Gerenciar desejos")}}
+        item { Text("Quero na troca",style=MaterialTheme.typography.titleMedium);TextButton(onClick={message=""
+            if(managedWishes!=null){newWishOnOpen=true;openWishes=true}else if(fixture)wish=MarketWish(uniqueID(),"")
+        },enabled=!busy&&(fixture||managedWishes is MarketWishCreation)){Text("Adicionar desejo")} }
+        if(managedWishes!=null)item{TextButton(enabled=!busy,onClick={newWishOnOpen=false;openWishes=true}){Text("Gerenciar desejos")}}
         else wishes.forEach { w->item(key="wish-"+w.id){TextButton(onClick={message="";wish=w}){Text(w.name)}} }
         item { if(message.isNotBlank())Text(message); TextButton(enabled=!busy,onClick={run {refresh()}}){Text("Atualizar")} }
     }

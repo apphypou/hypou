@@ -48,6 +48,8 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     private val wishManagement=OwnedWishes(owner,transport)
     override suspend fun wishPage(before:MarketCursor?)=wishManagement.page(before)
     override suspend fun saveManagedWish(wish:MarketWish)=saveWish(wish)
+    internal suspend fun createVerifiedWish(wish:MarketWish,guard:()->Unit)=wishManagement.createVerified(wish,guard)
+    internal suspend fun checkVerifiedWish(wish:MarketWish,guard:()->Unit)=wishManagement.creationReceipt(wish,guard)
     override suspend fun setWishActive(id:String,version:String,active:Boolean)=wishManagement.change(id,version,active)
     override suspend fun deleteWish(id:String,version:String)=wishManagement.change(id,version,null)
     private val rating=MarketRatings(owner,transport)
@@ -382,8 +384,8 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     }
     override suspend fun saveWish(wish:MarketWish) {
         wish.validate(); val payload=mapOf("name" to wish.name.trim(),"details" to wish.details.trim().ifEmpty { null })
-        val r=if(wish.version==null) send("POST",wants,body=payload+mapOf("id" to MarketRules.uuid(wish.id),"user_id" to owner),h=repr)
-            else send("PATCH",wants,ownerFilter(wish.id)+("updated_at" to "eq."+wish.version),payload,repr)
+        if(wish.version==null){createVerifiedWish(wish){};return}
+        val r=send("PATCH",wants,ownerFilter(wish.id)+("updated_at" to "eq."+wish.version),payload,repr)
         if((!r.ok() && (uncertain(r.status) || r.status==409)) || (r.ok() && r.rows.isEmpty())) {
             val latest=send("GET",wants,ownerFilter(wish.id)+("select" to "name,details")); latest.requireSuccess()
             check(latest.rows.singleOrNull()?.let { row -> payload.all { (k,v)->row[k]==v } }==true) { "Este desejo mudou. Recarregue antes de editar." }
