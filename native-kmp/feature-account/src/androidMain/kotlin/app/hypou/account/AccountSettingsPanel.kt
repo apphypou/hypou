@@ -71,6 +71,7 @@ import kotlin.math.*
             if(r!=null)Text(r.status)
             TextButton({blockedAction {bridge.blockedPeople(owner)}}){Text(if(r==null)"Ver pessoas bloqueadas" else "Atualizar pessoas bloqueadas")}
         }
+        key(bridge,owner){AccountInformationSettings()}
     }
     unblock?.let {user->AlertDialog(onDismissRequest={unblock=null},title={Text("Desbloquear "+user.name+"?")},
         confirmButton={TextButton({unblock=null;blockedAction {bridge.confirmUnblock(owner,user.id)}},enabled=!blockedBusy){Text("Desbloquear")}},

@@ -127,14 +127,79 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     }
     override suspend fun previews(itemId:String):Map<String,String> = whileOpen{(api as? MarketPreviewSource)?.previews(itemId) ?: emptyMap()}
     private val owner=MarketRules.uuid(owner);private val writes=Mutex()
-    private fun record(key:String)=if(key==WishAttempts.KEY)null else store.read(owner,key)?.let(Record::decode)
+    private sealed interface LocalRecord {
+        data class Legacy(val row:Record):LocalRecord
+        data class VideoHeld(val row:ListingVideoJournalV2):LocalRecord
+    }
+    private val videoReadBinding=kotlinx.coroutines.flow.MutableStateFlow<ListingVideoScope?>(null)
+
+    /** Dormant opt-in for mixed journal inspection only. Future Android host
+     * supplies its immutable MarketConnection origin exactly once, before
+     * exposing this repository. No v2 writer, transfer, resume or acknowledgement.
+     * Existing public constructors and default iOS/v1 behavior stay unchanged.
+     */
+    internal fun bindHeldVideoRecords(configuredOrigin:String) {
+        checkLease()
+        check(videoReadBinding.compareAndSet(null,ListingVideoScope(configuredOrigin,owner,owner)))
+        checkLease()
+    }
+    private fun localRecord(key:String,listed:Boolean=false):LocalRecord? {
+        if(key==WishAttempts.KEY)return null
+        val binding=videoReadBinding.value
+        val raw=store.read(owner,key)
+        if(raw==null) {
+            // A mixed scan must not silently hide a previously listed key
+            // whose record vanished (or clean its potentially shared JPEG).
+            check(binding==null || !listed){"A tentativa mudou. Atualize antes de continuar."}
+            return null
+        }
+        if(binding!=null && raw.startsWith("1:2")) {
+            require(key.startsWith("l-"))
+            val scope=binding.copy(item=key.removePrefix("l-"))
+            return LocalRecord.VideoHeld(ListingVideoJournalV2.decode(raw,scope,key))
+        }
+        return LocalRecord.Legacy(Record.decode(raw))
+    }
+    // All mutations still go through the original v1-only accessor. A located
+    // v2 is held even if terminal; the caller may not mistake it for absence.
+    private fun record(key:String):Record? = when(val local=localRecord(key)){
+        null -> null
+        is LocalRecord.Legacy -> local.row
+        is LocalRecord.VideoHeld -> error("A tentativa de vídeo está reservada. Nenhum envio ou descarte foi iniciado.")
+    }
+    // Aggregate references from both versions before touching local JPEGs.
+    // Unknown, corrupt and mismatched records throw rather than disappearing.
+    private fun referencedPhotos(key:String):List<MarketPhoto> = when(val local=localRecord(key,listed=true)){
+        null -> emptyList()
+        is LocalRecord.Legacy -> if(local.row.kind=="listing")decodeListing(local.row.body).photos else emptyList()
+        is LocalRecord.VideoHeld -> local.row.listing.photos
+    }
+    // Old v1 identifiers could differ by case while Android storage normalizes
+    // UUIDs. Mixed inspection must keep either spelling of a shared JPEG live.
+    private fun photoIdentity(id:String)=if(videoReadBinding.value==null)id else MarketRules.uuid(id)
     private fun update(key:String,previous:Record?,next:Record?) {
         check(store.replace(owner,key,previous?.encode(),next?.encode())) { "A tentativa mudou. Atualize antes de continuar." }
     }
-    @Throws(Exception::class) fun pending():List<MarketPendingAttempt> = run { checkLease();store.keys(owner).mapNotNull { key ->
-        record(key)?.let{r-> if(r.kind=="listing") {val d=decodeListing(r.body);MarketPendingAttempt(key,r.kind,d.name,r.phase=="done",d.photos.any{!it.existing})}
-            else MarketPendingAttempt(key,r.kind,"Proposta de troca",r.phase=="done",false)}
-    }}
+    @Throws(Exception::class) fun pending():List<MarketPendingAttempt> = run { checkLease();val result=store.keys(owner).mapNotNull { key ->
+        when(val local=localRecord(key,listed=true)){
+            null -> null
+            is LocalRecord.Legacy -> local.row.let{r->
+                if(r.kind=="listing"){val d=decodeListing(r.body);MarketPendingAttempt(key,r.kind,d.name,r.phase=="done",d.photos.any{!it.existing})}
+                else MarketPendingAttempt(key,r.kind,"Proposta de troca",r.phase=="done",false)
+            }
+            is LocalRecord.VideoHeld -> {
+                val d=local.row.listing
+                // Existing UI is not a v2 verifier. Even DONE stays held and
+                // cannot be acknowledged by the v1 delete path.
+                MarketPendingAttempt(key,"listing-video","Vídeo reservado: "+d.name,false,d.photos.any{!it.existing})
+            }
+        }
+    }
+        // Do not publish a completed mixed scan from a retired member lease.
+        // The default v1 path retains its previous behavior.
+        if(videoReadBinding.value!=null)checkLease()
+        result
+    }
     @Throws(Exception::class) fun stagePhoto(id:String,jpeg:ByteArray) {
         checkLease();require(jpeg.size in 1..(10*1024*1024));media.stage(owner,MarketRules.uuid(id),jpeg)
     }
@@ -146,8 +211,9 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
         // Saving a new independently loaded revision after a terminal receipt is not an uncertain replay.
         if(prior?.phase=="done" && prior.kind=="listing" && prior.body!=body && listing.revision()!=null) {
             checkPhotos(listing);val next=Record("listing",body);update(key,prior,next)
-            val used=store.keys(owner).mapNotNull(::record).filter{it.kind=="listing"}.flatMap{decodeListing(it.body).photos}.map{it.id}.toSet()
-            for(old in decodeListing(prior.body).photos.filter{!it.existing && it.id !in used})media.remove(owner,MarketRules.uuid(old.id))
+            val used=store.keys(owner).flatMap(::referencedPhotos).map{photoIdentity(it.id)}.toSet()
+            if(videoReadBinding.value!=null)checkLease()
+            for(old in decodeListing(prior.body).photos.filter{!it.existing && photoIdentity(it.id) !in used})media.remove(owner,MarketRules.uuid(old.id))
             return@withLock runListing(key,next,false)
         }
         require(prior==null || prior.kind=="listing" && prior.body==body) {"Existe outro envio para este anúncio. Revise a tentativa salva."}
@@ -216,8 +282,9 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
         val row=record(key) ?: return@withLock
         require(row.phase=="done"){"Esta tentativa ainda não foi confirmada."}
         if(row.kind=="listing") {
-            val others=store.keys(owner).filter{it!=key}.mapNotNull(::record).filter{it.kind=="listing"}.flatMap{decodeListing(it.body).photos}.map{it.id}.toSet()
-            for(photo in decodeListing(row.body).photos.filter{!it.existing && it.id !in others})media.remove(owner,MarketRules.uuid(photo.id))
+            val others=store.keys(owner).filter{it!=key}.flatMap(::referencedPhotos).map{photoIdentity(it.id)}.toSet()
+            if(videoReadBinding.value!=null)checkLease()
+            for(photo in decodeListing(row.body).photos.filter{!it.existing && photoIdentity(it.id) !in others})media.remove(owner,MarketRules.uuid(photo.id))
         }
         update(key,row,null)
     }

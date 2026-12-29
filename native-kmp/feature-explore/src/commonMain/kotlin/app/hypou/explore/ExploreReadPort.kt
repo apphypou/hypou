@@ -7,13 +7,15 @@ import app.hypou.shared.SignInRequired
 import app.hypou.shared.ApiHttpException
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 
 /** Live read adapter. The application injects A1's same-origin authenticated transport.
  * Use a main/UI scope owned by the current identity, cancel it on logout, then discard the whole controller.
  * Never turns transport failure into absence; no signed URLs, privileged keys or analytics. Only explicit authenticated bookmarks can write.
  */
 class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?, private val scope:CoroutineScope,
-                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort, ExploreAccessSignal, ExploreSavedPort, ExploreWishMatchesPort, ExploreSellerSafetyPort {
+                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort, ExploreAccessSignal, ExploreSavedPort, ExploreWishMatchesPort, ExploreSellerSafetyPort, ExploreSellerCatalogPort {
     private var deniedListener:(()->Unit)?=null
     override fun onAccessDenied(listener:(()->Unit)?) {deniedListener=listener}
     override val signedIn:Boolean get()=viewerId!=null
@@ -156,6 +158,44 @@ class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?
         return read(listOf("public_profiles"),mapOf("select" to "user_id,display_name,location,bio","user_id" to "eq.$id","limit" to "1"))
             .jsonArray.singleOrNull()?.jsonObject?.let { Advertiser(it.getValue("user_id").jsonPrimitive.content,
                 it.text("display_name")?:"Anunciante",it.text("location").orEmpty(),it.text("bio").orEmpty()) }
+    }
+    // Public active item projection, but the seller profile itself is authenticated and block-scoped.
+    override fun supportsSellerCatalog(sellerId:String)=viewerId!=null && uuid.matches(sellerId) && !sellerId.equals(viewerId,true)
+    @OptIn(ExperimentalTime::class)
+    override fun sellerCatalog(sellerId:String,cursor:ExploreSellerCatalogCursor?,success:(ExploreSellerCatalogPage)->Unit,failure:()->Unit)=dispatch(success,failure) {
+        val viewer=viewerId ?: error("Entre para ver o perfil do anunciante.")
+        require(uuid.matches(sellerId) && !sellerId.equals(viewer,true))
+        fun instant(value:String)=Instant.parse(value.replace(' ','T').replace('t','T').replace('z','Z'))
+        if(cursor!=null)require(uuid.matches(cursor.id) && cursor.count in SELLER_CATALOG_PAGE_SIZE until 2000 &&
+            cursor.count%SELLER_CATALOG_PAGE_SIZE==0 && instant(cursor.createdAt).toString()==cursor.createdAt)
+        require(hasVisibleAdvertiser(sellerId))
+        val fields=mutableMapOf("select" to "id,user_id,name,category,location,market_value,status,available_quantity,deleted_at,created_at",
+            "user_id" to "eq.$sellerId","status" to "eq.active","available_quantity" to "gt.0","deleted_at" to "is.null",
+            "order" to "created_at.desc,id.desc","limit" to (SELLER_CATALOG_PAGE_SIZE+1).toString())
+        cursor?.let{fields["or"]="(created_at.lt.\""+it.createdAt+"\",and(created_at.eq.\""+it.createdAt+"\",id.lt."+it.id+"))"}
+        val rows=read(listOf("items"),fields).jsonArray
+        require(rows.size<=SELLER_CATALOG_PAGE_SIZE+1)
+        var previous=cursor
+        val cards=rows.map{entry->
+            val row=entry.jsonObject
+            fun field(k:String)=row[k]?.jsonPrimitive?.takeIf{it.isString}?.content ?:error("Anúncio inválido.")
+            fun number(k:String)=row[k]?.jsonPrimitive?.takeUnless{it.isString}?.longOrNull ?:error("Anúncio inválido.")
+            val id=field("id").lowercase();val owner=field("user_id").lowercase()
+            require(uuid.matches(id) && owner==sellerId.lowercase() && field("status")=="active" &&
+                row["deleted_at"]==JsonNull && number("available_quantity") in 1L..9999L)
+            val name=field("name");val cents=number("market_value");require(name.isNotBlank() && cents>=100)
+            val created=instant(field("created_at"));previous?.let{prior->
+                val before=instant(prior.createdAt);require(created<before || created==before && id<prior.id)
+            }
+            val key=ExploreSellerCatalogCursor(created.toString(),id,(cursor?.count?:0)+1)
+            previous=key
+            ExploreSellerCatalogItem(id,sellerId,name,field("category"),row.text("location").orEmpty(),cents) to key
+        }
+        require(cards.map{it.first.id}.distinct().size==cards.size && hasVisibleAdvertiser(sellerId))
+        val page=cards.take(SELLER_CATALOG_PAGE_SIZE);val total=(cursor?.count?:0)+page.size
+        val more=cards.size>page.size
+        ExploreSellerCatalogPage(page.map{it.first},if(more && total<2000)page.last().second.copy(count=total) else null,
+            truncated=more && total==2000)
     }
     override fun offerCandidate(id:String,success:(ExploreAd?)->Unit,failure:()->Unit) = dispatch(success,failure) {
         val viewer=viewerId ?: error("Sessão necessária")

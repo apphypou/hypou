@@ -17,6 +17,9 @@
     "app.hypou.nativepreview.VoiceHostPolicyTest#incomingRowsOnlyYieldOneExactOwnerThreadAudioRingingHint"
   ],
   "feature-account": [
+    "app.hypou.account.AccountInformationUiTest#launchFailureShowsHonestFallbackAndMissingVersionIsNotFabricated",
+    "app.hypou.account.AccountInformationUiTest#legalAndAboutLinksRequireExplicitSelectionAndUseExactPublicDestinations",
+    "app.hypou.account.AccountInformationUiTest#ownerChangeAndLogoutRetireAboutAndNeverReplayExternalSelection",
     "app.hypou.account.NativeAccountFlowTest#appleBrowserLaunchWaitsForCallbackWithoutAuthenticating",
     "app.hypou.account.NativeAccountFlowTest#googleExplicitChoiceOnlyExchangesOnceAndRequiresActualProfile",
     "app.hypou.account.NativeAccountFlowTest#guestEntryPreservesVerifiedIncompleteOwnerAndLogoutCancelsContinuation",
@@ -86,6 +89,7 @@
     "app.hypou.explore.ExploreSavedAnchorUiTest#removedAnchorReturnsToFreshStartAndOwnerReplacementNeverInheritsAnchor",
     "app.hypou.explore.ExploreSavedUiTest#receiptGatesMembershipAndSavedDetailReturnsToFreshCatalog",
     "app.hypou.explore.ExploreSavedUiTest#unknownMembershipRetriesOnlyReadAndIdentityReplacementClosesCatalog",
+    "app.hypou.explore.ExploreSellerCatalogUiTest#visibleSellerCatalogOpensFreshSelectedListingOnlyOnTap",
     "app.hypou.explore.ExploreSellerSafetyUiTest#exactOwnerReportAndBlockReceiptsWithoutConversationOrRetryWrite",
     "app.hypou.explore.ExploreSellerSafetyUiTest#sellerActionsRequireConfirmationAndConfirmedBlockImmediatelyRetiresView",
     "app.hypou.explore.ExploreSellerSafetyUiTest#staleSellerRouteAndGuestNeverAdmitNewWrite",

@@ -154,6 +154,10 @@ class ExploreController(private val port: ExplorePort) {
     private var checkingId:String?=null
     private var ended=false
     private var requestedDetailID:String?=null
+    private var requestedSellerID:String?=null
+    private var sellerCatalogEpoch=0L
+    private var sellerCatalogIDs=emptySet<String>()
+    private var sellerCatalogNext:ExploreSellerCatalogCursor?=null
     private val listingUUID=Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     init { (port as? ExploreAccessSignal)?.onAccessDenied { revokeReadAccess() } }
     private fun revokeReadAccess() {
@@ -171,11 +175,39 @@ class ExploreController(private val port: ExplorePort) {
         subscription=source.subscribe { id -> if(!ended && eventEpoch==generation)revalidateVisible(id) }
     }
     fun disposeSession() {
-        ended=true;requestedDetailID=null; savedItems.reset(terminal=true);wishMatches.reset(terminal=true); (port as? ExploreAccessSignal)?.onAccessDenied(null); ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
+        ended=true;requestedDetailID=null;requestedSellerID=null;retireSellerCatalog(); savedItems.reset(terminal=true);wishMatches.reset(terminal=true); (port as? ExploreAccessSignal)?.onAccessDenied(null); ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
         checkingId=null; anchorOrder=emptyList();++eventEpoch;subscription?.close();subscription=null
         val previous=observe;observe=null;state=ExploreState();previous?.invoke(state)
     }
-    private fun resetSurfaceRequests() { ++offerEpoch;++reputationEpoch;++availabilityEpoch;checkingId=null }
+    private fun resetSurfaceRequests() { ++offerEpoch;++reputationEpoch;++availabilityEpoch;checkingId=null;retireSellerCatalog() }
+    private fun retireSellerCatalog(){ ++sellerCatalogEpoch;sellerCatalogIDs=emptySet();sellerCatalogNext=null }
+    private fun catalogCurrent(subject:String)=!ended && !state.accessDenied && state.surface==ExploreSurface.SELLER &&
+        state.surfacePhase==ExplorePhase.READY && state.seller?.id==subject && state.active?.sellerId==subject &&
+        (port as? ExploreLivePort)?.signedIn==true
+    internal fun supportsSellerCatalog(subject:String)=catalogCurrent(subject) && (port as? ExploreSellerCatalogPort)?.supportsSellerCatalog(subject)==true
+    internal fun loadSellerCatalog(subject:String,cursor:ExploreSellerCatalogCursor?,success:(ExploreSellerCatalogPage)->Unit,failure:()->Unit):Boolean {
+        if(!supportsSellerCatalog(subject) || cursor!=null && cursor!=sellerCatalogNext)return false
+        if(cursor==null)retireSellerCatalog()
+        val catalog=port as ExploreSellerCatalogPort;val token=++sellerCatalogEpoch;val surface=surfaceEpoch;val mount=sellerSafetyMount
+        fun current()=token==sellerCatalogEpoch && surface==surfaceEpoch && mount==sellerSafetyMount && catalogCurrent(subject)
+        catalog.sellerCatalog(subject,cursor,{page->
+            if(current()) {
+                ++sellerCatalogEpoch
+                val ids=page.rows.map{it.id}
+                val valid=page.rows.size<=SELLER_CATALOG_PAGE_SIZE && ids.size==ids.toSet().size &&
+                    ids.all(listingUUID::matches) && page.rows.all{it.sellerId==subject} && ids.none{it in sellerCatalogIDs} &&
+                    (page.next==null || !page.truncated && page.rows.size==SELLER_CATALOG_PAGE_SIZE &&
+                        page.next.count==(cursor?.count?:0)+page.rows.size && page.next.id==page.rows.last().id && page.next.count<2000) &&
+                    (!page.truncated || page.next==null && page.rows.size==SELLER_CATALOG_PAGE_SIZE && (cursor?.count?:0)+page.rows.size==2000)
+                if(valid){sellerCatalogIDs=sellerCatalogIDs+ids;sellerCatalogNext=page.next;success(page)} else failure()
+            }
+        },{if(current()){++sellerCatalogEpoch;failure()}})
+        return true
+    }
+    internal fun openSellerListing(subject:String,id:String):Boolean {
+        if(!supportsSellerCatalog(subject) || id !in sellerCatalogIDs)return false
+        readDetail(id,null,subject);return true
+    }
     /** Host may call on a verified session's item UPDATE/DELETE signal, foreground, or a foreground tick.
      * The authoritative read checks visibility; the event payload itself cannot remove or disclose a listing.
      */
@@ -280,7 +312,7 @@ class ExploreController(private val port: ExplorePort) {
             minimum,maximum,condition,order,preservingInitialSurface=true)
     }
     fun attach(observer: (ExploreState) -> Unit) { if(!ended) observe = observer; observer(state) }
-    fun detach() { ++sellerSafetyMount;observe = null;cancelFeedOffer() }
+    fun detach() { ++sellerSafetyMount;retireSellerCatalog();observe = null;cancelFeedOffer() }
     private fun apply(s: ExploreState) { state = s; observe?.invoke(s); if(!s.accessDenied && s.feedPhase==ExplorePhase.READY){savedItems.allowAfterRead();wishMatches.allowAfterRead()} }
     fun start() { if (state.feedPhase == ExplorePhase.IDLE) refresh() }
     fun filters(term: String, categories: List<String>, minimum: String, maximum: String, condition: String, order: String): Boolean = setFilters(term,categories,minimum,maximum,condition,order,false)
@@ -313,7 +345,7 @@ class ExploreController(private val port: ExplorePort) {
     fun retry() {
         when(state.surface) {
             ExploreSurface.FEED -> if (state.feedPhase == ExplorePhase.FAILED) fetch(retryReplace)
-            ExploreSurface.DETAIL -> requestedDetailID?.let { readDetail(it,state.active) }
+            ExploreSurface.DETAIL -> requestedDetailID?.let { readDetail(it,state.active,requestedSellerID) }
             ExploreSurface.SELLER -> showSeller(state.detailScrollOffset)
         }
     }
@@ -359,16 +391,16 @@ class ExploreController(private val port: ExplorePort) {
         readDetail(id.lowercase(),null);return true
     }
     private fun showDetail(item:ExploreAd) = readDetail(item.id,item)
-    private fun readDetail(id:String,known:ExploreAd?) {
+    private fun readDetail(id:String,known:ExploreAd?,expectedSeller:String?=null) {
         if(ended || state.accessDenied)return
-        val token=++surfaceEpoch;resetSurfaceRequests();requestedDetailID=id
+        val token=++surfaceEpoch;resetSurfaceRequests();requestedDetailID=id;requestedSellerID=expectedSeller
         apply(state.copy(surface=ExploreSurface.DETAIL,active=known,seller=null,surfacePhase=ExplorePhase.LOADING,offerPhase=ExplorePhase.IDLE,reputation=null,reputationPhase=ExplorePhase.IDLE,detailScrollOffset=0))
         port.listing(id,{ row ->
             if(!ended && token==surfaceEpoch && requestedDetailID==id){
                 ++surfaceEpoch
                 when {
                     row==null->{ apply(state.copy(active=known,surfacePhase=ExplorePhase.MISSING)); wishMatches.confirmedUnavailable(id) }
-                    !row.id.equals(id,true)->apply(state.copy(active=null,surfacePhase=ExplorePhase.FAILED))
+                    !row.id.equals(id,true) || expectedSeller!=null && !row.sellerId.equals(expectedSeller,true)->apply(state.copy(active=null,surfacePhase=ExplorePhase.FAILED))
                     else->{
                         // Fresh listing reads are public fields only. Keep a recommendation solely from
                         // this session's same, already-visible feed row, never from a deep link or new owner.
@@ -395,8 +427,9 @@ class ExploreController(private val port: ExplorePort) {
         port.advertiser(item.sellerId,{ seller ->
             if (token==surfaceEpoch) {
                 ++surfaceEpoch
-                apply(state.copy(seller=seller,surfacePhase=if(seller==null) ExplorePhase.MISSING else ExplorePhase.READY))
-                if(seller!=null) retryReputation()
+                val matches=seller==null || seller.id.equals(item.sellerId,true)
+                apply(state.copy(seller=seller?.takeIf{matches},surfacePhase=if(!matches) ExplorePhase.FAILED else if(seller==null) ExplorePhase.MISSING else ExplorePhase.READY))
+                if(seller!=null && matches) retryReputation()
             }
         }, { if(token==surfaceEpoch) { ++surfaceEpoch; apply(state.copy(surfacePhase=ExplorePhase.FAILED)) } })
     }
@@ -407,7 +440,7 @@ class ExploreController(private val port: ExplorePort) {
             ExploreSurface.SELLER -> apply(state.copy(surface=ExploreSurface.DETAIL,seller=null,reputation=null,reputationPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.READY))
             ExploreSurface.DETAIL -> {
                 val absent = if (state.surfacePhase == ExplorePhase.MISSING) requestedDetailID else null
-                requestedDetailID=null
+                requestedDetailID=null;requestedSellerID=null
                 if(absent!=null) apply(state.copy(rows=state.rows.filterNot { it.id==absent }))
                 apply(state.copy(surface=ExploreSurface.FEED,active=null,seller=null,reputation=null,reputationPhase=ExplorePhase.IDLE,offerPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.IDLE))
             }

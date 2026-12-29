@@ -242,6 +242,7 @@ import androidx.compose.ui.unit.dp
                             }
                         }
                     } else state.seller?.let { seller ->
+                      Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text(seller.name,modifier=Modifier.testTag("explore.seller."+seller.id),style=MaterialTheme.typography.headlineLarge); Text(seller.location); Text(seller.bio)
                         state.reputation?.let { r -> Text(r.label()); r.completed?.let { Text(if(it==1) "1 troca" else "$it trocas") } }
                         if(state.reputationPhase==ExplorePhase.FAILED) TextButton(onClick={controller.retryReputation()}) {Text("Tentar carregar resumo das avaliações")}
@@ -249,6 +250,8 @@ import androidx.compose.ui.unit.dp
                         if(controller.canManageSeller(seller.id)) key(seller.id) {
                             SellerSafetyActions(controller,seller,onSellerBlocked)
                         }
+                        if(controller.supportsSellerCatalog(seller.id))key(seller.id){ SellerActiveCatalog(controller,seller.id) }
+                      }
                     }
                 }
             }
