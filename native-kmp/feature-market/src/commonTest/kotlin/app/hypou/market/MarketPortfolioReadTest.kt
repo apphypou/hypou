@@ -11,6 +11,38 @@ class MarketPortfolioReadTest {
         "stock_quantity" to 3,"reserved_quantity" to 1,"margin_up" to 15,"margin_down" to 10,"item_images" to listOf(mapOf("id" to b.photo,"item_id" to id(i),"position" to 0)))
     private fun api(wire:MarketTransport)=RemoteMarketplace(owner,"https://portfolio.invalid",wire)
     private fun assertRead(r:MarketRequest){assertEquals("GET",r.method);assertEquals("rest/v1/items",r.path);assertTrue(r.body.isEmpty());assertEquals("eq.$owner",r.query["user_id"]);assertEquals("is.null",r.query["deleted_at"]);assertEquals("neq.deleted",r.query["status"])}
+    private fun invalidInventory(base:Map<String,Any?>):List<Map<String,Any?>> {
+        val invalid=listOf<Any?>(null,true,"3",1.0,2.5,-1,10000,4294967296L)
+        return listOf("stock_quantity","reserved_quantity").flatMap{field->
+            listOf(base-field)+invalid.map{base+(field to it)}
+        }+listOf(base+("reserved_quantity" to 4))
+    }
+    @Test fun malformedInventoryOnLaterPageRejectsEntirePortfolio()=runBlocking {
+        for(bad in invalidInventory(row(2))){
+            var calls=0
+            val service=api(MarketTransport{r->assertRead(r);when(++calls){1->MarketReply(200,listOf(row(3)));2->MarketReply(200,listOf(bad));else->error("unexpected page")}})
+            val error=assertFailsWith<IllegalStateException>{service.listings()}
+            assertEquals("Não foi possível conferir o estoque do anúncio.",error.message);assertEquals(2,calls)
+        }
+    }
+    @Test fun confirmedInventoryPreservesSoldOutFullyReservedAndUpperBounds()=runBlocking {
+        val rows=listOf(row(3)+mapOf("stock_quantity" to 0L,"reserved_quantity" to 0L,"status" to "inactive"),
+            row(2)+mapOf("stock_quantity" to 3,"reserved_quantity" to 3L),row(1)+mapOf("stock_quantity" to 9999L,"reserved_quantity" to 1))
+        var calls=0;val service=api(MarketTransport{r->assertRead(r);if(++calls==1)MarketReply(200,rows) else MarketReply(200)})
+        val listings=service.listings();assertEquals(2,calls);assertTrue(listings.all{it.editing && it.editContext!=null})
+        assertEquals(listOf(0,3,9999),listings.map{it.stock});assertEquals(listOf(0,3,1),listings.map{it.ownerReserved})
+        assertEquals(listOf(0,0,9998),listings.map{it.ownerAvailable});assertEquals("inactive",listings.first().ownerStatus)
+    }
+    @Test fun stockEditRejectsMalformedLiveInventoryBeforeAnyWrite()=runBlocking {
+        for(bad in invalidInventory(row(2))){
+            val calls=mutableListOf<MarketRequest>()
+            val service=api(MarketTransport{r->calls+=r;when(calls.size){1->MarketReply(200,listOf(row(2)));2->MarketReply(200);3->MarketReply(200,listOf(bad));else->error("unexpected write")}})
+            val edit=service.listings().single().copy(stock=2)
+            val error=assertFailsWith<IllegalStateException>{service.save(edit)}
+            assertEquals("Não foi possível conferir o estoque do anúncio.",error.message);assertEquals(listOf("GET","GET","GET"),calls.map{it.method})
+            assertTrue(calls.last().query.getValue("select").contains("reserved_quantity"));assertEquals("eq.$owner",calls.last().query["user_id"])
+        }
+    }
     @Test fun multiplePagesPreserveExactTieBoundaryAndStopOnlyOnEmpty()=runBlocking {
         val calls=mutableListOf<MarketRequest>();val service=api(MarketTransport{r->assertRead(r);assertEquals("100",r.query["limit"]);assertEquals("created_at.desc,id.desc",r.query["order"]);calls+=r
             when(calls.size){1->{assertFalse(r.query.containsKey("or"));MarketReply(200,(205 downTo 106).map{row(it)})};2->{assertEquals("(created_at.lt.\"$stamp\",and(created_at.eq.\"$stamp\",id.lt.${id(106)}))",r.query["or"]);MarketReply(200,(105 downTo 6).map{row(it)})};3->{assertTrue(r.query["or"]!!.endsWith("id.lt.${id(6)}))"));MarketReply(200,(5 downTo 1).map{row(it)})};4->{assertTrue(r.query["or"]!!.endsWith("id.lt.${id(1)}))"));MarketReply(200)};else->error("unexpected page")}

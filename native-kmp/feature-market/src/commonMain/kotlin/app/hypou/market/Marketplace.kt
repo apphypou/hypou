@@ -41,6 +41,20 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     private fun eqUUID(raw:Any?,id:String)=raw is String && raw.equals(id,ignoreCase=true)
     private fun Map<String,Any?>.text(key:String)=this[key] as? String ?: error("Campo ausente: "+key)
     private fun Map<String,Any?>.int(key:String,default:Int?=null)=(this[key] as? Number)?.toInt() ?: default ?: error("Campo ausente: "+key)
+    // Both columns are NOT NULL SQL integers. Database insert defaults are not read receipts.
+    private fun inventory(row:Map<String,Any?>):Pair<Int,Int> {
+        fun units(key:String):Int {
+            val n=when(val raw=row[key]) {
+                is Long->raw
+                is Int->raw.toLong()
+                else->null
+            }
+            return n?.takeIf{it in 0L..9999L}?.toInt() ?: error("Não foi possível conferir o estoque do anúncio.")
+        }
+        val stock=units("stock_quantity");val reserved=units("reserved_quantity")
+        check(reserved<=stock){"Não foi possível conferir o estoque do anúncio."}
+        return stock to reserved
+    }
     private fun uncertain(status:Int) = status==0 || status>=500
     private val listingRemoval=OwnedListingRemoval(owner,transport)
     override suspend fun removeOwnedListing(id:String,userConfirmed:Boolean)=listingRemoval.remove(id,userConfirmed)
@@ -94,9 +108,10 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
                 Instant.parse(key.timestamp.replace(' ','T').replace('t','T').replace('z','Z')) // Validate even the first timestamp.
                 check(cursor?.let{listingBefore(key,it)}!=false && seen.add(id)){"Paginação dos anúncios sem progresso. Atualize a lista."}
                 val photos=ownedPhotos(row,id).sortedBy{(it["position"] as? Number)?.toInt() ?:0}.map{MarketPhoto(MarketRules.uuid(it["id"] as String),true)}
+                val (stock,reserved)=inventory(row)
                 val draft=MarketListing(id,row.text("name"),row["description"] as? String ?: "",row.text("category"),row["condition"] as? String ?: "used",row["location"] as? String ?: "",
-                    row.int("market_value"),row.int("stock_quantity",1),photos,false,row.int("margin_down",10),row.int("margin_up",15),true)
-                all+=draft.copy(editContext=Revision(id,row.text("status"),row.int("reserved_quantity",0),draft.fields().mapValues{it.value.toString()},photos.map{it.id}).token())
+                    row.int("market_value"),stock,photos,false,row.int("margin_down",10),row.int("margin_up",15),true)
+                all+=draft.copy(editContext=Revision(id,row.text("status"),reserved,draft.fields().mapValues{it.value.toString()},photos.map{it.id}).token())
                 cursor=key
             }
         }
@@ -279,7 +294,7 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
             readModerationReceipt(r)?.let { return it }
         }
         if (phase!="media" && phase!="moderation") {
-            check("stock_quantity" !in changes || d.stock >= saved.int("reserved_quantity",0)){"O estoque reservado mudou. Recarregue o anúncio."}
+            check("stock_quantity" !in changes || d.stock >= inventory(saved).second){"O estoque reservado mudou. Recarregue o anúncio."}
             val patch:MutableMap<String,Any?> = changes.filter{(k,v)->
                 val current=saved[k]?.toString() ?: ""
                 check(current==rev.original[k] || current==v.toString()){"O anúncio foi alterado em outro dispositivo. Recarregue antes de salvar."}
