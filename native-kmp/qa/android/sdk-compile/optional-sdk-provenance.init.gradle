@@ -7,7 +7,7 @@ gradle.projectsEvaluated {
     p.tasks.register('hypouOptionalSdkArtifacts') {
         doLast {
             def conf = p.configurations.getByName('debugRuntimeClasspath')
-            def artifacts = conf.incoming.artifactView { }.artifacts.artifacts
+            def artifacts = conf.incoming.artifactView { componentFilter { it instanceof ModuleComponentIdentifier } }.artifacts.artifacts
             def rows = artifacts.findAll {
                 it.id.componentIdentifier instanceof ModuleComponentIdentifier
             }.collect { a ->

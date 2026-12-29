@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   compile:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-sdk-compile' && github.event.before == 'b2ac42f24548e8687d0a172a266f162cdb2df2cc' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-sdk-compile' && github.event.before == 'b0d62788a43085872029961918e5ae6b6241059a' && github.run_attempt == 1
     name: Compile ${{ matrix.sdk }} · runtime disabled
     strategy:
       fail-fast: false
