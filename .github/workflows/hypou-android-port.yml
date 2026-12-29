@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == 'c23a7bea00641e166f579c65fc9974267e8fcaf6' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '8599291142839c4167df2c3052a8110ee14232b0' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -35,6 +35,7 @@ jobs:
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
       - name: Assemble offline debug APK and instrumentation
+        id: assemble
         working-directory: native-kmp
         timeout-minutes: 22
         run: |
@@ -62,7 +63,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
-          bash gradlew --console=plain -Phypou.enableStaging=false jvmTest
+          bash gradlew --console=plain -PjvmOnly=true -Phypou.enableStaging=false :bridge:jvmTest :shared:jvmTest :feature-account:jvmTest :feature-explore:jvmTest :feature-market:jvmTest :feature-comms:jvmTest
           python3 - <<'PY'
           import pathlib,xml.etree.ElementTree as ET,json,os
           counts={}
@@ -74,6 +75,7 @@ jobs:
           print(counts)
           PY
       - name: Run reviewed Compose journeys on an API 35 emulator
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         timeout-minutes: 20
         run: bash native-kmp/qa/android/emulator-smoke.sh
       - name: Preserve test receipts
