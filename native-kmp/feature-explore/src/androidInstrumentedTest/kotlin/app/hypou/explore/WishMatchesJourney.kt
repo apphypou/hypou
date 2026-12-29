@@ -6,13 +6,14 @@ internal class WishMatchesJourney(override val supportsWishMatches:Boolean=true)
     val b="30000000-0000-0000-0000-000000000002"
     val c="30000000-0000-0000-0000-000000000003"
     val reads=mutableListOf<Int>();val detail=mutableListOf<String>()
-    var reject=false;var defer=false;var removeA=false;var pending:(()->Unit)?=null
+    var reject=false;var defer=false;var removeA=false;var empty=false;var pending:(()->Unit)?=null
     private val preview=ExploreWishMatch(a,"Prévia A","Diamantina",5000,null)
     val real=ExploreAd(a,"seller","Item A atualizado","Livros",6000)
     override fun wishMatches(offset:Int,ok:(ExploreWishMatchPage)->Unit,fail:()->Unit){
         reads+=offset
         val finish={
             if(reject)fail()
+            else if(empty)ok(ExploreWishMatchPage(emptyList(),0))
             else if(offset==0)ok(ExploreWishMatchPage(listOf(preview),3))
             else ok(ExploreWishMatchPage(listOf(preview,preview.copy(itemId=b,name="Prévia B")),3))
         }

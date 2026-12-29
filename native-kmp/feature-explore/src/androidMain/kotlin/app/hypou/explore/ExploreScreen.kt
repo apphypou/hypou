@@ -116,9 +116,16 @@ import androidx.compose.ui.unit.dp
         view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
         onDispose {if(view.viewTreeObserver.isAlive)view.viewTreeObserver.removeOnWindowFocusChangeListener(listener)}
     }
+    // The same owner controller survives tab changes. A previously confirmed zero or old count must
+    // not suppress new matches after the user returns from another tab. One fresh read per mount;
+    // retain the existing in-flight request and never refresh on recomposition or inside the sheet.
+    var refreshMatchesOnMount by remember { mutableStateOf(true) }
     LaunchedEffect(matches.enabled,state.accessDenied,state.feedPhase==ExplorePhase.READY) {
-        if(matches.enabled && !state.accessDenied && state.feedPhase==ExplorePhase.READY && matches.phase==ExplorePhase.IDLE)
-            controller.wishMatches.open()
+        if(matches.enabled && !state.accessDenied && state.feedPhase==ExplorePhase.READY &&
+            (refreshMatchesOnMount || matches.phase==ExplorePhase.IDLE)) {
+            refreshMatchesOnMount=false
+            if(matches.phase!=ExplorePhase.LOADING) controller.wishMatches.open()
+        }
     }
     LaunchedEffect(state.surface,state.active?.id,state.accessDenied) {
         if(state.surface!=ExploreSurface.FEED || state.accessDenied) {

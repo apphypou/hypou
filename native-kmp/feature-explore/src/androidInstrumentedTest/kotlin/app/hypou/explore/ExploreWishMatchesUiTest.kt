@@ -65,4 +65,43 @@ class ExploreWishMatchesUiTest {
         ui.onNodeWithTag("explore.matches.catalog").assertDoesNotExist()
         ui.runOnIdle {assertTrue(guest.reads.isEmpty())}
     }
+    @Test fun sameOwnerRemountRefreshesKnownZeroOnceWithoutRecompositionPolling() {
+        val p=WishMatchesJourney().apply{empty=true};val c=ExploreController(p)
+        var visible by mutableStateOf(true)
+        ui.setContent{MaterialTheme{if(visible)ExploreScreen(c,demo=true)}}
+        ui.onNodeWithTag("explore.matches.open").assertDoesNotExist()
+        ui.runOnIdle {assertTrue(c.wishMatches.state.knownEmpty);assertEquals(listOf(0),p.reads);visible=false}
+        ui.waitForIdle()
+        ui.runOnIdle {p.empty=false;visible=true}
+        ui.onNodeWithText("3 matches realizados").assertExists()
+        ui.onNodeWithTag("explore.viewMode").performClick()
+        ui.onNodeWithTag("explore.viewMode").performClick()
+        ui.onNodeWithTag("explore.matches.open").performClick()
+        ui.onNodeWithTag("explore.match."+p.a).assertExists()
+        ui.onNodeWithText("Fechar").performClick()
+        ui.onNodeWithTag("explore.matches.open").performClick()
+        ui.runOnIdle {assertEquals(listOf(0,0),p.reads);assertTrue(p.detail.isEmpty())}
+    }
+    @Test fun remountKeepsInFlightReadAndRetiredOwnerCannotPopulateGuest() {
+        val p=WishMatchesJourney().apply{defer=true};val retired=ExploreController(p)
+        val guest=WishMatchesJourney(false);var c by mutableStateOf(retired)
+        var visible by mutableStateOf(true)
+        ui.setContent{MaterialTheme{if(visible)ExploreScreen(c,demo=true)}}
+        ui.runOnIdle {assertEquals(listOf(0),p.reads);assertEquals(ExplorePhase.LOADING,retired.wishMatches.state.phase);visible=false}
+        ui.waitForIdle()
+        ui.runOnIdle {visible=true}
+        ui.onNodeWithTag("explore.viewMode").performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(0),p.reads);assertEquals(ExplorePhase.LOADING,retired.wishMatches.state.phase)
+            retired.disposeSession();c=ExploreController(guest)
+        }
+        ui.waitForIdle()
+        ui.runOnIdle {checkNotNull(p.pending).invoke()}
+        ui.onNodeWithTag("explore.matches.open").assertDoesNotExist()
+        ui.onNodeWithTag("explore.matches.catalog").assertDoesNotExist()
+        ui.runOnIdle {
+            assertFalse(retired.wishMatches.state.enabled);assertTrue(retired.wishMatches.state.items.isEmpty())
+            assertEquals(listOf(0),p.reads);assertTrue(guest.reads.isEmpty())
+        }
+    }
 }

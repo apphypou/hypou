@@ -8,11 +8,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +46,8 @@ import java.util.UUID
     var inboxReady by remember(engine,archiveTab){mutableStateOf(false)}
     var accessDenied by remember(engine,s.thread,archiveTab){mutableStateOf(false)}
     var privateEpoch by remember(engine){mutableIntStateOf(0)}
+    // A new owner, thread or private-data retirement always starts a fresh viewport.
+    val timeline=key(engine,s.thread,privateEpoch){rememberLazyListState()}
     val guard=remember(engine){AndroidChatContinuations()}
     val stamp=guard.route
     fun current()=guard.currentRoute(stamp)
@@ -53,7 +57,29 @@ import java.util.UUID
         previews=emptyMap();text="";play=null;confirmDelete=null;showTerms=false
         showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;invalidate();privateEpoch++
     }
-    fun sync(){s=engine.snapshot()}
+    fun sync(older:Boolean=false){
+        val previous=s
+        val next=engine.snapshot()
+        val sameThread=previous.thread!=null && previous.thread==next.thread
+        // Read position before publishing the new rows. A keyed list normally keeps the
+        // current visible message when rows are inserted, which is correct in history
+        // but would leave the reader one message behind when they were at the tail.
+        val follow=sameThread && next.messages.isNotEmpty() &&
+            previous.messages.lastOrNull()?.id!=next.messages.last().id &&
+            !timeline.canScrollForward && !timeline.isScrollInProgress
+        // Loading older pages while the "older" control itself is the first item
+        // must keep the first previously loaded message, not the moved control.
+        val olderAnchor=if(sameThread && older && previous.mayLoadMessages &&
+            timeline.firstVisibleItemIndex==0 && !timeline.isScrollInProgress)
+            previous.messages.firstOrNull()?.id else null
+        s=next
+        val header=if(next.mayLoadMessages)1 else 0
+        if(follow) timeline.requestScrollToItem(next.messages.lastIndex+header)
+        else if(olderAnchor!=null) {
+            val index=next.messages.indexOfFirst{it.id==olderAnchor}
+            if(index>=0)timeline.requestScrollToItem(index+header)
+        }
+    }
     suspend fun refresh(older:Boolean=false){
         if(!current())return
         val id=engine.snapshot().thread
@@ -80,7 +106,7 @@ import java.util.UUID
                 }
             }
             if(!latest())return
-            sync();if(!older){accessDenied=false;notice=""}
+            sync(older);if(!older){accessDenied=false;notice=""}
         } catch(e:CancellationException){engine.fail(p);throw e}
         catch(_:ChatReadDenied){if(current() && engine.denyRead(p)){forgetPrivateUi();accessDenied=true;sync();notice="Sem acesso. Toque para tentar novamente."}}
         catch(_:Exception){engine.fail(p);if(latest()){sync();notice="Não foi possível atualizar. Tente novamente."}}
@@ -162,7 +188,8 @@ import java.util.UUID
                     }
                 }
             }
-            LazyColumn(Modifier.weight(1f)){if(s.mayLoadMessages)item{TextButton(onClick={scope.launch{refresh(true)}}){Text("Mensagens anteriores")}}
+            LazyColumn(Modifier.weight(1f).testTag("chat.timeline"),state=timeline){
+                if(s.mayLoadMessages)item(key="older-messages"){TextButton(onClick={scope.launch{refresh(true)}}){Text("Mensagens anteriores")}}
                 items(s.messages,key={it.id}){m->
                     val file=service as? AndroidChatFiles
                     Column {Text(m.caption(),Modifier.padding(vertical=4.dp))

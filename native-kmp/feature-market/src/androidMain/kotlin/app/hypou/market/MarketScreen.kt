@@ -184,7 +184,25 @@ private fun uniqueID()=UUID.randomUUID().toString()
     var photos by remember { mutableStateOf(initial?.photos ?: emptyList()) };var consent by remember {mutableStateOf(false)}
     var busy by remember {mutableStateOf(false)};var locked by remember {mutableStateOf(false)};var finished by remember {mutableStateOf(false)};var message by remember {mutableStateOf("")}
     var review by remember {mutableStateOf<Pair<MarketListing,String>?>(null)}
-    BackHandler { if(!busy) onClose(finished) }
+    // This baseline represents unsaved form data only. Once a submission has been
+    // attempted, the existing durable receipt/retry path owns its outcome.
+    val originalFields=remember { listOf(name,desc,location,category,condition,stock,price,down,up) }
+    val originalPhotos=remember { photos.map{it.id} }
+    var discardOpen by remember { mutableStateOf(false) }
+    fun requestClose() {
+        if(busy)return
+        val changed=listOf(name,desc,location,category,condition,stock,price,down,up)!=originalFields ||
+            photos.map{it.id}!=originalPhotos || consent
+        if(finished || locked || !changed)onClose(finished)
+        else discardOpen=true
+    }
+    BackHandler { requestClose() }
+    if(discardOpen) AlertDialog(
+        onDismissRequest={discardOpen=false},title={Text("Descartar alterações?")},
+        text={Text("Os dados que você ainda não salvou serão perdidos.")},
+        confirmButton={TextButton(onClick={discardOpen=false;onClose(false)}){Text("Descartar")}},
+        dismissButton={TextButton(onClick={discardOpen=false}){Text("Continuar editando")}}
+    )
     var selected by remember {mutableStateOf(emptyMap<String,AndroidDraftPhoto>())}
     val choose=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri:Uri? -> if(uri!=null && photos.size<10){
         busy=true;scope.launch {try {val prepared=withContext(Dispatchers.IO){prepareDraftPhoto(resolver,uri)}
@@ -247,7 +265,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
                 val draft=MarketListing(id,name,desc,category,condition,location,MarketRules.cents(price) ?: -1,stock.toIntOrNull() ?:0,photos,consent,down.toIntOrNull() ?: -1,up.toIntOrNull() ?: -1,initial!=null,initial?.editContext)
                 draft.validate();val warning=if(locked)null else service.price(draft).warning;if(warning!=null)review=draft to warning else save(draft)
             }}){Text(if(locked)"Tentar novamente" else "Enviar para análise")}
-            TextButton(enabled=!busy,onClick={onClose(finished)}){Text(if(finished)"Concluir" else "Voltar")}
+            TextButton(enabled=!busy,onClick={requestClose()}){Text(if(finished)"Concluir" else "Voltar")}
         }
     }
 }
