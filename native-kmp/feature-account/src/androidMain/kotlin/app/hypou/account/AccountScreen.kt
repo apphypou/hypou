@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -75,7 +76,7 @@ interface AndroidSocialFlow {
     if(settingsOpen && settings!=null && state.userId!=null){key(settings,state.userId) { AccountSettingsPanel(settings,state.userId!!){settingsOpen=false} };return}
     val page=state.page
     var email by remember(page,controller,state.userId){mutableStateOf(state.email)}
-    var pw by remember(page,controller,state.userId){mutableStateOf("")};var confirm by remember(page,controller,state.userId){mutableStateOf("")}
+    var pw by remember(page,controller,state.userId){mutableStateOf(TextFieldValue(""))};var confirm by remember(page,controller,state.userId){mutableStateOf(TextFieldValue(""))}
     val visibility=remember(page,controller,state.userId){AccountPasswordVisibility()}
     val context=LocalContext.current
     val activityOwner=remember(context){accountActivity(context) as? LifecycleOwner}
@@ -91,7 +92,7 @@ interface AndroidSocialFlow {
     var name by remember(page,controller,state.userId){mutableStateOf(state.profile?.name.orEmpty())};var location by remember(page,controller,state.userId){mutableStateOf(state.profile?.location.orEmpty())};var bio by remember(page,controller,state.userId){mutableStateOf(state.profile?.bio.orEmpty())}
     var interests by remember(page,controller,state.userId){mutableStateOf(listOf<String>())}
     val scope=rememberCoroutineScope()
-    val fields=AccountFields(email,pw,confirm,code,accepted,name,location,bio,interests,null)
+    val fields=AccountFields(email,pw.text,confirm.text,code,accepted,name,location,bio,interests,null)
     val run:(AccountAction)->Unit={ action ->
         if(controller==null) {
             val target=when(action) {
@@ -212,17 +213,24 @@ private fun accountActivity(context:Context):Activity?=when(context){
     is ContextWrapper->if(context.baseContext===context)null else accountActivity(context.baseContext)
     else->null
 }
-@Composable private fun AccountPasswordField(value:String,onChange:(String)->Unit,label:String,control:String,tag:String,
+@Composable private fun AccountPasswordField(value:TextFieldValue,onChange:(TextFieldValue)->Unit,label:String,control:String,tag:String,
     enabled:Boolean,canReveal:Boolean,revealed:Boolean,onReveal:()->Unit){
     val action=if(revealed)"Ocultar" else "Mostrar"
-    OutlinedTextField(value,onChange,enabled=enabled,
-        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),
-        modifier=Modifier.fillMaxWidth().testTag(tag),label={Text(label)},singleLine=true,
-        visualTransformation=if(revealed)VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon={TextButton(onClick=onReveal,enabled=canReveal,
-            modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).semantics{contentDescription="$action $control"}){
-            Text(action)
-        }})
+    // Compose Foundation 1.9.0 CoreTextFieldSemanticsModifierNode.updateNodeSemantics
+    // does not assign its new isPassword argument. Recreate that node for each mode;
+    // keep field value/selection outside the keyed subtree. Both hiding and revealing
+    // then construct semantics with the actual transformation, not a stale flag.
+    // Do not request focus here: lifecycle/submit/owner hide must not reopen the IME.
+    key(revealed){
+        OutlinedTextField(value,onChange,enabled=enabled,
+            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),
+            modifier=Modifier.fillMaxWidth().testTag(tag),label={Text(label)},singleLine=true,
+            visualTransformation=if(revealed)VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon={TextButton(onClick=onReveal,enabled=canReveal,
+                modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).semantics{contentDescription="$action $control"}){
+                Text(action)
+            }})
+    }
 }
 private fun AccountPage.title()=when(this){
     AccountPage.LOGIN->"Entre no Hypou";AccountPage.REGISTER->"Crie sua conta";AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE->"Confirme seu e-mail";AccountPage.RECOVER->"Recupere o acesso";AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD->"Nova senha";AccountPage.LOAD_PROFILE->"Carregar perfil";AccountPage.EDIT_PROFILE->"Seu perfil";AccountPage.INTERESTS->"Seus interesses";AccountPage.HOME->"Minha conta";AccountPage.DELETE_CONFIRM->"Excluir conta"

@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
@@ -40,26 +42,37 @@ class NativePasswordVisibilityUiTest {
     private fun submit(){field("submit").performScrollTo().assertIsEnabled().performClick();ui.waitForIdle()}
     private fun control(label:String)=ui.onNodeWithContentDescription(label,useUnmergedTree=true)
     private fun toggle(label:String){control(label).performScrollTo().assertIsEnabled().performClick();ui.waitForIdle()}
-    private fun hidden(tag:String,controlName:String){
-        assertTrue(field(tag).fetchSemanticsNode().config.contains(SemanticsProperties.Password))
+    private fun layoutText(tag:String,expected:String){
+        val layouts=mutableListOf<TextLayoutResult>()
+        field(tag).performSemanticsAction(SemanticsActions.GetTextLayoutResult){assertTrue(it(layouts))}
+        assertEquals(1,layouts.size)
+        assertEquals(expected,layouts.single().layoutInput.text.text)
+    }
+    private fun hidden(tag:String,controlName:String,value:String){
+        val expected="•".repeat(value.length)
+        val semantics=field(tag).fetchSemanticsNode().config
+        assertTrue(semantics.contains(SemanticsProperties.Password))
+        assertEquals(expected,semantics[SemanticsProperties.EditableText].text)
+        layoutText(tag,expected)
         control("Mostrar "+controlName).assertExists()
     }
     private fun revealed(tag:String,controlName:String,value:String){
         val semantics=field(tag).fetchSemanticsNode().config
         assertFalse(semantics.contains(SemanticsProperties.Password))
         assertEquals(value,semantics[SemanticsProperties.EditableText].text)
+        layoutText(tag,value)
         control("Ocultar "+controlName).assertExists()
     }
     @Test fun explicitRevealPreservesInputAndSubmitHidesEvenAfterFailure(){
         val p=Port();mount(p);text("email","qa@example.invalid");text("password","fixturepass123")
-        hidden("password","senha");toggle("Mostrar senha");revealed("password","senha","fixturepass123")
+        hidden("password","senha","fixturepass123");toggle("Mostrar senha");revealed("password","senha","fixturepass123")
         assertTrue(p.requests.isEmpty());assertNull(p.raw)
-        toggle("Ocultar senha");hidden("password","senha")
+        toggle("Ocultar senha");hidden("password","senha","fixturepass123")
         toggle("Mostrar senha");revealed("password","senha","fixturepass123")
         assertTrue(p.requests.isEmpty())
         p.replies+=AccountReply(401,"""{"error_code":"invalid_credentials"}""")
         submit();ui.onNodeWithText("E-mail, senha ou código inválido.").assertExists()
-        hidden("password","senha")
+        hidden("password","senha","fixturepass123")
         assertEquals(1,p.requests.size);assertNull(p.raw)
         val request=p.requests.single()
         assertEquals("fixturepass123",Json.parseToJsonElement(checkNotNull(request.payload)).jsonObject.getValue("password").jsonPrimitive.content)
@@ -71,15 +84,15 @@ class NativePasswordVisibilityUiTest {
         p.replies+=AccountReply(200,"{}");submit();text("otp","123456")
         p.replies+=AccountReply(200,token());submit();ui.onNodeWithText("Nova senha").assertExists()
         text("password","fixtureNew123");text("confirm","fixtureConfirm123")
-        hidden("password","senha");hidden("confirm","confirmação de senha")
+        hidden("password","senha","fixtureNew123");hidden("confirm","confirmação de senha","fixtureConfirm123")
         val before=p.requests.size
         toggle("Mostrar senha");revealed("password","senha","fixtureNew123")
-        hidden("confirm","confirmação de senha")
+        hidden("confirm","confirmação de senha","fixtureConfirm123")
         toggle("Mostrar confirmação de senha");revealed("confirm","confirmação de senha","fixtureConfirm123")
-        toggle("Ocultar senha");hidden("password","senha");revealed("confirm","confirmação de senha","fixtureConfirm123")
+        toggle("Ocultar senha");hidden("password","senha","fixtureNew123");revealed("confirm","confirmação de senha","fixtureConfirm123")
         assertEquals(before,p.requests.size);assertNull(p.raw)
         click("Voltar");ui.onNodeWithText("Entre no Hypou").assertExists()
-        hidden("password","senha");assertEquals("",field("password").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        hidden("password","senha","");assertEquals("",field("password").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         ui.onNodeWithTag("account.confirm").assertDoesNotExist()
         assertEquals(before,p.requests.size);assertNull(p.raw)
     }
@@ -89,10 +102,10 @@ class NativePasswordVisibilityUiTest {
         text("password","fixturepass123");toggle("Mostrar senha");revealed("password","senha","fixturepass123")
         ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED);ui.waitForIdle()
-        hidden("password","senha")
+        hidden("password","senha","fixturepass123")
         toggle("Mostrar senha");revealed("password","senha","fixturepass123")
         ui.runOnIdle{current.value=b};ui.waitForIdle()
-        hidden("password","senha");assertEquals("",field("password").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        hidden("password","senha","");assertEquals("",field("password").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         assertTrue(a.requests.isEmpty());assertTrue(b.requests.isEmpty());assertNull(a.raw);assertNull(b.raw)
     }
 }
