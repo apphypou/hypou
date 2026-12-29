@@ -1,0 +1,170 @@
+name: Hypou Android · compile isolated offline process fixture (held)
+on:
+  push:
+    branches: [kmp-native/android-process-death-compile]
+    paths: ['.github/workflows/hypou-android-process-death-compile.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-native-android-process-death-compile
+  cancel-in-progress: false
+jobs:
+  compile:
+    # HELD: root reanchors exact reviewed ordinary parent only after existing official gate.
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-process-death-compile' && github.event.before == '3faba7d85971a45fce8546bdf50061021f59d0be' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            native-kmp
+      - name: Verify source and ordinary build prerequisites only
+        env:
+          EXPECTED_PARENT: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          actual_head=$(git rev-parse HEAD)
+          test "$actual_head" = "$GITHUB_SHA"
+          [[ "$EXPECTED_PARENT" =~ ^[0-9a-f]{40}$ ]]
+          actual_parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent / {print $2}')
+          test "$actual_parent" = "$EXPECTED_PARENT"
+          status=$(git status --porcelain --untracked-files=all)
+          test -z "$status"
+          [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          cd native-kmp
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+      - name: Compile exact transient instrumentation overlay without emulator
+        working-directory: native-kmp
+        timeout-minutes: 24
+        run: |
+          set -euo pipefail
+          fixture=qa/android/offline-process-death/OfflineProcessDeathProof.kt
+          checker=qa/android/offline-process-death/verify-compile.py
+          overlay=androidApp/src/androidTest/java/app/hypou/nativepreview/OfflineProcessDeathProof.kt
+          fixture_sha=01e3596495740412552837810e1a74c5ff106e4e01f56b8ac2177173a628d30f
+          checker_sha=9d3c12096a394b1c6d491394a368275ec0d6fc4542e6142faddc0b1347f3daf7
+          repo="$GITHUB_WORKSPACE"
+          overlay_rel="$overlay"
+          overlay="$repo/native-kmp/$overlay_rel"
+          echo "$fixture_sha  $fixture" | sha256sum -c -
+          echo "$checker_sha  $checker" | sha256sum -c -
+          test -f "$fixture"
+          test ! -L "$fixture"
+          test -f "$checker"
+          test ! -L "$checker"
+          test -d "$(dirname "$overlay")"
+          test ! -e "$overlay"
+          test ! -L "$overlay"
+          status=$(git -C "$repo" status --porcelain --untracked-files=all)
+          test -z "$status"
+          test ! -e androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          test ! -e androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+          mkdir -m 700 "$RUNNER_TEMP/hypou-offline-process-compile"
+          mkdir -m 700 "$RUNNER_TEMP/hypou-ordinary-off"
+          out="$RUNNER_TEMP/hypou-offline-process-compile"
+          created=0
+          cleanup() {
+            local rc=$?
+            trap - EXIT INT TERM
+            if [[ "$created" == 1 ]]; then
+              if [[ ! -f "$overlay" || -L "$overlay" ]] || ! echo "$fixture_sha  $overlay" | sha256sum -c - >/dev/null; then
+                printf 'Overlay changed unexpectedly; hold and preserve workspace independently.\n' >&2
+                exit 1
+              fi
+              rm -- "$overlay"
+            fi
+            test ! -e "$overlay" || exit 1
+            test ! -L "$overlay" || exit 1
+            local final_status
+            if ! final_status=$(git -C "$repo" status --porcelain --untracked-files=all); then exit 1; fi
+            test -z "$final_status" || exit 1
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          # Exclusive shell copy; no source file ever overwritten.
+          (set -o noclobber; cat "$fixture" > "$overlay")
+          created=1
+          echo "$fixture_sha  $overlay" | sha256sum -c -
+          status=$(git -C "$repo" status --porcelain --untracked-files=all)
+          test "$status" = "?? native-kmp/$overlay_rel"
+          python3 -I -B qa/android/ordinary-off/test-ordinary-off-proof.py
+          export HYPOU_ORDINARY_OFF_RECEIPT="$RUNNER_TEMP/hypou-ordinary-off/resolved.json"
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          bash gradlew --console=plain --no-build-cache "${flags[@]}" -I "$PWD/qa/android/ordinary-off/ordinary-off-provenance.init.gradle" :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest :androidApp:hypouOrdinaryOffArtifacts
+          app=androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          test_apk=androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+          test -s "$app"
+          test -s "$test_apk"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test "$("$aapt" dump badging "$app" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
+          test "$("$aapt" dump badging "$test_apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview.test
+          unzip -tqq "$app"
+          unzip -tqq "$test_apk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$app" > "$RUNNER_TEMP/hypou-ordinary-off/packaged-manifest.xml"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$test_apk" > "$out/test-manifest.xml"
+          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/BuildConfig.java')
+          test -f "$cfg"
+          test "$(printf '%s\n' "$cfg" | wc -l)" = 1
+          python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$RUNNER_TEMP/hypou-ordinary-off/packaged-manifest.xml" "$HYPOU_ORDINARY_OFF_RECEIPT" "$cfg" "$app" > "$out/ordinary-off.json"
+          cp "$app" "$out/app-debug.apk"
+          cp "$test_apk" "$out/process-fixture-debug-androidTest.apk"
+          cp "$RUNNER_TEMP/hypou-ordinary-off/packaged-manifest.xml" "$out/app-manifest.xml"
+          cp "$HYPOU_ORDINARY_OFF_RECEIPT" "$out/resolved.json"
+          python3 -I -B "$checker" "$out/app-debug.apk" "$out/process-fixture-debug-androidTest.apk" "$out/app-manifest.xml" "$out/test-manifest.xml" "$out/ordinary-off.json" "$fixture" > "$out/compile-unrestored.json"
+          # Restore source BEFORE the verified receipt is published as an artifact.
+          echo "$fixture_sha  $overlay" | sha256sum -c -
+          rm -- "$overlay"
+          created=0
+          test ! -e "$overlay"
+          test ! -L "$overlay"
+          status=$(git -C "$repo" status --porcelain --untracked-files=all)
+          test -z "$status"
+          python3 -I -B - "$out/compile-unrestored.json" "$out/compile-only.json" <<'PY'
+          import json,pathlib,sys
+          before,after=map(pathlib.Path,sys.argv[1:])
+          r=json.loads(before.read_text())
+          assert r['compiled'] is True and r['appLaunched'] is False and r['instrumentationExecuted'] is False
+          assert not after.exists()
+          r['sourceOverlayRestored']=True
+          after.write_text(json.dumps(r,sort_keys=True)+'\n')
+          before.unlink()
+          PY
+          (cd "$out"; sha256sum app-debug.apk process-fixture-debug-androidTest.apk app-manifest.xml test-manifest.xml ordinary-off.json resolved.json compile-only.json > SHA256SUMS.txt)
+      - name: Preserve compile-only fixture artifacts (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-offline-process-death-compile-only
+          path: ${{ runner.temp }}/hypou-offline-process-compile/
+          if-no-files-found: error
+          retention-days: 3
