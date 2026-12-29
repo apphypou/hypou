@@ -68,6 +68,37 @@ class AndroidTradeDetailActionTest {
     private fun checkWrites(p:Port,n:Int,which:MarketAction?=null){ui.runOnIdle{
         check(p.writes==n && (which==null || p.receivedAction==which))
     }}
+    @Test fun listActionShortcutOpensFreshTermsAndRequiresIndependentConfirmation(){
+        val p=Port();mount(p)
+        ui.runOnIdle{p.quantity=2;p.cash=3000}
+        action("Aceitar proposta")
+        ui.onNodeWithText("Detalhes da proposta").assertExists()
+        ui.onNodeWithText("Aceitar proposta?").assertDoesNotExist()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("2 × Livro",substring=true))
+        ui.onNode(hasText("2 × Livro",substring=true)).assertExists()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Em dinheiro: R$ 30,00"))
+        ui.onNodeWithText("Em dinheiro: R$ 30,00").assertExists()
+        checkWrites(p,0)
+        action("Aceitar proposta")
+        ui.onNodeWithText("Aceitar proposta?").assertIsDisplayed()
+        confirm(p)
+        ui.onNodeWithText("Negociação aceita").assertExists()
+        checkWrites(p,1,MarketAction.ACCEPT)
+    }
+    @Test fun listActionShortcutNeverInheritsAnObsoleteAction(){
+        val p=Port();mount(p)
+        ui.runOnIdle{p.row=p.row.copy(status="accepted")}
+        action("Aceitar proposta")
+        ui.onNodeWithText("Detalhes da proposta").assertExists()
+        ui.onNodeWithText("Negociação aceita").assertExists()
+        ui.onNodeWithText("Aceitar proposta?").assertDoesNotExist()
+        ui.onNodeWithText("Aceitar proposta").assertDoesNotExist()
+        ui.onNodeWithText("Confirmar entrega").assertDoesNotExist()
+        checkWrites(p,0)
+        action("Atualizar proposta")
+        ui.onNodeWithText("Confirmar entrega").assertExists()
+        checkWrites(p,0)
+    }
     @Test fun receivedDetailAcceptsOnlyAfterReviewAndReturnsFreshList(){
         val p=Port();mount(p);details()
         action("Aceitar proposta")

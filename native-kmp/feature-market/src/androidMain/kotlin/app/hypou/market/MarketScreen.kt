@@ -137,7 +137,14 @@ private fun uniqueID()=UUID.randomUUID().toString()
                 Text(t.statusLabel())
                 if(service is MarketTradeDetailsSource) TextButton(enabled=!busy,onClick={detailId=t.id}){Text("Ver detalhes")}
                 if(t.id in detailNeedsTradeRead)Text("Atualize a proposta antes de agir novamente.")
-                else t.actions().forEach{ a->TextButton(enabled=!busy,onClick={action=t to a}){Text(a.label)} }
+                else if(service is MarketTradeDetailsSource || fixture) t.actions().forEach{ a->
+                    // Production actions must use the freshly read detail and its explicit review.
+                    // The shortcut opens that detail, never a preselected dialog or a write.
+                    TextButton(enabled=!busy,onClick={
+                        if(service is MarketTradeDetailsSource)detailId=t.id
+                        else if(fixture)action=t to a
+                    }){Text(a.label)}
+                }
             } }
         } }
         if(attempts.isNotEmpty())item{Text("Envios neste aparelho",style=MaterialTheme.typography.titleMedium)}
@@ -190,7 +197,8 @@ private fun uniqueID()=UUID.randomUUID().toString()
     val id=remember { initial?.id ?: uniqueID() };var name by remember { mutableStateOf(initial?.name ?: "") }
     var desc by remember { mutableStateOf(initial?.detailsText ?: "") };var location by remember { mutableStateOf(initial?.location ?: "") }
     var category by remember { mutableStateOf(initial?.category ?: "") };var condition by remember { mutableStateOf(initial?.condition ?: "used") }
-    var stock by remember {mutableStateOf((initial?.stock ?: 1).toString())};var price by remember {mutableStateOf(initial?.let{ "${it.priceCents/100},${(it.priceCents%100).toString().padStart(2,'0')}" } ?: "")}
+    val stockPolicy=remember(initial){listingStockPolicy(initial)}
+    var stock by remember {mutableStateOf(stockPolicy.initial.toString())};var price by remember {mutableStateOf(initial?.let{ "${it.priceCents/100},${(it.priceCents%100).toString().padStart(2,'0')}" } ?: "")}
     var down by remember {mutableStateOf((initial?.marginDown ?:10).toString())};var up by remember {mutableStateOf((initial?.marginUp ?:15).toString())}
     var photos by remember { mutableStateOf(initial?.photos ?: emptyList()) };var consent by remember {mutableStateOf(false)}
     var busy by remember {mutableStateOf(false)};var locked by remember {mutableStateOf(false)};var finished by remember {mutableStateOf(false)};var message by remember {mutableStateOf("")}
@@ -251,7 +259,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
         item {Text(if(initial==null)"Criar anúncio" else "Editar anúncio",style=MaterialTheme.typography.headlineSmall)}
         item {Field("Nome",name,editable){name=it};Field("Descrição",desc,editable){desc=it};Field("Localização",location,editable){location=it}}
         item {Options("Categoria",category,MarketRules.categories,editable){category=it};Options("Condição",condition,MarketRules.conditions,editable){condition=it}}
-        item {Field("Valor por unidade (R$)",price,editable,KeyboardType.Decimal){price=it};Field("Estoque",stock,editable,KeyboardType.Number){stock=it}}
+        item {Field("Valor por unidade (R$)",price,editable,KeyboardType.Decimal){price=it};ListingStockQuantityField(stock,stockPolicy,editable){stock=it}}
         item {Field("Margem abaixo (%)",down,editable,KeyboardType.Number){down=it};Field("Margem acima (%)",up,editable,KeyboardType.Number){up=it}}
         item {
             Text("Fotos: ${photos.size}/10")
@@ -274,8 +282,9 @@ private fun uniqueID()=UUID.randomUUID().toString()
             TextButton(enabled=editable && photos.size<10,onClick={choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))}){Text("Escolher foto")}
             Row {Checkbox(consent,{consent=it},enabled=editable);Text("Autorizo a análise do anúncio por IA")} }
         item { if(message.isNotBlank())Text(message)
-            if(!finished) Button(enabled=!busy,onClick={execute {
-                val draft=MarketListing(id,name,desc,category,condition,location,MarketRules.cents(price) ?: -1,stock.toIntOrNull() ?:0,photos,consent,down.toIntOrNull() ?: -1,up.toIntOrNull() ?: -1,initial!=null,initial?.editContext)
+            if(!finished) Button(enabled=!busy && stockPolicy.quantity(stock)!=null,onClick={execute {
+                val quantity=stockPolicy.quantity(stock) ?:error("Confira a quantidade em estoque.")
+                val draft=MarketListing(id,name,desc,category,condition,location,MarketRules.cents(price) ?: -1,quantity,photos,consent,down.toIntOrNull() ?: -1,up.toIntOrNull() ?: -1,initial!=null,initial?.editContext)
                 draft.validate();val warning=if(locked)null else service.price(draft).warning;if(warning!=null)review=draft to warning else save(draft)
             }}){Text(if(locked)"Tentar novamente" else "Enviar para análise")}
             TextButton(enabled=!busy,onClick={requestClose()}){Text(if(finished)"Concluir" else "Voltar")}

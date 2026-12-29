@@ -42,19 +42,26 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     private fun Map<String,Any?>.text(key:String)=this[key] as? String ?: error("Campo ausente: "+key)
     private fun Map<String,Any?>.int(key:String,default:Int?=null)=(this[key] as? Number)?.toInt() ?: default ?: error("Campo ausente: "+key)
     // Both columns are NOT NULL SQL integers. Database insert defaults are not read receipts.
-    private fun inventory(row:Map<String,Any?>):Pair<Int,Int> {
-        fun units(key:String):Int {
-            val n=when(val raw=row[key]) {
-                is Long->raw
-                is Int->raw.toLong()
-                else->null
-            }
-            return n?.takeIf{it in 0L..9999L}?.toInt() ?: error("Não foi possível conferir o estoque do anúncio.")
+    private fun inventoryUnit(raw:Any?):Int? {
+        val n=when(raw) {
+            is Long->raw
+            is Int->raw.toLong()
+            else->null
         }
+        return n?.takeIf{it in 0L..9999L}?.toInt()
+    }
+    private fun inventory(row:Map<String,Any?>):Pair<Int,Int> {
+        fun units(key:String):Int = inventoryUnit(row[key]) ?: error("Não foi possível conferir o estoque do anúncio.")
         val stock=units("stock_quantity");val reserved=units("reserved_quantity")
         check(reserved<=stock){"Não foi possível conferir o estoque do anúncio."}
         return stock to reserved
     }
+    // A read receipt for INSERT cannot round a fractional or malformed stock value into the intended quantity.
+    private fun matchesListingRecord(row:Map<String,Any?>,record:Map<String,Any?>):Boolean =
+        record.filterKeys{it!="status"}.all{(k,v)->
+            if(k=="stock_quantity") inventoryUnit(row[k])?.let{it==v}==true
+            else row[k]==v || row[k] is Number && v is Number && (row[k] as Number).toLong()==v.toLong()
+        }
     private fun uncertain(status:Int) = status==0 || status>=500
     private val listingRemoval=OwnedListingRemoval(owner,transport)
     override suspend fun removeOwnedListing(id:String,userConfirmed:Boolean)=listingRemoval.remove(id,userConfirmed)
@@ -230,7 +237,7 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
             val read=send("GET",items,q+("select" to "id,name,description,location,category,condition,stock_quantity,market_value,margin_up,margin_down"))
             read.requireSuccess();val row=read.rows.singleOrNull()
             if(row!=null) {
-                val same=eqUUID(row["id"],id) && record.filterKeys{it!="status"}.all{(k,v)->row[k]==v || row[k] is Number && v is Number && (row[k] as Number).toLong()==v.toLong()}
+                val same=eqUUID(row["id"],id) && matchesListingRecord(row,record)
                 if(!listing.editing && !same) error("O anúncio mudou. Recarregue antes de continuar.")
                 known=same
             }
@@ -244,7 +251,7 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
                 if(!uncertain(r.status) && r.status!=409) r.requireSuccess()
                 val read=send("GET",items,q+("select" to "id,name,description,location,category,condition,stock_quantity,market_value,margin_up,margin_down"))
                 read.requireSuccess(); val row=read.rows.singleOrNull()
-                check(row!=null && eqUUID(row["id"],id) && record.filterKeys { it!="status" }.all { (k,v)->row[k]==v || row[k] is Number && v is Number && (row[k] as Number).toLong()==v.toLong() }) { "Não foi possível confirmar este anúncio; não o reenviamos." }
+                check(row!=null && eqUUID(row["id"],id) && matchesListingRecord(row,record)) { "Não foi possível confirmar este anúncio; não o reenviamos." }
             }
         }
         }
