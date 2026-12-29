@@ -1,0 +1,187 @@
+name: Hypou Android · optional offline audio and permission compile only (held)
+on:
+  push:
+    branches: [kmp-native/android-offline-audio-compile]
+    paths: ['.github/workflows/hypou-android-offline-audio-compile.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-android-offline-audio-compile
+  cancel-in-progress: false
+jobs:
+  compile:
+    # HELD: exact verified Android170 parent, separate approval before activation.
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-offline-audio-compile' && github.event.before == 'd3adff93be566bd40bf220012f98c749c492fedb' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: |
+            /native-kmp/
+            /.github/workflows/hypou-android-offline-audio-compile.yml
+          sparse-checkout-cone-mode: false
+      - name: Exact source, parent and private temporary overlay
+        id: setup
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          umask 077
+          BASE=d3adff93be566bd40bf220012f98c749c492fedb
+          export BASE
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 "$GITHUB_SHA")" = "$GITHUB_SHA $BASE"
+          status=$(git status --porcelain --untracked-files=all)
+          test -z "$status"
+          python3 -I -B - <<'PY'
+          import os,re,subprocess
+          assert re.fullmatch('[0-9a-f]{40}',os.environ['GITHUB_SHA'])
+          assert re.fullmatch('[1-9][0-9]{0,20}',os.environ['GITHUB_RUN_ID'])
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          prefix='native-kmp/qa/android/offline-audio-compile/'
+          expected={'.github/workflows/hypou-android-offline-audio-compile.yml',prefix+'OfflineLocalAudioProof.kt',prefix+'OfflineVoicePermissionProof.kt',prefix+'verify-compile.py'}
+          raw=subprocess.check_output(['git','diff','--name-status','-z','--no-renames',os.environ['BASE'],os.environ['GITHUB_SHA']])
+          parts=raw.split(b'\0')
+          assert parts[-1]==b'' and len(parts)==2*len(expected)+1
+          assert {(parts[i],parts[i+1].decode('utf8')) for i in range(0,len(parts)-1,2)}=={(b'A',p) for p in expected}
+          PY
+          cat <<'SUMS' | sha256sum -c -
+          85be9ab286d4741ebb0a1b70c0b9f878d6a5121d0a8dbdffea06ffb0204ca640  native-kmp/qa/android/offline-audio-compile/OfflineLocalAudioProof.kt
+          df954256fb3ec6d2965315050e472e2f1905a9e52be20273a1dd7305f5d27874  native-kmp/qa/android/offline-audio-compile/OfflineVoicePermissionProof.kt
+          603cab5a394e5d4d9a5776e065f900cce67af7a9e1ccb4aaba7d5a1d334b235c  native-kmp/qa/android/offline-audio-compile/verify-compile.py
+          04bff42373ca7f0cde29dd49877af1bb4805e8fb7bfc5a7b3697582439d50848  native-kmp/feature-comms/src/androidMain/AndroidManifest.xml
+          dc7d6d42cf0d4c23f52056c21ce4014a3b2595058485867ecd8fb263758fb2aa  native-kmp/feature-comms/build.gradle.kts
+          340b13f8ad9da2f8202e4c14b29e036d8269433fda00069d0e7f4d7518846d86  native-kmp/androidApp/build.gradle.kts
+          cbb7a637ced6b4c67b8d955c644598a4a6d17f3e9e93873944aeb002bdea7bf4  native-kmp/androidApp/src/main/AndroidManifest.xml
+          8c8b0368a91162c1420f9707a912744a94541b4b9594868bf7029002ba2fbf70  native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/VoiceCapture.kt
+          188833960b56f927c2357e7751aa52cd22f26b4b5fc0603c3eb04b5325b08d1c  native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidVoiceRecorder.kt
+          f6f4da3ef240046f5e64ba93befe683c33d0a37800df0e46f5251a0216952ce8  native-kmp/qa/android/ordinary-off/ordinary-off-proof.py
+          c73e028b618ea367a3aa743b36a2d33a25d8ae496003d924c21374e19daf2587  native-kmp/qa/android/ordinary-off/ordinary-off-provenance.init.gradle
+          bfe369789566f9daa03ff5c13d76b600837d78b5af813c7e0780f7ec04906846  native-kmp/gradle/libs.versions.toml
+          7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  native-kmp/gradle/wrapper/gradle-wrapper.jar
+          586de8ab73e9445d517d71ff2649ea75a1e04e53e07a5d11b3d5d48b2bcffd9d  native-kmp/gradle/wrapper/gradle-wrapper.properties
+          SUMS
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          printf '%s\n' "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          src=native-kmp/qa/android/offline-audio-compile
+          for p in "$src/OfflineLocalAudioProof.kt" "$src/OfflineVoicePermissionProof.kt" "$src/verify-compile.py"; do
+            test -f "$p"
+            test ! -L "$p"
+          done
+          test "$(wc -c < "$src/OfflineLocalAudioProof.kt")" = 13481
+          test "$(wc -c < "$src/OfflineVoicePermissionProof.kt")" = 4199
+          python3 -I -B "$src/verify-compile.py" setup
+          root="$RUNNER_TEMP/hypou-audio-overlay-$GITHUB_RUN_ID"
+          cp -a -- native-kmp "$root/native-kmp"
+          a="$root/native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/OfflineLocalAudioProof.kt"
+          v="$root/native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/OfflineVoicePermissionProof.kt"
+          for p in "$a" "$v"; do
+            test ! -e "$p"
+            test ! -L "$p"
+            test -d "$(dirname "$p")"
+            test ! -L "$(dirname "$p")"
+            test "$(realpath "$(dirname "$p")")" = "$(dirname "$p")"
+          done
+          install -m 0644 -- "$src/OfflineLocalAudioProof.kt" "$a"
+          install -m 0644 -- "$src/OfflineVoicePermissionProof.kt" "$v"
+          echo "85be9ab286d4741ebb0a1b70c0b9f878d6a5121d0a8dbdffea06ffb0204ca640  $a" | sha256sum -c -
+          echo "df954256fb3ec6d2965315050e472e2f1905a9e52be20273a1dd7305f5d27874  $v" | sha256sum -c -
+          status=$(git status --porcelain --untracked-files=all)
+          test -z "$status"
+      - name: Genuine OFF app and two instrumentation APK assembly only
+        id: compile
+        timeout-minutes: 28
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/hypou-audio-overlay-$GITHUB_RUN_ID"
+          out="$RUNNER_TEMP/hypou-audio-artifact-$GITHUB_RUN_ID"
+          checker="$GITHUB_WORKSPACE/native-kmp/qa/android/offline-audio-compile/verify-compile.py"
+          cd "$root/native-kmp"
+          test ! -e androidApp/build/outputs/apk/debug
+          test ! -e androidApp/build/outputs/apk/androidTest/debug
+          test ! -e feature-comms/build/outputs/apk/androidTest/debug
+          export HYPOU_ORDINARY_OFF_RECEIPT="$out/resolved.json"
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          bash gradlew --console=plain --no-build-cache --no-daemon "${flags[@]}" -I "$PWD/qa/android/ordinary-off/ordinary-off-provenance.init.gradle" :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest :feature-comms:assembleDebugAndroidTest :androidApp:hypouOrdinaryOffArtifacts
+          app=androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          audio=androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+          voice=feature-comms/build/outputs/apk/androidTest/debug/feature-comms-debug-androidTest.apk
+          for p in "$app" "$audio" "$voice"; do
+            test -f "$p"
+            test ! -L "$p"
+            test -s "$p"
+          done
+          install -m 0600 -- "$app" "$out/app-debug.apk"
+          install -m 0600 -- "$audio" "$out/audio-platform-debug-androidTest.apk"
+          install -m 0600 -- "$voice" "$out/voice-permission-debug-androidTest.apk"
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          "$analyzer" manifest print "$out/app-debug.apk" > "$out/app-manifest.xml"
+          "$analyzer" manifest print "$out/audio-platform-debug-androidTest.apk" > "$out/audio-test-manifest.xml"
+          "$analyzer" manifest print "$out/voice-permission-debug-androidTest.apk" > "$out/voice-test-manifest.xml"
+          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/BuildConfig.java')
+          test -f "$cfg"
+          test "$(printf '%s\n' "$cfg" | wc -l)" = 1
+          python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$out/app-manifest.xml" "$out/resolved.json" "$cfg" "$out/app-debug.apk" > "$out/ordinary-off.json"
+          echo '85be9ab286d4741ebb0a1b70c0b9f878d6a5121d0a8dbdffea06ffb0204ca640  androidApp/src/androidTest/java/app/hypou/nativepreview/OfflineLocalAudioProof.kt' | sha256sum -c -
+          echo 'df954256fb3ec6d2965315050e472e2f1905a9e52be20273a1dd7305f5d27874  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/OfflineVoicePermissionProof.kt' | sha256sum -c -
+          python3 -I -B "$checker" verify
+      - name: Independent exact owned overlay cleanup, before artifact release
+        id: cleanup
+        if: always()
+        timeout-minutes: 4
+        env:
+          COMPILE_OK: ${{ steps.compile.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          checker=native-kmp/qa/android/offline-audio-compile/verify-compile.py
+          state="$RUNNER_TEMP/hypou-audio-state-$GITHUB_RUN_ID"
+          root="$RUNNER_TEMP/hypou-audio-overlay-$GITHUB_RUN_ID"
+          if [[ -e "$state/identity.json" ]]; then
+            echo '603cab5a394e5d4d9a5776e065f900cce67af7a9e1ccb4aaba7d5a1d334b235c  native-kmp/qa/android/offline-audio-compile/verify-compile.py' | sha256sum -c -
+            python3 -I -B "$checker" cleanup "$COMPILE_OK"
+          else
+            test ! -e "$root"
+            test ! -L "$root"
+            test "$COMPILE_OK" = false
+          fi
+          test ! -e "$root"
+          test ! -L "$root"
+          status=$(git status --porcelain --untracked-files=all)
+          test -z "$status"
+      - name: Preserve exact private compile-only APKs and sanitized receipt (not release)
+        if: success() && steps.compile.outcome == 'success' && steps.cleanup.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-offline-audio-permission-compile-only
+          path: ${{ runner.temp }}/hypou-audio-artifact-${{ github.run_id }}/
+          if-no-files-found: error
+          retention-days: 3
