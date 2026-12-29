@@ -40,6 +40,9 @@ data class ExplorePageKey(val offset: Int = 0, val seen: List<String> = emptyLis
 data class ExploreBatch(val items: List<ExploreAd>, val next: ExplorePageKey?,
                         val unavailable: Set<String> = emptySet(), val adaptive: Boolean = false)
 data class ExploreViewport(val id:String,val index:Int,val offset:Int)
+enum class ExploreGuestIntent { DETAIL, OFFER, SELLER, SAVED }
+internal data class ExploreGuestTicket(val itemId:String,val sellerId:String,val surface:ExploreSurface,
+    val surfaceEpoch:Long,val feedEpoch:Long,val mount:Long)
 enum class ExploreSurface { FEED, DETAIL, SELLER }
 enum class ExplorePhase { IDLE, LOADING, READY, MISSING, FAILED }
 data class ExploreState(val criteria: ExploreCriteria = ExploreCriteria(), val rows: List<ExploreAd> = emptyList(),
@@ -94,6 +97,43 @@ class ExploreController(private val port: ExplorePort) {
     /** An authenticated preview becomes a detail only after the existing scoped listing read. */
     fun openWishMatch(id:String):Boolean =
         !ended && !state.accessDenied && wishMatches.contains(id) && openSharedListing(id)
+    private var sellerSafetyBusy=false
+    private var sellerSafetyMount=0L
+    fun canManageSeller(subject:String):Boolean = !ended && !state.accessDenied &&
+        state.surface==ExploreSurface.SELLER && state.surfacePhase==ExplorePhase.READY &&
+        state.seller?.id==subject && state.active?.sellerId==subject &&
+        (port as? ExploreSellerSafetyPort)?.supportsSellerSafety(subject)==true
+
+    /** Admission captures the canonical profile generation. A confirmed block revokes this entire reader
+     * even if navigation changed while its write was in flight; the host then retires the member lease. */
+    fun confirmSellerAction(subject:String,action:SellerSafetyAction,reason:String="",description:String="",
+                           onDone:(SellerSafetyReceipt)->Unit,onBlocked:(String)->Unit):Boolean {
+        if(sellerSafetyBusy || !canManageSeller(subject) ||
+            (action==SellerSafetyAction.REPORT && !ExploreSellerRules.validReport(reason,description)))return false
+        val channel=port as? ExploreSellerSafetyPort ?: return false
+        val generation=surfaceEpoch;val mount=sellerSafetyMount
+        fun current()=mount==sellerSafetyMount && generation==surfaceEpoch && canManageSeller(subject)
+        sellerSafetyBusy=true
+        var delivered=false
+        channel.sellerAction(subject,action,reason,description,::current){receipt->
+            if(delivered)return@sellerAction
+            delivered=true;sellerSafetyBusy=false
+            if(!ended && action==SellerSafetyAction.BLOCK && receipt==SellerSafetyReceipt.CONFIRMED){
+                revokeReadAccess();onBlocked(subject)
+            }else if(current())onDone(receipt)
+        }
+        return true
+    }
+    internal fun guestTicket(id:String):ExploreGuestTicket? {
+        if(ended || state.accessDenied || (port as? ExploreLivePort)?.signedIn!=false || !listingUUID.matches(id))return null
+        val item=when(state.surface){
+            ExploreSurface.FEED -> state.rows.firstOrNull{it.id.equals(id,true)}?.takeIf{state.feedPhase==ExplorePhase.READY}
+            ExploreSurface.DETAIL -> state.active?.takeIf{state.surfacePhase==ExplorePhase.READY && it.id.equals(id,true)}
+            ExploreSurface.SELLER -> null
+        } ?: return null
+        return ExploreGuestTicket(item.id.lowercase(),item.sellerId,state.surface,surfaceEpoch,feedEpoch,sellerSafetyMount)
+    }
+    internal fun acceptsGuest(ticket:ExploreGuestTicket):Boolean=guestTicket(ticket.itemId)==ticket
     fun toggleSaved(id:String) {
         if (ended || state.accessDenied) return
         val visible=when(state.surface){
@@ -240,7 +280,7 @@ class ExploreController(private val port: ExplorePort) {
             minimum,maximum,condition,order,preservingInitialSurface=true)
     }
     fun attach(observer: (ExploreState) -> Unit) { if(!ended) observe = observer; observer(state) }
-    fun detach() { observe = null;cancelFeedOffer() }
+    fun detach() { ++sellerSafetyMount;observe = null;cancelFeedOffer() }
     private fun apply(s: ExploreState) { state = s; observe?.invoke(s); if(!s.accessDenied && s.feedPhase==ExplorePhase.READY){savedItems.allowAfterRead();wishMatches.allowAfterRead()} }
     fun start() { if (state.feedPhase == ExplorePhase.IDLE) refresh() }
     fun filters(term: String, categories: List<String>, minimum: String, maximum: String, condition: String, order: String): Boolean = setFilters(term,categories,minimum,maximum,condition,order,false)

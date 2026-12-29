@@ -26,13 +26,14 @@ import androidx.compose.ui.unit.dp
 }
 
 @Composable fun ExploreScreen(controller:ExploreController, demo:Boolean=false,
-    photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onGuestSeller:((ExploreAd)->Unit)?=null, onGuestOffer:((ExploreAd)->Unit)?=null, onOffer:((ExploreAd)->Unit)?=null) {
+    photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onGuestSeller:((ExploreAd)->Unit)?=null, onGuestOffer:((ExploreAd)->Unit)?=null, onOffer:((ExploreAd)->Unit)?=null,onSellerBlocked:((String)->Unit)?=null,
+    onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit)?=null) {
     // Every piece of transient UI (detail scroll, catalog, dialogs, search) belongs to this lease.
-    key(controller) { ExploreSurfaceContent(controller,demo,photo,onGuestSeller,onGuestOffer,onOffer) }
+    key(controller) { ExploreSurfaceContent(controller,demo,photo,onGuestSeller,onGuestOffer,onOffer,onSellerBlocked,onGuestAction) }
 }
 
 @Composable private fun ExploreSurfaceContent(controller:ExploreController, demo:Boolean,
-    photo:@Composable (String)->Unit, onGuestSeller:((ExploreAd)->Unit)?, onGuestOffer:((ExploreAd)->Unit)?, onOffer:((ExploreAd)->Unit)?) {
+    photo:@Composable (String)->Unit, onGuestSeller:((ExploreAd)->Unit)?, onGuestOffer:((ExploreAd)->Unit)?, onOffer:((ExploreAd)->Unit)?,onSellerBlocked:((String)->Unit)?,onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit)?) {
     var saved by remember { mutableStateOf(controller.savedItems.state) }
     var catalogOpen by remember { mutableStateOf(false) }
     var returnToCatalog by remember { mutableStateOf<String?>(null) }
@@ -84,6 +85,21 @@ import androidx.compose.ui.unit.dp
     var input by remember(controller){mutableStateOf(state.criteria.term)}
     var showFilters by remember(state.surface,state.accessDenied) { mutableStateOf(false) }
     var loginPrompt by remember(controller,state.surface,state.active?.id,state.accessDenied) { mutableStateOf<String?>(null) }
+    var guestPrompt by remember(controller,state.surface,state.active?.id,state.criteria,state.accessDenied) {
+        mutableStateOf<Pair<ExploreGuestIntent,ExploreGuestTicket>?>(null)
+    }
+    fun chooseGuest(id:String,intent:ExploreGuestIntent,fallback:()->Unit) {
+        if(onGuestAction==null)fallback()
+        else controller.guestTicket(id)?.let {guestPrompt=intent to it}
+    }
+    fun continueGuest(create:Boolean) {
+        val choice=guestPrompt ?: return
+        guestPrompt=null
+        if(controller.acceptsGuest(choice.second))onGuestAction?.invoke(choice.first,choice.second.itemId,create)
+    }
+    LaunchedEffect(state,guestPrompt) {
+        if(guestPrompt?.second?.let(controller::acceptsGuest)==false)guestPrompt=null
+    }
     val view=LocalView.current
     var focused by remember(view){mutableStateOf(view.hasWindowFocus())}
     DisposableEffect(view) {
@@ -158,13 +174,13 @@ import androidx.compose.ui.unit.dp
                     val first=state.rows.firstOrNull()
                     if(first!=null) key(first.id){
                         ExploreDiscoveryDeck(ad=first, saved=saved, controller=controller,
-                            canOffer=(onOffer!=null || onGuestOffer!=null) && state.offerPhase!=ExplorePhase.LOADING && state.feedPhase==ExplorePhase.READY,
+                            canOffer=(onOffer!=null || onGuestOffer!=null || onGuestAction!=null) && state.offerPhase!=ExplorePhase.LOADING && state.feedPhase==ExplorePhase.READY,
                             offer={
                                 controller.requestFeedOffer(first.id, {onOffer?.invoke(it)}, {
-                                    if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."
+                                    chooseGuest(it.id,ExploreGuestIntent.OFFER){if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."}
                                 })
                             },
-                            saveGuest={loginPrompt="Entre na sua conta para salvar este item."})
+                            saveGuest={chooseGuest(first.id,ExploreGuestIntent.SAVED){loginPrompt="Entre na sua conta para salvar este item."}})
                     } else if(state.cursor!=null && state.feedPhase==ExplorePhase.READY) {
                         Button(onClick={controller.more()}){Text("Ver mais anúncios")}
                     }
@@ -186,6 +202,8 @@ import androidx.compose.ui.unit.dp
                             Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
                                 TextButton(onClick={controller.dismiss(item.id)}) { Text("Não tenho interesse") }
                                 if(saved.enabled) SaveItemButton(item.id,saved,controller)
+                                else if(onGuestAction!=null && controller.guestTicket(item.id)!=null)
+                                    TextButton(onClick={chooseGuest(item.id,ExploreGuestIntent.SAVED){}}){Text("Salvar item")}
                             }
                         }
                     }
@@ -208,9 +226,11 @@ import androidx.compose.ui.unit.dp
                                 Text(ExploreRules.formatCents(item.cents)); Text(item.category); Text(item.location); Text(item.description)
                                 item.compatibility?.let { Text(it.label,color=MaterialTheme.colorScheme.primary) }
                                 if(saved.enabled) SaveItemButton(item.id,saved,controller)
-                                Button(modifier=Modifier.testTag("explore.seller.open"),onClick={controller.requestSeller(detail.value){ if(onGuestSeller!=null) onGuestSeller(it) else loginPrompt="Entre na sua conta para ver o perfil do anunciante." }}){Text("Ver perfil do anunciante")}
-                                if(onOffer!=null || onGuestOffer!=null) Button(modifier=Modifier.testTag("explore.offer"),enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
-                                    controller.requestOffer({onOffer?.invoke(it)},{if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."})
+                                else if(onGuestAction!=null && controller.guestTicket(item.id)!=null)
+                                    TextButton(onClick={chooseGuest(item.id,ExploreGuestIntent.SAVED){}}){Text("Salvar item")}
+                                Button(modifier=Modifier.testTag("explore.seller.open"),onClick={controller.requestSeller(detail.value){ chooseGuest(it.id,ExploreGuestIntent.SELLER){if(onGuestSeller!=null) onGuestSeller(it) else loginPrompt="Entre na sua conta para ver o perfil do anunciante."} }}){Text("Ver perfil do anunciante")}
+                                if(onOffer!=null || onGuestOffer!=null || onGuestAction!=null) Button(modifier=Modifier.testTag("explore.offer"),enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
+                                    controller.requestOffer({onOffer?.invoke(it)},{chooseGuest(it.id,ExploreGuestIntent.OFFER){if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."}})
                                 }) { Text(if(state.offerPhase==ExplorePhase.LOADING) "Verificando anúncio…" else "Fazer proposta") }
                                 if(state.offerPhase==ExplorePhase.FAILED) Text("Não foi possível verificar o anúncio. Tente fazer a proposta novamente.")
                             }
@@ -220,6 +240,9 @@ import androidx.compose.ui.unit.dp
                         state.reputation?.let { r -> Text(r.label()); r.completed?.let { Text(if(it==1) "1 troca" else "$it trocas") } }
                         if(state.reputationPhase==ExplorePhase.FAILED) TextButton(onClick={controller.retryReputation()}) {Text("Tentar carregar resumo das avaliações")}
                         if(state.reputationPhase==ExplorePhase.LOADING) Text("Carregando resumo…")
+                        if(controller.canManageSeller(seller.id)) key(seller.id) {
+                            SellerSafetyActions(controller,seller,onSellerBlocked)
+                        }
                     }
                 }
             }
@@ -239,6 +262,14 @@ import androidx.compose.ui.unit.dp
             retry={controller.wishMatches.retry()},open={id->
                 if(controller.openWishMatch(id))matchesOpen=false
             })
+    if(guestPrompt?.second?.let(controller::acceptsGuest)==true) AlertDialog(
+        onDismissRequest={guestPrompt=null},title={Text("Entre no Hypou")},
+        text={Text("Entre ou crie uma conta para continuar com este anúncio.")},
+        dismissButton={TextButton(onClick={guestPrompt=null}){Text("Cancelar")}},
+        confirmButton={Column {
+            Button(onClick={continueGuest(false)},modifier=Modifier.testTag("explore.guest.login")){Text("Entrar")}
+            TextButton(onClick={continueGuest(true)},modifier=Modifier.testTag("explore.guest.register")){Text("Criar conta")}
+        }})
     if(loginPrompt!=null) AlertDialog(onDismissRequest={loginPrompt=null},text={Text(loginPrompt.orEmpty())},
         confirmButton={TextButton(onClick={loginPrompt=null}){Text("Entendi")}})
     if(showFilters) ExploreFilters(controller,state.criteria) {showFilters=false}

@@ -123,4 +123,25 @@ class NativeAccountFlowTest {
         ui.onNodeWithText("Minha conta").assertDoesNotExist()
         assertEquals(1,opens);assertNull(f.raw);assertTrue(f.requests.isEmpty())
     }
+
+    @Test fun guestRegistrationShortcutOnlyAfterAnonymousRestore(){
+        val f=F();val owners=mutableListOf<String?>()
+        ui.setContent{MaterialTheme {AccountScreen(controller=f.controller,initialEntry=AccountEntry.REGISTER,onGuestAuthOwner={owners.add(it)})}}
+        ui.onNodeWithText("Crie sua conta").assertExists()
+        assertTrue(f.requests.isEmpty());assertNull(f.raw);assertEquals(listOf<String?>(null),owners)
+        click("Voltar");ui.onNodeWithText("Entre no Hypou").assertExists()
+        assertTrue(f.requests.isEmpty())
+    }
+    @Test fun guestEntryPreservesVerifiedIncompleteOwnerAndLogoutCancelsContinuation(){
+        val f=F();f.raw=token(a);f.responses+=profile(a,false)
+        val events=mutableListOf<String>()
+        ui.setContent{MaterialTheme {AccountScreen(controller=f.controller,initialEntry=AccountEntry.REGISTER,
+            onGuestAuthOwner={events.add("owner:"+it)},onIdentityChanged={events.add("ready:"+it)},
+            onGuestAuthCancelled={events.add("cancel")})}}
+        ui.onNodeWithText("Seu perfil").assertExists()
+        ui.runOnIdle{assertEquals(listOf("owner:"+a,"ready:null"),events)}
+        f.responses+="{}";click("Sair")
+        ui.onNodeWithText("Entre no Hypou").assertExists();assertNull(f.raw)
+        ui.runOnIdle{assertEquals(listOf("owner:"+a,"ready:null","cancel","owner:null"),events)}
+    }
 }

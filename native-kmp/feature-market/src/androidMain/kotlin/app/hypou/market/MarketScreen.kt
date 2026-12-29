@@ -39,14 +39,17 @@ private fun uniqueID()=UUID.randomUUID().toString()
 /** Local-only smoke, not a signed-in production route. */
 @Composable fun MarketScreen() { val fixture=remember { MarketFixture() }; MarketScreen(fixture,{_,_ -> },true) }
 /** stagePhoto puts bytes in the authenticated transport's private upload store, not in navigation/state. */
-@Composable fun MarketScreen(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean=false, offerTarget:String?=null,expectedSeller:String?=null) {
-    key(service, offerTarget, expectedSeller) { MarketContent(service, stagePhoto, fixture, offerTarget, expectedSeller) }
+@Composable fun MarketScreen(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean=false, offerTarget:String?=null,expectedSeller:String?=null,
+    chatResolver:MarketTradeChatResolver?=null,onOpenChat:(MarketConversationRoute)->Unit={}) {
+    key(service, offerTarget, expectedSeller,chatResolver) { MarketContent(service, stagePhoto, fixture, offerTarget, expectedSeller,chatResolver,onOpenChat) }
 }
 
-@Composable private fun MarketContent(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean, offerTarget:String?,expectedSeller:String?) {
+@Composable private fun MarketContent(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean, offerTarget:String?,expectedSeller:String?,chatResolver:MarketTradeChatResolver?,onOpenChat:(MarketConversationRoute)->Unit) {
     val scope=rememberCoroutineScope()
     var listings by remember(service) { mutableStateOf(emptyList<MarketListing>()) }
     var wishes by remember(service) { mutableStateOf(emptyList<MarketWish>()) }
+    val managedWishes=service as? MarketWishManagement
+    var openWishes by remember(service){mutableStateOf(false)}
     var trades by remember(service) { mutableStateOf(emptyList<MarketTrade>()) }
     val ownership=service as? MarketOwnedListingActions
     var removalReview by remember(service){mutableStateOf<MarketListing?>(null)}
@@ -59,15 +62,16 @@ private fun uniqueID()=UUID.randomUUID().toString()
     var detailId by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var offer by remember(offerTarget) { mutableStateOf(offerTarget!=null) }
-    suspend fun refresh() { attempts=outbox?.pending().orEmpty();listings=service.listings(); wishes=service.wishes(); trades=service.trades();loaded=true }
+    suspend fun refresh() { attempts=outbox?.pending().orEmpty();listings=service.listings(); wishes=if(managedWishes==null)service.wishes() else emptyList(); trades=service.trades();loaded=true }
     fun run(job:suspend ()->Unit) {
         if(busy) return; busy=true; scope.launch { try { job() } catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Não foi possível atualizar."} finally{busy=false} }
     }
     LaunchedEffect(service,offerTarget) { if(offerTarget!=null)return@LaunchedEffect;try { refresh() } catch(e:CancellationException){throw e} catch(e:Exception){message="Falha ao atualizar."} }
     if(detailId!=null && service is MarketTradeDetailsSource) {
-        MarketContractScreen(service,requireNotNull(detailId),onBack={detailId=null})
+        MarketContractScreen(service,requireNotNull(detailId),chatResolver=chatResolver,onOpenChat=onOpenChat,onBack={detailId=null})
         return
     }
+    if(openWishes && managedWishes!=null) {ManagedWishesScreen(managedWishes){openWishes=false};return}
     if(creating || edit!=null) { ListingForm(service,edit,stagePhoto,onClose={editing -> creating=false; edit=null; if(editing) run {refresh()} });return }
     if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto){sent->offer=false;if(sent)filter=TradeFilter.SENT;run {refresh()}};return }
     removalReview?.let { target->
@@ -162,7 +166,8 @@ private fun uniqueID()=UUID.randomUUID().toString()
             }}
         } }
         item { Text("Quero na troca",style=MaterialTheme.typography.titleMedium);TextButton(onClick={message="";wish=MarketWish(uniqueID(),"")}){Text("Adicionar desejo")} }
-        wishes.forEach { w->item(key="wish-"+w.id){TextButton(onClick={message="";wish=w}){Text(w.name)}} }
+        if(managedWishes!=null)item{TextButton(enabled=!busy,onClick={openWishes=true}){Text("Gerenciar desejos")}}
+        else wishes.forEach { w->item(key="wish-"+w.id){TextButton(onClick={message="";wish=w}){Text(w.name)}} }
         item { if(message.isNotBlank())Text(message); TextButton(enabled=!busy,onClick={run {refresh()}}){Text("Atualizar")} }
     }
 }

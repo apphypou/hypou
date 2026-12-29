@@ -13,10 +13,21 @@ import kotlinx.serialization.json.*
  * Never turns transport failure into absence; no signed URLs, privileged keys or analytics. Only explicit authenticated bookmarks can write.
  */
 class ExploreReadPort(private val api:ApiTransport, private val viewerId:String?, private val scope:CoroutineScope,
-                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort, ExploreAccessSignal, ExploreSavedPort, ExploreWishMatchesPort {
+                      mediaOrigins:List<String> = emptyList(), private val pageSize:Int=30):ExplorePort, ExploreLivePort, ExploreAccessSignal, ExploreSavedPort, ExploreWishMatchesPort, ExploreSellerSafetyPort {
     private var deniedListener:(()->Unit)?=null
     override fun onAccessDenied(listener:(()->Unit)?) {deniedListener=listener}
     override val signedIn:Boolean get()=viewerId!=null
+    private val sellerSafety=viewerId?.let { ExploreSellerSafety(it,api) }
+    override fun supportsSellerSafety(subject:String)=ExploreSellerRules.validTarget(viewerId,subject)
+    override fun sellerAction(subject:String,action:SellerSafetyAction,reason:String,description:String,
+                               stillCurrent:()->Boolean,done:(SellerSafetyReceipt)->Unit) {
+        val safety=sellerSafety ?: return
+        scope.launch {
+            val result=safety.perform(subject,action,reason,description,stillCurrent)
+            if(isActive)done(result)
+        }
+    }
+
     private val origins=mediaOrigins.map{it.trimEnd('/')}.toSet()
     private val uuid=Regex("[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}")
     init {

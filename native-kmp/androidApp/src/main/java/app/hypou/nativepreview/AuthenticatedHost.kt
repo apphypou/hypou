@@ -9,6 +9,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.hypou.account.AndroidAccountPreferences
 import app.hypou.account.AccountScreen
+import app.hypou.account.AccountEntry
+import app.hypou.account.PendingPublicItemAuth
+import app.hypou.account.GuestAuthContinuation
 import app.hypou.account.AndroidSocialFlow
 import app.hypou.account.AndroidBrowserSocialFlow
 import app.hypou.bridge.*
@@ -25,29 +28,53 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
     callback:AccountCallbackDelivery?=null,callbackConsumed:(AccountCallbackDelivery)->Unit={}) {
     val graph=installation.graph; val jobs=rememberCoroutineScope()
     var journey by remember(graph) { mutableStateOf(AndroidHostJourney()) }
+    // Public UUID + entry only. The transient first-owner fence survives anonymous authentication
+    // resets/onboarding but not explicit cancel, logout, replacement, or another public route.
+    var guestAuth by remember(graph){mutableStateOf<GuestAuthContinuation?>(null)}
     val tab=journey.tab
     val offerRoute=journey.routeGeneration
-    fun clear() { journey=journey.clear() }
+    val tradeRoute=journey.routeGeneration
+    fun clear() {
+        if(journey.member!=null)guestAuth=null
+        journey=journey.clear()
+    }
     fun sync(hint:String?) {
         journey=journey.beginRefresh(hint)
         val task=journey.generation
+        val request=guestAuth?.request
         jobs.launch {
             try {
                 // Read the *current* journey after the suspended graph check returns.
                 val next=graph.refresh(hint)
                 journey=journey.finishRefresh(task,next)
+                if(next!=null && journey.member===next && journey.generation==task) {
+                    val item=journey.pendingGuestItem(guestAuth,request,task,next)
+                    // A verified Home retires this pending slot even if owner/request mismatch.
+                    // Consume before a fresh read; an unavailable item never replays later.
+                    guestAuth=null
+                    if(item!=null)journey=journey.resumeGuestItem(next,item)
+                }
             }
             catch(e:CancellationException){throw e}
             catch(_:Exception){journey=journey.failRefresh(task)}
         }
     }
-    DisposableEffect(graph) { val obs=graph.observeInvalidation { clear() };onDispose {obs.cancel();journey.member?.close()} }
+    DisposableEffect(graph) {
+        val obs=graph.observeInvalidation {
+            if(journey.member!=null)guestAuth=null
+            journey=journey.graphInvalidated()
+        }
+        onDispose {obs.cancel();journey.member?.close()}
+    }
     // Consume exactly once. A public item may use only the present verified member or
     // the guest public reader; the pending guest pulse is discarded on identity transition.
     LaunchedEffect(graph,incoming,callback) {
         val delivery=incoming ?: return@LaunchedEffect
         // Do not queue an item click for replay across a concurrent account exchange.
-        if(callback==null)journey=journey.receive(delivery)
+        if(callback==null) {
+            guestAuth=null
+            journey=journey.receive(delivery)
+        }
         onConsumed(delivery)
     }
     LaunchedEffect(graph,callback) {
@@ -60,12 +87,22 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
         }
     }
     fun accountChanged(owner:String?) {
+        if(journey.member==null && journey.browseGuest)return
         // Null means no admitted profile, including recovery or logout. Only the manual
         // Continue action may ask graph.refresh(null) to restore an existing session.
         if(owner==null)clear() else sync(owner)
     }
+    fun retireBlocked(origin:HostMember,peer:String) {
+        if(journey.member===origin)jobs.launch{
+            if(journey.member===origin && graph.retireAfterConfirmedBlock(origin,peer) && journey.member===origin) {
+                clear()
+                sync(origin.userID)
+            }
+        }
+    }
     val current=journey.member
     if(current==null && journey.browseGuest) {
+        val guestRoute=journey.routeGeneration
         val guest=remember(graph){graph.guest()}
         DisposableEffect(guest){onDispose{guest.close()}}
         LaunchedEffect(guest,journey.guestDelivery) {
@@ -75,22 +112,56 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 journey=journey.consumeGuest(delivery)
             }
         }
-        fun leaveGuest(){journey=journey.leaveGuest()}
+        fun leaveGuest(){guestAuth=null;journey=journey.leaveGuest()}
         BackHandler { leaveGuest() }
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             TextButton(onClick={leaveGuest()}) { Text("Voltar para entrar") }
-            ExploreScreen(controller=guest.controller,onGuestOffer={leaveGuest()},onGuestSeller={leaveGuest()})
+            ExploreScreen(controller=guest.controller,onGuestAction={ _,id,register ->
+                if(journey.member==null && journey.browseGuest && journey.routeGeneration==guestRoute) {
+                    val request=PendingPublicItemAuth.create(id,if(register)AccountEntry.REGISTER else AccountEntry.LOGIN)
+                    if(request!=null) {
+                        guestAuth=GuestAuthContinuation(request)
+                        journey=journey.leaveGuest()
+                    }
+                }
+            })
         }
     } else if(current==null) {
+        val request=guestAuth?.request
+        val accountEntry=journey.accountEntryGeneration
+        fun cancelGuest(){guestAuth=null;journey=journey.enterGuest()}
+        // Inner AccountScreen's register/recovery BackHandler remains higher priority;
+        // top-level anonymous Login Back cancels the public continuation.
+        BackHandler(enabled=request!=null && callback==null){cancelGuest()}
         Column(Modifier.fillMaxSize().safeDrawingPadding()) { journey.error?.let { Text(it,modifier=Modifier.padding(12.dp)) }
-            Box(Modifier.weight(1f)) { AccountScreen(controller=graph.accountController,onIdentityChanged={accountChanged(it)},social=social,browser=browser,
-                callbackUrl=callback?.raw,onCallbackConsumed={callback?.let(callbackConsumed)}) }
-            HostSignInShortcuts(callbackPending=callback!=null,onRestore={sync(null)},onGuest={journey=journey.enterGuest()})
+            // Key the actual form, not just its callbacks: rapid guest→login transitions can
+            // coalesce into one recomposition. Never let rememberUpdatedState rebind an old
+            // AccountScreen coroutine to the callbacks of a newer account surface.
+            Box(Modifier.weight(1f)) { key(accountEntry) {
+                AccountScreen(controller=graph.accountController,onIdentityChanged={owner->
+                    if(journey.acceptsAnonymousAccount(accountEntry))accountChanged(owner)
+                },social=social,browser=browser,
+                    callbackUrl=callback?.raw,onCallbackConsumed={callback?.let(callbackConsumed)},
+                    initialEntry=request?.entry ?:AccountEntry.LOGIN,
+                    onGuestAuthOwner={owner->
+                        if(journey.acceptsAnonymousAccount(accountEntry) && request!=null && guestAuth?.request===request)
+                            guestAuth=guestAuth?.observedOwner(owner)
+                    },
+                    onGuestAuthCancelled={
+                        if(journey.acceptsAnonymousAccount(accountEntry) && request!=null && guestAuth?.request===request)guestAuth=null
+                    })
+            } }
+            if(request!=null)TextButton(enabled=callback==null,onClick={cancelGuest()}) {Text("Cancelar e voltar a explorar")}
+            HostSignInShortcuts(callbackPending=callback!=null || request!=null,
+                onRestore={guestAuth=null;sync(null)},onGuest={guestAuth=null;journey=journey.enterGuest()})
         }
     } else key(current) {
         val context=LocalContext.current
         val settings = remember(current, context) { graph.settings(AndroidAccountPreferences(context.applicationContext)) }
         val market=remember(current){AndroidMarketSession(context,installation.market(current))}
+        val chatResolver=remember(current) {
+            MarketTradeChatResolver(current.userID,current.api) { current.requireCallMember(current.userID) }
+        }
         val chat=remember(current){
             val uid=current.userID
             val auth:suspend ()->ChatIdentity={ ChatIdentity(uid,current.accessToken()) }
@@ -116,14 +187,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             if(dest==tab) refreshBadges++ else journey=journey.select(dest)
         }, chatCount=chatCount, tradeCount=tradeCount) {
             when(tab){
-                Tab.EXPLORE -> ExploreScreen(controller=current.explore,onOffer={ad->journey=journey.chooseOffer(current,offerRoute,ad)})
-                Tab.TRADES -> MarketScreen(session=market,target=journey.offer?.listingID,expectedSeller=journey.offer?.sellerID)
-                Tab.CHAT -> CommsScreen(service=chat,fixture=false,onPeerBlocked={ peer ->
-                    if(journey.member===current) jobs.launch {
-                        if(graph.retireAfterConfirmedBlock(current,peer) && journey.member===current) { clear();sync(current.userID) }
-                    }
-                })
-                Tab.PROFILE -> AccountScreen(controller=graph.accountController,onIdentityChanged={accountChanged(it)},settings=settings,social=social,browser=browser)
+                Tab.EXPLORE -> ExploreScreen(controller=current.explore,onOffer={ad->journey=journey.chooseOffer(current,offerRoute,ad)},
+                    onSellerBlocked={peer->retireBlocked(current,peer)})
+                Tab.TRADES -> MarketScreen(session=market,target=journey.offer?.listingID,expectedSeller=journey.offer?.sellerID,
+                    chatResolver=chatResolver,onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)})
+                Tab.CHAT -> CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
+                    onPeerBlocked={peer->retireBlocked(current,peer)})
+                Tab.PROFILE -> AccountScreen(controller=graph.accountController,
+                    onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser)
             }
         }
     }

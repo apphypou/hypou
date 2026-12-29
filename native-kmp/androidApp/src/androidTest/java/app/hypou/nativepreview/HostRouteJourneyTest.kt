@@ -1,0 +1,213 @@
+package app.hypou.nativepreview
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.hypou.account.*
+import app.hypou.bridge.*
+import app.hypou.market.*
+import app.hypou.shared.*
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Real shared host/owner leases and Market resolver over synthetic local request records.
+ * No socket, provider, member fixture display, proposal, save or message mutation. */
+@RunWith(AndroidJUnit4::class)
+class HostRouteJourneyTest {
+    private val a="00000000-0000-4000-8000-000000000001"
+    private val b="00000000-0000-4000-8000-000000000002"
+    private val item="00000000-0000-4000-8000-000000000003"
+    private val trade="00000000-0000-4000-8000-000000000004"
+    private val conversation="00000000-0000-4000-8000-000000000005"
+    private class Memory:AccountVault,AccountLifecycle,AccountWire {
+        var raw:String?=null
+        var owner=""
+        var onboarded=false
+        var profileStarted:CompletableDeferred<Unit>?=null
+        var profilePause:CompletableDeferred<Unit>?=null
+        override fun load()=raw
+        override fun store(session:String?) {raw=session}
+        override fun nowEpochSeconds()=1000L
+        override suspend fun clearPrivateData(previousUserId:String?) {}
+        override suspend fun devicePushToken():String?=null
+        override suspend fun forgetDevicePushToken(){}
+        override suspend fun send(request:AccountRequest):AccountReply=when(request.path) {
+            "auth/v1/token" -> AccountReply(200,"""{"access_token":"synthetic-$owner","refresh_token":"fixture","expires_at":9000,"user":{"id":"$owner","identities":[{"provider":"email"}]}}""")
+            "rest/v1/profiles" -> {
+                profileStarted?.complete(Unit);profilePause?.await()
+                AccountReply(200,"""[{"user_id":"$owner","display_name":"Synthetic","onboarding_completed":$onboarded}]""")
+            }
+            else -> error("Unexpected local account route")
+        }
+    }
+    private fun graph(memory:Memory,api:ApiTransport):HostGraph {
+        val account=AccountService(memory,memory,memory)
+        return HostGraph.injected(StagingConfig("https://fixture.example.invalid","sb_publishable_synthetic"),account,
+            SessionGate(),CredentialSource(account::tokenFor)) { provider ->
+            requireNotNull(provider)
+            ClientSlot(ApiTransport { request ->
+                check(provider.accessToken()!=null)
+                api.execute(request)
+            },{})
+        }
+    }
+    private suspend fun admit(graph:HostGraph,j:AndroidHostJourney,owner:String):AndroidHostJourney {
+        val starting=j.beginRefresh(owner)
+        return starting.finishRefresh(starting.generation,graph.refresh(owner))
+    }
+    @Test fun pendingGuestRouteRequiresVerifiedHomeAndFreshScopedItemRead()=runBlocking {
+        withContext(Dispatchers.Main.immediate) {
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val mem=Memory()
+            val scoped=CompletableDeferred<ApiRequest>()
+            val g=graph(mem,ApiTransport { q ->
+                assertEquals("GET",q.method);assertTrue(q.authenticated)
+                assertEquals(listOf("rest","v1","items"),q.path)
+                assertEquals("eq.$item",q.query["id"])
+                assertEquals("eq.active",q.query["status"])
+                assertEquals("gt.0",q.query["available_quantity"])
+                scoped.complete(q)
+                ApiResponse(200,"[]") // deliberately unavailable, no fabricated listing
+            })
+            var j=AndroidHostJourney().enterGuest()
+            try {
+                val request=requireNotNull(PendingPublicItemAuth.create(item,AccountEntry.REGISTER))
+                val otherRequest=requireNotNull(PendingPublicItemAuth.create(item,AccountEntry.REGISTER))
+                var slot:GuestAuthContinuation?=GuestAuthContinuation(request)
+                assertNull(j.pendingGuestItem(slot,request,j.generation,null))
+                mem.owner=a
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                slot=slot?.observedOwner(a)
+                j=admit(g,j,a)
+                assertNull(j.member);assertNull(j.pendingGuestItem(slot,request,j.generation,null))
+                mem.onboarded=true
+                j=admit(g,j,a)
+                val member=requireNotNull(j.member)
+                val ticket=j.generation
+                assertEquals(Tab.EXPLORE,j.tab)
+                assertNull(j.pendingGuestItem(slot,request,ticket-1,member))
+                assertNull(j.pendingGuestItem(slot,otherRequest,ticket,member))
+                assertNull(j.pendingGuestItem(slot?.observedOwner(b),request,ticket,member))
+                assertNull(j.pendingGuestItem(slot?.observedOwner(null),request,ticket,member))
+                assertEquals(item,j.pendingGuestItem(slot,request,ticket,member))
+                val id=requireNotNull(j.pendingGuestItem(slot,request,ticket,member))
+                slot=null
+                assertNull(j.pendingGuestItem(slot,request,ticket,member))
+                j=j.resumeGuestItem(member,id)
+                val observed=withTimeout(5000){scoped.await()}
+                assertEquals("is.null",observed.query["deleted_at"])
+                assertEquals(Tab.EXPLORE,j.tab);assertNull(j.offer);assertNull(j.chatConversation)
+            } finally {j=j.clear();g.close()}
+        }
+    }
+    @Test fun acceptedTradeUsesRealConversationAndRejectsStaleRouteAndRetiredMember()=runBlocking {
+        withContext(Dispatchers.Main.immediate) {
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val mem=Memory().apply{owner=a;onboarded=true}
+            var reads=0
+            val g=graph(mem,ApiTransport{q->
+                reads++
+                assertEquals("GET",q.method);assertTrue(q.authenticated)
+                assertEquals(listOf("rest","v1","conversations"),q.path)
+                assertEquals("eq.$trade",q.query["match_id"])
+                ApiResponse(200,"""[{"id":"$conversation","match_id":"$trade","matches":{"id":"$trade","user_a_id":"$a","user_b_id":"$b","status":"accepted"}}]""")
+            })
+            var j=AndroidHostJourney()
+            try {
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a)
+                val member=requireNotNull(j.member)
+                val resolver=MarketTradeChatResolver(a,member.api){member.requireCallMember(a)}
+                j=j.select(Tab.TRADES)
+                val oldRoute=j.routeGeneration
+                val receipt=requireNotNull(resolver.resolve(trade))
+                assertEquals(conversation,receipt.conversation);assertNotEquals(trade,receipt.conversation)
+                j=j.select(Tab.PROFILE).select(Tab.TRADES)
+                assertSame(j,j.openMarketChat(member,oldRoute,receipt))
+                val freshRoute=j.routeGeneration
+                val fresh=requireNotNull(resolver.resolve(trade))
+                j=j.openMarketChat(member,freshRoute,fresh)
+                assertEquals(Tab.CHAT,j.tab);assertEquals(conversation,j.chatConversation);assertNull(j.offer)
+                j=j.back()
+                assertEquals(Tab.TRADES,j.tab);assertNull(j.chatConversation)
+                assertSame(j,j.openMarketChat(member,freshRoute,fresh))
+                // Host receives a confirmed safety callback from its feature. Actual lease
+                // retirement, not a fabricated block write: old owner-scoped handles no longer work.
+                assertTrue(g.retireAfterConfirmedBlock(member,b))
+                j=j.clear();assertNull(j.chatConversation)
+                assertTrue(runCatching{member.accessToken()}.exceptionOrNull() is InactiveSession)
+                j=admit(g,j,a).select(Tab.TRADES)
+                val replacement=requireNotNull(j.member)
+                assertNotSame(member,replacement)
+                assertSame(j,j.openMarketChat(member,j.routeGeneration,fresh))
+                assertFalse(g.retireAfterConfirmedBlock(member,b))
+                assertEquals("synthetic-$a",replacement.accessToken())
+                g.invalidate()
+                j=j.graphInvalidated()
+                assertNull(j.member);assertFalse(j.browseGuest);assertNull(j.chatConversation)
+                assertTrue(runCatching{replacement.accessToken()}.exceptionOrNull() is InactiveSession)
+                assertEquals(2,reads)
+            } finally {j=j.clear();g.close()}
+        }
+    }
+    @Test fun cancelAndExternalGuestLinkFenceSuspendedAdmissionAndOldAccountCallbacks()=runBlocking {
+        withContext(Dispatchers.Main.immediate) {
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val mem=Memory().apply{owner=a;onboarded=true}
+            val g=graph(mem,ApiTransport{error("No feature read expected")})
+            var j=AndroidHostJourney()
+            try {
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                val oldEntry=j.accountEntryGeneration
+                assertTrue(j.acceptsAnonymousAccount(oldEntry))
+                // An ordinary anonymous restore invalidation must not reject a valid later
+                // account observation while still on the same surface.
+                j=j.clear()
+                assertTrue(j.acceptsAnonymousAccount(oldEntry))
+                j=j.beginRefresh(a);val firstTicket=j.generation
+                mem.profileStarted=CompletableDeferred();mem.profilePause=CompletableDeferred()
+                val first=async(start=CoroutineStart.UNDISPATCHED){g.refresh(a)}
+                withTimeout(5000){mem.profileStarted!!.await()}
+                j=j.enterGuest() // actual Cancel/Explore transition before verification returns
+                assertTrue(j.browseGuest);assertTrue(j.generation>firstTicket)
+                assertFalse(j.acceptsAnonymousAccount(oldEntry))
+                mem.profilePause!!.complete(Unit)
+                val stale=requireNotNull(first.await())
+                val cancelled=j
+                j=j.finishRefresh(firstTicket,stale)
+                assertSame(cancelled,j);assertNull(j.member);assertTrue(j.browseGuest)
+                assertTrue(runCatching{stale.accessToken()}.exceptionOrNull() is InactiveSession)
+                // A late account install/graph invalidation must not drag the user back
+                // to login after their explicit guest cancellation.
+                g.invalidate()
+                assertSame(j,j.graphInvalidated())
+                assertTrue(j.browseGuest)
+                j=j.leaveGuest()
+                val entry=j.accountEntryGeneration
+                assertTrue(j.acceptsAnonymousAccount(entry))
+                assertFalse(j.acceptsAnonymousAccount(oldEntry))
+                j=j.beginRefresh(a);val secondTicket=j.generation
+                mem.profileStarted=CompletableDeferred();mem.profilePause=CompletableDeferred()
+                val second=async(start=CoroutineStart.UNDISPATCHED){g.refresh(a)}
+                withTimeout(5000){mem.profileStarted!!.await()}
+                val delivery=PublicItemDelivery(1,item)
+                j=j.receive(delivery) // external public link replaces old auth route
+                assertTrue(j.browseGuest);assertSame(delivery,j.guestDelivery)
+                assertFalse(j.acceptsAnonymousAccount(entry))
+                mem.profilePause!!.complete(Unit)
+                val superseded=requireNotNull(second.await())
+                val replaced=j
+                j=j.finishRefresh(secondTicket,superseded)
+                assertSame(replaced,j);assertNull(j.member);assertSame(delivery,j.guestDelivery)
+                assertTrue(runCatching{superseded.accessToken()}.exceptionOrNull() is InactiveSession)
+                g.invalidate()
+                j=j.graphInvalidated()
+                assertSame(replaced,j);assertSame(delivery,j.guestDelivery)
+                j=j.leaveGuest()
+                assertTrue(j.acceptsAnonymousAccount(j.accountEntryGeneration))
+                assertFalse(j.acceptsAnonymousAccount(entry))
+            } finally {mem.profilePause?.complete(Unit);j=j.clear();g.close()}
+        }
+    }
+
+}

@@ -22,21 +22,24 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
-@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null) }
+@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}) }
 class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
 interface AndroidSocialFlow {
     fun supports(provider:SocialProvider):Boolean
     suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt
 }
-@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={},browser:AndroidBrowserSocialFlow?=null) {
-    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser) }
+@Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={},browser:AndroidBrowserSocialFlow?=null,initialEntry:AccountEntry=AccountEntry.LOGIN,onGuestAuthOwner:(String?)->Unit={},onGuestAuthCancelled:()->Unit={}) {
+    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser, initialEntry, onGuestAuthOwner, onGuestAuthCancelled) }
 }
 
 @Composable private fun AccountForm(controller: AccountController?, onIdentityChanged:(String?)->Unit,
-    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?) {
+    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?, initialEntry:AccountEntry, onGuestAuthOwner:(String?)->Unit, onGuestAuthCancelled:()->Unit) {
     val preview = controller == null
     val notifyOwner by rememberUpdatedState(onIdentityChanged)
     val consumed by rememberUpdatedState(onCallbackConsumed)
+    val observeGuestOwner by rememberUpdatedState(onGuestAuthOwner)
+    val cancelGuestAuth by rememberUpdatedState(onGuestAuthCancelled)
+    var initial by remember(controller){mutableStateOf(initialEntry)}
     val uri=LocalUriHandler.current
     var state by remember(controller){mutableStateOf(AccountSnapshot(AccountPage.LOGIN,"",null,"",null))}
     var busy by remember(controller){mutableStateOf(false)}
@@ -54,6 +57,9 @@ interface AndroidSocialFlow {
         val previous=state.hostOwner()
         state=result
         if(result.resendConfirmed) resendUntil=SystemClock.elapsedRealtime()+60_000L
+        // Raw owner is not an admitted member. Notify the transient continuation fence first,
+        // then let the host perform its independent owner/profile verification.
+        observeGuestOwner(result.userId)
         if(force || result.hostOwner()!=previous) notifyOwner(result.hostOwner())
     }
     var settingsOpen by remember(controller,state.userId){mutableStateOf(false)}
@@ -76,6 +82,7 @@ interface AndroidSocialFlow {
             }
             if(target!=null) state=AccountSnapshot(target,"",null,"",null)
         } else if(restored && !busy) {
+            if(action==AccountAction.LOGOUT)cancelGuestAuth() // explicit cancellation, irrespective of RPC outcome
             busy=true
             scope.launch { try {
                 val owner=state.userId
@@ -98,7 +105,9 @@ interface AndroidSocialFlow {
         if(controller!=null && (callbackUrl!=null || !restored)) {
             busy=true
             try {
-                val result=if(callbackUrl!=null)controller.callback(callbackUrl) else controller.perform(AccountAction.RESTORE,AccountFields())
+                val selected=initial;initial=AccountEntry.LOGIN
+                val result=if(callbackUrl!=null)controller.callback(callbackUrl) else
+                    initialAccountEntry(controller,controller.perform(AccountAction.RESTORE,AccountFields()),selected)
                 accept(result,true);restored=true
                 if(callbackUrl!=null)consumed()
             } finally {busy=false}
@@ -150,6 +159,8 @@ interface AndroidSocialFlow {
             AccountPage.HOME -> listOf("Editar perfil" to AccountAction.EDIT,"Alterar senha" to AccountAction.CHANGE_PASSWORD,"Sair" to AccountAction.LOGOUT,"Excluir conta" to AccountAction.REQUEST_DELETE)
             AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE -> listOf("Reenviar código" to AccountAction.RESEND,"Voltar" to AccountAction.BACK)
             AccountPage.LOAD_PROFILE -> listOf("Sair" to AccountAction.LOGOUT)
+            AccountPage.EDIT_PROFILE,AccountPage.INTERESTS -> if(state.userId!=null && state.profile?.onboarded!=true)
+                listOf("Voltar" to AccountAction.BACK,"Sair" to AccountAction.LOGOUT) else listOf("Voltar" to AccountAction.BACK)
             else -> listOf("Voltar" to AccountAction.BACK)
         }
         links.forEach { (label,action)->

@@ -8,9 +8,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 
 /** A private read, not a payment or a mutation. Each navigation/session starts from an empty state. */
-@Composable internal fun MarketContractScreen(source:MarketTradeDetailsSource,id:String,onBack:()->Unit) {
+@Composable internal fun MarketContractScreen(source:MarketTradeDetailsSource,id:String,chatResolver:MarketTradeChatResolver?=null,
+    onOpenChat:(MarketConversationRoute)->Unit={},onBack:()->Unit) {
     var detail by remember(source,id){mutableStateOf<MarketTradeDetail?>(null)}
     var errorText by remember(source,id){mutableStateOf<String?>(null)}
     var revision by remember(source,id){mutableStateOf(0)}
@@ -21,19 +25,50 @@ import kotlinx.coroutines.CancellationException
             if(current?.id==id)detail=current else errorText="Negociação indisponível nesta conta."
         }catch(e:CancellationException){throw e}catch(_:Exception){errorText="Não foi possível carregar a negociação."}
     }
+    val scope=rememberCoroutineScope()
+    val route=remember(source,id,chatResolver,revision){MarketDetailRouteGuard()}
+    DisposableEffect(route){onDispose{route.leave()}}
+    fun leave(){route.leave();onBack()}
+    var openingChat by remember(route){mutableStateOf(false)}
+    var chatError by remember(route){mutableStateOf(false)}
     var ratingOpen by remember(source,id){mutableStateOf(false)}
     if(ratingOpen && source is MarketRatingSource && detail?.status=="completed") {
         CompletedTradeRating(source,id){ratingOpen=false}
         return
     }
-    BackHandler(onBack=onBack)
+    BackHandler(onBack={leave()})
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item {TextButton(onClick=onBack){Text("Voltar")};Text("Detalhes da proposta",style=MaterialTheme.typography.headlineSmall)}
+        item {TextButton(onClick={leave()}){Text("Voltar")};Text("Detalhes da proposta",style=MaterialTheme.typography.headlineSmall)}
         val row=detail
         if(row==null){
-            item {if(errorText==null)CircularProgressIndicator() else {Text(errorText.orEmpty());TextButton(onClick={revision++}){Text("Tentar novamente")}}}
+            item {if(errorText==null)CircularProgressIndicator() else {Text(errorText.orEmpty());TextButton(onClick={route.leave();revision++}){Text("Tentar novamente")}}}
         }else {
             item { Text(row.statusText,style=MaterialTheme.typography.titleMedium) }
+            if(row.status=="accepted" && chatResolver!=null) item {
+                OutlinedButton(enabled=!openingChat,onClick={
+                    if(!openingChat){
+                        val token=route.issue()
+                        if(token!=null){
+                            openingChat=true;chatError=false
+                            scope.launch {
+                                try {
+                                    val receipt=chatResolver.resolve(row.id)
+                                    currentCoroutineContext().ensureActive()
+                                    if(route.accepts(token)){
+                                        if(receipt!=null && receipt.match==row.id){
+                                            route.leave() // a successful route pulse can be delivered only once
+                                            onOpenChat(receipt)
+                                        } else chatError=true
+                                    }
+                                }catch(e:CancellationException){throw e}
+                                catch(_:Exception){if(route.accepts(token))chatError=true}
+                                finally{if(route.accepts(token))openingChat=false}
+                            }
+                        }
+                    }
+                }){Text(if(openingChat)"Conferindo conversa…" else "Abrir conversa")}
+                if(chatError)Text("Conversa indisponível nesta negociação. Confira novamente.")
+            }
             if(row.status=="completed" && source is MarketRatingSource) item {
                 OutlinedButton(onClick={ratingOpen=true}) { Text("Avaliar a troca") }
             }

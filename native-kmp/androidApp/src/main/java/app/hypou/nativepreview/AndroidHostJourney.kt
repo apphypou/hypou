@@ -1,6 +1,9 @@
 package app.hypou.nativepreview
 
+import app.hypou.account.GuestAuthContinuation
+import app.hypou.account.PendingPublicItemAuth
 import app.hypou.bridge.HostMember
+import app.hypou.market.MarketConversationRoute
 import app.hypou.bridge.ProposalTarget
 import app.hypou.explore.ExploreAd
 import app.hypou.shared.Tab
@@ -14,18 +17,28 @@ internal data class AndroidHostJourney(
     val member:HostMember?=null,
     val generation:Long=0L,
     val routeGeneration:Long=0L,
+    // Separate account surface epoch: ordinary anonymous restore/onboarding invalidations
+    // don't retire its callback, but switching to guest/member/new account surface does.
+    val accountEntryGeneration:Long=0L,
     val trail:String=TabTrail.initial(Tab.PROFILE),
     val browseGuest:Boolean=false,
     val guestDelivery:PublicItemDelivery?=null,
     val offer:ProposalTarget?=null,
+    val chatConversation:String?=null,
     val error:String?=null
 ) {
     val tab:Tab get()=TabTrail.selected(trail)
 
     fun clear(error:String?=null):AndroidHostJourney {
         member?.close()
-        return AndroidHostJourney(generation=generation+1,routeGeneration=routeGeneration+1,error=error)
+        return AndroidHostJourney(generation=generation+1,routeGeneration=routeGeneration+1,
+            accountEntryGeneration=accountEntryGeneration+if(member!=null || browseGuest)1 else 0,error=error)
     }
+    /** Guest has its own anonymous reader, no member lease. A late canceled auth install
+     * can invalidate the graph without undoing the user's guest navigation or public link. */
+    fun graphInvalidated():AndroidHostJourney =
+        if(member==null && browseGuest)this else clear()
+
     /** Explicit logout or replacement hint closes private views immediately.
      * A hint does not itself prove the identity or grant member content. */
     fun beginRefresh(hint:String?):AndroidHostJourney {
@@ -45,29 +58,60 @@ internal data class AndroidHostJourney(
             return this
         }
         old?.close()
-        return AndroidHostJourney(member=next,generation=generation,routeGeneration=routeGeneration+1,trail=TabTrail.initial(if(next==null)Tab.PROFILE else Tab.EXPLORE))
+        return AndroidHostJourney(member=next,generation=generation,routeGeneration=routeGeneration+1,
+            accountEntryGeneration=accountEntryGeneration+if(next!=null || browseGuest)1 else 0,
+            trail=TabTrail.initial(if(next==null)Tab.PROFILE else Tab.EXPLORE))
     }
     fun failRefresh(ticket:Long):AndroidHostJourney =
         if(ticket==generation)clear("Não foi possível restaurar a sessão.") else this
 
     fun select(destination:Tab)=if(member==null || destination==tab)this else copy(
-        routeGeneration=routeGeneration+1,trail=TabTrail.go(trail,destination),offer=offer.takeIf { destination==Tab.TRADES })
-    fun back():AndroidHostJourney=TabTrail.previous(trail)?.let { copy(routeGeneration=routeGeneration+1,trail=it,offer=null) } ?: this
+        routeGeneration=routeGeneration+1,trail=TabTrail.go(trail,destination),offer=offer.takeIf { destination==Tab.TRADES },chatConversation=null)
+    fun back():AndroidHostJourney=TabTrail.previous(trail)?.let { copy(routeGeneration=routeGeneration+1,trail=it,offer=null,chatConversation=null) } ?: this
     /** The feature's scoped offer read is necessary but not sufficient: still the same member
      * and the exact originating route generation when the async callback reaches the host. */
     fun chooseOffer(origin:HostMember,route:Long,ad:ExploreAd):AndroidHostJourney {
         if(member!==origin || tab!=Tab.EXPLORE || route!=routeGeneration)return this
         val target=origin.proposalFor(ad) ?:return this
-        return copy(routeGeneration=routeGeneration+1,offer=target,trail=TabTrail.go(trail,Tab.TRADES))
+        return copy(routeGeneration=routeGeneration+1,offer=target,chatConversation=null,trail=TabTrail.go(trail,Tab.TRADES))
     }
-    fun enterGuest()=if(member==null)copy(routeGeneration=routeGeneration+1,browseGuest=true) else this
-    fun leaveGuest()=copy(routeGeneration=routeGeneration+1,browseGuest=false,guestDelivery=null)
+    /** A receipt comes from Market's current owner-scoped accepted trade lookup. The owner and
+     * original route generation remain mandatory after the suspended resolver returns. */
+    fun openMarketChat(origin:HostMember,route:Long,receipt:MarketConversationRoute):AndroidHostJourney {
+        if(member!==origin || tab!=Tab.TRADES || route!=routeGeneration || receipt.owner!=origin.userID)return this
+        val id=receipt.conversation.takeIf { uuid.matches(it) } ?:return this
+        if(!uuid.matches(receipt.match))return this
+        return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=id,trail=TabTrail.go(trail,Tab.CHAT))
+    }
+
+    /** The captured guest-auth request must have been bound to the independently admitted
+     * owner. Caller removes the slot synchronously before requesting the fresh listing. */
+    fun pendingGuestItem(slot:GuestAuthContinuation?,expected:PendingPublicItemAuth?,ticket:Long,origin:HostMember?):String? {
+        if(member==null || member!==origin || generation!=ticket || tab!=Tab.EXPLORE || expected==null)return null
+        return slot?.resolve(expected,member.userID)
+    }
+    fun resumeGuestItem(origin:HostMember,id:String):AndroidHostJourney {
+        if(member!==origin || tab!=Tab.EXPLORE || !uuid.matches(id))return this
+        if(!origin.explore.openSharedListing(id))return this
+        return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,trail=TabTrail.go(trail,Tab.EXPLORE))
+    }
+
+    fun acceptsAnonymousAccount(entry:Long)=member==null && !browseGuest && accountEntryGeneration==entry
+    /** Cancel/guest navigation fences any in-flight verification result, not just UI callbacks. */
+    fun enterGuest()=if(member!=null)this else copy(generation=generation+1,routeGeneration=routeGeneration+1,
+        accountEntryGeneration=accountEntryGeneration+1,browseGuest=true,guestDelivery=null)
+    fun leaveGuest()=if(!browseGuest)this else copy(generation=generation+1,routeGeneration=routeGeneration+1,
+        accountEntryGeneration=accountEntryGeneration+1,browseGuest=false,guestDelivery=null)
     fun consumeGuest(delivery:PublicItemDelivery)=if(member==null && browseGuest && guestDelivery==delivery)copy(guestDelivery=null) else this
     fun receive(delivery:PublicItemDelivery):AndroidHostJourney {
         val current=member
         return if(current!=null) {
             current.explore.openSharedListing(delivery.id)
-            copy(routeGeneration=routeGeneration+1,offer=null,trail=TabTrail.go(trail,Tab.EXPLORE))
-        } else copy(routeGeneration=routeGeneration+1,browseGuest=true,guestDelivery=delivery)
+            copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,trail=TabTrail.go(trail,Tab.EXPLORE))
+        } else copy(generation=generation+1,routeGeneration=routeGeneration+1,
+            accountEntryGeneration=accountEntryGeneration+1,browseGuest=true,guestDelivery=delivery)
     }
 }
+
+
+private val uuid=Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
