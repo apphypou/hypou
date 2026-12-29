@@ -6,7 +6,18 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories { mavenCentral(); if (providers.gradleProperty("iosOnly").orNull != "true") google() }
+    repositories {
+        mavenCentral(); if (providers.gradleProperty("iosOnly").orNull != "true") google()
+        // SDK's exact AudioSwitch source pin lives only on JitPack. Never expose other modules
+        // to this repository, and never resolve it for ordinary preview/iOS/JVM builds.
+        if (providers.gradleProperty("hypou.enableVoiceSdk").orNull=="true" &&
+            providers.gradleProperty("iosOnly").orNull!="true" && providers.gradleProperty("jvmOnly").orNull!="true") {
+            exclusiveContent {
+                forRepository { maven("https://jitpack.io") }
+                filter { includeVersion("com.github.davidliu","audioswitch","039a35aefab7747c557242fa216c9ea11743b604") }
+            }
+        }
+    }
 }
 rootProject.name = "HypouNativeKMP"
 val jvmOnly = providers.gradleProperty("jvmOnly").orNull == "true"

@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.compose.compiler)
 }
+val voiceSdk = providers.gradleProperty("hypou.enableVoiceSdk").orNull == "true"
 kotlin {
     jvm { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
     androidTarget { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -19,7 +20,9 @@ kotlin {
             implementation(libs.coroutines.test)
             
         }
+        getByName("androidMain").kotlin.srcDir(if(voiceSdk) "src/voiceAndroid/kotlin" else "src/noVoiceAndroid/kotlin")
         androidMain.dependencies {
+            if(voiceSdk)implementation("io.livekit:livekit-android:2.32.0")
             implementation(project.dependencies.platform(libs.compose.bom))
             implementation(libs.compose.material)
             implementation(libs.compose.foundation)
@@ -34,10 +37,12 @@ android {
     defaultConfig { minSdk = 24 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
+    if(voiceSdk)sourceSets.getByName("main").manifest.srcFile("src/voiceAndroid/AndroidManifest.xml")
 }
 
 android { defaultConfig { testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner" } }
 kotlin.sourceSets.getByName("androidInstrumentedTest").dependencies {
+    implementation(libs.coroutines.test)
     implementation(project.dependencies.platform(libs.compose.bom))
     implementation("androidx.compose.ui:ui-test-junit4")
     implementation("androidx.test.ext:junit:1.2.1")

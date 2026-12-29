@@ -3,9 +3,20 @@ import app.hypou.account.AndroidSessionVault
 import android.content.Context
 import io.ktor.client.engine.okhttp.OkHttp
 
+/** Only explicit opt-in staging bootstrap can mint this account/SDK configuration pair. */
+class AndroidFcmHost internal constructor(val installation:InstalledHost,internal val identity:AndroidFcmStaging)
+
 object AndroidHosts {
-    fun open(context: Context,host:String,key:String):InstalledHost {
+    fun open(context: Context,host:String,key:String):InstalledHost =
+        openConfigured(context,host,key,null)
+    /** Explicitly validated staging-only registration gate; never initializes Firebase here. */
+    fun openFcmRegistration(context:Context,host:String,key:String,config:AndroidFcmStaging):AndroidFcmHost {
+        require(AndroidFcmSession.sdkIncluded)
+        return AndroidFcmHost(openConfigured(context,host,key,config),config)
+    }
+    private fun openConfigured(context:Context,host:String,key:String,fcm:AndroidFcmStaging?):InstalledHost {
         val c=StagingConfig("https://"+host,key)
+        require(fcm==null || (fcm.origin==c.origin && context.packageName=="app.hypou.nativepreview"))
         require(host==c.origin.removePrefix("https://") && host.length<=63)
         val app=context.applicationContext
         // Separate environment-scoped Keystore alias/file. Even when registration
@@ -13,6 +24,6 @@ object AndroidHosts {
         val partition=java.security.MessageDigest.getInstance("SHA-256")
             .digest(c.origin.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
         return InstalledHost.createConfigured(c,OkHttp.create(),AndroidSessionVault(app,host.replace('.','_')),
-            AndroidSessionVault(app,partition,"fcm"),false)
+            AndroidSessionVault(app,partition,"fcm"),fcm!=null)
     }
 }

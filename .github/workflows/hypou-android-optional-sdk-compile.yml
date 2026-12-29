@@ -1,0 +1,83 @@
+name: Hypou Android · optional SDK compile-only
+on:
+  push:
+    branches: [kmp-native/android-sdk-compile]
+    paths: ['.github/workflows/hypou-android-optional-sdk-compile.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-android-optional-sdk-compile
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-sdk-compile' && github.event.before == 'b2ac42f24548e8687d0a172a266f162cdb2df2cc' && github.run_attempt == 1
+    name: Compile ${{ matrix.sdk }} · runtime disabled
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [voice, fcm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      MODE: ${{ matrix.sdk }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            native-kmp
+      - name: Verify workspace and pinned wrapper
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          echo "GRADLE_USER_HOME=$RUNNER_TEMP/hypou-optional-sdk-gradle-$MODE" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/hypou-sdk-proof"
+          cd native-kmp
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+          test -z "$(find androidApp -name google-services.json -print -quit)"
+          python3 qa/android/sdk-compile/test-optional-sdk-manifest-proof.py
+      - name: Compile exactly one optional SDK (never install or execute application)
+        working-directory: native-kmp
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/hypou-sdk-proof"
+          export HYPOU_SDK_ARTIFACT_RECEIPT="$proof/resolved.json"
+          flags=(-Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey=
+                 -Phypou.androidGoogleEnabled=false -Phypou.androidGoogleWebClientId=
+                 -Phypou.androidPreviewLinks=false -Phypou.androidVoiceEnabled=false -Phypou.androidLiveKitHost=
+                 -Phypou.androidFcmEnabled=false)
+          case "$MODE" in
+            voice) flags+=(-Phypou.enableVoiceSdk=true -Phypou.enableFcmSdk=false); extra=(:feature-comms:assembleDebugAndroidTest);;
+            fcm) flags+=(-Phypou.enableVoiceSdk=false -Phypou.enableFcmSdk=true); extra=(:bridge:testDebugUnitTest);;
+            *) exit 2;;
+          esac
+          bash gradlew --no-daemon --console=plain "${flags[@]}" -I "$PWD/qa/android/sdk-compile/optional-sdk-provenance.init.gradle" :androidApp:assembleDebug :androidApp:hypouOptionalSdkArtifacts "${extra[@]}"
+          apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          test -s "$apk"
+          unzip -tqq "$apk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$proof/packaged-manifest.xml"
+          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/*')
+          test "$(printf '%s\n' "$cfg" | wc -l)" = 1
+          test -f "$cfg"
+          python3 qa/android/sdk-compile/optional-sdk-manifest-proof.py "$MODE" "$proof/packaged-manifest.xml" "$proof/resolved.json" "$cfg" > "$proof/compile-receipt.json"
+          sha256sum "$apk" > "$proof/apk.sha256"
+          printf 'source=%s\nmode=%s\n' "$GITHUB_SHA" "$MODE" > "$proof/source.txt"
+      - name: Preserve compile-only receipts, no APK publication
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: optional-sdk-compile-${{ matrix.sdk }}
+          path: |
+            ${{ runner.temp }}/hypou-sdk-proof/
+            native-kmp/bridge/build/test-results/testDebugUnitTest/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 3

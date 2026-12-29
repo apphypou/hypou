@@ -1,0 +1,29 @@
+// Read-only evidence task: records exactly resolved debug runtime artifacts, not buildscript or caches.
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.project(':androidApp')
+    p.tasks.register('hypouOptionalSdkArtifacts') {
+        doLast {
+            def conf = p.configurations.getByName('debugRuntimeClasspath')
+            def artifacts = conf.incoming.artifactView { }.artifacts.artifacts
+            def rows = artifacts.findAll {
+                it.id.componentIdentifier instanceof ModuleComponentIdentifier
+            }.collect { a ->
+                def c = a.id.componentIdentifier
+                def md = MessageDigest.getInstance('SHA-256')
+                a.file.withInputStream { stream ->
+                    byte[] data = new byte[65536]
+                    int n
+                    while ((n = stream.read(data)) != -1) md.update(data, 0, n)
+                }
+                [group: c.group, module: c.module, version: c.version,
+                 file: a.file.name, sha256: md.digest().encodeHex().toString()]
+            }.sort { a, b -> (a.group + ':' + a.module + ':' + a.file) <=> (b.group + ':' + b.module + ':' + b.file) }
+            def outfile=System.getenv('HYPOU_SDK_ARTIFACT_RECEIPT')
+            assert outfile
+            new File(outfile).text=JsonOutput.prettyPrint(JsonOutput.toJson(rows))
+        }
+    }
+}
