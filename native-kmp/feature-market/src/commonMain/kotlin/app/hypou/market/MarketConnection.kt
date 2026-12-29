@@ -11,7 +11,7 @@ import kotlinx.coroutines.CancellationException
 /** App-owned, close on sign-out. Uses the same current-token provider and checked origin as A1.
  * Construction and staging are offline. Only an explicit save/resume reaches the authenticated upload lane.
  */
-class MarketConnection(owner:String,origin:String,publicKey:String?,tokens:AccessTokenProvider,
+class MarketConnection(owner:String,origin:String,private val publicKey:String?,private val tokens:AccessTokenProvider,
                        engine:HttpClientEngine,journal:MarketJournalStorage,vault:MarketPhotoVault) {
     private val user=MarketRules.uuid(owner)
     private val base=origin.removeSuffix("/").also{
@@ -40,6 +40,10 @@ class MarketConnection(owner:String,origin:String,publicKey:String?,tokens:Acces
     private val remote=RemoteMarketplace(user,base,json)
     private val guarded=ScopedProposalMarket(user,remote,json)
     val repository=DurableMarketplace(user,guarded,guarded,journal,vault)
+    internal fun listingVideoLane(isCurrent:()->Boolean):ListingVideoHttpLane =
+        ListingVideoHttpLane(base,user,publicKey,tokens,client){
+            isCurrent() && runCatching{repository.requireActiveOwner(user)}.isSuccess
+        }
     fun close(){repository.closeProposalSession();client.close();api.close()}
 }
 

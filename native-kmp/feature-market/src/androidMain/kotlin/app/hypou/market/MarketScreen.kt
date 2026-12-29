@@ -167,6 +167,11 @@ private fun uniqueID()=UUID.randomUUID().toString()
         listings.forEach { l->item(key="listing-"+l.id) {
             OutlinedCard(Modifier.fillMaxWidth()) {Column(Modifier.padding(12.dp)){
                 Text(l.name,style=MaterialTheme.typography.titleMedium)
+                val labels=l.ownerLabels()
+                Text(labels.status,style=MaterialTheme.typography.bodyMedium)
+                Text(labels.stock,style=MaterialTheme.typography.bodySmall)
+                Text(labels.reserved,style=MaterialTheme.typography.bodySmall)
+                Text(labels.available,style=MaterialTheme.typography.bodySmall)
                 val waiting=pendingRemoval?.id==l.id
                 TextButton(enabled=!busy && !waiting,onClick={edit=l}){Text(l.name+" · Editar")}
                 if(ownership!=null)TextButton(enabled=!busy && pendingRemoval==null,onClick={removalReview=l}){Text("Remover anúncio")}
