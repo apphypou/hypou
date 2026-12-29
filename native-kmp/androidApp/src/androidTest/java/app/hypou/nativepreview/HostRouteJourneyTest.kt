@@ -216,9 +216,15 @@ class HostRouteJourneyTest {
                 j=j.offerLifecycle(member,route,item,MarketOfferLifecycle.DISPATCHED)
                 assertTrue(checkNotNull(j.pendingReminder).attempted)
                 j=j.offerLifecycle(member,route,item,MarketOfferLifecycle.CONFIRMED);assertNull(j.pendingReminder)
-                j=j.select(Tab.EXPLORE).chooseOffer(member,j.routeGeneration,ad)
+                val retiredTradeRoute=j.routeGeneration
+                j=j.select(Tab.EXPLORE)
+                assertSame(j,j.chooseOffer(member,retiredTradeRoute,ad))
+                j=j.chooseOffer(member,j.routeGeneration,ad)
+                assertEquals(Tab.TRADES,j.tab)
+                assertFalse(checkNotNull(j.pendingReminder).attempted)
                 j=j.offerLifecycle(member,j.routeGeneration,item,MarketOfferLifecycle.DISPATCHED).select(Tab.EXPLORE)
                 val awaiting=checkNotNull(j.pendingReminder)
+                assertTrue(awaiting.attempted)
                 assertSame(j,j.resumeReminder(member,j.routeGeneration,awaiting,fresh()))
                 j=j.discardReminder(member,j.routeGeneration,awaiting);assertNull(j.pendingReminder)
                 val restored=PendingProposalReminder(checkNotNull(ProposalTarget.checked(item,b,a)))
@@ -285,6 +291,136 @@ class HostRouteJourneyTest {
                 assertTrue(j.acceptsAnonymousAccount(j.accountEntryGeneration))
                 assertFalse(j.acceptsAnonymousAccount(entry))
             } finally {mem.profilePause?.complete(Unit);j=j.clear();g.close()}
+        }
+    }
+
+    @Test fun pendingConfirmationNoticeOpensFreshContractAndBackReturnsExplore()=runBlocking {
+        withContext(Dispatchers.Main.immediate){
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val mem=Memory().apply{owner=a;onboarded=true}
+            var reads=0
+            val g=graph(mem,ApiTransport{q->
+                reads++;assertEquals("GET",q.method);assertTrue(q.authenticated)
+                when(q.path){
+                    listOf("rest","v1","matches")-> {
+                        assertEquals("eq.accepted",q.query["status"])
+                        ApiResponse(200,"""[{"id":"$trade","created_at":"2026-12-29T18:00:00Z","status":"accepted","user_a_id":"$a","user_b_id":"$b","confirmed_by_a":false,"confirmed_by_b":true}]""")
+                    }
+                    listOf("rest","v1","conversations")-> {
+                        assertEquals("eq.$trade",q.query["match_id"])
+                        ApiResponse(200,"""[{"id":"$conversation","match_id":"$trade","matches":{"id":"$trade","status":"accepted","user_a_id":"$a","user_b_id":"$b","confirmed_by_a":false,"confirmed_by_b":true}}]""")
+                    }
+                    else->error("Unexpected notice route")
+                }
+            })
+            var j=AndroidHostJourney()
+            try{
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a)
+                val member=requireNotNull(j.member);val route=j.routeGeneration
+                val reader=PendingTradeConfirmationNoticeReader(a,member.api){member.requireCallMember(a)}
+                val notice=requireNotNull(reader.read{j.member===member && j.routeGeneration==route}).single()
+                val receipt=requireNotNull(reader.open(notice){j.member===member && j.routeGeneration==route})
+                assertEquals(Tab.EXPLORE,j.tab);assertNull(j.chatTrade)
+                j=j.openPendingTradeNotice(member,route,receipt)
+                assertEquals(Tab.TRADES,j.tab);assertEquals(trade,j.chatTrade?.match)
+                assertEquals(conversation,j.chatTrade?.conversation);assertNull(j.chatConversation);assertNull(j.offer)
+                assertSame(j,j.openPendingTradeNotice(member,route,receipt))
+                assertSame(j,j.closeChatTrade(member,route))
+                val inbox=j.select(Tab.CHAT)
+                assertEquals(Tab.CHAT,inbox.tab)
+                assertEquals(j.routeGeneration+1,inbox.routeGeneration)
+                assertNull(inbox.chatConversation);assertNull(inbox.chatTrade);assertNull(inbox.offer)
+                // Ordinary Back remains a separate transition to the original Explore root.
+                j=j.closeChatTrade(member,j.routeGeneration)
+                assertEquals(Tab.EXPLORE,j.tab);assertNull(j.chatTrade);assertNull(j.chatConversation)
+                assertSame(j,j.openPendingTradeNotice(member,route,receipt))
+                assertEquals(2,reads)
+            }finally{j=j.clear();g.close()}
+        }
+    }
+
+    @Test fun pendingConfirmationNoticeExplicitOpenChatUsesExactFreshConversation()=runBlocking {
+        withContext(Dispatchers.Main.immediate){
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val mem=Memory().apply{owner=a;onboarded=true}
+            val otherConversation="00000000-0000-4000-8000-000000000006"
+            var servedConversation=conversation
+            var reads=0
+            val g=graph(mem,ApiTransport{q->
+                reads++;assertEquals("GET",q.method);assertTrue(q.authenticated)
+                when(q.path){
+                    listOf("rest","v1","matches")-> {
+                        assertEquals("eq.accepted",q.query["status"])
+                        ApiResponse(200,"""[{"id":"$trade","created_at":"2026-12-29T18:00:00Z","status":"accepted","user_a_id":"$a","user_b_id":"$b","confirmed_by_a":false,"confirmed_by_b":true}]""")
+                    }
+                    listOf("rest","v1","conversations")-> {
+                        assertEquals("eq.$trade",q.query["match_id"])
+                        ApiResponse(200,"""[{"id":"$servedConversation","match_id":"$trade","matches":{"id":"$trade","status":"accepted","user_a_id":"$a","user_b_id":"$b","confirmed_by_a":false,"confirmed_by_b":true}}]""")
+                    }
+                    else->error("Unexpected notice route")
+                }
+            })
+            var j=AndroidHostJourney()
+            try{
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a)
+                val member=requireNotNull(j.member);val exploreRoute=j.routeGeneration
+                val reader=PendingTradeConfirmationNoticeReader(a,member.api){member.requireCallMember(a)}
+                val notice=requireNotNull(reader.read{j.member===member && j.routeGeneration==exploreRoute}).single()
+                val receipt=requireNotNull(reader.open(notice){j.member===member && j.routeGeneration==exploreRoute})
+                j=j.openPendingTradeNotice(member,exploreRoute,receipt)
+                assertEquals(Tab.TRADES,j.tab);assertEquals(conversation,j.chatTrade?.conversation)
+                val route=j.routeGeneration
+                val reverse=MarketTradeChatResolver(a,member.api){member.requireCallMember(a)}
+                servedConversation=otherConversation
+                val wrong=requireNotNull(reverse.resolve(trade))
+                assertEquals(otherConversation,wrong.conversation)
+                assertSame(j,j.openMarketChat(member,route,wrong))
+                servedConversation=conversation
+                val fresh=requireNotNull(reverse.resolve(trade))
+                assertSame(j,j.openMarketChat(member,exploreRoute,fresh))
+                j=j.openMarketChat(member,route,fresh)
+                assertEquals(Tab.CHAT,j.tab);assertEquals(conversation,j.chatConversation)
+                assertNull(j.chatTrade);assertNull(j.offer)
+                assertSame(j,j.openMarketChat(member,route,fresh))
+                assertEquals(4,reads)
+            }finally{j=j.clear();g.close()}
+        }
+    }
+
+    @Test fun pendingConfirmationNoticeRejectsReminderWrongRouteAndRetiredOwner()=runBlocking {
+        withContext(Dispatchers.Main.immediate){
+            val mem=Memory().apply{owner=a;onboarded=true}
+            val g=graph(mem,ApiTransport{q->
+                assertEquals("GET",q.method)
+                if(q.path.last()=="matches")
+                    ApiResponse(200,"""[{"id":"$trade","created_at":"2026-12-29T18:00:00Z","status":"accepted","user_a_id":"$a","user_b_id":"$b","confirmed_by_a":false,"confirmed_by_b":true}]""")
+                else ApiResponse(200,"""[{"id":"$conversation","match_id":"$trade","matches":{"id":"$trade","status":"accepted","user_a_id":"$a","user_b_id":"$b","confirmed_by_a":false,"confirmed_by_b":true}}]""")
+            })
+            var j=AndroidHostJourney()
+            try{
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a);val member=requireNotNull(j.member);val route=j.routeGeneration
+                val reader=PendingTradeConfirmationNoticeReader(a,member.api){member.requireCallMember(a)}
+                val notice=requireNotNull(reader.read{true}).single()
+                val receipt=requireNotNull(reader.open(notice){true})
+                val reminder=PendingProposalReminder(checkNotNull(ProposalTarget.checked(item,b,a)))
+                j=j.restoreReminder(member,reminder)
+                assertSame(j,j.openPendingTradeNotice(member,j.routeGeneration,receipt))
+                j=j.clearReminder(member)
+                assertSame(j,j.openPendingTradeNotice(member,route-1,receipt))
+                val wrongTab=j.select(Tab.PROFILE)
+                assertSame(wrongTab,wrongTab.openPendingTradeNotice(member,wrongTab.routeGeneration,receipt))
+                j=j.clear().enterGuest()
+                assertSame(j,j.openPendingTradeNotice(member,j.routeGeneration,receipt))
+                mem.owner=b
+                g.account.login("fixture-b@example.invalid","Synthetic-password1")
+                j=admit(g,j,b)
+                val replacement=requireNotNull(j.member)
+                assertSame(j,j.openPendingTradeNotice(member,j.routeGeneration,receipt))
+                assertSame(j,j.openPendingTradeNotice(replacement,j.routeGeneration,receipt))
+            }finally{j=j.clear();g.close()}
         }
     }
 

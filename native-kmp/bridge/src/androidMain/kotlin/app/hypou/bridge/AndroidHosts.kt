@@ -1,5 +1,6 @@
 package app.hypou.bridge
 import app.hypou.account.AndroidSessionVault
+import app.hypou.comms.AndroidChatTextJournal
 import android.content.Context
 import io.ktor.client.engine.okhttp.OkHttp
 
@@ -7,6 +8,10 @@ import io.ktor.client.engine.okhttp.OkHttp
 class AndroidFcmHost internal constructor(val installation:InstalledHost,internal val identity:AndroidFcmStaging)
 
 object AndroidHosts {
+    private val textJournals=mutableMapOf<String,AndroidChatTextJournal>()
+    private fun journal(app:Context,partition:String):AndroidChatTextJournal = synchronized(textJournals){
+        textJournals.getOrPut(partition){val vault=AndroidSessionVault(app,partition,"chat-text");AndroidChatTextJournal(vault::load,vault::store)}
+    }
     fun open(context: Context,host:String,key:String):InstalledHost =
         openConfigured(context,host,key,null)
     /** Explicitly validated staging-only registration gate; never initializes Firebase here. */
@@ -24,6 +29,6 @@ object AndroidHosts {
         val partition=java.security.MessageDigest.getInstance("SHA-256")
             .digest(c.origin.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
         return InstalledHost.createConfigured(c,OkHttp.create(),AndroidSessionVault(app,host.replace('.','_')),
-            AndroidSessionVault(app,partition,"fcm"),fcm!=null)
+            AndroidSessionVault(app,partition,"fcm"),fcm!=null,journal(app,partition))
     }
 }

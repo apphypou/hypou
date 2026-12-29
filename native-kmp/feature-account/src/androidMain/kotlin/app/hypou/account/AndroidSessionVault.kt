@@ -17,7 +17,7 @@ class AndroidSessionVault(context:Context, namespace:String, category:String):Ac
     constructor(context:Context,namespace:String):this(context,namespace,"session")
     private val alias="hypou.native."+category+"."+namespace
     private val file=AtomicFile(File(context.noBackupFilesDir,"hypou-"+category+"-"+namespace+".vault"))
-    init { require(category in setOf("session","fcm"));require(namespace.matches(Regex("[A-Za-z0-9_-]{1,64}"))) }
+    init { require(category in setOf("session","fcm","chat-text"));require(namespace.matches(Regex("[A-Za-z0-9_-]{1,64}"))) }
     private fun key(create:Boolean):SecretKey {
         val store=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val existing=store.getKey(alias,null) as? SecretKey

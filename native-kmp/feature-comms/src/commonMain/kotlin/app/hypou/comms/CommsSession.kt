@@ -81,8 +81,12 @@ class CommsSession(val account:String) {
      * an explicit retry, never old private rows, drafts, receipts or a pending automatic send. */
     fun denyRead(r:PageRequest):Boolean {
         if(!current(r))return false
+        retirePrivate();return true
+    }
+    fun retirePrivate(){
+        if(!active)return
         generation++;expected.clear();terms=null;rows=emptyList();inbox=emptyList()
-        messageOlder=null;inboxOlder=null;outbox.clear();return true
+        messageOlder=null;inboxOlder=null;outbox.clear()
     }
     fun inboxResult(r:PageRequest, page:List<CommsThread>):Boolean {
         if(!current(r) || r.thread!=null || page.any{!validId(it.id)}) return false
@@ -158,6 +162,21 @@ class CommsSession(val account:String) {
     fun confirm(p:PendingSend,m:CommsMessage):Boolean {
         if(!active || p.account!=account || outbox[p.thread]!=p || !matches(p,m)) return false
         outbox.remove(p.thread); if(selected==p.thread) merge(listOf(m)); return true
+    }
+    /** Recovery is never a send. Only the same admitted owner/thread, accepted terms,
+     * canonical request, and exact normalized body can be restored. */
+    fun restorePending(p:PendingSend):Boolean {
+        val thread=selected ?: return false
+        if(!active || terms!=true || p.account!=account || p.thread!=thread || !validId(p.request) ||
+            p.request!=p.request.lowercase() || p.content!=sanitize(p.content) || p.content.isEmpty() ||
+            scalarCount(p.content)>4000)return false
+        val existing=outbox[thread]
+        if(existing!=null)return existing==p
+        outbox[thread]=p;return true
+    }
+    fun discardPending(p:PendingSend):Boolean {
+        if(!active || selected!=p.thread || outbox[p.thread]!=p)return false
+        outbox.remove(p.thread);return true
     }
     fun retry():PendingSend? = if(active && terms==true) outbox[selected] else null
     fun notification(type:String,id:String?):String? =

@@ -18,6 +18,7 @@ import app.hypou.account.AndroidBrowserSocialFlow
 import app.hypou.bridge.*
 import app.hypou.comms.*
 import app.hypou.explore.ExploreScreen
+import app.hypou.explore.ExploreScreenWithRootNotice
 import app.hypou.market.*
 import app.hypou.shared.Tab
 import kotlinx.coroutines.*
@@ -208,6 +209,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
         val chatResolver=remember(current) {
             MarketTradeChatResolver(current.userID,current.api) { current.requireCallMember(current.userID) }
         }
+        val textCheckpoint=remember(current,installation){
+            installation.chatTextRecovery?.let{journal->
+                AndroidChatTextCheckpoint(journal,current.config.origin,current.userID,{token->proposalReminderSession(token,current.userID)}){
+                    proposalReminderSession(current.accessToken(),current.userID)
+                }
+            }
+        }
         val chat=remember(current){
             val uid=current.userID
             val auth:suspend ()->ChatIdentity={ ChatIdentity(uid,current.accessToken()) }
@@ -215,6 +223,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             AndroidCommsGateway(current.config.origin,current.config.publishableKey,uid,auth,rt::observe)
         }
         DisposableEffect(current) { onDispose { market.close() } }
+        val pendingTradeReader=remember(current) {
+            PendingTradeConfirmationNoticeReader(current.userID,current.api){current.requireCallMember(current.userID)}
+        }
         val chatTradeResolver=remember(current) {
             MarketConversationTradeResolver(current.userID,current.api){current.requireCallMember(current.userID)}
         }
@@ -274,7 +285,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                                 journey.routeGeneration==offerRoute && journey.pendingReminder===pending)journey=journey.select(Tab.TRADES)})
                     }
                     Box(Modifier.weight(1f)) {
-                        ExploreScreen(controller=current.explore,onOffer={ad->
+                        ExploreScreenWithRootNotice(controller=current.explore,onOffer={ad->
                             val chosen=journey.chooseOffer(current,offerRoute,ad)
                             if(chosen!==journey){
                                 val draft=checkNotNull(chosen.pendingReminder)
@@ -286,7 +297,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                                     journey=chosen.clearReminder(current)
                                 }else reminderNotice="Não foi possível preparar o lembrete. Tente novamente."
                             }
-                        },onSellerBlocked={peer->retireBlocked(current,peer)})
+                        },onSellerBlocked={peer->retireBlocked(current,peer)},rootNotice={stillRoot->
+                            fun noticeCurrent()=journey.member===current && journey.tab==Tab.EXPLORE &&
+                                journey.routeGeneration==tradeRoute && journey.pendingReminder==null &&
+                                journey.offer==null && journey.chatConversation==null && journey.chatTrade==null &&
+                                reminderSession(current)!=null && reminderNotice.isBlank() && stillRoot()
+                            PendingTradeConfirmationNoticeCard(pendingTradeReader,tradeRoute,refreshBadges,
+                                eligible=noticeCurrent(),stillCurrent={noticeCurrent()}){receipt->
+                                if(noticeCurrent())journey=journey.openPendingTradeNotice(current,tradeRoute,receipt)
+                            }
+                        })
                     }
                 }
                 Tab.TRADES -> {
@@ -316,7 +336,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                         })
                 }
                 Tab.CHAT -> CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
-                    onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot)
+                    onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)
                 Tab.PROFILE -> AccountScreen(controller=graph.accountController,
                     onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser,
                     profileStats=current.profileStats)

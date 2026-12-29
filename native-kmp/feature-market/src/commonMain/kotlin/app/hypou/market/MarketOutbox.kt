@@ -138,12 +138,13 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     private sealed interface LocalRecord {
         data class Legacy(val row:Record):LocalRecord
         data class VideoHeld(val row:ListingVideoJournalV2):LocalRecord
+        data class VideoPhotosHeld(val row:ListingVideoPhotoPhaseV3):LocalRecord
     }
     private val videoReadBinding=kotlinx.coroutines.flow.MutableStateFlow<ListingVideoScope?>(null)
 
     /** Dormant opt-in for mixed journal inspection only. Future Android host
      * supplies its immutable MarketConnection origin exactly once, before
-     * exposing this repository. No v2 writer, transfer, resume or acknowledgement.
+     * exposing this repository. No v2/v3 writer, transfer, resume or acknowledgement.
      * Existing public constructors and default iOS/v1 behavior stay unchanged.
      */
     internal fun bindHeldVideoRecords(configuredOrigin:String) {
@@ -161,26 +162,32 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
             check(binding==null || !listed){"A tentativa mudou. Atualize antes de continuar."}
             return null
         }
-        if(binding!=null && raw.startsWith("1:2")) {
+        if(binding!=null && (raw.startsWith("1:2") || raw.startsWith("1:3"))) {
             require(key.startsWith("l-"))
             val scope=binding.copy(item=key.removePrefix("l-"))
-            return LocalRecord.VideoHeld(ListingVideoJournalV2.decode(raw,scope,key))
+            return if(raw.startsWith("1:2"))
+                LocalRecord.VideoHeld(ListingVideoJournalV2.decode(raw,scope,key))
+            else LocalRecord.VideoPhotosHeld(ListingVideoPhotoPhaseV3.decode(raw,scope,key))
         }
         return LocalRecord.Legacy(Record.decode(raw))
     }
     // All mutations still go through the original v1-only accessor. A located
-    // v2 is held even if terminal; the caller may not mistake it for absence.
+    // v2/v3 is held even if terminal/ready; it cannot be mistaken for absence.
     private fun record(key:String):Record? = when(val local=localRecord(key)){
         null -> null
         is LocalRecord.Legacy -> local.row
-        is LocalRecord.VideoHeld -> error("A tentativa de vídeo está reservada. Nenhum envio ou descarte foi iniciado.")
+        is LocalRecord.VideoHeld,is LocalRecord.VideoPhotosHeld ->
+            error("A tentativa de vídeo está reservada. Nenhum envio ou descarte foi iniciado.")
     }
-    // Aggregate references from both versions before touching local JPEGs.
+    // Aggregate references from all recognized versions before touching local JPEGs.
     // Unknown, corrupt and mismatched records throw rather than disappearing.
     private fun referencedPhotos(key:String):List<MarketPhoto> = when(val local=localRecord(key,listed=true)){
         null -> emptyList()
         is LocalRecord.Legacy -> if(local.row.kind=="listing")decodeListing(local.row.body).photos else emptyList()
         is LocalRecord.VideoHeld -> local.row.listing.photos
+        // V3 decoder requires the frozen photo manifest to match this ordered
+        // original listing exactly; no extra local reference may be omitted.
+        is LocalRecord.VideoPhotosHeld -> local.row.original.listing.photos
     }
     // Old v1 identifiers could differ by case while Android storage normalizes
     // UUIDs. Mixed inspection must keep either spelling of a shared JPEG live.
@@ -200,6 +207,12 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
                 // Existing UI is not a v2 verifier. Even DONE stays held and
                 // cannot be acknowledged by the v1 delete path.
                 MarketPendingAttempt(key,"listing-video","Vídeo reservado: "+d.name,false,d.photos.any{!it.existing})
+            }
+            is LocalRecord.VideoPhotosHeld -> {
+                val d=local.row.original.listing
+                // V3 PHOTOS_INTENT/READY are inspection-only. Neither is an
+                // authorization for the existing resume or acknowledge UI.
+                MarketPendingAttempt(key,"listing-video","Fotos de vídeo reservadas: "+d.name,false,d.photos.any{!it.existing})
             }
         }
     }

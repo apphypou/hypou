@@ -30,7 +30,7 @@ import java.util.UUID
 
 @Composable fun CommsScreen() { val fixture=remember{CommsFixture()}; CommsScreen(fixture,fixture=true) }
 @Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null,
-    tradeControls:(@Composable (String,()->Boolean)->Unit)?=null) {
+    tradeControls:(@Composable (String,()->Boolean)->Unit)?=null,textCheckpoint:AndroidChatTextCheckpoint?=null) {
     val engine=remember(service){CommsSession(service.account)}
     var s by remember(engine){mutableStateOf(engine.snapshot())}
     var text by remember(engine,s.thread){mutableStateOf(s.pending?.content?:"")}
@@ -62,9 +62,14 @@ import java.util.UUID
     val timeline=key(engine,s.thread,privateEpoch){rememberLazyListState()}
     val guard=remember(engine){AndroidChatContinuations()}
     val stamp=guard.route
+    val textGateway=service as? AndroidCommsGateway
+    val durableText=textCheckpoint!=null && textGateway!=null && !fixture
+    var checkpointReady by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(!durableText)}
+    var checkpointFailed by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
+    var discardText by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
     var tradeReady by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
     fun current()=guard.currentRoute(stamp)
-    fun invalidate(){guard.invalidate();busy=false;adminBusy=false;clearSelection()}
+    fun invalidate(){guard.invalidate();busy=false;adminBusy=false;checkpointReady=!durableText;discardText=false;clearSelection()}
     val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
     fun forgetPrivateUi(){
         historyOpen=false;previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;tradeReady=false;text="";play=null;confirmDelete=null;showTerms=false
@@ -93,29 +98,69 @@ import java.util.UUID
             if(index>=0)timeline.requestScrollToItem(index+header)
         }
     }
+    suspend fun reconcileText(id:String,head:Long){
+        val checkpoint=textCheckpoint ?: return
+        val gateway=textGateway ?: return
+        fun permit()=guard.currentHead(stamp,head)
+        if(!durableText || busy || !permit())return
+        checkpointReady=false;checkpointFailed=false
+        try{
+            val saved=checkpoint.load(id,::permit)
+            if(!permit())return
+            if(saved!=null){
+                val receipt=gateway.verifyTextAttempt(saved,{permit() && checkpoint.stillAdmitted()},checkpoint::matchesIdentity)
+                if(!permit())return
+                if(receipt!=null){
+                    // Retire durable bytes only after exact server proof; never issue another send.
+                    check(checkpoint.discard(saved,::permit))
+                    if(!permit())return
+                    engine.confirm(saved,receipt)
+                    if(text.trim{it.isWhitespace() || it=='\uFEFF' || it=='\u200B'}==saved.content)text=""
+                }else{
+                    check(engine.restorePending(saved))
+                    text=saved.content
+                }
+            }
+            if(permit())checkpointReady=true
+        }catch(e:CancellationException){
+            if(!permit())throw e
+            checkpointFailed=true;checkpointReady=false
+        }catch(e:ChatReadDenied){throw e}
+        catch(_:Exception){if(permit()){checkpointFailed=true;checkpointReady=false}}
+    }
     suspend fun refresh(older:Boolean=false){
         if(!current())return
         val id=engine.snapshot().thread
         val p=(if(id==null) engine.inboxPage(older) else engine.messagePage(older))?:return
         val head=if(older)null else guard.beginHead()
         fun latest()=current() && (head==null || guard.currentHead(stamp,head))
+        val identityFence:((ChatIdentity)->Boolean)?=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
+        val readFence:(()->Boolean)?=if(durableText)({guard.currentRoute(stamp) && (head==null || guard.currentHead(stamp,head))}) else null
         try {
+            // Bind the exact current session even before the first recovery load. An
+            // authoritative denial can then retire only that persisted scope.
+            if(durableText){
+                try{checkNotNull(textCheckpoint).capture(checkNotNull(readFence))}
+                catch(e:CancellationException){throw e}
+                catch(e:Exception){if(latest()){checkpointReady=false;checkpointFailed=true};throw e}
+            }
             if(id==null){
-                val detail=(service as? AndroidCommsGateway)?.inboxDetails(p.cursor,engine.archived)
+                val detail=(service as? AndroidCommsGateway)?.inboxDetails(p.cursor,engine.archived,readFence,identityFence)
                 val rows=detail?.map{it.thread} ?: admin?.inboxMode(p.cursor,engine.archived) ?: service.inbox(p.cursor)
                 if(!current() || !engine.inboxResult(p,rows))return
                 previews=(if(older)previews else emptyMap()) + detail.orEmpty().associate{it.thread.id to it.preview}
                 hypeTitles=(if(older)hypeTitles else emptyMap()) + detail.orEmpty().associate{it.thread.id.lowercase() to it.newHypeTitle}
                 inboxReady=true
             } else {
-                val accepted=if(!older)service.acceptedTerms() else null
-                val messages=service.messages(id,p.cursor)
+                val accepted=if(!older){if(durableText)checkNotNull(textGateway).acceptedTermsScoped(readFence,identityFence) else service.acceptedTerms()} else null
+                val messages=if(durableText)checkNotNull(textGateway).messagesScoped(id,p.cursor,readFence,identityFence) else service.messages(id,p.cursor)
                 if(!current() || !engine.messageResult(p,messages))return
                 if(accepted!=null)engine.setTerms(accepted)
+                if(!older && accepted==true && durableText && latest())reconcileText(id,checkNotNull(head))
                 if(!older){if(latest())tradeReady=true;sync()
                     // A rejected read-receipt write is not a confirmed read. It does not
                     // retroactively deny the earlier successful authenticated message read.
-                    try{service.read(id)}catch(e:CancellationException){throw e}
+                    try{if(durableText)checkNotNull(textGateway).readScoped(id,readFence,identityFence) else service.read(id)}catch(e:CancellationException){throw e}
                     catch(_:Exception){if(latest()){if(pendingOpening==id)pendingOpening=null;accessDenied=false;notice="Não foi possível confirmar a leitura."};return}
                     // Never mark from a mere inbox read, a stale route or an older message page.
                     val gateway=service as? AndroidCommsGateway
@@ -132,8 +177,17 @@ import java.util.UUID
             }
             if(!latest())return
             sync(older);if(!older){accessDenied=false;notice=""}
-        } catch(e:CancellationException){engine.fail(p);throw e}
-        catch(_:ChatReadDenied){if(current() && engine.denyRead(p)){forgetPrivateUi();accessDenied=true;sync();notice="Sem acesso. Toque para tentar novamente."}}
+        } catch(e:CancellationException){engine.fail(p);if(durableText && latest()){checkpointReady=false;checkpointFailed=true};throw e}
+        catch(_:ChatReadDenied){if(latest()){
+            val denied=engine.denyRead(p)
+            if(denied || durableText && id!=null){
+                val erased=try{textCheckpoint?.retire() ?: true}catch(_:Exception){false}
+                if(latest()){
+                    if(!denied)engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync()
+                    notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."
+                }
+            }
+        }}
         catch(_:Exception){engine.fail(p);if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}}
     }
     fun openThread(id:String,markOpening:Boolean){
@@ -184,6 +238,21 @@ import java.util.UUID
     confirmDelete?.let{m->AlertDialog(onDismissRequest={confirmDelete=null},title={Text("Excluir sua mensagem?")},confirmButton={TextButton(onClick={
         confirmDelete=null;scope.launch{try{(service as? AndroidChatFiles)?.deleteMine(m);refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar a exclusão."}}
     }){Text("Excluir")}},dismissButton={TextButton(onClick={confirmDelete=null}){Text("Cancelar")}})}
+    if(discardText)AlertDialog(onDismissRequest={if(!busy)discardText=false},title={Text("Descartar tentativa local?")},
+        text={Text("Isso remove o texto guardado neste aparelho. Não desfaz uma mensagem que já tenha sido enviada.")},
+        confirmButton={TextButton(enabled=!busy,onClick={
+            val p=engine.retry()
+            if(p!=null && current()){
+                discardText=false;busy=true
+                scope.launch{try{
+                    check(textCheckpoint?.discard(p){guard.currentRoute(stamp)}==true)
+                    if(current() && engine.discardPending(p)){text="";sync();notice="Tentativa local descartada."}
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){if(current())notice="Não foi possível descartar a tentativa local."}
+                finally{if(current())busy=false}}
+            }
+        },modifier=Modifier.testTag("comms.text-discard-confirm")){Text("Descartar")}},
+        dismissButton={TextButton(enabled=!busy,onClick={discardText=false}){Text("Cancelar")}})
     if(showTerms)AlertDialog(onDismissRequest={showTerms=false},title={Text("Termos de uso do chat")},
         text={Text(ChatTermsCopy.text,Modifier.verticalScroll(rememberScrollState()))},confirmButton={TextButton(onClick={showTerms=false;scope.launch{try{service.acceptTerms();refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível salvar seu aceite."}}}){Text("Li e aceito")}},
         dismissButton={TextButton(onClick={showTerms=false}){Text("Cancelar")}})
@@ -307,12 +376,41 @@ import java.util.UUID
                     }}}
             if(s.terms==false)TextButton(onClick={showTerms=true}){Text("Ler os termos para conversar")}
             if(!accessDenied && service is AndroidChatFiles)key(s.thread,privateEpoch){FilePicker(context,s.thread!!,service.account,service,s.terms==true,visible){refresh()}}
-            OutlinedTextField(value=text,onValueChange={text=it},enabled=s.terms==true && s.pending==null,label={Text("Sua mensagem")},modifier=Modifier.fillMaxWidth())
-            Button(enabled=!busy && s.terms==true && (s.pending!=null || text.isNotBlank()),onClick={
+            if(durableText && checkpointFailed && !accessDenied)TextButton(enabled=!busy,onClick={scope.launch{refresh()}},
+                modifier=Modifier.testTag("comms.text-recovery-refresh")){Text("Tentativa local indisponível. Verificar novamente")}
+            OutlinedTextField(value=if(durableText && !checkpointReady)"" else text,onValueChange={text=it},
+                enabled=s.terms==true && s.pending==null && checkpointReady,label={Text("Sua mensagem")},modifier=Modifier.fillMaxWidth())
+            if(durableText && checkpointReady && s.pending!=null)TextButton(enabled=!busy,onClick={discardText=true},
+                modifier=Modifier.testTag("comms.text-discard")){Text("Descartar tentativa local")}
+            Button(enabled=!busy && s.terms==true && checkpointReady && (s.pending!=null || text.isNotBlank()),onClick={
                 val p=engine.retry()?:engine.prepareSend(text,UUID.randomUUID().toString());sync()
                 if(p==null)notice="Digite de 1 a 4.000 caracteres." else {busy=true;scope.launch {
-                    try { val ack=service.send(p); if(!current())return@launch; if(engine.confirm(p,ack)||engine.snapshot().pending==null){if(engine.snapshot().thread==p.thread)text=""}else{notice="Envio não confirmado."} }
-                    catch(e:CancellationException){throw e} catch(_:Exception){if(current())notice="Envio não confirmado. Tente novamente."}finally{if(current()){busy=false;sync()}}
+                    var savedForDispatch=!durableText
+                    try {
+                        val ack=if(durableText){
+                            val checkpoint=checkNotNull(textCheckpoint);val gateway=checkNotNull(textGateway)
+                            // Durable storage must acknowledge before any attempt can be dispatched.
+                            check(checkpoint.retain(p){guard.currentRoute(stamp)})
+                            savedForDispatch=true
+                            gateway.sendCheckpointedText(p,{guard.currentRoute(stamp) && checkpoint.stillAdmitted()},checkpoint::matchesIdentity)
+                        }else service.send(p)
+                        if(!current())return@launch
+                        if(ack!=null){
+                            // Exact server proof retires the local receipt before showing success.
+                            if(durableText)check(checkNotNull(textCheckpoint).discard(p){guard.currentRoute(stamp)})
+                            if(current() && (engine.confirm(p,ack)||engine.snapshot().pending==null)){
+                                if(engine.snapshot().thread==p.thread)text=""
+                            }else if(current())notice="Envio não confirmado."
+                        }else notice="Envio não confirmado. Tente novamente."
+                    }
+                    catch(e:CancellationException){if(!current())throw e else if(durableText){checkpointReady=false;checkpointFailed=true}}
+                    catch(_:ChatReadDenied){
+                        if(current() && durableText){
+                            val erased=try{textCheckpoint?.retire() ?: true}catch(_:Exception){false}
+                            if(current()){engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync();notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."}
+                        }else if(current())notice="Envio não confirmado. Tente novamente."
+                    }
+                    catch(_:Exception){if(current())notice=if(savedForDispatch)"Envio não confirmado. Tente novamente." else "Tentativa local não guardada. Nenhum novo envio foi iniciado."}finally{if(current()){busy=false;sync()}}
                 }}
             }){Text(if(s.pending!=null)"Tentar novamente" else "Enviar")}
         }

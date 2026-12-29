@@ -2,6 +2,7 @@ package app.hypou.bridge
 
 import app.hypou.account.*
 import app.hypou.market.*
+import app.hypou.comms.ChatTextRecoveryJournal
 import io.ktor.client.engine.HttpClientEngine
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -10,7 +11,7 @@ import kotlin.time.ExperimentalTime
  * Explicitly created with the native secure vault and the validated operator-provided public key.
  * Notifications are not registered by this preview; do not claim a device push token exists.
  */
-class InstalledHost internal constructor(val graph:HostGraph,private val engine:HttpClientEngine) {
+class InstalledHost internal constructor(val graph:HostGraph,private val engine:HttpClientEngine,val chatTextRecovery:ChatTextRecoveryJournal?=null) {
     fun market(member:HostMember):MarketConnectionFactory {
         require(graph.config === member.config) { "Ambiente incompatível" }
         return MarketConnectionFactory { journal,vault ->
@@ -26,16 +27,16 @@ class InstalledHost internal constructor(val graph:HostGraph,private val engine:
             createConfigured(config,engine,vault,null,false)
         @OptIn(ExperimentalTime::class)
         internal fun createConfigured(config:StagingConfig,engine:HttpClientEngine,vault:AccountVault,
-                                      androidPushJournal:AccountVault?,allowAndroidRegistration:Boolean):InstalledHost {
+                                      androidPushJournal:AccountVault?,allowAndroidRegistration:Boolean,chatTextRecovery:ChatTextRecoveryJournal?=null):InstalledHost {
             val lifecycle=object:AccountLifecycle {
                 override fun nowEpochSeconds()=Clock.System.now().epochSeconds
-                override suspend fun clearPrivateData(previousUserId:String?)=Unit // graph's decorator invalidates leases/cancels signed-in views
+                override suspend fun clearPrivateData(previousUserId:String?) { chatTextRecovery?.retireAll() } // graph retires the member before clearing local data
                 override suspend fun devicePushToken():String?=null
                 override suspend fun forgetDevicePushToken()=Unit
             }
             return try { InstalledHost(HostGraph.createConfigured(config,engine,vault,lifecycle,androidPushJournal,allowAndroidRegistration) { svc ->
                 CredentialSource { owner -> svc.tokenFor(owner) }
-            },engine) } catch(e:Exception) { engine.close(); throw e }
+            },engine,chatTextRecovery) } catch(e:Exception) { engine.close(); throw e }
         }
     }
 }

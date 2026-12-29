@@ -74,7 +74,10 @@ internal data class AndroidHostJourney(
 
     fun select(destination:Tab):AndroidHostJourney {
         if(member==null || destination==tab)return this
-        if(tab==Tab.TRADES && chatTrade!=null && destination==Tab.CHAT)return back()
+        // A Chat-origin contract returns to its exact prior thread; an Explore-origin
+        // notice has no Chat return target, so direct tab selection opens the inbox.
+        if(tab==Tab.TRADES && chatTrade!=null && destination==Tab.CHAT &&
+            TabTrail.previous(trail)?.let{TabTrail.selected(it)}==Tab.CHAT)return back()
         return copy(routeGeneration=routeGeneration+1,trail=TabTrail.go(trail,destination),
             offer=offer.takeIf{destination==Tab.TRADES},chatConversation=null,chatTrade=null)
     }
@@ -120,7 +123,10 @@ internal data class AndroidHostJourney(
         if(!uuid.matches(receipt.match))return this
         if(chatTrade!=null){
             if(chatTrade.match!=receipt.match || chatTrade.conversation!=id)return this
-            return back()
+            // Back is a Chat return only for a contract entered from Chat. An Explore
+            // notice instead has Explore as its prior destination: the explicit forward
+            // CTA must go to the verified conversation, not invoke ordinary Back.
+            if(TabTrail.previous(trail)?.let{TabTrail.selected(it)}==Tab.CHAT)return back()
         }
         return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=id,chatTrade=null,trail=TabTrail.go(trail,Tab.CHAT))
     }
@@ -130,6 +136,18 @@ internal data class AndroidHostJourney(
         if(member!==origin || tab!=Tab.CHAT || route!=routeGeneration || receipt.owner!=origin.userID)return this
         if(!uuid.matches(receipt.match) || !uuid.matches(receipt.conversation))return this
         // The Chat screen has its own inbox selection; chatConversation is only an incoming route hint.
+        return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=receipt,
+            trail=TabTrail.go(trail,Tab.TRADES))
+    }
+    /** Explicit Explore root notice only. Receipt is the fresh private FK
+     * plus bilateral confirmation-needed read; never a trade action.
+     * Renderer independently fences nested overlays before delivery.
+     */
+    fun openPendingTradeNotice(origin:HostMember,route:Long,receipt:MarketChatTradeRoute):AndroidHostJourney {
+        if(member!==origin || browseGuest || tab!=Tab.EXPLORE || route!=routeGeneration ||
+            receipt.owner!=origin.userID || pendingReminder!=null ||
+            offer!=null || chatConversation!=null || chatTrade!=null)return this
+        if(!uuid.matches(receipt.match) || !uuid.matches(receipt.conversation))return this
         return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=receipt,
             trail=TabTrail.go(trail,Tab.TRADES))
     }

@@ -25,32 +25,56 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         return identity().also { require(it.accountId.equals(account,true) && it.accessToken.isNotBlank()) }
     }
     private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null,prefer:String?=null,
-                                stillCurrent:(()->Boolean)?=null,responseLimit:Int?=null, boundedStatus:Int=200):String {
-        // The optional opening permit is atomic and safe on both Main and IO. It cannot undo a request already dispatched.
+                                stillCurrent:(()->Boolean)?=null,responseLimit:Int?=null, boundedStatus:Int=200,identityCurrent:((ChatIdentity)->Boolean)?=null):String {
+        // Optional atomic route + session-generation lease. Check the exact credential at
+        // every boundary before an operation can acquire the body stream, write, or dispatch.
+        // A request already dispatched cannot be undone; its stale result is never authoritative.
         fun currentRoute(){if(stillCurrent?.invoke()==false)throw kotlinx.coroutines.CancellationException("Opening route retired.")}
-        currentRoute();val current=credential();currentRoute()
+        fun currentIdentity(value:ChatIdentity){
+            currentRoute()
+            if(identityCurrent?.invoke(value)==false)throw kotlinx.coroutines.CancellationException("Chat session retired.")
+            currentRoute()
+        }
+        currentRoute();val current=credential();currentIdentity(current)
         val query=q.entries.joinToString("&"){(k,v)->URLEncoder.encode(k,"UTF-8")+"="+URLEncoder.encode(v,"UTF-8")}
-        val result = withContext(Dispatchers.IO) {
-            kotlinx.coroutines.currentCoroutineContext().ensureActive();currentRoute()
+        val result = try { withContext(Dispatchers.IO) {
+            suspend fun permit(){kotlinx.coroutines.currentCoroutineContext().ensureActive();currentIdentity(current)}
+            permit()
             val conn=open(base.resolve(path+(if(query.isEmpty()) "" else "?"+query)).toURL())
-            try {currentRoute();conn.instanceFollowRedirects=false;conn.connectTimeout=8000;conn.readTimeout=8000;conn.requestMethod=method
+            try {
+                permit();conn.instanceFollowRedirects=false;conn.connectTimeout=8000;conn.readTimeout=8000;conn.requestMethod=method
                 conn.setRequestProperty("Authorization","Bearer "+current.accessToken);conn.setRequestProperty("apikey",publishableKey)
                 if(prefer!=null)conn.setRequestProperty("Prefer",prefer)
                 if(body!=null){
-                    conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json")
-                    currentRoute();kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    conn.outputStream.use{out->currentRoute();kotlinx.coroutines.currentCoroutineContext().ensureActive();out.write(body.toString().toByteArray(Charsets.UTF_8))}
+                    val payload=body.toString().toByteArray(Charsets.UTF_8)
+                    permit();conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json")
+                    permit()
+                    conn.outputStream.use{out->permit();out.write(payload);permit()}
                 }
-                currentRoute();kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                permit()
                 val status=conn.responseCode
+                permit()
                 if(status==401 || status==403)throw ChatReadDenied()
                 check(if(responseLimit==null)status in 200..299 else status==boundedStatus) {"Não foi possível confirmar a solicitação."}
-                if(responseLimit==null) conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
+                permit()
+                val raw=if(responseLimit==null)conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
                 else conn.inputStream.use{readMissedCallUtf8(it,responseLimit)}
+                permit();raw
             } finally { conn.disconnect() }
+        }} catch(e:ChatReadDenied){
+            // A denied HTTP result must belong to the still-current captured session.
+            // Ordinary legacy requests without an identity lease retain their prior behavior.
+            if(identityCurrent!=null){
+                currentIdentity(current)
+                val after=try{credential()}catch(x:kotlinx.coroutines.CancellationException){throw x}
+                    catch(_:Exception){throw kotlinx.coroutines.CancellationException("Chat session no longer confirmed.")}
+                currentIdentity(after);currentIdentity(current)
+            }
+            throw e
         }
-        credential() // Drop a late response after account replacement, including private media URLs.
-        currentRoute();return result
+        val after=credential() // Drop a late response after account replacement, including private media URLs.
+        currentIdentity(after);currentIdentity(current)
+        return result
     }
     override suspend fun missedCallHistory(stillCurrent:()->Boolean):List<AndroidMissedCall> =
         AndroidMissedCallReader(account,AndroidMissedCallRead{path,q,limit->
@@ -63,9 +87,10 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
     override suspend fun inboxMode(before:ChatPageKey?,archived:Boolean):List<CommsThread> =
         inboxDetails(before,archived).map { it.thread }
 
-    internal suspend fun inboxDetails(before:ChatPageKey?,archived:Boolean):List<AndroidInboxDetail>{
+    internal suspend fun inboxDetails(before:ChatPageKey?,archived:Boolean,stillCurrent:(()->Boolean)?=null,
+        identityCurrent:((ChatIdentity)->Boolean)?=null):List<AndroidInboxDetail>{
         val b=JSONObject().put("p_mode",if(archived)"archived" else "main").put("p_limit",30);if(before!=null)b.put("p_before",before.stamp).put("p_before_id",before.id)
-        val a=JSONArray(request("/rest/v1/rpc/conversation_page","POST",body=b))
+        val a=JSONArray(request("/rest/v1/rpc/conversation_page","POST",body=b,stillCurrent=stillCurrent,identityCurrent=identityCurrent))
         val entries=List(a.length()) {
             val j=a.getJSONObject(it)
             val t=CommsThread(j.getString("id"),j.optJSONObject("other_user")?.stringOrNull("display_name")?.takeIf(String::isNotBlank)?:"Usuário",j.getString("last_message_at"),j.getInt("unread_count"))
@@ -84,18 +109,65 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         val counts=entries.groupingBy{it.thread.id.lowercase()}.eachCount()
         return entries.map{if(counts[it.thread.id.lowercase()]!=1)it.copy(newHypeTitle=null) else it}
     }
-    override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage>{
+    override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage> = messagesScoped(thread,before)
+    internal suspend fun messagesScoped(thread:String,before:ChatPageKey?,stillCurrent:(()->Boolean)?=null,
+        identityCurrent:((ChatIdentity)->Boolean)?=null):List<CommsMessage>{
         val q=mutableMapOf("conversation_id" to "eq.$thread","order" to "created_at.desc,id.desc","limit" to "50","select" to "id,conversation_id,sender_id,created_at,content,message_type,deleted_at,request_id,media_url,read_at")
         if(before!=null){require(before.stamp.matches(Regex("[0-9T.Z:+-]{20,40}")) && before.id.matches(Regex("[0-9a-fA-F-]{36}")));val t=JSONObject.quote(before.stamp);q["or"]="(created_at.lt.$t,and(created_at.eq.$t,id.lt.${before.id}))"}
-        val a=JSONArray(request("/rest/v1/messages",q=q));return List(a.length()){row(a.getJSONObject(it))}
+        val a=JSONArray(request("/rest/v1/messages",q=q,stillCurrent=stillCurrent,identityCurrent=identityCurrent));return List(a.length()){row(a.getJSONObject(it))}
     }
-    override suspend fun acceptedTerms():Boolean {val a=JSONArray(request("/rest/v1/profiles",q=mapOf("user_id" to "eq.$account","select" to "user_id,chat_terms_accepted_at")));check(a.length()==1)
+    override suspend fun acceptedTerms():Boolean = acceptedTermsScoped()
+    internal suspend fun acceptedTermsScoped(stillCurrent:(()->Boolean)?=null,identityCurrent:((ChatIdentity)->Boolean)?=null):Boolean {
+        val a=JSONArray(request("/rest/v1/profiles",q=mapOf("user_id" to "eq.$account","select" to "user_id,chat_terms_accepted_at"),
+            stillCurrent=stillCurrent,identityCurrent=identityCurrent));check(a.length()==1)
         val row=a.getJSONObject(0);check(row.getString("user_id").equals(account,true))
         return row.stringOrNull("chat_terms_accepted_at")?.let { ChatConsentTime.valid(it) } == true}
     private fun now():String {val f=java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",java.util.Locale.ROOT);f.timeZone=java.util.TimeZone.getTimeZone("UTC");return f.format(java.util.Date())}
     override suspend fun acceptTerms(){request("/rest/v1/profiles","PATCH",mapOf("user_id" to "eq.$account"),JSONObject().put("chat_terms_accepted_at",now()));check(acceptedTerms())}
     override suspend fun send(p:PendingSend):CommsMessage {check(p.account==account && acceptedTerms());return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread).put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request))))}
-    override suspend fun read(thread:String){request("/rest/v1/messages","PATCH",mapOf("conversation_id" to "eq.$thread","sender_id" to "neq.$account","read_at" to "is.null"),JSONObject().put("read_at",now()))}
+    /** Recovery lookup is owner + thread + request + kind, never a page guess. */
+    internal suspend fun verifyTextAttempt(p:PendingSend,stillCurrent:()->Boolean,identityCurrent:(ChatIdentity)->Boolean):CommsMessage? {
+        require(p.account==account && ChatMediaRules().validMessageId(p.thread) && ChatMediaRules().validMessageId(p.request))
+        val rows=MissedCallStrictRows(request("/rest/v1/messages",q=mapOf(
+            "conversation_id" to "eq.${p.thread}","sender_id" to "eq.$account",
+            "request_id" to "eq.${p.request}","message_type" to "eq.text",
+            "select" to "id,conversation_id,sender_id,request_id,message_type,content,created_at,deleted_at","limit" to "2"),
+            stillCurrent=stillCurrent,responseLimit=32_768,identityCurrent=identityCurrent),1).parse()
+        if(rows.isEmpty())return null
+        val r=rows.single()
+        check(r.keys==setOf("id","conversation_id","sender_id","request_id","message_type","content","created_at","deleted_at"))
+        val id=checkNotNull(r["id"]);check(ChatMediaRules().validMessageId(id))
+        check(r["conversation_id"]?.equals(p.thread,true)==true && r["sender_id"]?.equals(account,true)==true &&
+            r["request_id"]?.equals(p.request,true)==true && r["message_type"]=="text")
+        val stamp=checkNotNull(r["created_at"]);missedCallMicros(stamp)
+        val deleted=r["deleted_at"]?.also{missedCallMicros(it)}!=null
+        check(deleted || r["content"]==p.content)
+        return CommsMessage(id,p.thread,account,stamp,if(deleted)"" else p.content,"text",deleted,p.request)
+    }
+    /** Once explicitly tapped, the exact journaled request may be submitted once.
+     * A lost HTTP response gets one scoped read, never an automatic retry. */
+    internal suspend fun sendCheckpointedText(p:PendingSend,stillCurrent:()->Boolean,identityCurrent:(ChatIdentity)->Boolean):CommsMessage? {
+        require(p.account==account)
+        val prior=verifyTextAttempt(p,stillCurrent,identityCurrent);if(prior!=null)return prior
+        val terms=MissedCallStrictRows(request("/rest/v1/profiles",q=mapOf(
+            "user_id" to "eq.$account","select" to "user_id,chat_terms_accepted_at","limit" to "2"),
+            stillCurrent=stillCurrent,responseLimit=4096,identityCurrent=identityCurrent),1).parse().single()
+        check(terms.keys==setOf("user_id","chat_terms_accepted_at") &&
+            terms["user_id"]?.equals(account,true)==true && terms["chat_terms_accepted_at"]?.let(ChatConsentTime::valid)==true)
+        try{
+            request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread)
+                .put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request),
+                stillCurrent=stillCurrent,responseLimit=32_768,identityCurrent=identityCurrent)
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:ChatReadDenied){throw e}
+        catch(_:Exception){}
+        return verifyTextAttempt(p,stillCurrent,identityCurrent)
+    }
+    override suspend fun read(thread:String)=readScoped(thread)
+    internal suspend fun readScoped(thread:String,stillCurrent:(()->Boolean)?=null,identityCurrent:((ChatIdentity)->Boolean)?=null){
+        request("/rest/v1/messages","PATCH",mapOf("conversation_id" to "eq.$thread","sender_id" to "neq.$account","read_at" to "is.null"),
+            JSONObject().put("read_at",now()),stillCurrent=stillCurrent,identityCurrent=identityCurrent)
+    }
     /** Personal opening receipt, called only after an explicit thread opening and successful message read.
      * Fresh accepted-state and exact membership precede a single idempotent write. Never replay an uncertain write. */
     internal suspend fun markHypeOpened(thread:String,stillCurrent:()->Boolean):Boolean {

@@ -37,11 +37,21 @@ import androidx.compose.ui.unit.dp
     photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onGuestSeller:((ExploreAd)->Unit)?=null, onGuestOffer:((ExploreAd)->Unit)?=null, onOffer:((ExploreAd)->Unit)?=null,onSellerBlocked:((String)->Unit)?=null,
     onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit)?=null) {
     // Every piece of transient UI (detail scroll, catalog, dialogs, search) belongs to this lease.
-    key(controller) { ExploreSurfaceContent(controller,demo,photo,onGuestSeller,onGuestOffer,onOffer,onSellerBlocked,onGuestAction) }
+    key(controller) { ExploreSurfaceContent(controller,demo,photo,onGuestSeller,onGuestOffer,onOffer,onSellerBlocked,onGuestAction,null) }
+}
+
+/** Signed-in host root slot only; existing ExploreScreen and guest/demo paths
+ * keep their original public signature and never receive a notice.
+ */
+@Composable fun ExploreScreenWithRootNotice(controller:ExploreController,
+    onOffer:((ExploreAd)->Unit)?=null,onSellerBlocked:((String)->Unit)?=null,
+    rootNotice:@Composable (()->Boolean)->Unit) {
+    key(controller) { ExploreSurfaceContent(controller,false,{ExploreThumbnail(it)},null,null,onOffer,onSellerBlocked,null,rootNotice) }
 }
 
 @Composable private fun ExploreSurfaceContent(controller:ExploreController, demo:Boolean,
-    photo:@Composable (String)->Unit, onGuestSeller:((ExploreAd)->Unit)?, onGuestOffer:((ExploreAd)->Unit)?, onOffer:((ExploreAd)->Unit)?,onSellerBlocked:((String)->Unit)?,onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit)?) {
+    photo:@Composable (String)->Unit, onGuestSeller:((ExploreAd)->Unit)?, onGuestOffer:((ExploreAd)->Unit)?, onOffer:((ExploreAd)->Unit)?,onSellerBlocked:((String)->Unit)?,onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit)?,
+    rootNotice:(@Composable (()->Boolean)->Unit)?) {
     var saved by remember { mutableStateOf(controller.savedItems.state) }
     var catalogOpen by remember { mutableStateOf(false) }
     var returnToCatalog by remember { mutableStateOf<String?>(null) }
@@ -145,6 +155,18 @@ import androidx.compose.ui.unit.dp
     LaunchedEffect(controller,visibleId,focused){
         if(focused && visibleId!=null) while(true){if(view.isShown)controller.revalidateVisible(visibleId);delay(30_000L)}
     }
+    // Renderer-local eligibility: do not guess from the host tab alone.
+    // Check latest controller state as well as Compose state after a suspended tap.
+    fun noticeRoot():Boolean {
+        val live=controller.state
+        return !demo && onGuestAction==null &&
+            state.surface==ExploreSurface.FEED && live.surface==ExploreSurface.FEED &&
+            !state.accessDenied && !live.accessDenied &&
+            state.feedPhase==ExplorePhase.READY && live.feedPhase==ExplorePhase.READY &&
+            state.offerPhase!=ExplorePhase.LOADING && live.offerPhase!=ExplorePhase.LOADING &&
+            !catalogOpen && !matchesOpen && !showSearch && !showFilters &&
+            loginPrompt==null && guestPrompt==null && focused && view.hasWindowFocus()
+    }
     BackHandler(enabled=state.surface != ExploreSurface.FEED) { controller.back() }
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         when(state.surface) {
@@ -178,6 +200,9 @@ import androidx.compose.ui.unit.dp
                 if(showSearch) TextButton(onClick={controller.search(input);focusManager.clearFocus()}){Text("Buscar")}
                 ExploreFeedStatus(state,onRetry={controller.retry()},onFilters={showFilters=true},
                     onClear={input="";controller.filters("",emptyList(),"","","","recent")},onRefresh={controller.refresh()})
+                // The slot owns its inline rendering; the live predicate also
+                // becomes false on local overlays/search/focus loss while in FEED.
+                rootNotice?.invoke(::noticeRoot)
                 if(!useList) {
                     val first=state.rows.firstOrNull()
                     if(first!=null) key(first.id){
