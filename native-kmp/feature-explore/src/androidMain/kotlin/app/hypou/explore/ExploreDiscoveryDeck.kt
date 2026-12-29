@@ -2,6 +2,7 @@ package app.hypou.explore
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -15,7 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -24,7 +26,8 @@ import kotlin.math.abs
 @Composable internal fun ExploreDiscoveryDeck(
     ad:ExploreAd,saved:ExploreSavedState,controller:ExploreController,
     canOffer:Boolean,offer:()->Unit,saveGuest:()->Unit,
-    renderPhoto:@Composable (String,ExplorePhotoFrame)->Unit={source,frame->ExploreThumbnail(source,frame)},
+    renderPhoto:(@Composable (String,ExplorePhotoFrame)->Unit)?=null,
+    photoLoader:suspend (String)->Bitmap? = ::loadExploreBitmap,
 ) {
     val context=LocalContext.current
     val slides=remember(ad.id,ad.imageUrls,ad.photoFrames,ad.video){ExploreCardGallery.slides(ad)}
@@ -56,19 +59,25 @@ import kotlin.math.abs
                 key(slide?.key) { when{
                     slide==null -> Text("Sem foto disponível")
                     slide.key.video -> {
-                        slide.preview?.let { renderPhoto(it,ExplorePhotoFrame()) }
+                        slide.preview?.let {
+                            if(renderPhoto!=null)renderPhoto(it,ExplorePhotoFrame())
+                            else ExploreThumbnail(it,ExplorePhotoFrame(),"Prévia do vídeo de ${ad.name}, ${index+1} de ${slides.size}",photoLoader,showLifecycle=true)
+                        }
                         Button(onClick={controller.openListing(ad.id)},modifier=Modifier.testTag("explore.gallery.video")) {
                             Text("Ver vídeo nos detalhes")
                         }
                     }
-                    else -> renderPhoto(slide.key.source,slide.frame)
+                    else -> {
+                        if(renderPhoto!=null)renderPhoto(slide.key.source,slide.frame)
+                        else ExploreThumbnail(slide.key.source,slide.frame,"${ad.name}: $position",photoLoader,showLifecycle=true)
+                    }
                 } }
             }
             if(slides.size>1) Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),
                 horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                 TextButton(modifier=Modifier.testTag("explore.gallery.previous"),
                     onClick={selected=ExploreCardGallery.step(slides,index,-1)}){Text("Anterior")}
-                Text(position,Modifier.testTag("explore.gallery.position").semantics {stateDescription=position},
+                Text(position,Modifier.testTag("explore.gallery.position").semantics {liveRegion=LiveRegionMode.Polite},
                     style=MaterialTheme.typography.labelMedium)
                 TextButton(modifier=Modifier.testTag("explore.gallery.next"),
                     onClick={selected=ExploreCardGallery.step(slides,index,1)}){Text("Próxima")}
