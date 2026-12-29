@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '36e728a1e37f00dda5fbe29de028b9cba385f653' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '98f558f90bd392a5d02b4c5fd1c0f96d653eae42' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -72,9 +72,13 @@ jobs:
           test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
           unzip -tqq "$apk"
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/hypou-ordinary-off/packaged-manifest.xml"
-          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/*')
-          test "$(printf '%s\n' "$cfg" | wc -l)" = 1
-          test -f "$cfg"
+          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/BuildConfig.java')
+          cfg_count=0
+          if [[ -n "$cfg" ]]; then cfg_count=$(printf '%s\n' "$cfg" | wc -l); fi
+          if [[ "$cfg_count" != 1 || ! -f "$cfg" ]]; then
+            printf 'Ordinary OFF proof: expected one app BuildConfig.java; matched %s\n' "$cfg_count" >&2
+            exit 1
+          fi
           python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$RUNNER_TEMP/hypou-ordinary-off/packaged-manifest.xml" "$HYPOU_ORDINARY_OFF_RECEIPT" "$cfg" "$apk" > "$RUNNER_TEMP/hypou-proof/ordinary-off.json"
           cp "$apk" "$RUNNER_TEMP/hypou-proof/Hypou-offline-debug.apk"
           cd "$RUNNER_TEMP/hypou-proof"

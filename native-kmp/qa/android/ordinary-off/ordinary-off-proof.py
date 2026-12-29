@@ -32,6 +32,18 @@ BOOL = ("HYPOU_STAGING_ENABLED","HYPOU_ANDROID_GOOGLE_ENABLED","HYPOU_ANDROID_PR
 STR = ("HYPOU_STAGING_HOST","HYPOU_STAGING_KEY","HYPOU_ANDROID_GOOGLE_WEB_CLIENT_ID","HYPOU_ANDROID_LIVEKIT_HOST")
 A = "{http://schemas.android.com/apk/res/android}"
 
+# Exact, byte-identical duplicate reports observed in ordinary100's actual
+# debugRuntimeClasspath module-artifact view (run 52483355207).
+# Keep every row; any different hash, unrecognized repeat or third row fails.
+OBSERVED_IDENTICAL_REPEATS = {
+    ("androidx.core", "core", "1.15.0", "core-1.15.0.aar"):
+        "432b85a1974076e14b487ece4a28c59a84f1b9efc3fc8be72cd7f05d32055e51",
+    ("androidx.credentials", "credentials", "1.5.0", "credentials-1.5.0.aar"):
+        "00162f3d0244a42a8b9527f3cc6fb3bf36d655960c65b979bef250e5116f1453",
+    ("androidx.fragment", "fragment", "1.5.7", "fragment-1.5.7.aar"):
+        "59c74110b99378885ed06242f8a26da305ea4dca53ed60163540dd0e2e3c6675",
+}
+
 def unique_object(items):
     out = {}
     for key,value in items:
@@ -43,15 +55,21 @@ def verify(manifest, receipt, config):
     assert set(receipt)=={"properties","artifacts"} and receipt["properties"]==FLAGS
     rows=receipt["artifacts"]
     assert isinstance(rows,list) and rows
-    keys=set()
+    keys={}
+    repeat_count=0
     for row in rows:
         assert set(row)=={"group","module","version","file","sha256"}
         assert all(isinstance(row[k],str) and row[k] for k in row)
         assert re.fullmatch(r"[0-9a-f]{64}",row["sha256"])
         assert "/" not in row["file"] and chr(92) not in row["file"]
         key=tuple(row[k] for k in ("group","module","version","file"))
-        assert key not in keys, "Duplicate resolved artifact"
-        keys.add(key)
+        if key in keys:
+            assert key in OBSERVED_IDENTICAL_REPEATS and keys[key]==(row["sha256"],1) \
+                and row["sha256"]==OBSERVED_IDENTICAL_REPEATS[key], "Unexpected or conflicting duplicate resolved artifact"
+            keys[key]=(row["sha256"],2)
+            repeat_count+=1
+        else:
+            keys[key]=(row["sha256"],1)
         g,m=row["group"],row["module"]
         assert not (g=="io.livekit" or g.startswith("io.livekit.") or g=="io.github.webrtc-sdk"
                     or g=="com.google.firebase" or g.startswith("com.google.firebase.")
@@ -78,7 +96,8 @@ def verify(manifest, receipt, config):
     assert not actions.intersection({"com.google.android.c2dm.intent.RECEIVE","com.google.firebase.MESSAGING_EVENT"})
     metadata=[e.get(A+"name","") for e in app.findall("meta-data")]
     assert len(metadata)==len(set(metadata)) and not any(x.startswith("firebase_") for x in metadata)
-    return {"scope":"ordinary-android-compile-off","artifactRows":len(rows),"manifestVerified":True,
+    return {"scope":"ordinary-android-compile-off","artifactRows":len(rows),"uniqueArtifactRows":len(keys),
+            "identicalRepeatedArtifactRows":repeat_count,"manifestVerified":True,
             "voiceSdkResolved":False,"fcmSdkResolved":False,"staging":False,"providerConfig":False,
             "appLaunchedByThisCheck":False}
 

@@ -46,4 +46,20 @@ for kind,name in [("provider","com.google.firebase.provider.FirebaseInitProvider
                   ("service","io.livekit.android.room.track.screencapture.ScreenCaptureService")]:
     item=ET.SubElement(app,kind,{a+"name":name})
     total+=expect(root,receipt,cfg,False);app.remove(item)
+# Every allowlisted duplicate must retain the actual observed bytes and at
+# most two reports; all unknown, differing, and third reports remain invalid.
+for key,digest in ns["OBSERVED_IDENTICAL_REPEATS"].items():
+    exact=dict(zip(("group","module","version","file"),key),sha256=digest)
+    r=copy.deepcopy(receipt);r["artifacts"] += [exact,copy.deepcopy(exact)]
+    total+=expect(root,r,cfg,True)
+    proof=verify(ET.tostring(root),r,cfg)
+    assert proof["artifactRows"]==4 and proof["uniqueArtifactRows"]==3 and proof["identicalRepeatedArtifactRows"]==1
+    conflicting=copy.deepcopy(r);conflicting["artifacts"][-1]["sha256"]="f"*64
+    total+=expect(root,conflicting,cfg,False)
+    conflicting["artifacts"][-2]["sha256"]="f"*64
+    total+=expect(root,conflicting,cfg,False)
+    conflicting["artifacts"][-1]["sha256"]=digest
+    total+=expect(root,conflicting,cfg,False)
+    third=copy.deepcopy(r);third["artifacts"].append(copy.deepcopy(exact))
+    total+=expect(root,third,cfg,False)
 print("PASS",total,"synthetic ordinary OFF-proof checker cases; no actual APK/provider.")
