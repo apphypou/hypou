@@ -1,0 +1,252 @@
+name: Hypou Android - isolated photo-picker compile only
+on:
+  push:
+    branches: [kmp-native/android-photo-picker-compile]
+    paths: ['.github/workflows/hypou-android-photo-picker-compile.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-android-photo-picker-compile
+  cancel-in-progress: false
+jobs:
+  compile-only:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-photo-picker-compile' && github.event.before == '3faba7d85971a45fce8546bdf50061021f59d0be' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: |
+            /native-kmp/
+            /.github/workflows/hypou-android-photo-picker-compile.yml
+          sparse-checkout-cone-mode: false
+      - name: Assemble and verify exact isolated instrumentation APK without running it
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          BASE=3faba7d85971a45fce8546bdf50061021f59d0be
+          SOURCE_SHA=9ca6df8ead8b0cba597e2e0a1fa1d3864e5a511df4db3ad200850fba19832e82
+          SOURCE_BYTES=23235
+          FIXTURE=native-kmp/qa/android/photo-picker-compile/AndroidListingSystemPhotoPickerTest.kt
+          TARGET=native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingSystemPhotoPickerTest.kt
+          WORKFLOW=.github/workflows/hypou-android-photo-picker-compile.yml
+          export BASE SOURCE_SHA SOURCE_BYTES FIXTURE TARGET WORKFLOW
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          status=$(git status --porcelain --untracked-files=all)
+          test -z "$status"
+          test "$(git rev-list --parents -n 1 "$GITHUB_SHA")" = "$GITHUB_SHA $BASE"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 - <<'PY'
+          import os,re,subprocess
+          assert re.fullmatch('[0-9a-f]{40}',os.environ['GITHUB_SHA'])
+          assert re.fullmatch('[1-9][0-9]{0,20}',os.environ['GITHUB_RUN_ID'])
+          paths=[os.environ['FIXTURE'],os.environ['WORKFLOW']]
+          raw=subprocess.check_output(['git','diff','--name-status','-z','--no-renames',os.environ['BASE'],os.environ['GITHUB_SHA']])
+          fields=raw.split(b'\0')
+          assert fields[-1]==b'' and len(fields)==5
+          assert {(fields[i],fields[i+1].decode('utf-8')) for i in (0,2)}=={(b'A',x) for x in paths}
+          PY
+          test -f "$FIXTURE"
+          test ! -L "$FIXTURE"
+          test "$(wc -c < "$FIXTURE")" = "$SOURCE_BYTES"
+          echo "$SOURCE_SHA  $FIXTURE" | sha256sum -c -
+          test ! -e "$TARGET"
+          test ! -L "$TARGET"
+          cat <<'SUMS' | sha256sum -c -
+          131fe416116b4675ece0fa86e96cdd49c3f32d360173130e5a521957a7f275e4  native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/MarketScreen.kt
+          0b27ffb94b9cc9b7ca714d57d6545224f1ee1302667c002899fc2cabd72f4b2f  native-kmp/feature-market/build.gradle.kts
+          108cabbbdc93da70e1da3e60b74171580872017d996c20e37946c27aaa078031  native-kmp/feature-market/src/androidMain/AndroidManifest.xml
+          bfe369789566f9daa03ff5c13d76b600837d78b5af813c7e0780f7ec04906846  native-kmp/gradle/libs.versions.toml
+          7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  native-kmp/gradle/wrapper/gradle-wrapper.jar
+          SUMS
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' native-kmp/gradle/wrapper/gradle-wrapper.properties
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$JAVA_HOME/bin/java" --list-modules | grep -E '^jdk.compiler@'
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          export APK_ANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test -x "$APK_ANALYZER"
+          RECEIPT_DIR="$RUNNER_TEMP/hypou-photo-picker-compile-receipt"
+          test ! -e "$RECEIPT_DIR"
+          test ! -L "$RECEIPT_DIR"
+          mkdir "$RECEIPT_DIR"
+          export RECEIPT_DIR
+          tmp=
+          stage=prepare-overlay
+          assembled=false
+          export assembled
+          finish() {
+            rc=$?
+            trap - EXIT
+            set +e
+            cleanup=false
+            # Depart temporary cwd before deleting it and writing the receipt.
+            cd "$GITHUB_WORKSPACE" || { rc=1; stage=cleanup; }
+            if [[ -z "$tmp" ]]; then
+              cleanup=true
+            elif [[ "$tmp" == "$RUNNER_TEMP"/hypou-picker-compile.* && -d "$tmp" && ! -L "$tmp" ]]; then
+              rm -rf -- "$tmp"
+              if [[ ! -e "$tmp" && ! -L "$tmp" ]]; then cleanup=true; fi
+            fi
+            if [[ "$cleanup" != true ]]; then rc=1; stage=cleanup; fi
+            export rc cleanup stage
+            python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path(os.environ['RECEIPT_DIR'])
+          facts=p/'facts.json'
+          retained=p/'feature-market-debug-androidTest.apk'
+          stage=os.environ['stage']
+          ok=os.environ['rc']=='0' and os.environ['cleanup']=='true' and stage=='verified' and facts.is_file() and not facts.is_symlink()
+          v={}
+          if ok:
+              try:
+                  v=json.loads(facts.read_text())
+                  assert set(v)=={'apkSha256','apkBytes','apkArtifactEntry','manifestSha256','dexCodeSha256','package','targetPackage','runner','forbiddenPermissionDeclarations','testClass','testMethod'}
+                  assert v['apkArtifactEntry']==retained.name and retained.is_file() and not retained.is_symlink()
+                  assert 0<retained.stat().st_size==v['apkBytes']<=100_000_000
+                  digest=hashlib.sha256()
+                  with retained.open('rb') as f:
+                      for chunk in iter(lambda:f.read(1024*1024),b''):digest.update(chunk)
+                  assert digest.hexdigest()==v['apkSha256']
+              except (OSError,ValueError,AssertionError,TypeError,KeyError):
+                  ok=False;stage='archive-bind';v={}
+          if not ok and (retained.exists() or retained.is_symlink()):
+              retained.unlink()
+              assert not retained.exists() and not retained.is_symlink()
+          receipt={'source':os.environ['GITHUB_SHA'],'parent':os.environ['BASE'],'fixtureSha256':os.environ['SOURCE_SHA'],'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':1,'task':':feature-market:assembleDebugAndroidTest','compileOnly':True,'passed':ok,'stage':stage,'temporaryOverlayRemoved':os.environ['cleanup']=='true','assembledTestApk':os.environ['assembled']=='true','apkPreparedForPrivateArtifact':ok,'installed':False,'appLaunched':False,'emulator':False,'testsExecuted':0,'actualPicker':False,'actualMediaDecoded':False,'cloudProvider':False,'camera':False,'backend':False,'provider':False,'publication':False,'distribution':False}
+          if ok:receipt.update(v)
+          if facts.is_file(): facts.unlink()
+          (p/'receipt.json').write_text(json.dumps(receipt,sort_keys=True)+'\n')
+          assert ok or os.environ['rc']!='0'
+          PY
+            status=$?
+            if [[ "$status" != 0 ]]; then rc=1; fi
+            exit "$rc"
+          }
+          trap finish EXIT
+          tmp=$(mktemp -d "$RUNNER_TEMP/hypou-picker-compile.XXXXXXXX")
+          test -d "$tmp"
+          test ! -L "$tmp"
+          export tmp
+          cp -a -- native-kmp "$tmp/native-kmp"
+          test ! -e "$tmp/$TARGET"
+          test ! -L "$tmp/$TARGET"
+          test -d "$(dirname "$tmp/$TARGET")"
+          test ! -L "$(dirname "$tmp/$TARGET")"
+          install -m 0644 -- "$FIXTURE" "$tmp/$TARGET"
+          echo "$SOURCE_SHA  $tmp/$TARGET" | sha256sum -c -
+          test "$(wc -c < "$tmp/$TARGET")" = "$SOURCE_BYTES"
+          # Fixture is tracked only as QA data on this branch. Only this temporary copy is a test source.
+          test ! -e "$tmp/native-kmp/feature-market/build/outputs/apk/androidTest/debug"
+          cd "$tmp/native-kmp"
+          stage=assemble
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          bash gradlew --console=plain --no-build-cache --no-daemon "${flags[@]}" :feature-market:assembleDebugAndroidTest
+          assembled=true
+          stage=manifest-dex
+          echo "$SOURCE_SHA  $tmp/$TARGET" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,subprocess,xml.etree.ElementTree as ET,zipfile
+          root=pathlib.Path('feature-market/build/outputs/apk/androidTest/debug').absolute()
+          assert root.is_dir()
+          assert all(not p.is_symlink() for p in [root,*root.parents])
+          apks=sorted(root.glob('*.apk'))
+          assert len(apks)==1 and apks[0].is_file() and not apks[0].is_symlink()
+          source_apk=apks[0]
+          assert 0<source_apk.stat().st_size<=100_000_000
+          receipt_root=pathlib.Path(os.environ['RECEIPT_DIR'])
+          assert receipt_root.is_dir() and not receipt_root.is_symlink()
+          apk=receipt_root/'feature-market-debug-androidTest.apk'
+          assert not apk.exists() and not apk.is_symlink()
+          # The eventual artifact entry is the inspected APK itself, not a rebuild or a later candidate.
+          digest=hashlib.sha256();size=0
+          with source_apk.open('rb') as source, apk.open('xb') as retained:
+              for chunk in iter(lambda:source.read(1024*1024),b''):
+                  size+=len(chunk);assert size<=100_000_000
+                  digest.update(chunk);retained.write(chunk)
+          assert 0<size==source_apk.stat().st_size==apk.stat().st_size
+          captured=digest.hexdigest()
+          def file_sha(path):
+              h=hashlib.sha256()
+              with path.open('rb') as f:
+                  for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
+              return h.hexdigest()
+          assert file_sha(source_apk)==captured and file_sha(apk)==captured
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def command(*args):
+              r=subprocess.run([os.environ['APK_ANALYZER'],*args,str(apk)],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=90)
+              assert 0<len(r.stdout)<=1_000_000
+              return r.stdout
+          with zipfile.ZipFile(apk) as z:
+              names=z.namelist()
+              assert len(names)==len(set(names)) and 'AndroidManifest.xml' in names and 'classes.dex' in names
+          raw=command('manifest','print')
+          assert b'<!DOCTYPE' not in raw.upper() and b'<!ENTITY' not in raw.upper()
+          manifest=ET.fromstring(raw);A='{http://schemas.android.com/apk/res/android}'
+          package='app.hypou.market.kmp.test';runner='androidx.test.runner.AndroidJUnitRunner'
+          assert manifest.tag=='manifest' and manifest.get('package')==package and manifest.get(A+'sharedUserId') is None
+          instruments=manifest.findall('instrumentation')
+          assert len(instruments)==1 and instruments[0].get(A+'name')==runner and instruments[0].get(A+'targetPackage')==package
+          forbidden={'INTERNET','READ_MEDIA_IMAGES','READ_MEDIA_VIDEO','READ_MEDIA_VISUAL_USER_SELECTED','READ_EXTERNAL_STORAGE','WRITE_EXTERNAL_STORAGE','ACCESS_MEDIA_LOCATION','MANAGE_EXTERNAL_STORAGE','CAMERA','RECORD_AUDIO'}
+          forbidden={'android.permission.'+x for x in forbidden}
+          declarations=[n.get(A+'name') for n in manifest if n.tag.startswith('uses-permission')]
+          assert all(isinstance(x,str) and x not in forbidden for x in declarations)
+          cls='app.hypou.market.AndroidListingSystemPhotoPickerTest'
+          method='realSystemPickerCancelThenOwnedExifPreviewAndExplicitOfflineEdit'
+          dex=command('dex','code','--class',cls)
+          text=dex.decode('utf-8')
+          descriptor='L'+cls.replace('.','/')+';'
+          assert len(re.findall(r'(?m)^\.class[ \t]+[^\n]*[ \t]'+re.escape(descriptor)+r'[ \t]*$',text))==1
+          methods=re.findall(r'(?ms)^\.method[ \t]+([^\n]*[ \t]'+re.escape(method)+r'\(\)V[ \t]*)\n(.*?)^\.end method[ \t]*$',text)
+          assert len(methods)==1 and re.search(r'(?m)^[ \t]*\.annotation runtime Lorg/junit/Test;[ \t]*$',methods[0][1])
+          assert file_sha(source_apk)==captured and file_sha(apk)==captured and apk.stat().st_size==size
+          facts={'apkSha256':captured,'apkBytes':size,'apkArtifactEntry':apk.name,'manifestSha256':sha(raw),'dexCodeSha256':sha(dex),'package':package,'targetPackage':package,'runner':runner,'forbiddenPermissionDeclarations':False,'testClass':cls,'testMethod':method}
+          p=pathlib.Path(os.environ['RECEIPT_DIR'])/'facts.json'
+          assert not p.exists() and not p.is_symlink()
+          p.write_text(json.dumps(facts,sort_keys=True)+'\n')
+          PY
+          stage=verified
+      - name: Preserve exact verified test APK and sanitized compile receipt inside this GitHub run
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-photo-picker-compile-exact-apk-and-receipt
+          path: |
+            ${{ runner.temp }}/hypou-photo-picker-compile-receipt/receipt.json
+            ${{ runner.temp }}/hypou-photo-picker-compile-receipt/feature-market-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 3
+      - name: Preserve only sanitized HOLD receipt on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-photo-picker-compile-hold-receipt
+          path: ${{ runner.temp }}/hypou-photo-picker-compile-receipt/receipt.json
+          if-no-files-found: warn
+          retention-days: 3
