@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '629e8701ed24fd6e87ec9bda01e78b595e6db1de' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '3aaafa071ecddce0b84ecf3d6ff2fd7e4f698cd6' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -166,8 +166,7 @@ jobs:
           assert sum(r['passed'] for r in receipts.values())==17
           root=pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof'
           for filename,receipt in receipts.items():
-              (root/filename).write_text(json.dumps(receipt,sort_keys=True)+'
-')
+              (root/filename).write_text(json.dumps(receipt,sort_keys=True)+'\n')
               print(json.dumps(receipt,sort_keys=True))
           PY
       - name: Run reviewed Compose journeys on an API 35 emulator
