@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
 import org.junit.Test
-import kotlin.test.assertNotNull
 
 /** Synthetic renderer test for the optional actual feed root slot.
  * No authenticated production account, network or notice reader. */
@@ -38,7 +37,7 @@ class ExplorePendingNoticeRootSlotTest {
         ui.onNodeWithTag(tag).assertDoesNotExist()
         ui.onNodeWithText("Cancelar",substring=false).performClick()
         awaitRoot()
-        val selected=ui.runOnIdle{assertNotNull(controller.state.rows.firstOrNull()?.id)}
+        val selected=ui.runOnIdle{checkNotNull(controller.state.rows.firstOrNull()?.id)}
         ui.runOnIdle{controller.openListing(selected)}
         ui.waitUntil(5000){ui.onAllNodesWithTag("explore.detail."+selected).fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag(tag).assertDoesNotExist()
