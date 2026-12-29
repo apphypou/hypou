@@ -1,0 +1,89 @@
+name: Hypou Android · build e testes offline
+on:
+  push:
+    branches: [kmp-native/android-port]
+    paths: ['.github/workflows/hypou-android-port.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-native-android-port
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == 'c23a7bea00641e166f579c65fc9974267e8fcaf6' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            native-kmp
+      - name: Verify runner, source and Gradle wrapper
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          mkdir "$RUNNER_TEMP/hypou-proof"
+          cd native-kmp
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+      - name: Assemble offline debug APK and instrumentation
+        working-directory: native-kmp
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          tasks=(:androidApp:assembleDebug)
+          while read -r m; do tasks+=(":${m}:assembleDebugAndroidTest"); done < <(python3 -c 'import json; print("\n".join(json.load(open("qa/android/expected-instrumentation.json"))))')
+          bash gradlew --console=plain -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= "${tasks[@]}"
+          apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          test -s "$apk"
+          test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
+          unzip -tqq "$apk"
+          cp "$apk" "$RUNNER_TEMP/hypou-proof/Hypou-offline-debug.apk"
+          cd "$RUNNER_TEMP/hypou-proof"
+          sha256sum Hypou-offline-debug.apk > SHA256SUMS.txt
+          printf 'source=%s\nvariant=debug\nstaging=false\n' "$GITHUB_SHA" > build.txt
+      - name: Preserve compiled APK independently of emulator test
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-native-android-debug
+          path: ${{ runner.temp }}/hypou-proof/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Run shared Kotlin JVM tests
+        working-directory: native-kmp
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          bash gradlew --console=plain -Phypou.enableStaging=false jvmTest
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET,json,os
+          counts={}
+          for module in ['bridge','shared','feature-account','feature-explore','feature-market','feature-comms']:
+              cases=[c for f in (pathlib.Path(module)/'build/test-results/jvmTest').glob('TEST-*.xml') for c in ET.parse(f).getroot().iter('testcase')]
+              assert cases and all(all(c.find(t) is None for t in ('skipped','failure','error')) for c in cases),module
+              counts[module]=len(cases)
+          (pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof/jvm.json').write_text(json.dumps(counts))
+          print(counts)
+          PY
+      - name: Run reviewed Compose journeys on an API 35 emulator
+        timeout-minutes: 20
+        run: bash native-kmp/qa/android/emulator-smoke.sh
+      - name: Preserve test receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-native-android-test-results
+          path: |
+            ${{ runner.temp }}/hypou-proof/*.json
+            native-kmp/*/build/outputs/androidTest-results/connected/**/TEST-*.xml
+            native-kmp/*/build/test-results/jvmTest/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 3

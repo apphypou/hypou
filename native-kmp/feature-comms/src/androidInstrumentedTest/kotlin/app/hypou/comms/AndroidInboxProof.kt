@@ -1,0 +1,123 @@
+package app.hypou.comms
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.net.URL
+import java.security.cert.Certificate
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.HttpsURLConnection
+
+/** Real Compose screen, navigation and Android gateway adapter; deterministic local responses. */
+@RunWith(AndroidJUnit4::class)
+class AndroidInboxProof {
+    @get:Rule val ui=createComposeRule()
+    private val me="00000000-0000-4000-8000-000000000001"
+    private val peer="00000000-0000-4000-8000-000000000002"
+    private val thread="00000000-0000-4000-8000-000000000003"
+    private val message="00000000-0000-4000-8000-000000000004"
+    private val stamp="2026-12-29T05:10:00.000001+00:00"
+    private class Local(url:URL,val reply:(Local)->Pair<Int,String>):HttpsURLConnection(url) {
+        val sent=ByteArrayOutputStream()
+        private val response by lazy { reply(this) }
+        override fun getResponseCode()=response.first
+        override fun getInputStream()=ByteArrayInputStream(response.second.toByteArray())
+        override fun getOutputStream()=sent
+        override fun disconnect() {}
+        override fun connect() {}
+        override fun usingProxy()=false
+        override fun getCipherSuite()="fixture"
+        override fun getPeerPrincipal():java.security.Principal?=null
+        override fun getLocalCertificates():Array<Certificate>?=null
+        override fun getServerCertificates():Array<Certificate> = emptyArray()
+    }
+    private fun gateway(reply:(Local)->Pair<Int,String>)=
+        AndroidCommsGateway("https://fixture.example.invalid","test",me,{ChatIdentity(me,"fixture")},{_,_->CommsSubscription{}},{url->Local(url,reply)})
+    private fun waitText(t:String) = ui.waitUntil(6_000){ui.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty()}
+
+    @Test fun privateInboxPreviewReadAndRevocation() {
+        val reads=AtomicInteger();val inbox=AtomicInteger()
+        val photo=JSONObject().put("id",message).put("conversation_id",thread).put("sender_id",peer)
+            .put("created_at",stamp).put("message_type","image").put("content","private placeholder")
+        val entry=JSONObject().put("id",thread).put("last_message_at",stamp).put("unread_count",1)
+            .put("other_user",JSONObject().put("display_name","Pessoa do teste")).put("last_message",photo)
+        val service=gateway { c ->
+            when(c.url.path){
+                "/rest/v1/rpc/conversation_page" -> if(inbox.incrementAndGet()==1)200 to JSONArray().put(entry).toString() else 403 to ""
+                "/rest/v1/profiles" -> 200 to JSONArray().put(JSONObject().put("user_id",me).put("chat_terms_accepted_at",stamp)).toString()
+                "/rest/v1/messages" -> if(c.requestMethod=="PATCH"){reads.incrementAndGet();204 to ""} else 200 to JSONArray().put(photo).toString()
+                else -> error("unexpected route")
+            }
+        }
+        ui.setContent { CommsScreen(service) }
+        waitText("Foto")
+        ui.onNodeWithText("1 não lida").assertExists()
+        ui.onNodeWithText("private placeholder").assertDoesNotExist()
+        ui.onNodeWithText("Pessoa do teste").performClick()
+        ui.waitUntil(6_000){reads.get()==1}
+        ui.onNodeWithText("Voltar").performClick();waitText("Sem acesso. Toque para tentar novamente.")
+        ui.onNodeWithText("Pessoa do teste").assertDoesNotExist()
+        ui.onNodeWithText("Foto").assertDoesNotExist()
+        ui.onNodeWithText("Comece uma conversa por uma troca").assertDoesNotExist()
+    }
+
+    @Test fun lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry() {
+        val oldReceipt=kotlinx.coroutines.CompletableDeferred<Unit>()
+        val started=java.util.concurrent.atomic.AtomicBoolean(false)
+        val completed=java.util.concurrent.atomic.AtomicBoolean(false)
+        val calls=AtomicInteger()
+        val signals=java.util.concurrent.CopyOnWriteArrayList<()->Unit>()
+        val baseline=CommsFixture()
+        val svc=object:CommsGateway by baseline {
+            override suspend fun acceptedTerms()=true
+            override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage> {
+                val n=calls.incrementAndGet()
+                if(n==2)throw ChatReadDenied()
+                return listOf(CommsMessage(message,thread,peer,stamp,"Mensagem $n","text",false,null))
+            }
+            override suspend fun read(thread:String){
+                if(started.compareAndSet(false,true)){
+                    oldReceipt.await();completed.set(true)
+                }
+            }
+            override fun subscribe(thread:String,invalidated:()->Unit):CommsSubscription {
+                signals.add(invalidated);return CommsSubscription { signals.remove(invalidated) }
+            }
+        }
+        ui.setContent { CommsScreen(svc,conversation=thread) }
+        waitText("Mensagem 1")
+        ui.waitUntil(6_000){started.get() && signals.size==1}
+        val obsolete=signals.single()
+        ui.runOnIdle { obsolete() }
+        waitText("Sem acesso. Toque para tentar novamente.")
+        ui.waitUntil(6_000){signals.isEmpty()}
+        ui.runOnIdle { oldReceipt.complete(Unit) }
+        ui.waitUntil(6_000){completed.get()}
+        ui.waitForIdle()
+        ui.onNodeWithText("Sem acesso. Toque para tentar novamente.").assertExists()
+        ui.onNodeWithText("Mensagem 1").assertDoesNotExist()
+        ui.onNodeWithText("Sem acesso. Toque para tentar novamente.").performClick()
+        waitText("Mensagem 3")
+        ui.waitUntil(6_000){signals.size==1}
+        ui.runOnIdle { obsolete() };ui.waitForIdle();assertEquals(3,calls.get())
+        ui.runOnIdle { signals.single()() };waitText("Mensagem 4")
+    }
+
+    @Test fun consentRequiresCorrectOwnerAndValidTimestamp()=runBlocking {
+        val bad=gateway { 200 to """[{"user_id":"$peer","chat_terms_accepted_at":"$stamp"}]""" }
+        assertTrue(runCatching{bad.acceptedTerms()}.isFailure)
+        val malformed=gateway { 200 to """[{"user_id":"$me","chat_terms_accepted_at":"2026-02-30T11:11:11Z"}]""" }
+        assertFalse(malformed.acceptedTerms())
+        val valid=gateway { 200 to """[{"user_id":"$me","chat_terms_accepted_at":"$stamp"}]""" }
+        assertTrue(valid.acceptedTerms())
+    }
+}

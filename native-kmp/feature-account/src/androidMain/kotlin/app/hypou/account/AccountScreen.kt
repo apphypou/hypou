@@ -1,6 +1,14 @@
 package app.hypou.account
 
 import androidx.compose.foundation.layout.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import android.os.SystemClock
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -14,18 +22,42 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
-@Composable fun AccountScreen() { Text("Conta Hypou • prévia sem conexão",modifier=Modifier.padding(24.dp)) }
+@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}) }
 class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
 interface AndroidSocialFlow {
     fun supports(provider:SocialProvider):Boolean
     suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt
 }
 @Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={}) {
+    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed) }
+}
+
+@Composable private fun AccountForm(controller: AccountController?, onIdentityChanged:(String?)->Unit,
+    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit) {
+    val preview = controller == null
+    val notifyOwner by rememberUpdatedState(onIdentityChanged)
+    val consumed by rememberUpdatedState(onCallbackConsumed)
     val uri=LocalUriHandler.current
     var state by remember(controller){mutableStateOf(AccountSnapshot(AccountPage.LOGIN,"",null,"",null))}
     var busy by remember(controller){mutableStateOf(false)}
+    var restored by remember(controller){mutableStateOf(preview)}
+    var resendUntil by remember(state.page,state.email,controller){mutableStateOf(0L)}
+    var resendSeconds by remember(state.page,state.email,controller){mutableStateOf(0)}
+    LaunchedEffect(resendUntil) {
+        while(true) {
+            resendSeconds = ((resendUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L).plus(999L) / 1000L).toInt()
+            if(resendSeconds == 0) break
+            delay(250)
+        }
+    }
+    fun accept(result:AccountSnapshot, force:Boolean=false) {
+        val previous=state.hostOwner()
+        state=result
+        if(result.resendConfirmed) resendUntil=SystemClock.elapsedRealtime()+60_000L
+        if(force || result.hostOwner()!=previous) notifyOwner(result.hostOwner())
+    }
     var settingsOpen by remember(controller,state.userId){mutableStateOf(false)}
-    if(settingsOpen && settings!=null && state.userId!=null){AccountSettingsPanel(settings,state.userId!!){settingsOpen=false};return}
+    if(settingsOpen && settings!=null && state.userId!=null){key(settings,state.userId) { AccountSettingsPanel(settings,state.userId!!){settingsOpen=false} };return}
     val page=state.page
     var email by remember(page,controller,state.userId){mutableStateOf(state.email)}
     var pw by remember(page,controller,state.userId){mutableStateOf("")};var confirm by remember(page,controller,state.userId){mutableStateOf("")}
@@ -33,36 +65,76 @@ interface AndroidSocialFlow {
     var name by remember(page,controller,state.userId){mutableStateOf(state.profile?.name.orEmpty())};var location by remember(page,controller,state.userId){mutableStateOf(state.profile?.location.orEmpty())};var bio by remember(page,controller,state.userId){mutableStateOf(state.profile?.bio.orEmpty())}
     var interests by remember(page,controller,state.userId){mutableStateOf(listOf<String>())}
     val scope=rememberCoroutineScope()
+    val fields=AccountFields(email,pw,confirm,code,accepted,name,location,bio,interests,null)
     val run:(AccountAction)->Unit={ action ->
-        if(!busy){busy=true;scope.launch { try {
-            val appleCode=if(action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM && accepted && state.needsApple && social?.supports(SocialProvider.APPLE)==true) social.authorize(SocialProvider.APPLE).authorizationCode else null
-            val result=controller.perform(action,AccountFields(email,pw,confirm,code,accepted,name,location,bio,interests,appleCode))
-            if(result.userId!=state.userId)onIdentityChanged(result.userId);state=result
-        } catch(e:CancellationException){throw e} catch(e:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)} finally {busy=false} }}
+        if(controller==null) {
+            val target=when(action) {
+                AccountAction.REGISTER->AccountPage.REGISTER
+                AccountAction.RECOVER->AccountPage.RECOVER
+                AccountAction.BACK->AccountPage.LOGIN
+                else->null
+            }
+            if(target!=null) state=AccountSnapshot(target,"",null,"",null)
+        } else if(restored && !busy) {
+            busy=true
+            scope.launch { try {
+                val owner=state.userId
+                val result=when {
+                    action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM && owner!=null -> {
+                        val appleCode=if(accepted && state.needsApple && social?.supports(SocialProvider.APPLE)==true)
+                            social.authorize(SocialProvider.APPLE).authorizationCode else null
+                        controller.confirmDeletion(owner,accepted,appleCode)
+                    }
+                    page==AccountPage.HOME && owner!=null &&
+                        action in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.REQUEST_DELETE,AccountAction.LOGOUT) ->
+                            controller.performSettings(action,owner)
+                    else -> controller.perform(action,fields)
+                }
+                accept(result)
+            } catch(e:CancellationException){throw e} catch(_:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Operação indisponível.",state.userId,state.needsApple)} finally {busy=false} }
+        }
     }
-    LaunchedEffect(controller,callbackUrl){busy=true;try{if(callbackUrl!=null){state=controller.callback(callbackUrl);onCallbackConsumed()}else{state=controller.perform(AccountAction.RESTORE,AccountFields())};onIdentityChanged(state.userId)}finally{busy=false}}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+    LaunchedEffect(controller,callbackUrl) {
+        if(controller!=null && (callbackUrl!=null || !restored)) {
+            busy=true
+            try {
+                val result=if(callbackUrl!=null)controller.callback(callbackUrl) else controller.perform(AccountAction.RESTORE,AccountFields())
+                accept(result,true);restored=true
+                if(callbackUrl!=null)consumed()
+            } finally {busy=false}
+        }
+    }
+    BackHandler(enabled=restored && !busy && page !in setOf(AccountPage.HOME,AccountPage.LOGIN,AccountPage.LOAD_PROFILE)) {run(AccountAction.BACK)}
+    val active=restored && !busy && !preview
+    AccountCanvas(page) {
+        if(preview) Text("Prévia offline. Nenhuma credencial é coletada ou enviada.", modifier=Modifier.testTag("account.preview"))
         Text(page.title(),style=MaterialTheme.typography.headlineMedium)
-        if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RECOVER)) OutlinedTextField(email,{email=it},modifier=Modifier.testTag("account.email"),label={Text("E-mail")},singleLine=true)
-        if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD)) OutlinedTextField(pw,{pw=it},modifier=Modifier.testTag("account.password"),label={Text("Senha")},singleLine=true,visualTransformation=PasswordVisualTransformation())
-        if(page in listOf(AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD))OutlinedTextField(confirm,{confirm=it},modifier=Modifier.testTag("account.confirm"),label={Text("Confirme a senha")},singleLine=true,visualTransformation=PasswordVisualTransformation())
-        if(page in listOf(AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE)){Text("Código enviado para "+state.email);OutlinedTextField(code,{code=it},modifier=Modifier.testTag("account.otp"),label={Text("Código de seis dígitos")},singleLine=true)}
-        if(page in listOf(AccountPage.REGISTER,AccountPage.DELETE_CONFIRM)){Row { Checkbox(accepted,{accepted=it}); Text(if(page==AccountPage.REGISTER)"Aceito os Termos de Uso" else "Confirmo a exclusão permanente") }}
+        if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RECOVER)) OutlinedTextField(email,{email=it},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),modifier=Modifier.fillMaxWidth().testTag("account.email"),label={Text("E-mail")},singleLine=true)
+        if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD)) OutlinedTextField(pw,{pw=it},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth().testTag("account.password"),label={Text("Senha")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+        if(page in listOf(AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD))OutlinedTextField(confirm,{confirm=it},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth().testTag("account.confirm"),label={Text("Confirme a senha")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+        if(page in listOf(AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE)){Text("Código enviado para "+state.email);OutlinedTextField(code,{code=normalizedOtp(it)},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword),modifier=Modifier.fillMaxWidth().testTag("account.otp"),label={Text("Código de seis dígitos")},singleLine=true)}
+        if(page in listOf(AccountPage.REGISTER,AccountPage.DELETE_CONFIRM)){Row { Checkbox(accepted,{accepted=it},enabled=active); Text(if(page==AccountPage.REGISTER)"Aceito os Termos de Uso" else "Confirmo a exclusão permanente") }}
         if(page==AccountPage.EDIT_PROFILE){
+            if(state.profile?.onboarded!=true)Text("Etapa 1 de 2: Perfil")
             OutlinedTextField(name,{name=it},modifier=Modifier.testTag("account.name"),label={Text("Nome")});OutlinedTextField(location,{location=it},label={Text("Localização")});OutlinedTextField(bio,{bio=it},label={Text("Bio")})
         }
-        if(page==AccountPage.REGISTER)TextButton({uri.openUri("https://app.hypou.app/termos")}){Text("Ler Termos de Uso")}
-        if(page==AccountPage.LOGIN && social!=null) SocialProvider.entries.filter { social.supports(it) }.forEach { provider ->
+        if(page==AccountPage.REGISTER){
+            TextButton({uri.openUri("https://app.hypou.app/termos")}){Text("Ler Termos de Uso")}
+            TextButton({uri.openUri("https://app.hypou.app/privacidade")}){Text("Política de Privacidade")}
+        }
+        if(page==AccountPage.LOGIN && social!=null && controller!=null) SocialProvider.entries.filter { social.supports(it) }.forEach { provider ->
             OutlinedButton(onClick={if(!busy){busy=true;scope.launch { try {
                 val c=social.authorize(provider);val r=controller.signInSocial(provider,c.idToken,c.nonce,c.accessToken)
-                if(r.userId!=state.userId)onIdentityChanged(r.userId);state=r
-            }catch(e:CancellationException){throw e}catch(e:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)}finally{busy=false} } }},enabled=!busy){Text("Continuar com "+provider.wire.replaceFirstChar { it.uppercase() })}
+                accept(r)
+            }catch(e:CancellationException){throw e}catch(e:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Autorização indisponível.",state.userId,state.needsApple)}finally{busy=false} } }},enabled=active){Text("Continuar com "+provider.wire.replaceFirstChar { it.uppercase() })}
         }
-        if(page==AccountPage.INTERESTS) AccountRules.interests.forEach { label -> Row { Checkbox(label in interests,{yes->interests=if(yes)interests+label else interests-label});Text(label) } }
+        if(page==AccountPage.INTERESTS) Text("Etapa 2 de 2: Interesses")
+        if(page==AccountPage.INTERESTS) AccountRules.interests.forEach { label -> Row { Checkbox(label in interests,{yes->interests=if(yes)interests+label else interests-label},enabled=active,modifier=Modifier.testTag("account.interest."+label));Text(label) } }
         if(page==AccountPage.HOME){Text(state.profile?.name.orEmpty());Text(state.email);if(settings!=null)TextButton({settingsOpen=true}){Text("Preferências e bloqueios")}}
-        if(state.status.isNotEmpty())Text(state.status)
+        if(state.status.isNotEmpty())Text(state.status,Modifier.semantics { liveRegion=LiveRegionMode.Polite })
         if(busy)CircularProgressIndicator()
-        if(page!=AccountPage.HOME)Button({run(AccountAction.SUBMIT)},modifier=Modifier.testTag("account.submit"),enabled=!busy){Text(if(page==AccountPage.DELETE_CONFIRM)"Excluir minha conta" else if(page==AccountPage.LOAD_PROFILE)"Tentar novamente" else "Continuar")}
+        if(page!=AccountPage.HOME)Button({run(AccountAction.SUBMIT)},modifier=Modifier.fillMaxWidth().testTag("account.submit"),
+            enabled=active && page.canSubmit(fields,social?.supports(SocialProvider.APPLE)==true,state.needsApple)){Text(page.submitLabel())}
         val links=when(page){
             AccountPage.LOGIN -> listOf("Criar conta" to AccountAction.REGISTER,"Esqueci a senha" to AccountAction.RECOVER)
             AccountPage.HOME -> listOf("Editar perfil" to AccountAction.EDIT,"Alterar senha" to AccountAction.CHANGE_PASSWORD,"Sair" to AccountAction.LOGOUT,"Excluir conta" to AccountAction.REQUEST_DELETE)
@@ -70,7 +142,10 @@ interface AndroidSocialFlow {
             AccountPage.LOAD_PROFILE -> listOf("Sair" to AccountAction.LOGOUT)
             else -> listOf("Voltar" to AccountAction.BACK)
         }
-        links.forEach { (label,action)->TextButton({run(action)},enabled=!busy){Text(label)} }
+        links.forEach { (label,action)->
+            val cooling=action==AccountAction.RESEND && resendSeconds>0
+            TextButton({run(action)},enabled=restored && !busy && !cooling){Text(if(cooling)"Reenviar em ${resendSeconds}s" else label)}
+        }
     }
 }
 private fun AccountPage.title()=when(this){

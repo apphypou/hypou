@@ -33,7 +33,9 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
                 conn.setRequestProperty("Authorization","Bearer "+current.accessToken);conn.setRequestProperty("apikey",publishableKey)
                 if(prefer!=null)conn.setRequestProperty("Prefer",prefer)
                 if(body!=null){conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json");conn.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}}
-                check(conn.responseCode in 200..299) {"Não foi possível confirmar a solicitação."}
+                val status=conn.responseCode
+                if(status==401 || status==403)throw ChatReadDenied()
+                check(status in 200..299) {"Não foi possível confirmar a solicitação."}
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
             } finally { conn.disconnect() }
         }
@@ -44,17 +46,33 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
     private fun row(j:JSONObject)=CommsMessage(j.getString("id"),j.getString("conversation_id"),j.getString("sender_id"),j.getString("created_at"),
         j.optString("content",""),j.getString("message_type"),!j.isNull("deleted_at"),j.stringOrNull("request_id"),j.stringOrNull("media_url"),j.stringOrNull("read_at"))
     override suspend fun inbox(before:ChatPageKey?)=inboxMode(before,false)
-    override suspend fun inboxMode(before:ChatPageKey?,archived:Boolean):List<CommsThread>{
+    override suspend fun inboxMode(before:ChatPageKey?,archived:Boolean):List<CommsThread> =
+        inboxDetails(before,archived).map { it.thread }
+
+    internal suspend fun inboxDetails(before:ChatPageKey?,archived:Boolean):List<AndroidInboxDetail>{
         val b=JSONObject().put("p_mode",if(archived)"archived" else "main").put("p_limit",30);if(before!=null)b.put("p_before",before.stamp).put("p_before_id",before.id)
         val a=JSONArray(request("/rest/v1/rpc/conversation_page","POST",body=b))
-        return List(a.length()){val j=a.getJSONObject(it);CommsThread(j.getString("id"),j.optJSONObject("other_user")?.stringOrNull("display_name")?:"Pessoa da troca",j.getString("last_message_at"),j.getInt("unread_count"))}
+        return List(a.length()) {
+            val j=a.getJSONObject(it)
+            val t=CommsThread(j.getString("id"),j.optJSONObject("other_user")?.stringOrNull("display_name")?.takeIf(String::isNotBlank)?:"Usuário",j.getString("last_message_at"),j.getInt("unread_count"))
+            val m=j.optJSONObject("last_message")
+            // Do not guess ownership, reuse another conversation's preview or expose media paths.
+            val preview=if(m!=null && m.isNull("conversation_id")) null else AndroidInboxDetail.caption(
+                t,account,m?.stringOrNull("conversation_id"),m?.stringOrNull("sender_id"),
+                m?.stringOrNull("message_type"),m?.stringOrNull("content"),m!=null && !m.isNull("deleted_at"),
+                j.optJSONObject("my_item")?.stringOrNull("name"),j.optJSONObject("other_item")?.stringOrNull("name"),
+                j.optBoolean("cash_only",false))
+            AndroidInboxDetail(t,preview)
+        }
     }
     override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage>{
         val q=mutableMapOf("conversation_id" to "eq.$thread","order" to "created_at.desc,id.desc","limit" to "50","select" to "id,conversation_id,sender_id,created_at,content,message_type,deleted_at,request_id,media_url,read_at")
         if(before!=null){require(before.stamp.matches(Regex("[0-9T.Z:+-]{20,40}")) && before.id.matches(Regex("[0-9a-fA-F-]{36}")));val t=JSONObject.quote(before.stamp);q["or"]="(created_at.lt.$t,and(created_at.eq.$t,id.lt.${before.id}))"}
         val a=JSONArray(request("/rest/v1/messages",q=q));return List(a.length()){row(a.getJSONObject(it))}
     }
-    override suspend fun acceptedTerms():Boolean {val a=JSONArray(request("/rest/v1/profiles",q=mapOf("user_id" to "eq.$account","select" to "chat_terms_accepted_at")));check(a.length()==1);return !a.getJSONObject(0).isNull("chat_terms_accepted_at")}
+    override suspend fun acceptedTerms():Boolean {val a=JSONArray(request("/rest/v1/profiles",q=mapOf("user_id" to "eq.$account","select" to "user_id,chat_terms_accepted_at")));check(a.length()==1)
+        val row=a.getJSONObject(0);check(row.getString("user_id").equals(account,true))
+        return row.stringOrNull("chat_terms_accepted_at")?.let { ChatConsentTime.valid(it) } == true}
     private fun now():String {val f=java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",java.util.Locale.ROOT);f.timeZone=java.util.TimeZone.getTimeZone("UTC");return f.format(java.util.Date())}
     override suspend fun acceptTerms(){request("/rest/v1/profiles","PATCH",mapOf("user_id" to "eq.$account"),JSONObject().put("chat_terms_accepted_at",now()));check(acceptedTerms())}
     override suspend fun send(p:PendingSend):CommsMessage {check(p.account==account && acceptedTerms());return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread).put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request))))}
@@ -111,6 +129,7 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         credential() // No successful upload checkpoint if the member lease ended.
     }
     override suspend fun sendMedia(f:SelectedChatFile):CommsMessage {
+        check(acceptedTerms())
         require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,f.bytes)==f)
         val b=JSONObject().put("p_conversation_id",f.thread).put("p_message_type",f.kind).put("p_media_url",f.reference)
             .put("p_content",if(f.kind=="image")"📷 Imagem" else if(f.kind=="audio")"🎤 Áudio" else "🎬 Vídeo")

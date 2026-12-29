@@ -23,7 +23,10 @@ class HostSmokeTest {
             for (id in listOf("CHAT","PROFILE","TRADES","EXPLORE")) {
                 tab(id).performClick().assertIsSelected()
             }
+            tab("CHAT").performClick().assertIsSelected()
             activity.recreate()
+            tab("CHAT").assertIsSelected()
+            activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             tab("EXPLORE").assertIsSelected()
             tab("CHAT").performClick().assertIsSelected()
         }

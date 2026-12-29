@@ -1,0 +1,64 @@
+package app.hypou.explore
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+
+/** Never infer membership from a tap; the identity-scoped shared store owns receipts and retries. */
+@Composable internal fun SaveItemButton(id:String,saved:ExploreSavedState,controller:ExploreController) {
+    val known=saved.phase==ExplorePhase.READY
+    TextButton(modifier=Modifier.testTag("explore.save.$id"),
+        enabled=saved.enabled && saved.busyId==null && saved.phase!=ExplorePhase.LOADING,
+        onClick={ controller.toggleSaved(id) }) {
+        Text(when {
+            saved.busyId==id -> "Aguarde…"
+            !known && saved.phase==ExplorePhase.FAILED -> "Atualizar salvos"
+            !known -> "Carregando…"
+            id in saved.ids -> "Remover dos salvos"
+            else -> "Salvar item"
+        })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun SavedCatalog(saved:ExploreSavedState, close:()->Unit, retry:()->Unit,
+                                     open:(String)->Unit, toggle:(String)->Unit) {
+    ModalBottomSheet(onDismissRequest=close) {
+        Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).testTag("explore.saved.catalog"),
+            verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("Itens salvos",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
+                TextButton(onClick=close){Text("Fechar")}
+            }
+            when {
+                saved.phase==ExplorePhase.FAILED || saved.catalogPhase==ExplorePhase.FAILED -> {
+                    Text(saved.message.ifBlank{"Não foi possível carregar os itens salvos."})
+                    TextButton(onClick=retry){Text("Tentar novamente")}
+                }
+                saved.phase!=ExplorePhase.READY || saved.catalogPhase!=ExplorePhase.READY -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth());Text("Carregando salvos…")
+                }
+                saved.catalog.isEmpty() -> Text("Nenhum anúncio ativo nos seus salvos.")
+                else -> LazyColumn(Modifier.weight(1f,fill=false),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    items(saved.catalog,key={it.id}) { ad ->
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable{open(ad.id)}.testTag("explore.saved.item."+ad.id).padding(8.dp)) {
+                                Text(ad.name,style=MaterialTheme.typography.titleMedium)
+                                Text(ExploreRules.formatCents(ad.cents),color=MaterialTheme.colorScheme.primary)
+                            }
+                            TextButton(onClick={toggle(ad.id)},enabled=saved.busyId==null){Text("Remover")}
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}

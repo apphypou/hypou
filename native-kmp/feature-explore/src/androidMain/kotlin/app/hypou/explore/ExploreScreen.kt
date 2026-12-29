@@ -1,6 +1,10 @@
 package app.hypou.explore
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -23,6 +27,18 @@ import androidx.compose.ui.unit.dp
 
 @Composable fun ExploreScreen(controller:ExploreController, demo:Boolean=false,
     photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onGuestSeller:((ExploreAd)->Unit)?=null, onGuestOffer:((ExploreAd)->Unit)?=null, onOffer:((ExploreAd)->Unit)?=null) {
+    // Every piece of transient UI (detail scroll, catalog, dialogs, search) belongs to this lease.
+    key(controller) { ExploreSurfaceContent(controller,demo,photo,onGuestSeller,onGuestOffer,onOffer) }
+}
+
+@Composable private fun ExploreSurfaceContent(controller:ExploreController, demo:Boolean,
+    photo:@Composable (String)->Unit, onGuestSeller:((ExploreAd)->Unit)?, onGuestOffer:((ExploreAd)->Unit)?, onOffer:((ExploreAd)->Unit)?) {
+    var saved by remember { mutableStateOf(controller.savedItems.state) }
+    var catalogOpen by remember { mutableStateOf(false) }
+    var returnToCatalog by remember { mutableStateOf(false) }
+    var useList by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    val focusManager=LocalFocusManager.current
     var state by remember(controller){mutableStateOf(controller.state)}
     val context=LocalContext.current
     val prefs=remember(context) { context.getSharedPreferences("hypou.explore.categories-price.v1",0) }
@@ -31,7 +47,19 @@ import androidx.compose.ui.unit.dp
             runCatching { controller.restorePreferences(prefs.getStringSet("categories",emptySet()).orEmpty().toList(),
                 prefs.getString("minimum","").orEmpty(),prefs.getString("maximum","").orEmpty(),"","recent") }
         }
-        controller.attach { state=it }; controller.start(); onDispose { controller.detach() }
+        controller.savedItems.attach {
+            saved=it
+            if (!it.enabled) { catalogOpen=false; returnToCatalog=false }
+        }
+        controller.attach { state=it }
+        controller.start()
+        controller.savedItems.refresh()
+        onDispose {
+            controller.cancelFeedOffer()
+            controller.savedItems.detach()
+            controller.savedItems.closeCatalog()
+            controller.detach()
+        }
     }
     LaunchedEffect(state.criteria, demo, state.feedPhase==ExplorePhase.IDLE) {
         if(!demo && state.feedPhase!=ExplorePhase.IDLE) {
@@ -43,8 +71,8 @@ import androidx.compose.ui.unit.dp
     val feed = rememberLazyListState()
     val detail = rememberScrollState()
     // A reorder during detail or seller navigation invalidates a saved numeric index.
-    LaunchedEffect(controller,state.surface) {
-        if (state.surface==ExploreSurface.FEED) {
+    LaunchedEffect(controller,state.surface,useList) {
+        if (useList && state.surface==ExploreSurface.FEED) {
             val target=controller.restoreViewport()
             if(target!=null) feed.scrollToItem(target.index,target.offset)
         }
@@ -55,11 +83,18 @@ import androidx.compose.ui.unit.dp
     val view=LocalView.current
     var focused by remember(view){mutableStateOf(view.hasWindowFocus())}
     DisposableEffect(view) {
-        val listener=android.view.ViewTreeObserver.OnWindowFocusChangeListener{focused=it}
+        val listener=android.view.ViewTreeObserver.OnWindowFocusChangeListener{focused=it;if(!it)controller.cancelFeedOffer()}
         view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
         onDispose {if(view.viewTreeObserver.isAlive)view.viewTreeObserver.removeOnWindowFocusChangeListener(listener)}
     }
-    val visibleId=if(state.surface==ExploreSurface.FEED) state.rows.getOrNull(feed.firstVisibleItemIndex)?.id else state.active?.id
+    LaunchedEffect(state.surface) {
+        if (returnToCatalog && state.surface==ExploreSurface.FEED) {
+            returnToCatalog=false
+            if (saved.enabled && !state.accessDenied) { controller.savedItems.openCatalog(); catalogOpen=true }
+        }
+    }
+    val visibleId=if(state.surface==ExploreSurface.FEED)
+        state.rows.getOrNull(if(useList)feed.firstVisibleItemIndex else 0)?.id else state.active?.id
     LaunchedEffect(controller,visibleId,focused){
         if(focused && visibleId!=null) while(true){if(view.isShown)controller.revalidateVisible(visibleId);delay(30_000L)}
     }
@@ -67,19 +102,55 @@ import androidx.compose.ui.unit.dp
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         when(state.surface) {
             ExploreSurface.FEED -> {
-                Text("Explorar",style=MaterialTheme.typography.headlineLarge)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
+                    verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Explorar",Modifier.weight(1f),style=MaterialTheme.typography.headlineLarge)
+                    if (saved.enabled && !state.accessDenied)
+                        TextButton(modifier=Modifier.testTag("explore.saved.open"),onClick={
+                            controller.cancelFeedOffer();controller.savedItems.openCatalog(); catalogOpen=true
+                        }) { Text("Itens salvos") }
+                }
                 if(demo) Text("Dados de demonstração",style=MaterialTheme.typography.labelMedium)
-                OutlinedTextField(input,{input=it},singleLine=true,label={Text("Buscar anúncios")},modifier=Modifier.fillMaxWidth())
-                Row { TextButton(onClick={controller.search(input)}){Text("Buscar")}
-                    TextButton(onClick={showFilters=true}){Text("Filtros")}
-                    TextButton(onClick={controller.refresh()}){Text("Atualizar")} }
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick={controller.cancelFeedOffer();useList=!useList},modifier=Modifier.testTag("explore.viewMode")) {
+                        Text(if(useList)"Ver cartão" else "Ver lista")
+                    }
+                    TextButton(onClick={controller.cancelFeedOffer();showSearch=!showSearch}) {Text(if(showSearch)"Fechar busca" else "Busca")}
+                    TextButton(onClick={controller.cancelFeedOffer();showFilters=true}){Text("Filtros")}
+                }
+                if(showSearch) OutlinedTextField(input,{input=it},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
+                    keyboardActions=KeyboardActions(onSearch={controller.search(input);focusManager.clearFocus()}),
+                    label={Text("Buscar anúncios")},modifier=Modifier.fillMaxWidth())
+                if(showSearch) TextButton(onClick={controller.search(input);focusManager.clearFocus()}){Text("Buscar")}
                 if(state.feedPhase==ExplorePhase.LOADING) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(state.feedPhase==ExplorePhase.FAILED) {
                     Text(if(state.accessDenied) "Acesso não confirmado. Entre novamente ou tente atualizar." else if(state.rows.isEmpty()) "Não foi possível carregar os anúncios." else "Sem atualização. Mostrando os anúncios já carregados.")
                     TextButton(onClick={controller.retry()}){Text("Tentar novamente")}
                 }
-                if(state.rows.isEmpty() && state.feedPhase==ExplorePhase.READY) Text("Nenhum anúncio por aqui.")
-                LazyColumn(modifier=Modifier.testTag("explore.feed"),state=feed,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                if(state.rows.isEmpty() && state.feedPhase==ExplorePhase.READY) {
+                    val filtered=state.criteria!=ExploreCriteria()
+                    Text(if(filtered) "Não encontramos itens com esses filtros." else "Ainda não há itens por aqui",
+                        style=MaterialTheme.typography.titleMedium)
+                    if(filtered) TextButton(onClick={input="";controller.filters("",emptyList(),"","","","recent")}) {Text("Limpar filtros")}
+                }
+                if(!useList) {
+                    val first=state.rows.firstOrNull()
+                    if(first!=null) key(first.id){
+                        ExploreDiscoveryDeck(ad=first, saved=saved, controller=controller,
+                            canOffer=(onOffer!=null || onGuestOffer!=null) && state.offerPhase!=ExplorePhase.LOADING && state.feedPhase==ExplorePhase.READY,
+                            offer={
+                                controller.requestFeedOffer(first.id, {onOffer?.invoke(it)}, {
+                                    if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."
+                                })
+                            },
+                            saveGuest={loginPrompt="Entre na sua conta para salvar este item."})
+                    } else if(state.cursor!=null && state.feedPhase==ExplorePhase.READY) {
+                        Button(onClick={controller.more()}){Text("Ver mais anúncios")}
+                    }
+                    if(state.offerPhase==ExplorePhase.FAILED)Text("Não foi possível verificar o anúncio. Tente novamente.")
+                    if(first==null && state.feedPhase==ExplorePhase.READY)
+                        TextButton(onClick={controller.refresh()}){Text("Atualizar anúncios")}
+                } else LazyColumn(modifier=Modifier.testTag("explore.feed"),state=feed,verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     items(state.rows,key={it.id}) { item ->
                         ElevatedCard(Modifier.fillMaxWidth().testTag("explore.item."+item.id)) {
                             Column(Modifier.fillMaxWidth().testTag("explore.open."+item.id).clickable {
@@ -88,9 +159,13 @@ import androidx.compose.ui.unit.dp
                             }.padding(12.dp)) {
                                 item.imageUrls.firstOrNull()?.let { photo(it) }
                                 Text(item.name,style=MaterialTheme.typography.titleLarge)
-                                Text(ExploreRules.formatCents(item.cents)); Text(item.category + " · " + item.location)
+                                Text(ExploreRules.formatCents(item.cents)); Text(listOf(item.category,item.location).filter { it.isNotBlank() }.joinToString(" · "))
+                                item.compatibility?.let { Text(it.label,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary) }
                             }
-                            TextButton(onClick={controller.dismiss(item.id)}) { Text("Não tenho interesse") }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
+                                TextButton(onClick={controller.dismiss(item.id)}) { Text("Não tenho interesse") }
+                                if(saved.enabled) SaveItemButton(item.id,saved,controller)
+                            }
                         }
                     }
                     if(state.cursor!=null && state.feedPhase==ExplorePhase.READY)
@@ -110,6 +185,8 @@ import androidx.compose.ui.unit.dp
                                 Text(item.name,style=MaterialTheme.typography.headlineLarge); item.imageUrls.forEach { photo(it) }
                                 item.video?.let { ExploreVideoPreview(it,photo) }
                                 Text(ExploreRules.formatCents(item.cents)); Text(item.category); Text(item.location); Text(item.description)
+                                item.compatibility?.let { Text(it.label,color=MaterialTheme.colorScheme.primary) }
+                                if(saved.enabled) SaveItemButton(item.id,saved,controller)
                                 Button(modifier=Modifier.testTag("explore.seller.open"),onClick={controller.requestSeller(detail.value){ if(onGuestSeller!=null) onGuestSeller(it) else loginPrompt="Entre na sua conta para ver o perfil do anunciante." }}){Text("Ver perfil do anunciante")}
                                 if(onOffer!=null || onGuestOffer!=null) Button(modifier=Modifier.testTag("explore.offer"),enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
                                     controller.requestOffer({onOffer?.invoke(it)},{if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."})
@@ -126,6 +203,15 @@ import androidx.compose.ui.unit.dp
                 }
             }
         }
+    }
+    if(catalogOpen && saved.enabled && !state.accessDenied && state.surface==ExploreSurface.FEED) {
+        SavedCatalog(saved=saved, close={catalogOpen=false;controller.savedItems.closeCatalog()},
+            retry={controller.savedItems.openCatalog()}, open={id->
+                controller.openSavedListing(id)
+                if(controller.state.surface==ExploreSurface.DETAIL) {
+                    catalogOpen=false;returnToCatalog=true;controller.savedItems.closeCatalog()
+                }
+            },toggle={controller.toggleSaved(it)})
     }
     if(loginPrompt!=null) AlertDialog(onDismissRequest={loginPrompt=null},text={Text(loginPrompt.orEmpty())},
         confirmButton={TextButton(onClick={loginPrompt=null}){Text("Entendi")}})

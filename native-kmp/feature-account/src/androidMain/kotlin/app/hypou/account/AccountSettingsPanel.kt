@@ -39,12 +39,12 @@ import kotlin.math.*
         Text("Configurações",style=MaterialTheme.typography.headlineMedium);TextButton(close){Text("Voltar")}
         if(busy)CircularProgressIndicator()
         if(message.isNotEmpty())Text(message)
+        AccountDeviceReminder(bridge,owner)
         val r=model
         if(r?.ready==true) {
             Text("Interesses",style=MaterialTheme.typography.titleMedium)
             bridge.choices().forEach{item->Row{Checkbox(item in interests,{on->interests=if(on)interests+item else interests-item},enabled=!busy);Text(item)}}
             Button({action {bridge.interests(owner,interests.toList())}},enabled=!busy){Text("Salvar interesses")}
-            Row{Switch(r.reminderEnabled,{on->action {bridge.reminder(owner,on)}},enabled=!busy);Text("Lembrar de montar uma oferta ao voltar ao Explorar")}
             OutlinedButton({picker.launch("image/*")},enabled=!busy){Text("Escolher foto de perfil")}
             Text("Pessoas bloqueadas",style=MaterialTheme.typography.titleMedium)
             if(r.blocked.isEmpty())Text("Nenhuma pessoa bloqueada.")
@@ -53,6 +53,25 @@ import kotlin.math.*
     }
     unblock?.let {user->AlertDialog(onDismissRequest={unblock=null},title={Text("Desbloquear "+user.name+"?")},
         confirmButton={TextButton({unblock=null;action {bridge.unblock(owner,user.id)}}){Text("Desbloquear")}},dismissButton={TextButton({unblock=null}){Text("Cancelar")}})}
+}
+/** A device-local, owner-scoped preference remains available when remote profile settings fail. */
+@Composable private fun AccountDeviceReminder(bridge:SettingsBridge,owner:String) {
+    var result by remember(bridge,owner){mutableStateOf<DeviceReminderResult?>(null)}
+    var saving by remember(bridge,owner){mutableStateOf(false)}
+    var attempt by remember(bridge,owner){mutableStateOf(0)}
+    val scope=rememberCoroutineScope()
+    LaunchedEffect(bridge,owner,attempt){result=bridge.deviceReminder(owner)}
+    val current=result
+    if(current?.ready==true) {
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+            Switch(current.enabled,{on->if(!saving){saving=true;scope.launch {
+                try{result=bridge.updateDeviceReminder(owner,on)}finally{saving=false}
+            }}},enabled=!saving)
+            Text("Lembrar de montar uma oferta ao voltar ao Explorar")
+        }
+    } else if(current!=null) {
+        TextButton({result=null;attempt++}){Text("Tentar carregar o lembrete deste dispositivo")}
+    }
 }
 /** Size-capped decode, dimension-bounded sampling and re-encoding remove location and EXIF before upload. */
 private fun readAvatar(resolver:ContentResolver,uri:Uri):ByteArray {

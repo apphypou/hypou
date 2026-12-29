@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# One ephemeral hosted runner/AVD, one boot, offline synthetic journeys only.
+set -euo pipefail
+: "${ANDROID_HOME:?}" "${RUNNER_TEMP:?}" "${GITHUB_WORKSPACE:?}"
+cd "$GITHUB_WORKSPACE/native-kmp"
+[[ -c /dev/kvm ]] || { echo 'Blocked: no KVM on this runner'; exit 2; }
+if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+  sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+fi
+[[ -r /dev/kvm && -w /dev/kvm ]]
+image='system-images;android-35;google_apis;x86_64'
+# Hosted SDK licenses only; do not accept new terms or install Play Store images.
+sdkmanager --sdk_root="$ANDROID_HOME" 'emulator' "$image" </dev/null
+export ANDROID_AVD_HOME="$RUNNER_TEMP/hypou-native-avd"
+mkdir -m 700 "$ANDROID_AVD_HOME"
+printf 'no\n' | avdmanager create avd -n hypou_native_qa -k "$image" --device pixel_4 >/dev/null
+adb start-server
+[[ "$(adb devices | awk 'NR>1&&NF {print $1}')" == '' ]]
+"$ANDROID_HOME/emulator/emulator" -avd hypou_native_qa -port 5556 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none >"$RUNNER_TEMP/hypou-emulator.log" 2>&1 &
+pid=$!
+export ANDROID_SERIAL=emulator-5556
+stop() { adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true; }
+trap stop EXIT
+timeout 150s adb -s "$ANDROID_SERIAL" wait-for-device
+for i in {1..90}; do
+  kill -0 "$pid" || { echo 'Emulator stopped before ready'; exit 3; }
+  if [[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]; then break; fi
+  sleep 3
+done
+[[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+[[ "$(adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell cmd connectivity airplane-mode enable
+adb shell svc wifi disable
+adb shell svc data disable
+[[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$k" 0; done
+tasks=()
+while read -r module; do
+  tasks+=(":${module}:connectedDebugAndroidTest")
+done < <(python3 -c 'import json; print("\n".join(json.load(open("qa/android/expected-instrumentation.json"))))')
+(( ${#tasks[@]} >= 4 ))
+bash gradlew --console=plain -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= "${tasks[@]}"
+python3 qa/android/verify-instrumentation.py "$PWD" qa/android/expected-instrumentation.json "$RUNNER_TEMP/hypou-proof/instrumentation.json"

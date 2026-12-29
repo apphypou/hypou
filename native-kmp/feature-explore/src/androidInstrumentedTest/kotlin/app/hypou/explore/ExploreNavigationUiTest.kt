@@ -35,12 +35,32 @@ class ExploreNavigationUiTest {
     private fun mount(port:Port,onGuest:(ExploreAd)->Unit={},onOffer:(ExploreAd)->Unit={}) {
         val controller=ExploreController(port)
         ui.setContent { MaterialTheme { ExploreScreen(controller=controller,demo=true,onGuestOffer=onGuest,onOffer=onOffer) } }
+        ui.onNodeWithTag("explore.deck.ad-0").assertExists()
+        ui.onNodeWithTag("explore.viewMode").performClick()
         ui.onNodeWithTag("explore.feed").assertIsDisplayed()
     }
     private fun open(index:Int) {
         ui.onNodeWithTag("explore.feed").performScrollToIndex(index)
         ui.onNodeWithTag("explore.open.ad-$index").assertIsDisplayed().performClick()
         ui.onNodeWithTag("explore.detail.ad-$index").assertIsDisplayed()
+    }
+    @Test fun defaultDeckSwipesAndButtonsUseAFreshDraftAndNeverAutoSubmit() {
+        val p=Port();val drafts=mutableListOf<ExploreAd>();val c=ExploreController(p)
+        ui.setContent { MaterialTheme { ExploreScreen(c,demo=true,onOffer={drafts+=it}) } }
+        ui.onNodeWithTag("explore.deck.media.ad-0").performTouchInput { swipeLeft() }
+        ui.onNodeWithTag("explore.deck.ad-1").assertExists()
+        ui.onNodeWithTag("explore.deck.offer").performScrollTo().performClick()
+        ui.runOnIdle {assertEquals(listOf("ad-1"),p.requests);assertEquals(12345L,drafts.single().cents)}
+        ui.onNodeWithTag("explore.deck.dismiss").performScrollTo().performClick()
+        ui.onNodeWithTag("explore.deck.ad-2").assertExists()
+        ui.onNodeWithTag("explore.deck.media.ad-2").performScrollTo().performTouchInput { swipeRight() }
+        ui.runOnIdle {assertEquals(listOf("ad-1","ad-2"),drafts.map{it.id})}
+    }
+    @Test fun guestDeckOfferRoutesToLoginWithoutRequestOrComposer() {
+        val p=Port(false);val guest=mutableListOf<String>();val drafts=mutableListOf<String>();val c=ExploreController(p)
+        ui.setContent { MaterialTheme { ExploreScreen(c,demo=true,onGuestOffer={guest+=it.id},onOffer={drafts+=it.id}) } }
+        ui.onNodeWithTag("explore.deck.offer").performScrollTo().performClick()
+        ui.runOnIdle {assertEquals(listOf("ad-0"),guest);assertTrue(p.requests.isEmpty());assertTrue(drafts.isEmpty())}
     }
     @Test fun deepScrollSellerBackRestoresTheMeasuredRowPosition() {
         mount(Port())

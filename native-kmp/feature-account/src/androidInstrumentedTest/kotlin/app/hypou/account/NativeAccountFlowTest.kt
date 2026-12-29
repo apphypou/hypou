@@ -14,7 +14,7 @@ class NativeAccountFlowTest {
     @get:Rule val ui=createComposeRule()
     private val a="11111111-1111-4111-8111-111111111111";private val b="22222222-2222-4222-8222-222222222222"
     private fun token(id:String)="""{"user":{"id":"$id","email":"qa@example.invalid","identities":[]},"access_token":"fixture","refresh_token":"fixture-r","expires_at":9000}"""
-    private fun profile(id:String)="""[{"user_id":"$id","display_name":"QA","location":"","bio":"","onboarding_completed":true}]"""
+    private fun profile(id:String,done:Boolean=true)="""[{"user_id":"$id","display_name":"QA","location":"","bio":"","onboarding_completed":$done}]"""
     private class F:AccountWire,AccountVault,AccountLifecycle {
         @Volatile var raw:String?=null;val responses=ConcurrentLinkedQueue<String>();val requests=ConcurrentLinkedQueue<AccountRequest>()
         override suspend fun send(request:AccountRequest):AccountReply {requests+=request;return AccountReply(200,checkNotNull(responses.poll()))}
@@ -22,7 +22,7 @@ class NativeAccountFlowTest {
         override suspend fun devicePushToken():String?=null;override suspend fun forgetDevicePushToken(){};override suspend fun clearPrivateData(previousUserId:String?){}
         val svc=AccountService(this,this,this);val controller=AccountController(svc)
     }
-    private fun start(f:F){ui.setContent{MaterialTheme {AccountScreen(controller=f.controller)}};ui.waitForIdle()}
+    private fun start(f:F,observe:(String?)->Unit={}){ui.setContent{MaterialTheme {AccountScreen(controller=f.controller,onIdentityChanged=observe)}};ui.waitForIdle()}
     private fun text(tag:String, value:String){ui.onNodeWithTag("account."+tag).performScrollTo().performTextInput(value)}
     private fun click(label:String){ui.onNodeWithText(label).performScrollTo().performClick();ui.waitForIdle()}
     private fun submit(){ui.onNodeWithTag("account.submit").performScrollTo().assertIsEnabled().performClick();ui.waitForIdle()}
@@ -43,5 +43,47 @@ class NativeAccountFlowTest {
         f.responses+=token(b);runBlocking {f.svc.login("b@example.invalid","fixture")};val count=f.requests.size
         ui.onNodeWithTag("account.name").performTextReplacement("Outro");submit()
         ui.onNodeWithText("Entre no Hypou").assertExists();assertEquals(count,f.requests.size);assertEquals(b,runBlocking{f.svc.restore()?.userId})
+    }
+
+    @Test fun recoveryOtpRequiresSixDigitsAndExplicitSubmit(){
+        val f=F();start(f);click("Esqueci a senha");text("email","qa@example.invalid");f.responses+="{}";submit()
+        val requests=f.requests.size
+        val otp=ui.onNodeWithTag("account.otp")
+        val confirm=ui.onNodeWithTag("account.submit")
+        listOf("12345","1234567","12a456").forEach { input ->
+            otp.performTextReplacement(input);confirm.assertIsNotEnabled()
+        }
+        otp.performTextReplacement("123-456");confirm.assertIsEnabled()
+        assertEquals(requests,f.requests.size);assertNull(f.raw)
+        f.responses+=token(a);submit()
+        ui.onNodeWithText("Nova senha").assertExists()
+        assertEquals(requests+1,f.requests.size);assertNull(f.raw)
+    }
+    @Test fun sameOwnerOnboardingNotifiesHostOnlyAfterFreshProfile(){
+        val f=F();f.raw=token(a);f.responses+=profile(a,false)
+        val seen=mutableListOf<String?>();start(f){seen.add(it)}
+        ui.onNodeWithText("Seu perfil").assertExists()
+        assertEquals(listOf<String?>(null),seen)
+        f.responses+=profile(a,false);submit()
+        ui.onNodeWithText("Seus interesses").assertExists()
+        assertEquals(listOf<String?>(null),seen)
+        ui.onNodeWithTag("account.interest.Livros").performScrollTo().performClick()
+        f.responses+="null";f.responses+=profile(a);f.responses+=profile(a)
+        submit();ui.onNodeWithText("Minha conta").assertExists()
+        assertEquals(listOf(null,a),seen)
+        assertEquals(listOf("GET","POST","POST","PATCH","GET"),f.requests.map{it.method})
+        assertTrue(f.responses.isEmpty())
+    }
+    @Test fun offlinePreviewCanBrowseWithoutCollectingCredentials(){
+        ui.setContent{MaterialTheme {AccountScreen()}}
+        ui.onNodeWithTag("account.preview").assertExists()
+        ui.onNodeWithTag("account.email").assertIsNotEnabled()
+        ui.onNodeWithTag("account.password").assertIsNotEnabled()
+        click("Criar conta");ui.onNodeWithText("Crie sua conta").assertExists()
+        ui.onNodeWithTag("account.submit").assertIsNotEnabled()
+        click("Voltar");click("Esqueci a senha")
+        ui.onNodeWithText("Recupere o acesso").assertExists()
+        ui.onNodeWithTag("account.email").assertIsNotEnabled()
+        ui.onNodeWithTag("account.submit").assertIsNotEnabled()
     }
 }

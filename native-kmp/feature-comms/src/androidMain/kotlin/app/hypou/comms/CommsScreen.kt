@@ -2,6 +2,10 @@ package app.hypou.comms
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -28,7 +32,7 @@ import java.util.UUID
     var s by remember(engine){mutableStateOf(engine.snapshot())}
     var text by remember(engine,s.thread){mutableStateOf(s.pending?.content?:"")}
     var notice by remember(engine,s.thread){mutableStateOf("")};var busy by remember(engine,s.thread){mutableStateOf(false)}
-    val scope=rememberCoroutineScope();val context=LocalContext.current
+    val context=LocalContext.current
     var confirmDelete by remember(engine,s.thread){mutableStateOf<CommsMessage?>(null)}
     var play by remember(engine,s.thread){mutableStateOf<Pair<String,String>?>(null)}
     var showTerms by remember(engine,s.thread){mutableStateOf(false)}
@@ -36,26 +40,62 @@ import java.util.UUID
     var reason by remember(engine,s.thread){mutableStateOf("Golpe")};var detail by remember(engine,s.thread){mutableStateOf("")}
     var adminBusy by remember(engine){mutableStateOf(false)};var archiveTab by remember(engine){mutableStateOf(false)}
     val admin=service as? ChatAdministration
+    var previews by remember(engine){mutableStateOf(emptyMap<String,String?>())}
+    var inboxReady by remember(engine,archiveTab){mutableStateOf(false)}
+    var accessDenied by remember(engine,s.thread,archiveTab){mutableStateOf(false)}
+    var privateEpoch by remember(engine){mutableIntStateOf(0)}
+    val guard=remember(engine){AndroidChatContinuations()}
+    val stamp=guard.route
+    fun current()=guard.currentRoute(stamp)
+    fun invalidate(){guard.invalidate();busy=false;adminBusy=false}
+    val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
+    fun forgetPrivateUi(){
+        previews=emptyMap();text="";play=null;confirmDelete=null;showTerms=false
+        showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;invalidate();privateEpoch++
+    }
     fun sync(){s=engine.snapshot()}
     suspend fun refresh(older:Boolean=false){
+        if(!current())return
         val id=engine.snapshot().thread
         val p=(if(id==null) engine.inboxPage(older) else engine.messagePage(older))?:return
-        try { if(id==null){engine.inboxResult(p,admin?.inboxMode(p.cursor,engine.archived)?:service.inbox(p.cursor))}else{
-            if(!older){val ok=service.acceptedTerms();if(engine.snapshot().thread!=id)return;engine.setTerms(ok)}
-            if(engine.messageResult(p,service.messages(id,p.cursor)) && !older)service.read(id)
-        };sync();notice="" } catch(e:CancellationException){engine.fail(p);throw e} catch(_:Exception){engine.fail(p);sync();notice="Não foi possível atualizar. Tente novamente."}
+        val head=if(older)null else guard.beginHead()
+        fun latest()=current() && (head==null || guard.currentHead(stamp,head))
+        try {
+            if(id==null){
+                val detail=(service as? AndroidCommsGateway)?.inboxDetails(p.cursor,engine.archived)
+                val rows=detail?.map{it.thread} ?: admin?.inboxMode(p.cursor,engine.archived) ?: service.inbox(p.cursor)
+                if(!current() || !engine.inboxResult(p,rows))return
+                previews=(if(older)previews else emptyMap()) + detail.orEmpty().associate{it.thread.id to it.preview}
+                inboxReady=true
+            } else {
+                val accepted=if(!older)service.acceptedTerms() else null
+                val messages=service.messages(id,p.cursor)
+                if(!current() || !engine.messageResult(p,messages))return
+                if(accepted!=null)engine.setTerms(accepted)
+                if(!older){sync()
+                    // A rejected read-receipt write is not a confirmed read. It does not
+                    // retroactively deny the earlier successful authenticated message read.
+                    try{service.read(id)}catch(e:CancellationException){throw e}
+                    catch(_:Exception){if(latest()){accessDenied=false;notice="Não foi possível confirmar a leitura."};return}
+                }
+            }
+            if(!latest())return
+            sync();if(!older){accessDenied=false;notice=""}
+        } catch(e:CancellationException){engine.fail(p);throw e}
+        catch(_:ChatReadDenied){if(current() && engine.denyRead(p)){forgetPrivateUi();accessDenied=true;sync();notice="Sem acesso. Toque para tentar novamente."}}
+        catch(_:Exception){engine.fail(p);if(latest()){sync();notice="Não foi possível atualizar. Tente novamente."}}
     }
-    fun back(){engine.back();sync()}
+    fun back(){invalidate();engine.back();sync()}
     BackHandler(s.thread!=null){back()}
-    LaunchedEffect(engine,conversation){if(conversation!=null){engine.open(conversation);sync()}}
+    LaunchedEffect(engine,conversation){if(conversation!=null && engine.open(conversation)){invalidate();sync()}}
     var visible by remember(engine){ mutableStateOf(true) }
     LaunchedEffect(engine,s.thread,visible,archiveTab){if(visible)refresh()}
-    DisposableEffect(engine){onDispose{engine.logout()}}
+    DisposableEffect(engine){onDispose{guard.invalidate();engine.logout()}}
     DisposableEffect(engine,context){
         fun activity(c:Context):Activity? = when(c){is Activity -> c; is ContextWrapper -> if(c.baseContext===c)null else activity(c.baseContext);else->null}
         val own=activity(context)
         val observer=object:Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(a:Activity){if(a===own && !visible){engine.foreground();sync();visible=true}}
+            override fun onActivityStarted(a:Activity){if(a===own && !visible){invalidate();engine.foreground();sync();visible=true}}
             override fun onActivityStopped(a:Activity){if(a===own)visible=false}
             override fun onActivityCreated(a:Activity,b:Bundle?){};override fun onActivityResumed(a:Activity){}
             override fun onActivityPaused(a:Activity){};override fun onActivitySaveInstanceState(a:Activity,b:Bundle){}
@@ -64,39 +104,51 @@ import java.util.UUID
         own?.application?.registerActivityLifecycleCallbacks(observer)
         onDispose{own?.application?.unregisterActivityLifecycleCallbacks(observer)}
     }
-    DisposableEffect(engine,s.thread,visible){
-        val id=s.thread;val sub=if(visible && id!=null)service.subscribe(id){scope.launch{if(visible && engine.snapshot().thread==id)refresh()}} else null
+    DisposableEffect(engine,s.thread,visible,privateEpoch,accessDenied){
+        val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch{if(current() && visible && engine.snapshot().thread==id)refresh()}} else null
         onDispose{sub?.cancel()}
     }
     if(showBlock && admin!=null)AlertDialog(onDismissRequest={if(!adminBusy)showBlock=false},title={Text("Bloquear este usuário?")},text={Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")},
         confirmButton={TextButton(enabled=!adminBusy,onClick={val thread=s.thread;if(thread!=null){adminBusy=true;scope.launch{
-            try{val peer=admin.block(thread);onPeerBlocked(peer);showBlock=false;if(engine.snapshot().thread==thread)back();notice="Usuário bloqueado."}
-            catch(e:CancellationException){throw e}catch(_:Exception){notice="Não foi possível confirmar o bloqueio."}finally{adminBusy=false}
+            try{val peer=admin.block(thread);if(!current())return@launch;onPeerBlocked(peer);showBlock=false;if(engine.snapshot().thread==thread)back();notice="Usuário bloqueado."}
+            catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar o bloqueio."}finally{if(current())adminBusy=false}
         }}}){Text("Bloquear")}},dismissButton={TextButton(enabled=!adminBusy,onClick={showBlock=false}){Text("Cancelar")}})
     if(showReport && admin!=null)AlertDialog(onDismissRequest={if(!adminBusy)showReport=false},title={Text("Denunciar usuário")},
         text={Column(Modifier.verticalScroll(rememberScrollState())) {
             ChatSafetyRules().reasons.forEach{r->TextButton(onClick={reason=r}){Text((if(r==reason)"✓ " else "")+r)}}
             OutlinedTextField(detail,{detail=it},label={Text("Detalhes (opcional)")})
         }},confirmButton={TextButton(enabled=!adminBusy,onClick={val thread=s.thread;if(thread!=null){adminBusy=true;scope.launch{
-            try{admin.report(thread,reason,detail);showReport=false;detail="";notice="Denúncia enviada para análise."}
-            catch(e:CancellationException){throw e}catch(_:Exception){notice="Não foi possível confirmar a denúncia."}finally{adminBusy=false}
+            try{admin.report(thread,reason,detail);if(!current())return@launch;showReport=false;detail="";notice="Denúncia enviada para análise."}
+            catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar a denúncia."}finally{if(current())adminBusy=false}
         }}}){Text("Enviar denúncia")}},dismissButton={TextButton(enabled=!adminBusy,onClick={showReport=false}){Text("Cancelar")}})
     play?.let{p->PlayMedia(p.first,p.second){play=null}}
     confirmDelete?.let{m->AlertDialog(onDismissRequest={confirmDelete=null},title={Text("Excluir sua mensagem?")},confirmButton={TextButton(onClick={
-        confirmDelete=null;scope.launch{try{(service as? AndroidChatFiles)?.deleteMine(m);refresh()}catch(e:CancellationException){throw e}catch(_:Exception){notice="Não foi possível confirmar a exclusão."}}
+        confirmDelete=null;scope.launch{try{(service as? AndroidChatFiles)?.deleteMine(m);refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar a exclusão."}}
     }){Text("Excluir")}},dismissButton={TextButton(onClick={confirmDelete=null}){Text("Cancelar")}})}
     if(showTerms)AlertDialog(onDismissRequest={showTerms=false},title={Text("Termos de uso do chat")},
-        text={Text(ChatTermsCopy.text,Modifier.verticalScroll(rememberScrollState()))},confirmButton={TextButton(onClick={showTerms=false;scope.launch{try{service.acceptTerms();refresh()}catch(e:CancellationException){throw e}catch(_:Exception){notice="Não foi possível salvar seu aceite."}}}){Text("Li e aceito")}},
+        text={Text(ChatTermsCopy.text,Modifier.verticalScroll(rememberScrollState()))},confirmButton={TextButton(onClick={showTerms=false;scope.launch{try{service.acceptTerms();refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível salvar seu aceite."}}}){Text("Li e aceito")}},
         dismissButton={TextButton(onClick={showTerms=false}){Text("Cancelar")}})
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         if(fixture)Text("Demonstração local",style=MaterialTheme.typography.labelMedium)
         Text(if(s.thread==null)"Conversas" else s.threads.firstOrNull{it.id==s.thread}?.name?:"Conversa",style=MaterialTheme.typography.headlineMedium)
         if(s.thread==null) {
             TextButton(onClick={try{context.startActivity(Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:hypouapp@gmail.com")))}catch(_:android.content.ActivityNotFoundException){notice="Contato: hypouapp@gmail.com."}}){Text("Falar com o suporte")}
-            if(admin!=null)TextButton(onClick={if(engine.showArchive(!archiveTab)){archiveTab=engine.archived;sync()}}){Text(if(archiveTab)"Voltar para conversas" else "Ver arquivadas")}
-            LazyColumn(Modifier.weight(1f)){items(s.threads,key={it.id}){r->Column{
-                TextButton(onClick={engine.open(r.id);sync()}){Text(r.name+(if(r.unread>0)" · ${r.unread} não lidas" else ""))}
-                if(admin!=null)TextButton(enabled=!adminBusy,onClick={val archive = !archiveTab;adminBusy=true;scope.launch{try{admin.archive(r.id,archive);refresh()}catch(e:CancellationException){throw e}catch(_:Exception){notice="Não foi possível confirmar a alteração."}finally{adminBusy=false}}}){Text(if(archiveTab)"Desarquivar" else "Arquivar")}
+            if(admin!=null)TextButton(onClick={if(engine.showArchive(!archiveTab)){invalidate();archiveTab=engine.archived;sync()}}){Text(if(archiveTab)"Voltar para conversas" else "Ver arquivadas")}
+            if(inboxReady && s.threads.isEmpty() && !accessDenied){
+                Text(if(archiveTab)"Nenhuma conversa arquivada" else "Comece uma conversa por uma troca",style=MaterialTheme.typography.bodyLarge)
+            }
+            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){items(s.threads,key={it.id}){r->Column{
+                Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceContainer){
+                    Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick={if(engine.open(r.id)){invalidate();sync()}}).padding(14.dp),
+                        horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)){
+                            Text(r.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            previews[r.id]?.let{Text(it,style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                        }
+                        if(r.unread>0)Badge{Text(if(r.unread==1)"1 não lida" else "${r.unread} não lidas")}
+                    }
+                }
+                if(admin!=null)TextButton(enabled=!adminBusy,onClick={val archive = !archiveTab;adminBusy=true;scope.launch{try{admin.archive(r.id,archive);refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar a alteração."}finally{if(current())adminBusy=false}}}){Text(if(archiveTab)"Desarquivar" else "Arquivar")}
             }}
                 if(s.mayLoadThreads)item{TextButton(onClick={scope.launch{refresh(true)}}){Text("Mais conversas")}}}
         } else {
@@ -108,18 +160,18 @@ import java.util.UUID
                     Column {Text(m.caption(),Modifier.padding(vertical=4.dp))
                         if(m.readAt!=null && m.sender.equals(service.account,true))Text("Lida",style=MaterialTheme.typography.labelSmall)
                         if(file!=null && !m.deleted && ChatMediaRules().ownedObject(m.mediaRef,m.thread,m.sender)!=null)TextButton(onClick={
-                            scope.launch{try{val url=file.playback(m);if(engine.snapshot().thread==m.thread)play=url to m.kind}catch(e:CancellationException){throw e}catch(_:Exception){notice="Não foi possível abrir a mídia."}}
+                            scope.launch{try{val url=file.playback(m);if(current() && engine.snapshot().thread==m.thread && !accessDenied)play=url to m.kind}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível abrir a mídia."}}
                         }){Text("Abrir mídia")}
                         if(file!=null && ChatMediaRules().canDelete(m,service.account))TextButton(onClick={confirmDelete=m}){Text("Excluir")}
                     }}}
             if(s.terms==false)TextButton(onClick={showTerms=true}){Text("Ler os termos para conversar")}
-            if(service is AndroidChatFiles)key(s.thread){FilePicker(context,s.thread!!,service.account,service,s.terms==true,visible){refresh()}}
+            if(!accessDenied && service is AndroidChatFiles)key(s.thread,privateEpoch){FilePicker(context,s.thread!!,service.account,service,s.terms==true,visible){refresh()}}
             OutlinedTextField(value=text,onValueChange={text=it},enabled=s.terms==true && s.pending==null,label={Text("Sua mensagem")},modifier=Modifier.fillMaxWidth())
             Button(enabled=!busy && s.terms==true && (s.pending!=null || text.isNotBlank()),onClick={
                 val p=engine.retry()?:engine.prepareSend(text,UUID.randomUUID().toString());sync()
                 if(p==null)notice="Digite de 1 a 4.000 caracteres." else {busy=true;scope.launch {
-                    try { val ack=service.send(p); if(engine.confirm(p,ack)||engine.snapshot().pending==null){if(engine.snapshot().thread==p.thread)text=""}else{notice="Envio não confirmado."} }
-                    catch(e:CancellationException){throw e} catch(_:Exception){notice="Envio não confirmado. Tente novamente."}finally{busy=false;sync()}
+                    try { val ack=service.send(p); if(!current())return@launch; if(engine.confirm(p,ack)||engine.snapshot().pending==null){if(engine.snapshot().thread==p.thread)text=""}else{notice="Envio não confirmado."} }
+                    catch(e:CancellationException){throw e} catch(_:Exception){if(current())notice="Envio não confirmado. Tente novamente."}finally{if(current()){busy=false;sync()}}
                 }}
             }){Text(if(s.pending!=null)"Tentar novamente" else "Enviar")}
         }

@@ -1,0 +1,37 @@
+{
+  "androidApp": [
+    "app.hypou.nativepreview.HostSmokeTest#orbitalNavigationReturnsToSameFourTabsAfterRecreation"
+  ],
+  "feature-account": [
+    "app.hypou.account.NativeAccountFlowTest#loginAndLogoutEraseCredentialsAndProfile",
+    "app.hypou.account.NativeAccountFlowTest#offlinePreviewCanBrowseWithoutCollectingCredentials",
+    "app.hypou.account.NativeAccountFlowTest#recoveryOtpRequiresSixDigitsAndExplicitSubmit",
+    "app.hypou.account.NativeAccountFlowTest#recoveryRequiresOtpThenConfirmedPasswordBeforeShowingProfile",
+    "app.hypou.account.NativeAccountFlowTest#sameOwnerOnboardingNotifiesHostOnlyAfterFreshProfile",
+    "app.hypou.account.NativeAccountFlowTest#staleEditorAfterIdentitySwitchCannotMutateNewAccount"
+  ],
+  "feature-comms": [
+    "app.hypou.comms.AndroidInboxProof#consentRequiresCorrectOwnerAndValidTimestamp",
+    "app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry",
+    "app.hypou.comms.AndroidInboxProof#privateInboxPreviewReadAndRevocation",
+    "app.hypou.comms.CommsUIProof#archiveAndModerationRequireUserActions",
+    "app.hypou.comms.CommsUIProof#permissionCancelAndExplicitSendAreSeparate",
+    "app.hypou.comms.CommsUIProof#signingOutDiscardsStagedAudioWithoutSendingItToEitherAccount",
+    "app.hypou.comms.CommsUIProof#stalePermissionAfterBackgroundCannotStartCapture"
+  ],
+  "feature-explore": [
+    "app.hypou.explore.ExploreNavigationUiTest#deepScrollSellerBackRestoresTheMeasuredRowPosition",
+    "app.hypou.explore.ExploreNavigationUiTest#defaultDeckSwipesAndButtonsUseAFreshDraftAndNeverAutoSubmit",
+    "app.hypou.explore.ExploreNavigationUiTest#guestDeckOfferRoutesToLoginWithoutRequestOrComposer",
+    "app.hypou.explore.ExploreNavigationUiTest#guestGetsItemBoundLoginAndNoOfferRead",
+    "app.hypou.explore.ExploreNavigationUiTest#signedInOfferRoutesTheSelectedFreshItemExactlyOnce",
+    "app.hypou.explore.ExploreNavigationUiTest#soldTargetNeverOpensTheMarketComposer",
+    "app.hypou.explore.ExploreSavedUiTest#receiptGatesMembershipAndSavedDetailReturnsToFreshCatalog",
+    "app.hypou.explore.ExploreSavedUiTest#unknownMembershipRetriesOnlyReadAndIdentityReplacementClosesCatalog"
+  ],
+  "feature-market": [
+    "app.hypou.market.AndroidMarketParityTest#cashProposalIsSentOnlyAfterExplicitReviewAndShowsItsReceipt",
+    "app.hypou.market.AndroidMarketParityTest#contractReadsTheSelectedTradeAndReturnsToSameTab",
+    "app.hypou.market.AndroidMarketParityTest#receivedOfferRequiresTwoSeparateDeliveryConfirmations"
+  ]
+}

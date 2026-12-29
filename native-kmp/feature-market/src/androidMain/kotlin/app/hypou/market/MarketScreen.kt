@@ -1,5 +1,10 @@
 package app.hypou.market
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.ContentScale
+import java.security.MessageDigest
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -7,6 +12,7 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +35,10 @@ private fun uniqueID()=UUID.randomUUID().toString()
 @Composable fun MarketScreen() { val fixture=remember { MarketFixture() }; MarketScreen(fixture,{_,_ -> },true) }
 /** stagePhoto puts bytes in the authenticated transport's private upload store, not in navigation/state. */
 @Composable fun MarketScreen(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean=false, offerTarget:String?=null,expectedSeller:String?=null) {
+    key(service, offerTarget, expectedSeller) { MarketContent(service, stagePhoto, fixture, offerTarget, expectedSeller) }
+}
+
+@Composable private fun MarketContent(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean, offerTarget:String?,expectedSeller:String?) {
     val scope=rememberCoroutineScope()
     var listings by remember(service) { mutableStateOf(emptyList<MarketListing>()) }
     var wishes by remember(service) { mutableStateOf(emptyList<MarketWish>()) }
@@ -37,14 +47,21 @@ private fun uniqueID()=UUID.randomUUID().toString()
     var busy by remember { mutableStateOf(false) }; var message by remember { mutableStateOf("") }
     var edit by remember { mutableStateOf<MarketListing?>(null) }; var creating by remember { mutableStateOf(false) }
     var wish by remember { mutableStateOf<MarketWish?>(null) }; var action by remember { mutableStateOf<Pair<MarketTrade,MarketAction>?>(null) }
+    var filter by remember { mutableStateOf(TradeFilter.RECEIVED) }
+    var detailId by remember { mutableStateOf<String?>(null) }
+    var loaded by remember { mutableStateOf(false) }
     var offer by remember(offerTarget) { mutableStateOf(offerTarget!=null) }
-    suspend fun refresh() { attempts=outbox?.pending().orEmpty();listings=service.listings(); wishes=service.wishes(); trades=service.trades() }
+    suspend fun refresh() { attempts=outbox?.pending().orEmpty();listings=service.listings(); wishes=service.wishes(); trades=service.trades();loaded=true }
     fun run(job:suspend ()->Unit) {
         if(busy) return; busy=true; scope.launch { try { job() } catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Não foi possível atualizar."} finally{busy=false} }
     }
     LaunchedEffect(service,offerTarget) { if(offerTarget!=null)return@LaunchedEffect;try { refresh() } catch(e:CancellationException){throw e} catch(e:Exception){message="Falha ao atualizar."} }
+    if(detailId!=null && service is MarketTradeDetailsSource) {
+        MarketContractScreen(service,requireNotNull(detailId),onBack={detailId=null})
+        return
+    }
     if(creating || edit!=null) { ListingForm(service,edit,stagePhoto,onClose={editing -> creating=false; edit=null; if(editing) run {refresh()} });return }
-    if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto){offer=false;run {refresh()}};return }
+    if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto){sent->offer=false;if(sent)filter=TradeFilter.SENT;run {refresh()}};return }
     chosen?.let { attempt-> AlertDialog(onDismissRequest={chosen=null},title={Text(if(attempt.completed)"Limpar comprovante?" else "Retomar envio?")},
         text={Text(if(attempt.completed)"Isso libera os arquivos locais. Não altera o anúncio ou a proposta." else "Você autoriza o reenvio deste pedido e, para anúncios, o uso das fotos e dados salvos na análise por IA.")},
         confirmButton={TextButton(enabled=!busy,onClick={chosen=null;run { if(outbox!=null) {
@@ -59,19 +76,31 @@ private fun uniqueID()=UUID.randomUUID().toString()
         }},confirmButton={TextButton(enabled=!busy,onClick={run {service.saveWish(currentWish.copy(name=name,details=details));wish=null;refresh()}}){Text("Salvar")}},
             dismissButton={TextButton(enabled=!busy,onClick={wish=null}){Text("Voltar")}})
     }
-    action?.let { (t,a)-> AlertDialog(onDismissRequest={action=null},title={Text(a.label+"?")},text={Text(t.title)},
+    action?.let { (t,a)-> AlertDialog(onDismissRequest={action=null},title={Text(a.label+"?")},text={Text(if(a==MarketAction.CONFIRM) "Confirme somente se você já entregou a sua parte. A troca termina quando os dois participantes confirmarem." else t.title)},
         confirmButton={TextButton(enabled=!busy,onClick={action=null;run {try {service.act(a,t)} finally {refresh()} }}){Text("Confirmar")}},
         dismissButton={TextButton(onClick={action=null}){Text("Voltar")}}) }
     LazyColumn(modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        item { Text("Mercado",style=MaterialTheme.typography.headlineMedium); if(fixture) Text("Demonstração local · sem conexão com sua conta") }
+        item { Text("Propostas",style=MaterialTheme.typography.headlineMedium); if(fixture) Text("Demonstração local · sem conexão com sua conta") }
+        item { Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            TradeFilter.entries.forEach { tab-> FilterChip(selected=filter==tab,onClick={filter=tab},label={Text(tab.label)}) }
+        } }
+        val visible=trades.filter(filter::includes)
+        if(loaded && visible.isEmpty()) item {Text("Nenhuma proposta nesta aba.")}
+        visible.forEach { t->item(key="trade-"+t.id) {
+            OutlinedCard(modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(t.title,style=MaterialTheme.typography.titleMedium)
+                t.otherDisplayName?.let{Text(it)}
+                Text(t.statusLabel())
+                if(service is MarketTradeDetailsSource) TextButton(enabled=!busy,onClick={detailId=t.id}){Text("Ver detalhes")}
+                t.actions().forEach{ a->TextButton(enabled=!busy,onClick={action=t to a}){Text(a.label)} }
+            } }
+        } }
         if(attempts.isNotEmpty())item{Text("Envios neste aparelho",style=MaterialTheme.typography.titleMedium)}
         attempts.forEach{a->item(key="local-"+a.key){TextButton(enabled=!busy,onClick={chosen=a}){Text(a.label+" · "+if(a.completed)"Concluído · limpar" else "Retomar")}}}
         item { Button(onClick={creating=true}) {Text("Criar anúncio")} }
         listings.forEach { l->item(key="listing-"+l.id) { OutlinedButton(onClick={edit=l}){Text(l.name+" · Editar")} } }
         item { Text("Quero na troca",style=MaterialTheme.typography.titleMedium);TextButton(onClick={message="";wish=MarketWish(uniqueID(),"")}){Text("Adicionar desejo")} }
         wishes.forEach { w->item(key="wish-"+w.id){TextButton(onClick={message="";wish=w}){Text(w.name)}} }
-        item {Text("Propostas e trocas",style=MaterialTheme.typography.titleMedium)}
-        trades.forEach { t -> item(key="trade-"+t.id){ Column { Text(t.title);Text(t.statusLabel()); t.actions().forEach{ a->TextButton(enabled=!busy,onClick={action=t to a}){Text(a.label)} } } } }
         item { if(message.isNotBlank())Text(message); TextButton(enabled=!busy,onClick={run {refresh()}}){Text("Atualizar")} }
     }
 }
@@ -85,14 +114,32 @@ private fun uniqueID()=UUID.randomUUID().toString()
     var photos by remember { mutableStateOf(initial?.photos ?: emptyList()) };var consent by remember {mutableStateOf(false)}
     var busy by remember {mutableStateOf(false)};var locked by remember {mutableStateOf(false)};var finished by remember {mutableStateOf(false)};var message by remember {mutableStateOf("")}
     var review by remember {mutableStateOf<Pair<MarketListing,String>?>(null)}
-    val choose=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri:Uri? -> if(uri!=null && photos.size<10){
-        busy=true;scope.launch {try {val bytes=withContext(Dispatchers.IO){loadJPEG(resolver,uri)};val photo=MarketPhoto(uniqueID(),jpegBytes=bytes.size);stage(photo.id,bytes);photos=photos+photo}
+    BackHandler { if(!busy) onClose(finished) }
+    var selected by remember {mutableStateOf(emptyMap<String,AndroidDraftPhoto>())}
+    val choose=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri:Uri? -> if(uri!=null && photos.size<10){
+        busy=true;scope.launch {try {val prepared=withContext(Dispatchers.IO){prepareDraftPhoto(resolver,uri)}
+            val photo=MarketPhoto(uniqueID(),jpegBytes=prepared.length);selected=selected+(photo.id to prepared);photos=photos+photo}
             catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Falha na foto."} finally{busy=false}}
     }}
     var previews by remember(initial?.id){mutableStateOf(emptyMap<String,String>())}
     LaunchedEffect(initial?.id) { if(initial!=null && service is MarketPreviewSource)try {previews=service.previews(initial.id)}catch(e:CancellationException){throw e}catch(e:Exception){message="Não foi possível carregar as prévias."} }
     val editable=!busy && !locked && !finished
-    suspend fun save(d:MarketListing) { locked=true;val result=service.save(d);finished=true;message=when(result.state){"approved"->"Anúncio aprovado.";"queued"->"Anúncio enviado para análise.";"saved"->"Alterações salvas.";else->"Anúncio recusado: "+result.reason} }
+    suspend fun save(d:MarketListing) {
+        // No photo bytes are staged before explicit submission. A changed selection requires review.
+        if(!locked) withContext(Dispatchers.IO) {
+            d.photos.filterNot{it.existing}.forEach { photo ->
+                val source=selected.getValue(photo.id)
+                val bytes=loadJPEG(resolver,source.uri)
+                require(bytes.size==photo.jpegBytes && source.sha.contentEquals(MessageDigest.getInstance("SHA-256").digest(bytes))) {
+                    "A foto mudou. Remova e selecione a imagem novamente."
+                }
+                stage(photo.id,bytes)
+            }
+        }
+        locked=true
+        message=service.save(d).receiptText()
+        finished=true
+    }
     fun execute(job:suspend ()->Unit){ if(busy)return;busy=true;scope.launch { try{job()}catch(e:CancellationException){throw e}catch(e:Exception){message=e.message ?: "Falha na publicação."}finally{busy=false} } }
     review?.let { (draft,reason)->AlertDialog(onDismissRequest={review=null},title={Text("Conferir preço")},text={Text(reason)},confirmButton={TextButton(onClick={review=null;execute {save(draft)}}){Text("Confirmo o valor")}},dismissButton={TextButton(onClick={review=null}){Text("Revisar")}}) }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -103,8 +150,8 @@ private fun uniqueID()=UUID.randomUUID().toString()
         item {Field("Margem abaixo (%)",down,editable,KeyboardType.Number){down=it};Field("Margem acima (%)",up,editable,KeyboardType.Number){up=it}}
         item { Text("Fotos: ${photos.size}/10");photos.forEachIndexed { index,p->Row {
             val url=previews[p.id];if(url!=null)MarketRemoteThumbnail(url)
-            Text("Foto "+(index+1));TextButton(enabled=editable,onClick={photos=photos.filterNot{it.id==p.id}}){Text("Remover")}
-        } };TextButton(enabled=editable && photos.size<10,onClick={choose.launch("image/*")}){Text("Escolher foto")}
+            selected[p.id]?.let { Image(it.thumbnail.asImageBitmap(),"Prévia da foto "+(index+1),Modifier.size(56.dp),contentScale=ContentScale.Crop) };Text("Foto "+(index+1));TextButton(enabled=editable,onClick={photos=photos.filterNot{it.id==p.id};selected=selected-p.id}){Text("Remover")}
+        } };TextButton(enabled=editable && photos.size<10,onClick={choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))}){Text("Escolher foto")}
             Row {Checkbox(consent,{consent=it},enabled=editable);Text("Autorizo a análise do anúncio por IA")} }
         item { if(message.isNotBlank())Text(message)
             if(!finished) Button(enabled=!busy,onClick={execute {
@@ -125,7 +172,7 @@ private fun uniqueID()=UUID.randomUUID().toString()
     }
 }
 private fun money(cents:Long)= "R$ "+(cents/100)+","+(cents%100).toString().padStart(2,'0')
-@Composable private fun OfferForm(service:MarketRepository,target:String,expectedSeller:String?,stagePhoto:(String,ByteArray)->Unit,close:()->Unit) {
+@Composable private fun OfferForm(service:MarketRepository,target:String,expectedSeller:String?,stagePhoto:(String,ByteArray)->Unit,close:(Boolean)->Unit) {
     val scope=rememberCoroutineScope();val source=service as? MarketProposals
     var context by remember(service,target){mutableStateOf<MarketProposalContext?>(null)}
     var amounts by remember(service,target){mutableStateOf(mapOf<String,Int>())};var cash by remember(service,target){mutableStateOf("")}
@@ -142,6 +189,34 @@ private fun money(cents:Long)= "R$ "+(cents/100)+","+(cents%100).toString().padS
     val reviewed=context;val lines=amounts.map{MarketOfferLine(it.key,it.value)}
     val cents=if(cash.isBlank())0 else MarketRules.cents(cash) ?: -1
     val summary=reviewed?.assess(lines,cents)
+    var confirm by remember(reviewed,attempt){mutableStateOf(false)}
+    var receipt by remember(service,target){mutableStateOf<String?>(null)}
+    BackHandler { if(!busy) close(receipt!=null) }
+    if(receipt!=null) {
+        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("Proposta enviada",style=MaterialTheme.typography.headlineSmall)
+            Text("Aguardando resposta da outra pessoa.")
+            Text("Comprovante: "+receipt)
+            Button(onClick={close(true)}){Text("Ver propostas")}
+        }
+        return
+    }
+    if(confirm && reviewed!=null && source!=null && summary?.enabled==true) {
+        AlertDialog(onDismissRequest={if(!busy)confirm=false},title={Text("Revisar proposta")},text={Column{
+            Text(reviewed.target.name)
+            lines.forEach{line->Text(line.quantity.toString()+" × "+reviewed.inventory.single{it.id==line.id}.name)}
+            if(cents>0)Text("Dinheiro: "+money(cents.toLong()))
+            Text("Total: "+money(summary.totalCents))
+            Text("O valor é combinado entre as duas pessoas. Não há pagamento no aplicativo.")
+        }},dismissButton={TextButton(enabled=!busy,onClick={confirm=false}){Text("Revisar itens")}},
+        confirmButton={Button(enabled=!busy,onClick={
+            if(!busy) {busy=true;confirm=false;scope.launch{
+                try {receipt=MarketRules.uuid(source.confirmProposal(reviewed,MarketOffer(attempt,target,lines,cents)))}
+                catch(e:CancellationException){throw e}catch(e:Exception){message=e.message ?: "Não foi possível confirmar a proposta."}
+                finally{busy=false}
+            }}
+        }){Text("Confirmar proposta")}})
+    }
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {Text("Fazer proposta",style=MaterialTheme.typography.headlineSmall)
             if(reviewed!=null){Text(reviewed.target.name);Text(money(reviewed.target.priceCents.toLong()));Text("Faixa: "+money(reviewed.target.minCents)+" a "+money(reviewed.target.maxCents))
@@ -161,13 +236,19 @@ private fun money(cents:Long)= "R$ "+(cents/100)+","+(cents%100).toString().padS
             summary?.let{Text("Total: "+money(it.totalCents)+" · "+it.notice)}
             if(amounts.isNotEmpty())TextButton(enabled=!busy,onClick={amounts=emptyMap()}){Text("Limpar itens selecionados")}
         };if(message.isNotBlank())Text(message)
-        Button(enabled= !busy && reviewed!=null && summary?.enabled==true,onClick={
-            if(reviewed!=null && source!=null){busy=true;scope.launch{try {
-                source.confirmProposal(reviewed,MarketOffer(attempt,target,lines,cents));close()
-            }catch(e:CancellationException){throw e}catch(e:Exception){message=e.message ?: "Não foi possível enviar."}finally{busy=false}}}
-        }){Text("Enviar proposta")};TextButton(enabled=!busy,onClick={loaded++}){Text("Recarregar anúncio")};TextButton(enabled=!busy,onClick=close){Text("Voltar")}
+        Button(enabled=!busy && source!=null && reviewed!=null && summary?.enabled==true,onClick={confirm=true}){Text("Enviar proposta")};TextButton(enabled=!busy,onClick={loaded++}){Text("Recarregar anúncio")};TextButton(enabled=!busy,onClick={close(false)}){Text("Voltar")}
         }
     }
+}
+private class AndroidDraftPhoto(val uri:Uri,val length:Int,val sha:ByteArray,val thumbnail:Bitmap)
+private fun prepareDraftPhoto(resolver:ContentResolver,uri:Uri):AndroidDraftPhoto {
+    val jpeg=loadJPEG(resolver,uri)
+    require(jpeg.size in 1..(10*1024*1024)){"Imagem maior que 10 MB."}
+    val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+    BitmapFactory.decodeByteArray(jpeg,0,jpeg.size,bounds)
+    var sample=1;while(maxOf(bounds.outWidth,bounds.outHeight)/sample>192)sample*=2
+    val thumb=BitmapFactory.decodeByteArray(jpeg,0,jpeg.size,BitmapFactory.Options().apply{inSampleSize=sample}) ?: error("Prévia indisponível.")
+    return AndroidDraftPhoto(uri,jpeg.size,MessageDigest.getInstance("SHA-256").digest(jpeg),thumb)
 }
 private fun loadJPEG(resolver:ContentResolver,uri:Uri):ByteArray {
     require(uri.scheme=="content"){"Fonte da foto inválida."}
