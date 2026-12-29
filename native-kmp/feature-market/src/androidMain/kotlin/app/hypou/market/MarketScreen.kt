@@ -36,6 +36,8 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.ByteArrayInputStream
 import java.util.UUID
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 
 private fun uniqueID()=UUID.randomUUID().toString()
 private enum class MarketReadPhase { IDLE, LOADING, READY, FAILED }
@@ -50,16 +52,29 @@ private class MarketReadSlot<T> {
     var phase by mutableStateOf(MarketReadPhase.IDLE)
         private set
     private var generation=0L
+    var next by mutableStateOf<MarketCursor?>(null)
+        private set
+    var appending by mutableStateOf(false)
+        private set
+    var appendFailed by mutableStateOf(false)
+        private set
+    private var cursors=emptySet<MarketCursor>()
     val fresh get()=phase==MarketReadPhase.READY
-    val loading get()=phase==MarketReadPhase.LOADING
+    val loading get()=phase==MarketReadPhase.LOADING || appending
+    fun resetScope(){
+        generation++;rows=emptyList();phase=MarketReadPhase.IDLE
+        next=null;appending=false;appendFailed=false;cursors=emptySet()
+    }
     suspend fun refresh(read:suspend ()->List<T>,onFresh:(List<T>)->Unit={}){
         val ticket=++generation
         phase=MarketReadPhase.LOADING
+        appending=false;appendFailed=false
         try{
             val confirmed=read().toList()
             currentCoroutineContext().ensureActive()
             if(ticket==generation){
                 rows=confirmed
+                next=null;cursors=emptySet()
                 phase=MarketReadPhase.READY
                 onFresh(confirmed)
             }
@@ -75,11 +90,61 @@ private class MarketReadSlot<T> {
             if(ticket==generation)phase=MarketReadPhase.FAILED
         }
     }
+    /** The first page replaces only this scope's previous confirmed snapshot. */
+    suspend fun refreshPage(read:suspend ()->Pair<List<T>,MarketCursor?>,onFresh:(List<T>)->Unit){
+        val ticket=++generation
+        phase=MarketReadPhase.LOADING;appending=false;appendFailed=false
+        try{
+            val (values,cursor)=read()
+            currentCoroutineContext().ensureActive()
+            if(ticket==generation){
+                rows=values.toList();next=cursor;cursors=setOfNotNull(cursor)
+                phase=MarketReadPhase.READY;onFresh(values)
+            }
+        }catch(e:CancellationException){
+            currentCoroutineContext().ensureActive()
+            if(ticket==generation)phase=MarketReadPhase.FAILED
+            throw e
+        }catch(_:Exception){
+            currentCoroutineContext().ensureActive()
+            if(ticket==generation)phase=MarketReadPhase.FAILED
+        }
+    }
+    /** Failed append retains every confirmed row and the exact retry cursor. */
+    suspend fun appendPage(read:suspend (MarketCursor,List<T>)->Pair<List<T>,MarketCursor?>,onFresh:(List<T>)->Unit){
+        val before=next ?:return
+        if(!fresh || appending)return
+        val ticket=++generation;val previous=rows
+        appending=true;appendFailed=false
+        try{
+            val (values,cursor)=read(before,previous)
+            currentCoroutineContext().ensureActive()
+            if(ticket==generation){
+                check(cursor==null || cursor !in cursors)
+                rows=previous+values;next=cursor
+                if(cursor!=null)cursors=cursors+cursor
+                appending=false;onFresh(values)
+            }
+        }catch(e:CancellationException){
+            currentCoroutineContext().ensureActive()
+            if(ticket==generation){appending=false;appendFailed=true}
+            throw e
+        }catch(_:Exception){
+            currentCoroutineContext().ensureActive()
+            if(ticket==generation){appending=false;appendFailed=true}
+        }
+    }
     /** Exact read from the existing independently verified detail contract. */
-    fun reviewed(confirmed:List<T>){generation++;rows=confirmed.toList();phase=MarketReadPhase.READY}
+    fun reviewed(confirmed:List<T>){
+        generation++;rows=confirmed.toList();phase=MarketReadPhase.READY
+        next=null;appending=false;appendFailed=false;cursors=emptySet()
+    }
     /** A detail action has an uncertain outcome until its new list read. Older
      * in-flight reads must never clear the existing dispatched-action fence. */
-    fun mutationDispatched(){generation++;phase=MarketReadPhase.FAILED}
+    fun mutationDispatched(){
+        generation++;phase=MarketReadPhase.FAILED
+        next=null;appending=false;appendFailed=false;cursors=emptySet()
+    }
     /** A verified specific mutation may remove its own row, not validate the rest. */
     fun removeConfirmed(keep:(T)->Boolean){
         generation++
@@ -104,6 +169,28 @@ private class MarketReadSlot<T> {
     }
 }
 
+/** The source's 30+1 server keyset must advance by creation time and UUID.
+ * No guessed timestamps, totals, cross-scope rows or silent duplicate merges. */
+@OptIn(ExperimentalTime::class)
+private fun checkedTradePage(page:MarketTradePage,filter:TradeFilter,before:MarketCursor?,
+    previous:List<MarketTrade>):Pair<List<MarketTrade>,MarketCursor?> {
+    val rows=page.trades.toList()
+    val ids=rows.map{MarketRules.uuid(it.id).also{canonical->check(canonical==it.id)}}
+    check(rows.size<=30 && ids.distinct().size==ids.size && rows.all(filter::includes))
+    check(ids.none{next->previous.any{it.id==next}})
+    val cursor=page.next
+    if(cursor!=null){
+        check(rows.size==30 && cursor.id==ids.last())
+        fun instant(c:MarketCursor)=Instant.parse(c.timestamp.replace(' ','T').replace('t','T').replace('z','Z'))
+        val time=instant(cursor)
+        if(before!=null){
+            val old=instant(before)
+            check(time<old || time==old && cursor.id<before.id)
+        }
+    }
+    return rows to cursor
+}
+
 /** Local-only smoke, not a signed-in production route. */
 @Composable fun MarketScreen() { val fixture=remember { MarketFixture() }; MarketScreen(fixture,{_,_ -> },true) }
 /** stagePhoto puts bytes in the authenticated transport's private upload store, not in navigation/state. */
@@ -125,6 +212,7 @@ private class MarketReadSlot<T> {
     var openWishes by remember(service){mutableStateOf(false)}
     var newWishOnOpen by remember(service){mutableStateOf(false)}
     val tradeRead=remember(service){MarketReadSlot<MarketTrade>()}
+    val pages=remember(service){(service as? DurableMarketplace)?.tradePages() ?: service as? MarketPages}
     val trades=tradeRead.rows
     val ownership=service as? MarketOwnedListingActions
     var removalReview by remember(service){mutableStateOf<MarketListing?>(null)}
@@ -139,10 +227,45 @@ private class MarketReadSlot<T> {
     var filter by remember { mutableStateOf(TradeFilter.RECEIVED) }
     var detailId by remember { mutableStateOf<String?>(null) }
     var detailNeedsTradeRead by remember(service){mutableStateOf<Set<String>>(emptySet())}
+    // Full-list detail receipts and page snapshots are different read scopes.
+    // Keep only the current detail's verified action row from the former.
+    var detailFullReviewed by remember{mutableStateOf(false)}
+    var detailReviewedCandidate by remember{mutableStateOf<MarketTrade?>(null)}
+    var detailPageReload by remember{mutableStateOf(false)}
+    fun openDetail(id:String){
+        detailFullReviewed=false;detailReviewedCandidate=null;detailPageReload=false;detailId=id
+    }
     var offer by remember(offerTarget) { mutableStateOf(offerTarget!=null) }
+    fun receivedTrades(latest:List<MarketTrade>){
+        detailNeedsTradeRead=detailNeedsTradeRead-latest.groupingBy{it.id}.eachCount().filterValues{it==1}.keys
+    }
     suspend fun refreshTrades(){
-        tradeRead.refresh(service::trades){latest->
-            detailNeedsTradeRead=detailNeedsTradeRead-latest.groupingBy{it.id}.eachCount().filterValues{it==1}.keys
+        val reader=pages
+        if(reader==null)tradeRead.refresh(service::trades,::receivedTrades)
+        else {
+            val selected=filter
+            tradeRead.refreshPage({
+                checkedTradePage(reader.tradePage(null,MarketScope.valueOf(selected.name)),selected,null,emptyList())
+            },::receivedTrades)
+        }
+    }
+    fun changeFilter(next:TradeFilter,read:Boolean=true){
+        if(filter==next)return
+        filter=next
+        if(pages!=null){
+            tradeRead.resetScope()
+            if(read)scope.launch{if(filter==next)refreshTrades()}
+        }
+    }
+    fun loadMore(){
+        val reader=pages ?:return
+        if(busy || !tradeRead.fresh || tradeRead.loading || tradeRead.next==null)return
+        val selected=filter
+        scope.launch{
+            if(filter!=selected)return@launch
+            tradeRead.appendPage({before,previous->
+                checkedTradePage(reader.tradePage(before,MarketScope.valueOf(selected.name)),selected,before,previous)
+            },::receivedTrades)
         }
     }
     suspend fun refreshListings()=listingRead.refresh(service::listings)
@@ -166,10 +289,29 @@ private class MarketReadSlot<T> {
     LaunchedEffect(service,offerTarget) { if(offerTarget==null)refresh() }
     if(detailId!=null && service is MarketTradeDetailsSource) {
         val id=requireNotNull(detailId)
+        val actionRow=if(pages!=null && detailFullReviewed)detailReviewedCandidate?.takeIf{it.id==id && id !in detailNeedsTradeRead}
+            else trades.singleOrNull{tradeRead.fresh && it.id==id && id !in detailNeedsTradeRead}
         MarketContractScreen(service,id,chatResolver=chatResolver,onOpenChat=onOpenChat,
-            actionRepository=service,actionCandidate=trades.singleOrNull{tradeRead.fresh && it.id==id && id !in detailNeedsTradeRead},
-            onActionDispatched={detailNeedsTradeRead=detailNeedsTradeRead+id;tradeRead.mutationDispatched()},
-            onTradesReviewed={latest->tradeRead.reviewed(latest);if(latest.count{it.id==id}==1)detailNeedsTradeRead=detailNeedsTradeRead-id},onBack={detailId=null})
+            actionRepository=service,actionCandidate=actionRow,
+            onActionDispatched={
+                detailNeedsTradeRead=detailNeedsTradeRead+id;tradeRead.mutationDispatched()
+                if(pages!=null){detailFullReviewed=true;detailReviewedCandidate=null;detailPageReload=false}
+            },
+            onTradesReviewed={latest->
+                if(pages==null)tradeRead.reviewed(latest)
+                else {
+                    detailFullReviewed=true;detailReviewedCandidate=latest.singleOrNull{it.id==id}
+                    detailPageReload=true
+                    tradeRead.mutationDispatched() // Full receipt is not a scoped page.
+                }
+                if(latest.count{it.id==id}==1)detailNeedsTradeRead=detailNeedsTradeRead-id
+            },onBack={
+                detailId=null
+                // A confirmed full receipt allows a new first-page read, not
+                // silent resurrection of an unconfirmed mutation.
+                if(pages!=null && detailPageReload)scope.launch{refreshTrades()}
+                detailPageReload=false
+            })
         return
     }
     if(openWishes && managedWishes!=null) {ManagedWishesScreen(managedWishes,newWishOnOpen){openWishes=false;newWishOnOpen=false};return}
@@ -177,7 +319,7 @@ private class MarketReadSlot<T> {
     if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto,
         lifecycle={event->onOfferLifecycle(offerTarget,event)}){sent->
             if(!sent && !onOfferLifecycle(offerTarget,MarketOfferLifecycle.CLOSED))false
-            else{offer=false;if(sent)filter=TradeFilter.SENT;run{refresh()};true}
+            else{offer=false;if(sent)changeFilter(TradeFilter.SENT,read=false);run{refresh()};true}
         };return }
     removalReview?.let { target->
         AlertDialog(onDismissRequest={if(!busy)removalReview=null},title={Text("Remover anúncio?")},
@@ -230,7 +372,7 @@ private class MarketReadSlot<T> {
         if(!profileItemsOnly){
         item { Text("Propostas",style=MaterialTheme.typography.headlineMedium); if(fixture) Text("Demonstração local · sem conexão com sua conta") }
         item { Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            TradeFilter.entries.forEach { tab-> FilterChip(selected=filter==tab,onClick={filter=tab},label={Text(tab.label)}) }
+            TradeFilter.entries.forEach { tab-> FilterChip(selected=filter==tab,onClick={changeFilter(tab)},label={Text(tab.label)}) }
         } }
         val visible=trades.filter(filter::includes)
         item {MarketSectionReadStatus(tradeRead,"Carregando propostas…","Não foi possível carregar as propostas.",
@@ -240,18 +382,24 @@ private class MarketReadSlot<T> {
                 Text(t.title,style=MaterialTheme.typography.titleMedium)
                 t.otherDisplayName?.let{Text(it)}
                 Text(t.statusLabel())
-                if(service is MarketTradeDetailsSource) TextButton(enabled=!busy,onClick={detailId=t.id}){Text("Ver detalhes")}
+                if(service is MarketTradeDetailsSource) TextButton(enabled=!busy,onClick={openDetail(t.id)}){Text("Ver detalhes")}
                 if(!tradeRead.fresh || t.id in detailNeedsTradeRead)Text("Atualize a proposta antes de agir novamente.")
                 else if(service is MarketTradeDetailsSource || fixture) t.actions().forEach{ a->
                     // Production actions must use the freshly read detail and its explicit review.
                     // The shortcut opens that detail, never a preselected dialog or a write.
                     TextButton(enabled=!busy,onClick={
-                        if(service is MarketTradeDetailsSource)detailId=t.id
+                        if(service is MarketTradeDetailsSource)openDetail(t.id)
                         else if(fixture)action=t to a
                     }){Text(a.label)}
                 }
             } }
         } }
+        if(pages!=null && tradeRead.fresh && tradeRead.next!=null)item {
+            if(tradeRead.appendFailed)Text("Não foi possível carregar mais propostas. A lista anterior foi mantida.")
+            TextButton(enabled=!busy && !tradeRead.appending,onClick={loadMore()},modifier=Modifier.testTag("market.trade.more")){
+                Text(if(tradeRead.appending)"Carregando…" else if(tradeRead.appendFailed)"Tentar novamente" else "Carregar mais")
+            }
+        }
         }
         val shownAttempts=if(profileItemsOnly)attempts.filter{it.kind=="listing"} else attempts
         if(outbox!=null && (shownAttempts.isNotEmpty() || !localRead.fresh))item{

@@ -6,6 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -27,6 +28,8 @@ class ExplorePendingNoticeRootSlotTest {
     }
     private fun awaitFocusedWindow(){
         try{ui.waitUntil(5000){actualWindowFocused()}}
+        catch(e:ComposeTimeoutException){throw AssertionError("Actual synthetic Activity window never focused",e)}
+        catch(e:AssertionError){throw AssertionError("Actual synthetic Activity window never focused",e)}
         catch(e:Exception){throw AssertionError("Actual synthetic Activity window never focused",e)}
         check(actualWindowFocused()){"Synthetic Activity window is not focused"}
     }
@@ -45,21 +48,26 @@ class ExplorePendingNoticeRootSlotTest {
                 !controller.state.accessDenied &&
                 controller.state.offerPhase!=ExplorePhase.LOADING){"Root fixture is not a confirmed eligible feed"}
         }
-        try{ui.waitUntil(5000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}}
-        catch(e:Exception){
+        fun rootFailure(e:Throwable):Nothing{
             val state=ui.runOnIdle{controller.state}
             throw AssertionError("Root slot absent after preconditions: windowFocused="+actualWindowFocused()+
                 ", surface="+state.surface+", feed="+state.feedPhase+", offer="+state.offerPhase+
                 ", accessDenied="+state.accessDenied,e)
         }
-        ui.onNodeWithTag(tag).assertIsDisplayed()
+        try{
+            ui.waitUntil(5000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag(tag).assertIsDisplayed()
+        }catch(e:ComposeTimeoutException){rootFailure(e)}
+        catch(e:AssertionError){rootFailure(e)}
+        catch(e:Exception){rootFailure(e)}
     }
 
     @Test fun noticeRootSlotIsHiddenForSearchFiltersAndNestedDetail() {
         val controller=ExploreController(ExploreFixturePort())
         // The real root slot is tested against a deterministic already confirmed
         // synthetic feed, not preference state left by another instrumented test.
-        awaitFocusedWindow()
+        // A blank decor is not a mounted Compose window. The actual focus gate
+        // is asserted after setContent, by awaitRoot, including every return.
         ui.activityRule.scenario.onActivity {controller.start()}
         ui.waitUntil(5000){confirmedFeed(controller)}
         check(confirmedFeed(controller)){"Synthetic feed was not confirmed"}

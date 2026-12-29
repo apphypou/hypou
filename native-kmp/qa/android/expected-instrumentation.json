@@ -16,6 +16,7 @@
     "app.hypou.nativepreview.HostRouteJourneyTest#pendingConfirmationNoticeRejectsReminderWrongRouteAndRetiredOwner",
     "app.hypou.nativepreview.HostRouteJourneyTest#pendingGuestRouteRequiresVerifiedHomeAndFreshScopedItemRead",
     "app.hypou.nativepreview.HostRouteJourneyTest#profileCommerceRouteRequiresCurrentAdmittedOwnerAndReturnsToProfile",
+    "app.hypou.nativepreview.HostRouteJourneyTest#profileSavedCatalogUsesOwnReadAndFreshDetailBackReturnsExactProfile",
     "app.hypou.nativepreview.HostSmokeTest#orbitalNavigationReturnsToSameFourTabsAfterRecreation",
     "app.hypou.nativepreview.PendingProposalReminderTest#attemptedMarkerCannotReopenComposerAndDisabledPreferenceNeverReadsTarget",
     "app.hypou.nativepreview.PendingProposalReminderTest#disabledPreferenceClearsWithoutReadingOrOpeningTarget",
@@ -98,6 +99,10 @@
     "app.hypou.comms.ForegroundVoiceProof#staleMicPermissionDoesNotAcceptReplacementCall"
   ],
   "feature-explore": [
+    "app.hypou.explore.AndroidProfileSavedCatalogTest#profileSavedFailureRetriesReadOnlyAndTrueEmptyIsDistinct",
+    "app.hypou.explore.AndroidProfileSavedCatalogTest#profileSavedReadOnlySelectionAndBackUseCurrentRoute",
+    "app.hypou.explore.AndroidProfileSavedCatalogTest#retiredReadCannotPublishRowsOrDeliverSelection",
+    "app.hypou.explore.AndroidProfileSavedCatalogTest#savedOriginSellerBackReturnsDetailThenDetailBackReturnsProfile",
     "app.hypou.explore.ExploreCardGalleryUiTest#photoControlsKeepCurrentAdAndVideoOpensOnlyAfterExplicitTap",
     "app.hypou.explore.ExploreCardGalleryUiTest#switchingItemResetsGalleryAndEmptyMediaHasNoNavigation",
     "app.hypou.explore.ExploreFeedStatusUiTest#failedRefreshPreservesLoadedCardAndNeverClaimsOfflineOrSold",
@@ -212,6 +217,10 @@
     "app.hypou.market.AndroidTradeDetailActionTest#sentProposalShowsCancelButNeverAcceptOrReject",
     "app.hypou.market.AndroidTradeDetailActionTest#statusChangeAfterReviewNeverInheritsConfirmation",
     "app.hypou.market.AndroidTradeDetailActionTest#uncertainWriteAndLostReadbackRequireOrdinaryReadBeforeAnotherAction",
+    "app.hypou.market.AndroidTradePaginationTest#delayedPreviousOwnerCannotPublishIntoReplacement",
+    "app.hypou.market.AndroidTradePaginationTest#delayedPreviousScopeCannotReplaceNewScope",
+    "app.hypou.market.AndroidTradePaginationTest#firstPageAndManualAppendFailureRetryKeepExactScopedRows",
+    "app.hypou.market.AndroidTradePaginationTest#pagedDetailStillUsesFreshFullReadOnlyForExplicitActionAndReceipt",
     "app.hypou.market.AndroidWishCreationUiTest#absentAfterLossRequiresExplicitSameIdRetry",
     "app.hypou.market.AndroidWishCreationUiTest#committedLostResponseReopensAndManualCheckNeverReposts",
     "app.hypou.market.AndroidWishCreationUiTest#replacingOwnerNeverExposesOrSendsPriorPendingWish"

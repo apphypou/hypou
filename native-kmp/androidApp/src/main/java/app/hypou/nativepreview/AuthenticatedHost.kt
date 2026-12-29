@@ -20,6 +20,8 @@ import app.hypou.bridge.*
 import app.hypou.comms.*
 import app.hypou.explore.ExploreScreen
 import app.hypou.explore.ExploreScreenWithRootNotice
+import app.hypou.explore.ProfileSavedCatalogReader
+import app.hypou.explore.ProfileSavedCatalogScreen
 import app.hypou.market.*
 import app.hypou.shared.Tab
 import kotlinx.coroutines.*
@@ -257,22 +259,42 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             launch { chatCount = read { current.navigationBadges.unreadMessages(current.userID).count } }
             launch { tradeCount = read { current.navigationBadges.pendingTrades(current.userID).count } }
         }
-        BackHandler(enabled = journey.profileCommerce!=null || TabTrail.previous(journey.trail) != null) {
-            journey=journey.back()
+        BackHandler(enabled = journey.profileCommerce!=null || journey.profileSavedDetail!=null || TabTrail.previous(journey.trail) != null) {
+            val before=journey
+            val next=before.back()
+            // A synchronous lease invalidation during a controller callback
+            // must not be overwritten by an older navigation snapshot.
+            if(journey===before)journey=next
         }
         val profileCommerce=journey.profileCommerce
         if(tab==Tab.PROFILE && profileCommerce!=null){
             // The focused Profile flow has no bottom tab bar. Child listing/wish Back
             // handlers retain existing busy/unsaved review semantics before host Back.
             val profileRoute=journey.routeGeneration
-            val destination=when(profileCommerce){
-                ProfileCommerceDestination.CREATE->MarketProfileDestination.CREATE
-                ProfileCommerceDestination.ITEMS->MarketProfileDestination.ITEMS
-                ProfileCommerceDestination.WISHES->MarketProfileDestination.WISHES
-            }
             Column(Modifier.fillMaxSize().safeDrawingPadding()){
-                MarketProfileCommerceScreen(market,destination){
-                    journey=journey.closeProfileCommerce(current,profileRoute)
+                if(profileCommerce==ProfileCommerceDestination.SAVED){
+                    val reader=remember(current,profileRoute){
+                        ProfileSavedCatalogReader(current.userID,profileRoute){current.profileSavedCatalog(current.userID)}
+                    }
+                    fun savedCurrent()=journey.member===current && journey.tab==Tab.PROFILE &&
+                        journey.routeGeneration==profileRoute && journey.profileCommerce==ProfileCommerceDestination.SAVED
+                    ProfileSavedCatalogScreen(reader,stillCurrent={savedCurrent()},
+                        onOpen={receipt->
+                            val before=journey
+                            val next=before.openProfileSavedItem(current,profileRoute,receipt)
+                            if(journey===before)journey=next
+                        },
+                        onBack={journey=journey.closeProfileCommerce(current,profileRoute)})
+                }else{
+                    val destination=when(profileCommerce){
+                        ProfileCommerceDestination.CREATE->MarketProfileDestination.CREATE
+                        ProfileCommerceDestination.ITEMS->MarketProfileDestination.ITEMS
+                        ProfileCommerceDestination.WISHES->MarketProfileDestination.WISHES
+                        ProfileCommerceDestination.SAVED->error("Saved Profile catalog has its own read-only renderer.")
+                    }
+                    MarketProfileCommerceScreen(market,destination){
+                        journey=journey.closeProfileCommerce(current,profileRoute)
+                    }
                 }
             }
         }else HypouScaffold(tab, onTab={dest ->
@@ -282,7 +304,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 Tab.EXPLORE -> Column(Modifier.fillMaxSize()) {
                     if(reminderNotice.isNotBlank())Text(reminderNotice)
                     val pending=journey.pendingReminder
-                    if(pending!=null)key(pending) {
+                    if(pending!=null && journey.profileSavedDetail==null)key(pending) {
                         PendingProposalReminderCard(pending,current.userID,readSetting={readReminderSetting()},
                             stillCurrent={journey.member===current && journey.tab==Tab.EXPLORE &&
                                 journey.routeGeneration==offerRoute && journey.pendingReminder===pending},
@@ -313,9 +335,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                                     journey=chosen.clearReminder(current)
                                 }else reminderNotice="Não foi possível preparar o lembrete. Tente novamente."
                             }
-                        },onSellerBlocked={peer->retireBlocked(current,peer)},rootNotice={stillRoot->
+                        },onSellerBlocked={peer->retireBlocked(current,peer)},
+                            onProfileSavedBack=if(journey.profileSavedDetail!=null) { {
+                                val before=journey
+                                val next=before.closeProfileSavedDetail(current,tradeRoute)
+                                if(journey===before)journey=next
+                            } } else null,
+                            rootNotice={stillRoot->
                             fun noticeCurrent()=journey.member===current && journey.tab==Tab.EXPLORE &&
-                                journey.routeGeneration==tradeRoute && journey.pendingReminder==null &&
+                                journey.routeGeneration==tradeRoute && journey.pendingReminder==null && journey.profileSavedDetail==null &&
                                 journey.offer==null && journey.chatConversation==null && journey.chatTrade==null &&
                                 reminderSession(current)!=null && reminderNotice.isBlank() && stillRoot()
                             PendingTradeConfirmationNoticeCard(pendingTradeReader,tradeRoute,refreshBadges,

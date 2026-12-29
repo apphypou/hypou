@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
     photo:@Composable (String)->Unit = { ExploreThumbnail(it) }, onGuestSeller:((ExploreAd)->Unit)?=null, onGuestOffer:((ExploreAd)->Unit)?=null, onOffer:((ExploreAd)->Unit)?=null,onSellerBlocked:((String)->Unit)?=null,
     onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit)?=null) {
     // Every piece of transient UI (detail scroll, catalog, dialogs, search) belongs to this lease.
-    key(controller) { ExploreSurfaceContent(controller,demo,photo,onGuestSeller,onGuestOffer,onOffer,onSellerBlocked,onGuestAction,null) }
+    key(controller) { ExploreSurfaceContent(controller,demo,photo,onGuestSeller,onGuestOffer,onOffer,onSellerBlocked,onGuestAction,null,null) }
 }
 
 /** Signed-in host root slot only; existing ExploreScreen and guest/demo paths
@@ -46,12 +46,20 @@ import androidx.compose.ui.unit.dp
 @Composable fun ExploreScreenWithRootNotice(controller:ExploreController,
     onOffer:((ExploreAd)->Unit)?=null,onSellerBlocked:((String)->Unit)?=null,
     rootNotice:@Composable (()->Boolean)->Unit) {
-    key(controller) { ExploreSurfaceContent(controller,false,{ExploreThumbnail(it)},null,null,onOffer,onSellerBlocked,null,rootNotice) }
+    key(controller) { ExploreSurfaceContent(controller,false,{ExploreThumbnail(it)},null,null,onOffer,onSellerBlocked,null,rootNotice,null) }
+}
+
+/** Additional Android host entry; the original root function remains unchanged
+ * for callers without the transient Profile return route. */
+@Composable fun ExploreScreenWithRootNotice(controller:ExploreController,
+    onOffer:((ExploreAd)->Unit)?=null,onSellerBlocked:((String)->Unit)?=null,
+    onProfileSavedBack:(()->Unit)?,rootNotice:@Composable (()->Boolean)->Unit) {
+    key(controller) { ExploreSurfaceContent(controller,false,{ExploreThumbnail(it)},null,null,onOffer,onSellerBlocked,null,rootNotice,onProfileSavedBack) }
 }
 
 @Composable private fun ExploreSurfaceContent(controller:ExploreController, demo:Boolean,
     photo:@Composable (String)->Unit, onGuestSeller:((ExploreAd)->Unit)?, onGuestOffer:((ExploreAd)->Unit)?, onOffer:((ExploreAd)->Unit)?,onSellerBlocked:((String)->Unit)?,onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit)?,
-    rootNotice:(@Composable (()->Boolean)->Unit)?) {
+    rootNotice:(@Composable (()->Boolean)->Unit)?,onProfileSavedBack:(()->Unit)?) {
     var saved by remember { mutableStateOf(controller.savedItems.state) }
     var catalogOpen by remember { mutableStateOf(false) }
     var returnToCatalog by remember { mutableStateOf<String?>(null) }
@@ -167,7 +175,13 @@ import androidx.compose.ui.unit.dp
             !catalogOpen && !matchesOpen && !showSearch && !showFilters &&
             loginPrompt==null && guestPrompt==null && focused && view.hasWindowFocus()
     }
-    BackHandler(enabled=state.surface != ExploreSurface.FEED) { controller.back() }
+    fun leaveCurrentSurface(){
+        // A seller page still returns to the existing detail. Only the detail
+        // entered from Profile's explicit saved-item tap returns to Profile.
+        if(controller.state.surface==ExploreSurface.DETAIL && onProfileSavedBack!=null)onProfileSavedBack()
+        else controller.back()
+    }
+    BackHandler(enabled=state.surface != ExploreSurface.FEED) { leaveCurrentSurface() }
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         when(state.surface) {
             ExploreSurface.FEED -> {
@@ -244,7 +258,7 @@ import androidx.compose.ui.unit.dp
                 }
             }
             ExploreSurface.DETAIL, ExploreSurface.SELLER -> {
-                TextButton(modifier=Modifier.testTag("explore.back"),onClick={controller.back()}){Text("Voltar")}
+                TextButton(modifier=Modifier.testTag("explore.back"),onClick={leaveCurrentSurface()}){Text("Voltar")}
                 when(state.surfacePhase) {
                     ExplorePhase.LOADING, ExplorePhase.IDLE -> CircularProgressIndicator()
                     ExplorePhase.MISSING -> Text(if(state.surface==ExploreSurface.DETAIL) "Anúncio indisponível." else "Perfil indisponível.")

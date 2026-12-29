@@ -108,6 +108,21 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     override suspend fun listings()=whileOpen{api.listings()}
     override suspend fun wishes()=whileOpen{api.wishes()}
     override suspend fun trades()=whileOpen{api.trades()}
+    /** Optional existing page contract for native list rendering only. Keeping
+     * the wrapper internal preserves the public full-list contract for detail
+     * mutation prechecks and legacy fixtures without a page source. */
+    internal fun tradePages():MarketPages? {
+        val source=api as? MarketPages ?:return null
+        return object:MarketPages {
+            override suspend fun tradePage(before:MarketCursor?,scope:MarketScope):MarketTradePage=whileOpen{
+                (api as? ScopedProposalMarket)?.checkMember()
+                val page=source.tradePage(before,scope)
+                currentCoroutineContext().ensureActive()
+                (api as? ScopedProposalMarket)?.checkMember()
+                page
+            }
+        }
+    }
     override suspend fun price(listing:MarketListing)=whileOpen{api.price(listing)}
     override suspend fun saveWish(wish:MarketWish)=saveManagedWish(wish)
     override suspend fun act(action:MarketAction,trade:MarketTrade)=whileOpen{api.act(action,trade)}

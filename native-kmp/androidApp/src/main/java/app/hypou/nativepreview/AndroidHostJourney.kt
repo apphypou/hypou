@@ -10,6 +10,8 @@ import app.hypou.market.MarketOfferLifecycle
 import app.hypou.market.MarketProposalContext
 import app.hypou.bridge.ProposalTarget
 import app.hypou.explore.ExploreAd
+import app.hypou.explore.ExploreSurface
+import app.hypou.explore.ProfileSavedListingReceipt
 import app.hypou.shared.Tab
 
 /**
@@ -33,6 +35,7 @@ internal data class AndroidHostJourney(
     val chatConversation:String?=null,
     val chatTrade:MarketChatTradeRoute?=null,
     val profileCommerce:ProfileCommerceDestination?=null,
+    val profileSavedDetail:String?=null,
     val pendingReminder:PendingProposalReminder?=null,
     val error:String?=null
 ) {
@@ -81,10 +84,12 @@ internal data class AndroidHostJourney(
         if(tab==Tab.TRADES && chatTrade!=null && destination==Tab.CHAT &&
             TabTrail.previous(trail)?.let{TabTrail.selected(it)}==Tab.CHAT)return back()
         return copy(routeGeneration=routeGeneration+1,trail=TabTrail.go(trail,destination),
-            offer=offer.takeIf{destination==Tab.TRADES},chatConversation=null,chatTrade=null,profileCommerce=null)
+            offer=offer.takeIf{destination==Tab.TRADES},chatConversation=null,chatTrade=null,profileCommerce=null,profileSavedDetail=null)
     }
     fun back():AndroidHostJourney {
         if(profileCommerce!=null)return copy(routeGeneration=routeGeneration+1,profileCommerce=null)
+        if(profileSavedDetail!=null && member!=null && tab==Tab.EXPLORE)
+            return closeProfileSavedDetail(member,routeGeneration)
         return TabTrail.previous(trail)?.let { previous->
             val returnThread=chatTrade?.conversation?.takeIf{tab==Tab.TRADES && TabTrail.selected(previous)==Tab.CHAT}
             copy(routeGeneration=routeGeneration+1,trail=previous,offer=null,chatConversation=returnThread,chatTrade=null)
@@ -94,18 +99,42 @@ internal data class AndroidHostJourney(
      * Trades or creating a new owner/session. Nothing is restored after logout. */
     fun openProfileCommerce(origin:HostMember,route:Long,owner:String,destination:ProfileCommerceDestination):AndroidHostJourney {
         if(member!==origin || browseGuest || tab!=Tab.PROFILE || route!=routeGeneration ||
-            owner!=origin.userID || profileCommerce!=null || offer!=null || chatConversation!=null || chatTrade!=null)return this
+            owner!=origin.userID || profileCommerce!=null || profileSavedDetail!=null ||
+            offer!=null || chatConversation!=null || chatTrade!=null)return this
         return copy(routeGeneration=routeGeneration+1,profileCommerce=destination)
     }
     fun closeProfileCommerce(origin:HostMember,route:Long):AndroidHostJourney =
         if(member===origin && tab==Tab.PROFILE && route==routeGeneration && profileCommerce!=null)back() else this
+    /** The Profile reader issues a receipt only for an explicit tap on its
+     * exact current owner/route catalog. The ordinary Explore detail performs
+     * a new authorized item read (this route does not assert freshness of the ad). */
+    fun openProfileSavedItem(origin:HostMember,route:Long,receipt:ProfileSavedListingReceipt):AndroidHostJourney {
+        if(member!==origin || browseGuest || tab!=Tab.PROFILE || route!=routeGeneration ||
+            profileCommerce!=ProfileCommerceDestination.SAVED || profileSavedDetail!=null ||
+            receipt.owner!=origin.userID || receipt.route!=route || !uuid.matches(receipt.itemID) ||
+            offer!=null || chatConversation!=null || chatTrade!=null)return this
+        if(!origin.explore.openSharedListing(receipt.itemID))return this
+        return copy(routeGeneration=routeGeneration+1,profileCommerce=null,profileSavedDetail=receipt.itemID,
+            trail=TabTrail.go(trail,Tab.EXPLORE))
+    }
+    /** Seller Back remains the ordinary seller→detail transition. From the
+     * originating detail (including loading/missing/error) the explicit Back
+     * returns the saved Profile catalog, not the general discovery feed. */
+    fun closeProfileSavedDetail(origin:HostMember,route:Long):AndroidHostJourney {
+        if(member!==origin || tab!=Tab.EXPLORE || route!=routeGeneration || profileSavedDetail==null ||
+            origin.explore.state.surface==ExploreSurface.SELLER)return this
+        val previous=TabTrail.previous(trail)?.takeIf{TabTrail.selected(it)==Tab.PROFILE} ?:return this
+        if(origin.explore.state.surface==ExploreSurface.DETAIL)origin.explore.back()
+        return copy(routeGeneration=routeGeneration+1,trail=previous,profileSavedDetail=null,
+            profileCommerce=ProfileCommerceDestination.SAVED)
+    }
     /** The feature's scoped offer read is necessary but not sufficient: still the same member
      * and the exact originating route generation when the async callback reaches the host. */
     fun chooseOffer(origin:HostMember,route:Long,ad:ExploreAd):AndroidHostJourney {
         if(member!==origin || tab!=Tab.EXPLORE || route!=routeGeneration)return this
         val target=origin.proposalFor(ad) ?:return this
         return copy(routeGeneration=routeGeneration+1,offer=target,chatConversation=null,chatTrade=null,
-            pendingReminder=PendingProposalReminder(target),trail=TabTrail.go(trail,Tab.TRADES))
+            profileSavedDetail=null,pendingReminder=PendingProposalReminder(target),trail=TabTrail.go(trail,Tab.TRADES))
     }
     fun restoreReminder(origin:HostMember,draft:PendingProposalReminder?):AndroidHostJourney =
         if(member===origin && pendingReminder==null && draft!=null)copy(pendingReminder=draft) else this
@@ -126,7 +155,7 @@ internal data class AndroidHostJourney(
     fun resumeReminder(origin:HostMember,route:Long,draft:PendingProposalReminder,fresh:MarketProposalContext):AndroidHostJourney {
         if(member!==origin || tab!=Tab.EXPLORE || route!=routeGeneration || pendingReminder!==draft || draft.attempted ||
             fresh.buyer!=origin.userID || fresh.target.id!=draft.target.listingID || fresh.target.seller!=draft.target.sellerID)return this
-        return copy(routeGeneration=routeGeneration+1,offer=draft.target,chatConversation=null,chatTrade=null,
+        return copy(routeGeneration=routeGeneration+1,offer=draft.target,chatConversation=null,chatTrade=null,profileSavedDetail=null,
             trail=TabTrail.go(trail,Tab.TRADES))
     }
     /** A receipt comes from Market's current owner-scoped accepted trade lookup. The owner and
@@ -159,7 +188,7 @@ internal data class AndroidHostJourney(
      */
     fun openPendingTradeNotice(origin:HostMember,route:Long,receipt:MarketChatTradeRoute):AndroidHostJourney {
         if(member!==origin || browseGuest || tab!=Tab.EXPLORE || route!=routeGeneration ||
-            receipt.owner!=origin.userID || pendingReminder!=null ||
+            receipt.owner!=origin.userID || pendingReminder!=null || profileSavedDetail!=null ||
             offer!=null || chatConversation!=null || chatTrade!=null)return this
         if(!uuid.matches(receipt.match) || !uuid.matches(receipt.conversation))return this
         return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=receipt,
@@ -191,7 +220,7 @@ internal data class AndroidHostJourney(
         val current=member
         return if(current!=null) {
             current.explore.openSharedListing(delivery.id)
-            copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=null,profileCommerce=null,trail=TabTrail.go(trail,Tab.EXPLORE))
+            copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=null,chatTrade=null,profileCommerce=null,profileSavedDetail=null,trail=TabTrail.go(trail,Tab.EXPLORE))
         } else copy(generation=generation+1,routeGeneration=routeGeneration+1,
             accountEntryGeneration=accountEntryGeneration+1,browseGuest=true,guestDelivery=delivery)
     }

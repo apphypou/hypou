@@ -17,14 +17,16 @@ class AndroidProfileCommerceActionsTest {
         ui.setContent{MaterialTheme{Column{ProfileCommerceActions(enabled.value){opened+=it}}}}
         ui.onNodeWithTag("account.commerce.create").assertTextContains("Cadastrar novo item").performClick()
         ui.onNodeWithTag("account.commerce.items").assertTextContains("Meus Itens").performClick()
+        ui.onNodeWithTag("account.commerce.saved").assertTextContains("Itens Salvos").performClick()
         ui.onNodeWithTag("account.commerce.wishes").assertTextContains("Meus desejos").performClick()
         ui.runOnIdle{
-            check(opened==listOf(ProfileCommerceDestination.CREATE,ProfileCommerceDestination.ITEMS,ProfileCommerceDestination.WISHES))
+            check(opened==listOf(ProfileCommerceDestination.CREATE,ProfileCommerceDestination.ITEMS,ProfileCommerceDestination.SAVED,ProfileCommerceDestination.WISHES))
             enabled.value=false
         }
         ui.onNodeWithTag("account.commerce.create").assertIsNotEnabled().performTouchInput{click(center)}
         ui.onNodeWithTag("account.commerce.items").assertIsNotEnabled().performTouchInput{click(center)}
+        ui.onNodeWithTag("account.commerce.saved").assertIsNotEnabled().performTouchInput{click(center)}
         ui.onNodeWithTag("account.commerce.wishes").assertIsNotEnabled().performTouchInput{click(center)}
-        ui.runOnIdle{check(opened.size==3)}
+        ui.runOnIdle{check(opened.size==4)}
     }
 }

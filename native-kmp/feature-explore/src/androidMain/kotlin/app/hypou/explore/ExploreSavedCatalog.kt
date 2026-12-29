@@ -31,6 +31,16 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun SavedCatalog(saved:ExploreSavedState, close:()->Unit, retry:()->Unit,
                                      open:(String)->Unit, toggle:(String)->Unit, restoreID:String?=null) {
+    ModalBottomSheet(onDismissRequest=close) {
+        SavedCatalogContent(saved,close,retry,open,toggle,restoreID,"Fechar","explore.saved")
+    }
+}
+
+/** Shared presentation only. Profile passes no mutation callback, and owns
+ * its independent read and route lifetime; Explore's modal keeps its toggle. */
+@Composable internal fun SavedCatalogContent(saved:ExploreSavedState,close:()->Unit,retry:()->Unit,
+    open:(String)->Unit,toggle:((String)->Unit)?,restoreID:String?=null,closeLabel:String="Fechar",
+    tagPrefix:String="explore.saved"){
     val list=rememberLazyListState()
     var restored by remember(restoreID){mutableStateOf(false)}
     LaunchedEffect(saved.phase,saved.catalogPhase,restoreID){
@@ -42,12 +52,11 @@ import androidx.compose.ui.unit.dp
             restored=true
         }
     }
-    ModalBottomSheet(onDismissRequest=close) {
-        Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).testTag("explore.saved.catalog"),
+    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).testTag("$tagPrefix.catalog"),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text("Itens salvos",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
-                TextButton(onClick=close){Text("Fechar")}
+                TextButton(onClick=close){Text(closeLabel)}
             }
             when {
                 saved.phase==ExplorePhase.FAILED || saved.catalogPhase==ExplorePhase.FAILED -> {
@@ -58,19 +67,18 @@ import androidx.compose.ui.unit.dp
                     LinearProgressIndicator(Modifier.fillMaxWidth());Text("Carregando salvos…")
                 }
                 saved.catalog.isEmpty() -> Text("Nenhum anúncio ativo nos seus salvos.")
-                else -> LazyColumn(Modifier.weight(1f,fill=false).testTag("explore.saved.list"),state=list,verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                else -> LazyColumn(Modifier.weight(1f,fill=false).testTag("$tagPrefix.list"),state=list,verticalArrangement=Arrangement.spacedBy(4.dp)) {
                     items(saved.catalog,key={it.id}) { ad ->
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clickable{open(ad.id)}.testTag("explore.saved.item."+ad.id).padding(8.dp)) {
+                            Column(Modifier.weight(1f).clickable{open(ad.id)}.testTag("$tagPrefix.item."+ad.id).padding(8.dp)) {
                                 Text(ad.name,style=MaterialTheme.typography.titleMedium)
                                 Text(ExploreRules.formatCents(ad.cents),color=MaterialTheme.colorScheme.primary)
                             }
-                            TextButton(onClick={toggle(ad.id)},enabled=saved.busyId==null){Text("Remover")}
+                            if(toggle!=null)TextButton(onClick={toggle(ad.id)},enabled=saved.busyId==null){Text("Remover")}
                         }
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
         }
-    }
 }

@@ -34,7 +34,7 @@ import androidx.compose.ui.platform.testTag
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
 @Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}, null, null) }
 /** Android-only home destinations. No Market repository is available in Account. */
-enum class ProfileCommerceDestination { CREATE, ITEMS, WISHES }
+enum class ProfileCommerceDestination { CREATE, ITEMS, SAVED, WISHES }
 class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
 interface AndroidSocialFlow {
     fun supports(provider:SocialProvider):Boolean
@@ -289,4 +289,6 @@ private fun AccountPage.title()=when(this){
         OutlinedButton(onClick={onOpen(ProfileCommerceDestination.WISHES)},enabled=enabled,
             modifier=Modifier.weight(1f).heightIn(min=48.dp).testTag("account.commerce.wishes")){Text("Meus desejos")}
     }
+    OutlinedButton(onClick={onOpen(ProfileCommerceDestination.SAVED)},enabled=enabled,
+        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("account.commerce.saved")){Text("Itens Salvos")}
 }

@@ -4,6 +4,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.hypou.account.*
 import app.hypou.bridge.*
 import app.hypou.market.*
+import app.hypou.explore.ExploreSurface
+import app.hypou.explore.ExplorePhase
+import app.hypou.explore.ProfileSavedCatalogReader
 import app.hypou.shared.*
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -476,6 +479,96 @@ class HostRouteJourneyTest {
                 val replacement=requireNotNull(j.member)
                 assertSame(j,j.openProfileCommerce(replacement,j.routeGeneration,a,ProfileCommerceDestination.CREATE))
             }finally{j=j.clear();g.close()}
+        }
+    }
+
+
+
+    @Test fun profileSavedCatalogUsesOwnReadAndFreshDetailBackReturnsExactProfile()=runBlocking {
+        withContext(Dispatchers.Main.immediate){
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val mem=Memory().apply{owner=a;onboarded=true}
+            val detailStarted=CompletableDeferred<Unit>()
+            val detailRelease=CompletableDeferred<Unit>()
+            val firstDetailProfile=CompletableDeferred<Unit>()
+            val savedRow="""{"id":"$item","user_id":"$b","name":"Item salvo","category":"Livros","market_value":2000,"item_images":[]}"""
+            var catalogReads=0;var detailReads=0
+            val g=graph(mem,ApiTransport{q->
+                assertEquals("GET",q.method);assertTrue(q.authenticated)
+                when(q.path.last()){
+                    "blocked_users"->{assertEquals("eq.$a",q.query["blocker_id"]);ApiResponse(200,"[]")}
+                    "favorites"->{
+                        catalogReads++
+                        assertEquals("eq.$a",q.query["user_id"]);assertEquals("eq.active",q.query["items.status"])
+                        assertEquals("gt.0",q.query["items.available_quantity"]);assertEquals("is.null",q.query["items.deleted_at"])
+                        ApiResponse(200,"""[{"id":"$trade","user_id":"$a","created_at":"2026-12-29T09:00:00Z","items":$savedRow}]""")
+                    }
+                    "public_profiles"-> {
+                        assertTrue(q.query["user_id"]=="in.($b)" || q.query["user_id"]=="eq.$b")
+                        if(q.query["user_id"]=="eq.$b" && detailReads==1)firstDetailProfile.complete(Unit)
+                        ApiResponse(200,"""[{"user_id":"$b"}]""")
+                    }
+                    "items"->{
+                        assertEquals("eq.$item",q.query["id"])
+                        assertEquals("eq.active",q.query["status"]);assertEquals("gt.0",q.query["available_quantity"])
+                        assertEquals("is.null",q.query["deleted_at"])
+                        detailReads++
+                        if(detailReads==1){detailStarted.complete(Unit);detailRelease.await()}
+                        ApiResponse(200,"[$savedRow]")
+                    }
+                    else->error("Unexpected Profile saved request: "+q.path.last())
+                }
+            })
+            var j=AndroidHostJourney()
+            try{
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a).select(Tab.PROFILE)
+                val member=requireNotNull(j.member)
+                val profileTrail=j.trail
+                j=j.openProfileCommerce(member,j.routeGeneration,a,ProfileCommerceDestination.SAVED)
+                val first=j.routeGeneration
+                val reader=ProfileSavedCatalogReader(a,first){member.profileSavedCatalog(a)}
+                val receipt=reader.rows{j.member===member && j.routeGeneration==first}.single().receipt
+                assertEquals(1,catalogReads);assertEquals(0,detailReads)
+                assertSame(j,j.openProfileSavedItem(member,first-1,receipt))
+                j=j.openProfileSavedItem(member,first,receipt)
+                assertEquals(Tab.EXPLORE,j.tab);assertEquals(item,j.profileSavedDetail);assertNull(j.profileCommerce)
+                val detailRoute=j.routeGeneration
+                withTimeout(5000){detailStarted.await()}
+                assertEquals(ExploreSurface.DETAIL,member.explore.state.surface)
+                assertEquals(ExplorePhase.LOADING,member.explore.state.surfacePhase)
+                assertSame(j,j.closeProfileSavedDetail(member,first))
+                j=j.closeProfileSavedDetail(member,detailRoute)
+                assertEquals(Tab.PROFILE,j.tab);assertEquals(profileTrail,j.trail)
+                assertEquals(ProfileCommerceDestination.SAVED,j.profileCommerce);assertNull(j.profileSavedDetail)
+                assertEquals(ExploreSurface.FEED,member.explore.state.surface)
+                detailRelease.complete(Unit)
+                withTimeout(5000){firstDetailProfile.await()}
+                yield()
+                assertEquals(ExploreSurface.FEED,member.explore.state.surface)
+                assertSame(j,j.openProfileSavedItem(member,j.routeGeneration,receipt))
+
+                val second=j.routeGeneration
+                val fresh=ProfileSavedCatalogReader(a,second){member.profileSavedCatalog(a)}
+                    .rows{j.member===member && j.routeGeneration==second}.single().receipt
+                j=j.openProfileSavedItem(member,second,fresh)
+                withTimeout(5000){while(member.explore.state.surfacePhase!=ExplorePhase.READY)yield()}
+                assertEquals(item,member.explore.state.active?.id);assertEquals(2,detailReads);assertEquals(2,catalogReads)
+                j=j.back()
+                assertEquals(Tab.PROFILE,j.tab);assertEquals(profileTrail,j.trail)
+                assertEquals(ProfileCommerceDestination.SAVED,j.profileCommerce)
+                j=j.closeProfileCommerce(member,j.routeGeneration)
+                assertNull(j.profileCommerce);assertEquals(Tab.PROFILE,j.tab)
+                j=j.clear()
+                mem.owner=b
+                g.account.login("fixture-b@example.invalid","Synthetic-password1")
+                j=admit(g,j,b).select(Tab.PROFILE)
+                val replacement=requireNotNull(j.member)
+                j=j.openProfileCommerce(replacement,j.routeGeneration,b,ProfileCommerceDestination.SAVED)
+                assertSame(j,j.openProfileSavedItem(member,j.routeGeneration,fresh))
+                assertSame(j,j.openProfileSavedItem(replacement,j.routeGeneration,fresh))
+                assertEquals(2,catalogReads);assertEquals(2,detailReads)
+            }finally{detailRelease.complete(Unit);j=j.clear();g.close()}
         }
     }
 
