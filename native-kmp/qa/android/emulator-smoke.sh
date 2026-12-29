@@ -22,6 +22,32 @@ image='system-images;android-35;google_apis;x86_64'
 # Hosted SDK licenses only; do not accept new terms or install Play Store images.
 "$sdkmanager" --sdk_root="$ANDROID_HOME" 'emulator' "$image" </dev/null
 [[ -x "$emulator_bin" ]]
+# Ubuntu Noble AMD64 libpulse0 provides libpulse.so.0; no audio daemon or host capture.
+# The emulator's ELF dependency is required even with the guest launched -no-audio.
+timeout 120s sudo -n apt-get -o Acquire::Retries=1 update
+timeout 120s sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=1 install -y --no-install-recommends libpulse0
+[[ "$(dpkg-query -W -f='${Status}' libpulse0)" == 'install ok installed' ]]
+[[ -e /usr/lib/x86_64-linux-gnu/libpulse.so.0 ]]
+# Approximate the official launcher's bundled library paths for a bounded ELF diagnostic.
+# The actual emulator launcher version check below remains authoritative.
+emulator_dir="$ANDROID_HOME/emulator"
+qemu="$emulator_dir/qemu/linux-x86_64/qemu-system-x86_64"
+[[ -x "$qemu" ]]
+if dependencies="$(LD_LIBRARY_PATH="$emulator_dir/lib64:$emulator_dir/lib64/qt/lib:$emulator_dir/lib64/gles_swiftshader:$emulator_dir/lib64/vulkan" ldd "$qemu" 2>&1)"; then
+  host_missing=0
+  while IFS= read -r soname; do
+    [[ -n "$soname" ]] || continue
+    if [[ "$soname" != libpulse.so.0 ]] && [[ -n "$(find "$emulator_dir/lib64" -name "$soname" -print -quit)" ]]; then
+      printf 'Bundled dependency; launcher resolution deferred: %s\n' "$soname"
+    else
+      printf 'Blocked: unresolved host library: %s\n' "$soname"
+      host_missing=1
+    fi
+  done < <(awk '/=> not found/ && $1 ~ /^[A-Za-z0-9_.+-]+$/ {print $1}' <<<"$dependencies")
+  (( host_missing == 0 )) || exit 4
+else
+  echo 'QEMU ldd diagnostic unavailable; verify actual launcher'
+fi
 "$emulator_bin" -version
 export ANDROID_AVD_HOME="$RUNNER_TEMP/hypou-native-avd"
 mkdir -m 700 "$ANDROID_AVD_HOME"
