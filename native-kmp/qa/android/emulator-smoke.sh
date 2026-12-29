@@ -79,5 +79,10 @@ while read -r module; do
   tasks+=(":${module}:connectedDebugAndroidTest")
 done < <(python3 -c 'import json; print("\n".join(json.load(open("qa/android/expected-instrumentation.json"))))')
 (( ${#tasks[@]} >= 4 ))
-bash gradlew --console=plain -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= "${tasks[@]}"
-python3 qa/android/verify-instrumentation.py "$PWD" qa/android/expected-instrumentation.json "$RUNNER_TEMP/hypou-proof/instrumentation.json"
+# Continue independent module tasks after test failures, but retain both fail-closed results.
+gradle_status=0
+bash gradlew --continue --console=plain -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= "${tasks[@]}" || gradle_status=$?
+receipt_status=0
+python3 qa/android/verify-instrumentation.py "$PWD" qa/android/expected-instrumentation.json "$RUNNER_TEMP/hypou-proof/instrumentation.json" --gradle-exit "$gradle_status" || receipt_status=$?
+if (( gradle_status != 0 )); then exit "$gradle_status"; fi
+exit "$receipt_status"

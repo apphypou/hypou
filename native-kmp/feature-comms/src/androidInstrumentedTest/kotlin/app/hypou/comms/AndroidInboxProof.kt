@@ -13,6 +13,8 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.URL
+import java.net.ProtocolException
+import java.net.URLDecoder
 import java.security.cert.Certificate
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.HttpsURLConnection
@@ -29,6 +31,14 @@ class AndroidInboxProof {
     private class Local(url:URL,val reply:(Local)->Pair<Int,String>):HttpsURLConnection(url) {
         val sent=ByteArrayOutputStream()
         private val response by lazy { reply(this) }
+        // Android's concrete HTTPS client supports PATCH, unlike the abstract
+        // HttpURLConnection setter inherited by this in-memory fixture.
+        override fun setRequestMethod(value:String) {
+            if(value=="PATCH") {
+                if(connected)throw ProtocolException("Already connected")
+                method=value
+            } else super.setRequestMethod(value)
+        }
         override fun getResponseCode()=response.first
         override fun getInputStream()=ByteArrayInputStream(response.second.toByteArray())
         override fun getOutputStream()=sent
@@ -54,7 +64,22 @@ class AndroidInboxProof {
             when(c.url.path){
                 "/rest/v1/rpc/conversation_page" -> if(inbox.incrementAndGet()==1)200 to JSONArray().put(entry).toString() else 403 to ""
                 "/rest/v1/profiles" -> 200 to JSONArray().put(JSONObject().put("user_id",me).put("chat_terms_accepted_at",stamp)).toString()
-                "/rest/v1/messages" -> if(c.requestMethod=="PATCH"){reads.incrementAndGet();204 to ""} else 200 to JSONArray().put(photo).toString()
+                "/rest/v1/messages" -> if(c.requestMethod=="PATCH"){
+                    val query=c.url.query.split('&').associate { component ->
+                        val fields=component.split('=',limit=2)
+                        URLDecoder.decode(fields[0],"UTF-8") to URLDecoder.decode(fields[1],"UTF-8")
+                    }
+                    assertEquals(mapOf("conversation_id" to "eq.$thread","sender_id" to "neq.$me","read_at" to "is.null"),query)
+                    assertEquals("Bearer fixture",c.getRequestProperty("Authorization"))
+                    assertEquals("application/json",c.getRequestProperty("Content-Type"))
+                    val body=JSONObject(c.sent.toString("UTF-8"))
+                    assertEquals(setOf("read_at"),body.keys().asSequence().toSet())
+                    assertTrue(ChatConsentTime.valid(body.getString("read_at")))
+                    reads.incrementAndGet();204 to ""
+                } else {
+                    assertEquals("GET",c.requestMethod)
+                    200 to JSONArray().put(photo).toString()
+                }
                 else -> error("unexpected route")
             }
         }
@@ -68,6 +93,7 @@ class AndroidInboxProof {
         ui.onNodeWithText("Pessoa do teste").assertDoesNotExist()
         ui.onNodeWithText("Foto").assertDoesNotExist()
         ui.onNodeWithText("Comece uma conversa por uma troca").assertDoesNotExist()
+        assertEquals(1,reads.get())
     }
 
     @Test fun lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry() {
