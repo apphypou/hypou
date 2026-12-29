@@ -3,6 +3,8 @@ package app.hypou.market
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Rule
@@ -64,11 +66,21 @@ class AndroidListingDraftBackTest {
     }
     @Test fun emptyCreateAndRestoredExistingEditCloseWithoutDiscardPrompt(){
         val p=Port(true);mount(p);action("Criar anúncio")
+        val field=hasSetTextAction() and hasText("Nome")
+        // The parent also labels its button "Criar anúncio". Prove the actual
+        // form is committed before dispatching Activity Back (not the parent).
+        ui.onNode(hasText("Criar anúncio") and !hasClickAction()).assertExists()
+        scroll(field)
+        ui.onNode(field).assertIsDisplayed().assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText,AnnotatedString("")))
+        ui.waitForIdle()
         back();returned();noWrites(p)
         action("Livro A · Editar")
-        action("Voltar");returned()
+        scroll(field);ui.onNode(field).assertTextContains("Livro A")
+        action("Voltar");returned();noWrites(p)
         action("Livro A · Editar")
-        name("Nome alterado");name("Livro A")
+        name("Nome alterado");ui.onNode(field).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText,AnnotatedString("Nome alterado")))
+        name("Livro A");ui.onNode(field).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText,AnnotatedString("Livro A")))
+        ui.waitForIdle()
         back();returned();noWrites(p)
     }
     @Test fun removedExistingPhotoIsDirtyAndContinuingRetainsTheRemovalWithoutWrites(){
