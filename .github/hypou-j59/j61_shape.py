@@ -96,8 +96,10 @@ ORDS[146]=[exact_function_acl('conversation_page(text,integer,timestamptz,uuid)'
     exact_indexdef('messages_history_cursor_idx','messages',('conversation_id','created_at DESC','id DESC')),
     exact_indexdef('messages_unread_idx','messages',('conversation_id','sender_id'),"read_at IS NULL AND deleted_at IS NULL")]
 AIC='ai_consent_receipts';J='background_jobs'
-uid="user_id = (SELECT auth.uid() AS uid)"
-ORDS[147]=[exact_table_acl(AIC,dict(OWNER_ROLES,authenticated=('SELECT',))), exact_policy(AIC,'Users read their AI consent receipts','r',uid,None,("user_id = (SELECT auth.uid())",)),
+# PostgreSQL 17.12 pretty deparse adds the OpExpr argument wrapper around
+# the scalar SubLink's own parentheses; FigureColname supplies AS uid.
+uid="user_id = ((SELECT auth.uid() AS uid))"
+ORDS[147]=[exact_table_acl(AIC,dict(OWNER_ROLES,authenticated=('SELECT',))), exact_policy(AIC,'Users read their AI consent receipts','r',uid,None),
     exact_constraint(AIC,'ai_consent_receipts_pkey','PRIMARY KEY (user_id, purpose)'),
     exact_constraint(AIC,'ai_consent_receipts_user_id_fkey','FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE'),
     check_in(AIC,'ai_consent_receipts_purpose_check','purpose',('moderation','price'))]

@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j61-147-diagnostic' && github.event.before == '683f9d9752eefa9041b82732cb1e5a14af301a29' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j61-147-diagnostic' && github.event.before == 'c1d923991bd9101061ce385a283da42c93c245e3' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -311,7 +311,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=683f9d9752eefa9041b82732cb1e5a14af301a29
+          BASE=c1d923991bd9101061ce385a283da42c93c245e3
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -320,15 +320,15 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="683f9d9752eefa9041b82732cb1e5a14af301a29"
+          base="c1d923991bd9101061ce385a283da42c93c245e3"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
           assert p[-1]==b"" and len(p)==7
           assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4)}=={
               (b"M",".github/workflows/hypou-disposable-backend.yml"),
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"A",".github/hypou-j59/j61_diagnostic.py")}
+              (b"M",".github/hypou-j59/j61_shape.py")}
           PY
-          echo 'ee555ff66e46332070bf98e1ad8604ecb17b54ec5bdde69f600021ad4dd9e89f  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo 'a893714ac7fbf17c78cd69c4f24c8bf6dae4a0e9948cb148007949ffda64c921  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
