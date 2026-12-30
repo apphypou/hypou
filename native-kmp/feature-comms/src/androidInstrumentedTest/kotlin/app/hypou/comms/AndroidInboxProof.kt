@@ -100,11 +100,17 @@ class AndroidInboxProof {
     }
 
     @Test fun lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry() {
+        // AndroidChatRealtime delivers invalidations from OkHttp's reader worker,
+        // not from Compose's Main-thread runOnIdle block. The JUnit instrumentation
+        // thread is our synthetic callback origin; fail if that is ever Main.
+        fun requireOffMain(){assertFalse(android.os.Looper.myLooper()===android.os.Looper.getMainLooper())}
+        requireOffMain()
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_START)
         val oldReceipt=kotlinx.coroutines.CompletableDeferred<Unit>()
         val started=java.util.concurrent.atomic.AtomicBoolean(false)
         val completed=java.util.concurrent.atomic.AtomicBoolean(false)
         val calls=AtomicInteger()
+        val nonMainRead=java.util.concurrent.atomic.AtomicBoolean(false)
         val subscriptionCount=AtomicInteger()
         val firstSubscriptionRetired=java.util.concurrent.atomic.AtomicBoolean(false)
         val signals=java.util.concurrent.CopyOnWriteArrayList<()->Unit>()
@@ -112,6 +118,7 @@ class AndroidInboxProof {
         val svc=object:CommsGateway by baseline {
             override suspend fun acceptedTerms()=true
             override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage> {
+                if(android.os.Looper.myLooper()!==android.os.Looper.getMainLooper())nonMainRead.set(true)
                 val n=calls.incrementAndGet()
                 if(n==2){
                     HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_SECOND_READ_DENIAL)
@@ -137,17 +144,18 @@ class AndroidInboxProof {
         ui.setContent { CommsScreen(svc,conversation=thread) }
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_MOUNTED)
         waitText("Mensagem 1")
+        assertFalse(nonMainRead.get())
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_INITIAL_VISIBLE)
         ui.waitUntil(6_000){started.get() && signals.size==1}
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_READ_PENDING)
         val obsolete=signals.single()
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_SIGNAL)
-        ui.runOnIdle {
-            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_ENTER)
-            obsolete()
-            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_RETURNED)
-        }
+        ui.waitForIdle();requireOffMain()
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_ENTER)
+        obsolete()
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_RETURNED)
         waitText("Sem acesso. Toque para tentar novamente.")
+        assertFalse(nonMainRead.get())
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENIAL_VISIBLE)
         ui.waitUntil(6_000){signals.isEmpty()}
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_SUB_RETIRED)
@@ -163,15 +171,15 @@ class AndroidInboxProof {
         waitText("Mensagem 3")
         ui.waitUntil(6_000){signals.size==1}
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_REOPENED)
-        ui.runOnIdle { obsolete() };ui.waitForIdle();assertEquals(3,calls.get())
+        ui.waitForIdle();requireOffMain();obsolete();ui.waitForIdle();assertEquals(3,calls.get())
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_IGNORED)
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_CURRENT_SIGNAL)
-        ui.runOnIdle { signals.single()() };waitText("Mensagem 4")
+        ui.waitForIdle();requireOffMain();signals.single()();waitText("Mensagem 4")
         // Observe the final rendered receipt, not only the coroutine response.
         ui.waitForIdle()
         ui.onNodeWithText("Mensagem 4").assertIsDisplayed()
         ui.onNodeWithText("Sem acesso. Toque para tentar novamente.").assertDoesNotExist()
-        assertEquals(4,calls.get());assertEquals(1,signals.size)
+        assertEquals(4,calls.get());assertEquals(1,signals.size);assertFalse(nonMainRead.get())
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FINAL_VISIBLE)
     }
 

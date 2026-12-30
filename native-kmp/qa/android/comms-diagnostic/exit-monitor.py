@@ -150,18 +150,19 @@ for retry in 1 2 3; do
         value[7]="INITIALIZATION_FAILURE"; value[8]="PERMISSION_CHANGE"; value[9]="EXCESSIVE_RESOURCE_USAGE";
         value[10]="USER_REQUESTED"; value[11]="USER_STOPPED"; value[12]="DEPENDENCY_DIED";
         value[13]="OTHER"; value[14]="FREEZER"; value[15]="PACKAGE_STATE_CHANGE"; value[16]="PACKAGE_UPDATED";
-        if (end < start) bad=1
+        if (end < start) hold("HELD_CLOCK")
     }
+    function hold(kind) {if (!bad) held=kind; bad=1}
     function finish_record() {
         if (!record) return
-        if (times!=1 || processes!=1) bad=1
+        if (times!=1 || processes!=1) hold("HELD_RECORD")
         if (match_pid && time_in_range) {
             if (exact_process && valid_reason) {matches++; answer=value[reason]}
-            else bad=1
+            else hold("HELD_MATCH_REASON")
         }
     }
-    /^ACTIVITY MANAGER PROCESS EXIT INFO \(dumpsys activity exit-info\)$/ {if (++headers!=1) bad=1;next}
-    /^  package: / {if (++packages!=1 || $0!="  package: " pkg) bad=1;next}
+    /^ACTIVITY MANAGER PROCESS EXIT INFO \(dumpsys activity exit-info\)$/ {if (++headers!=1) hold("HELD_HEADER");next}
+    /^  package: / {if (++packages!=1 || $0!="  package: " pkg) hold("HELD_PACKAGE");next}
     /^        ApplicationExitInfo #[0-9]+:$/ {
         finish_record(); record=1; times=0; processes=0;
         match_pid=0; time_in_range=0; exact_process=0; valid_reason=0; next
@@ -170,7 +171,7 @@ for retry in 1 2 3; do
         if (!record || ++times!=1 || NF!=7 ||
             $1 !~ /^timestamp=[0-9]{4}-[0-9]{2}-[0-9]{2}$/ ||
             $2 !~ /^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$/ ||
-            $3 !~ /^pid=[1-9][0-9]{0,8}$/) {bad=1;next}
+            $3 !~ /^pid=[1-9][0-9]{0,8}$/) {hold("HELD_TIMESTAMP");next}
         stamp=substr($1,11) " " $2
         match_pid=(substr($3,5)==pid)
         # Whole-second lower bound strictly excludes the READY sample second.
@@ -178,7 +179,7 @@ for retry in 1 2 3; do
         next
     }
     /^         process=/ {
-        if (!record || ++processes!=1 || $2 !~ /^reason=(0|[1-9]|1[0-6])$/) {bad=1;next}
+        if (!record || ++processes!=1 || $2 !~ /^reason=(0|[1-9]|1[0-6])$/) {hold("HELD_PROCESS");next}
         exact_process=($1=="process=" pkg); reason=substr($2,8)+0
         line=$0; sub(/^         process=[^ ]+ reason=[0-9]+ /,"",line)
         if (index(line,"(" label[reason] ") subreason=")==1 && line ~ / status=-?[0-9]+$/) valid_reason=1
@@ -186,15 +187,18 @@ for retry in 1 2 3; do
     }
     END {
         finish_record()
-        if (bad || headers!=1 || packages>1 || matches>1) print "HELD_SHAPE"
+        if (bad) print held
+        else if (headers!=1) print "HELD_HEADER"
+        else if (packages>1) print "HELD_PACKAGE"
+        else if (matches>1) print "HELD_MULTIPLE"
         else if (matches==1 && packages==1) print answer
         else print "HELD_NO_MATCH"
     }') || emit HELD_DUMP
     case "$reason" in
       HELD_NO_MATCH) [ "$retry" = 3 ] || { sleep 1; continue; }; emit HELD_NO_MATCH;;
       HELD_UNKNOWN|EXIT_SELF|SIGNALED|LOW_MEMORY|CRASH|CRASH_NATIVE|ANR|INITIALIZATION_FAILURE|PERMISSION_CHANGE|EXCESSIVE_RESOURCE_USAGE|USER_REQUESTED|USER_STOPPED|DEPENDENCY_DIED|OTHER|FREEZER|PACKAGE_STATE_CHANGE|PACKAGE_UPDATED) confirm_gone || emit HELD_RECHECK; emit "$reason";;
-      HELD_SHAPE) emit HELD_SHAPE;;
-      *) emit HELD_SHAPE;;
+      HELD_HEADER|HELD_PACKAGE|HELD_RECORD|HELD_TIMESTAMP|HELD_PROCESS|HELD_MATCH_REASON|HELD_MULTIPLE|HELD_CLOCK) emit "$reason";;
+      *) emit HELD_UNKNOWN_OUTPUT;;
     esac
 done
 emit HELD_NO_MATCH
@@ -202,7 +206,9 @@ emit HELD_NO_MATCH
 VALUES = frozenset("""EXIT_SELF SIGNALED LOW_MEMORY CRASH CRASH_NATIVE ANR
 INITIALIZATION_FAILURE PERMISSION_CHANGE EXCESSIVE_RESOURCE_USAGE USER_REQUESTED
 USER_STOPPED DEPENDENCY_DIED OTHER FREEZER PACKAGE_STATE_CHANGE PACKAGE_UPDATED
-HELD_UNKNOWN HELD_SHAPE HELD_NO_MATCH HELD_READY NO_READY HELD_PID HELD_PID_CHANGED
+HELD_UNKNOWN HELD_HEADER HELD_PACKAGE HELD_RECORD HELD_TIMESTAMP HELD_PROCESS
+HELD_MATCH_REASON HELD_MULTIPLE HELD_CLOCK HELD_UNKNOWN_OUTPUT
+HELD_NO_MATCH HELD_READY NO_READY HELD_PID HELD_PID_CHANGED
 HELD_START HELD_START_CHANGED HELD_TIME HELD_TIMEOUT HELD_DUMP HELD_OVERSIZE HELD_RECHECK""".split())
 
 def guest_script(nonce):
