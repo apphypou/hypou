@@ -105,13 +105,18 @@ class AndroidInboxProof {
         val started=java.util.concurrent.atomic.AtomicBoolean(false)
         val completed=java.util.concurrent.atomic.AtomicBoolean(false)
         val calls=AtomicInteger()
+        val subscriptionCount=AtomicInteger()
+        val firstSubscriptionRetired=java.util.concurrent.atomic.AtomicBoolean(false)
         val signals=java.util.concurrent.CopyOnWriteArrayList<()->Unit>()
         val baseline=CommsFixture()
         val svc=object:CommsGateway by baseline {
             override suspend fun acceptedTerms()=true
             override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage> {
                 val n=calls.incrementAndGet()
-                if(n==2)throw ChatReadDenied()
+                if(n==2){
+                    HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_SECOND_READ_DENIAL)
+                    throw ChatReadDenied()
+                }
                 return listOf(CommsMessage(message,thread,peer,stamp,"Mensagem $n","text",false,null))
             }
             override suspend fun read(thread:String){
@@ -120,7 +125,13 @@ class AndroidInboxProof {
                 }
             }
             override fun subscribe(thread:String,invalidated:()->Unit):CommsSubscription {
-                signals.add(invalidated);return CommsSubscription { signals.remove(invalidated) }
+                val first=subscriptionCount.incrementAndGet()==1
+                signals.add(invalidated);return CommsSubscription {
+                    val observe=first && calls.get()==2 && firstSubscriptionRetired.compareAndSet(false,true)
+                    if(observe)HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_ENTER)
+                    signals.remove(invalidated)
+                    if(observe)HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_EXIT)
+                }
             }
         }
         ui.setContent { CommsScreen(svc,conversation=thread) }
@@ -131,7 +142,11 @@ class AndroidInboxProof {
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_READ_PENDING)
         val obsolete=signals.single()
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_SIGNAL)
-        ui.runOnIdle { obsolete() }
+        ui.runOnIdle {
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_ENTER)
+            obsolete()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_RETURNED)
+        }
         waitText("Sem acesso. Toque para tentar novamente.")
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENIAL_VISIBLE)
         ui.waitUntil(6_000){signals.isEmpty()}

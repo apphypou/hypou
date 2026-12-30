@@ -3,6 +3,8 @@ package app.hypou.comms
 import android.app.Instrumentation
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import java.io.File
 import android.util.Log
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.test.runner.AndroidJUnitRunner
@@ -23,7 +25,9 @@ internal object HypouCommsCrashDiagnostic {
         INBOX_LATE_READ_PENDING, INBOX_LATE_OBSOLETE_SIGNAL, INBOX_LATE_DENIAL_VISIBLE,
         INBOX_LATE_SUB_RETIRED, INBOX_LATE_RECEIPT_RELEASED, INBOX_LATE_RECEIPT_IGNORED,
         INBOX_LATE_MANUAL_RETRY, INBOX_LATE_REOPENED, INBOX_LATE_OBSOLETE_IGNORED,
-        INBOX_LATE_CURRENT_SIGNAL, INBOX_LATE_FINAL_VISIBLE
+        INBOX_LATE_CURRENT_SIGNAL, INBOX_LATE_FINAL_VISIBLE,
+        INBOX_LATE_OBSOLETE_CALL_ENTER, INBOX_LATE_OBSOLETE_CALL_RETURNED,
+        INBOX_LATE_SECOND_READ_DENIAL, INBOX_LATE_FIRST_SUB_CANCEL_ENTER, INBOX_LATE_FIRST_SUB_CANCEL_EXIT
     }
     private enum class Kind {
         CHAT_READ_DENIED, COMPOSE_TIMEOUT, CANCELLATION, ASSERTION, OUT_OF_MEMORY,
@@ -46,7 +50,40 @@ internal object HypouCommsCrashDiagnostic {
             if(target!=TEST_PACKAGE && target!=MAIN_PACKAGE)return
             gate=Gate(nonce,target)
             emit("READY","NONE")
+            if(args?.getString("hypouOwnedCommsExitDiagnostic")=="1")emitExitIdentity()
         }catch(_:Throwable){gate=null}
+    }
+    /** Separate tag consumed only inside the disposable guest. Never feed these
+     * fields to the host marker observer or a receipt. Kernel self-stat is
+     * bounded; failure leaves the optional exit observer held. */
+    private fun emitExitIdentity(){
+        val current=gate ?:return
+        try{
+            val pid=Process.myPid()
+            if(pid<=0)return
+            val bytes=ByteArray(4097)
+            var n=0
+            File("/proc/self/stat").inputStream().use { input ->
+                while(n<bytes.size){
+                    val count=input.read(bytes,n,bytes.size-n)
+                    if(count<0)break
+                    if(count==0)return
+                    n+=count
+                }
+            }
+            if(n==0 || n>=bytes.size)return
+            val raw=String(bytes,0,n,Charsets.US_ASCII)
+            if(!raw.endsWith("\n") || raw.dropLast(1).any{it=='\n'||it=='\r'||it=='\t'})return
+            val line=raw.dropLast(1)
+            if(!line.startsWith("$pid ("))return
+            val close=line.lastIndexOf(") ")
+            if(close<=line.indexOf('('))return
+            val fields=line.substring(close+2).split(' ')
+            if(fields.size<20 || fields.take(20).any{it.isEmpty()})return
+            val ticks=fields[19]
+            if(!Regex("[1-9][0-9]{0,18}").matches(ticks))return
+            Log.i("HypouCommsExitDiag","v1:"+current.nonce+":"+current.target+":"+pid+":"+ticks)
+        }catch(_:Throwable){/* optional guest-only observation unavailable */}
     }
     private fun emit(phase:String,kind:String){
         val current=gate ?:return

@@ -94,6 +94,13 @@ export ANDROID_SERIAL=emulator-5556
 owned_device=false
 focus_monitor_pid=''
 comms_monitor_pid=''
+comms_exit_monitor_pid=''
+stop_comms_exit_monitor() {
+  [[ -n "$comms_exit_monitor_pid" ]] || return 0
+  kill -TERM "$comms_exit_monitor_pid" 2>/dev/null || true
+  wait "$comms_exit_monitor_pid" 2>/dev/null || true
+  comms_exit_monitor_pid=''
+}
 stop_comms_monitor() {
   [[ -n "$comms_monitor_pid" ]] || return 0
   kill -TERM "$comms_monitor_pid" 2>/dev/null || true
@@ -109,6 +116,7 @@ stop_focus_monitor() {
   focus_monitor_pid=''
 }
 stop() {
+  stop_comms_exit_monitor
   stop_comms_monitor
   stop_focus_monitor
   if [[ "$owned_device" == true ]] && kill -0 "$pid" 2>/dev/null; then timeout 10s "$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; fi
@@ -276,6 +284,17 @@ if comms_diag_nonce="$(python3 -I -B -c 'import secrets; print(secrets.token_hex
   sleep 1
   if kill -0 "$comms_monitor_pid" 2>/dev/null; then
     comms_diag_args+=("-Pandroid.testInstrumentationRunnerArguments.hypouOwnedCommsDiagnostic=$comms_diag_nonce")
+    # Dedicated identity+reason observer remains entirely in the owned guest;
+    # only fixed enum/HOLD reaches this separate optional receipt.
+    HYPOU_COMMS_DIAGNOSTIC_NONCE="$comms_diag_nonce" timeout --kill-after=8s 1100s python3 -I -B qa/android/comms-diagnostic/exit-monitor.py "$adb_bin" "$ANDROID_SERIAL" "$RUNNER_TEMP/hypou-proof/comms-exit-observations.json" &
+    comms_exit_monitor_pid=$!
+    sleep 1
+    if kill -0 "$comms_exit_monitor_pid" 2>/dev/null; then
+      comms_diag_args+=("-Pandroid.testInstrumentationRunnerArguments.hypouOwnedCommsExitDiagnostic=1")
+    else
+      stop_comms_exit_monitor
+      echo 'Optional Comms guest exit observer unavailable; ordinary tests unchanged.'
+    fi
   else
     stop_comms_monitor
     echo 'Optional Comms diagnostic observer unavailable; ordinary tests unchanged.'
@@ -307,6 +326,7 @@ bash gradlew --continue --console=plain -Phypou.enableStaging=false -Phypou.stag
   '-Pandroid.testInstrumentationRunnerArguments.hypouOwnedFocusDiagnostic=1' "${comms_diag_args[@]}" "${tasks[@]}" || gradle_status=$?
 # Optional classification is separate from raw test/Gradle receipt and cannot
 # turn a failure into a pass or suppress a passing test.
+stop_comms_exit_monitor
 stop_comms_monitor
 stop_focus_monitor
 receipt_status=0

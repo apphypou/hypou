@@ -12,7 +12,9 @@ package='__PACKAGE__'
 focus=HELD_DUMP
 app=HELD_DUMP
 type=HELD_DUMP
-emit() { printf 'FOCUS=%s APP=%s TYPE=%s\n' "$focus" "$app" "$type"; }
+owner=HELD
+owner_uid=HELD
+emit() { printf 'FOCUS=%s APP=%s TYPE=%s OWNER=%s OWNER_UID=%s\n' "$focus" "$app" "$type" "$owner" "$owner_uid"; }
 line_count() { printf '%s\n' "$1" | grep -cE "$2"; }
 get_displays() {
     dumpsys -t 1 window displays 2>/dev/null |
@@ -57,7 +59,7 @@ current=$(printf '%s\n' "$display" | sed -nE 's/^[[:space:]]*mCurrentFocus=(.*)$
 focused=$(printf '%s\n' "$display" | sed -nE 's/^[[:space:]]*mFocusedApp=(.*)$/\1/p')
 focus=HELD_UNRECOGNIZED; app=HELD_UNRECOGNIZED; type=HELD_CURRENT_SHAPE
 if [ "$current" = null ]; then
-    focus=NONE; type=NONE
+    focus=NONE; type=NONE; owner=NONE; owner_uid=NONE
 else
     title=$(printf '%s\n' "$current" | sed -nE 's/^Window\{[0-9a-f]+ u[0-9]+ (.+)\}$/\1/p')
     if [ -n "$title" ]; then focus=$(component_class "$title"); fi
@@ -77,7 +79,7 @@ if ! printf '%s\n' "$id" | grep -qE '^([1-9a-f][0-9a-f]{0,6}|[1-7][0-9a-f]{7})$'
 fi
 # WMS selective identity query; its global footer is suppressed inside the guest.
 if ! detail=$(dumpsys -t 1 window "$id" 2>/dev/null |
-       grep -E '^  Window #[0-9]+ Window\{|^    mAttrs=\{' | head -c 16385); then
+       grep -E '^  Window #[0-9]+ Window\{|^    mOwnerUid=|^    mAttrs=\{' | head -c 16385); then
     type=HELD_DETAIL; emit; exit
 fi
 if [ "${#detail}" -gt 16384 ]; then type=HELD_OVERSIZE; emit; exit; fi
@@ -161,11 +163,37 @@ case "$candidate" in
             type=HELD_TYPE_SYNTAX
         fi;;
 esac
+# The same exact selected WindowState.dump record prints mOwnerUid (session
+# uid) and mAttrs.packageName before mAttrs. Classify only that single line
+# between matching header and attributes; no package/UID query or raw export.
+# Package names are reported metadata, NOT an independent package-to-UID
+# authentication. The distinct UID class conveys only exact Process.SYSTEM_UID.
+owner_meta=$(printf '%s\n' "$detail" | sed -n '2p')
+if [ "$(line_count "$detail" '^    mOwnerUid=')" = 1 ] &&
+   [ "$(printf '%s\n' "$detail" | sed -n '1p')" = "  Window #0 $header:" ] &&
+   [ "$(printf '%s\n' "$detail" | sed -n '3p')" = "$attrs" ] &&
+   [ "$(line_count "$detail" '^.*$')" = 3 ]; then
+    binding=$(printf '%s\n' "$owner_meta" | sed -nE 's/^    mOwnerUid=(0|[1-9][0-9]{0,9}) showForAllUsers=(true|false) package=([A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*) appop=[^[:space:]]+$/\1 \3/p')
+    if [ -n "$binding" ]; then
+        owner_number=${binding%% *}
+        owner_package=${binding#* }
+        if [ "$owner_package" != null ] &&
+           { [ "${#owner_number}" -lt 10 ] || [[ "$owner_number" < 2147483648 ]]; }; then
+            case "$owner_number" in 1000) owner_uid=SYSTEM_UID;; *) owner_uid=OTHER;; esac
+            case "$owner_package" in
+                "$package") owner=OWN;;
+                com.android.systemui) owner=SYSTEMUI;;
+                com.android.inputmethod.latin|com.google.android.inputmethod.latin) owner=INPUT;;
+                *) if [ "$owner_uid" = SYSTEM_UID ]; then owner=SYSTEM_UID; else owner=OTHER; fi;;
+            esac
+        fi
+    fi
+fi
 # A second exact display sample is a correlation fence, not proof against ABA.
 # If the sampled focus/app changed, no type claim is made.
-if ! after=$(get_displays); then type=HELD_RECHECK; emit; exit; fi
+if ! after=$(get_displays); then type=HELD_RECHECK; owner=HELD; owner_uid=HELD; emit; exit; fi
 if [ "${#after}" -gt 16384 ] || [ "$after" != "$display" ]; then
-    type=HELD_FOCUS_CHANGED
+    type=HELD_FOCUS_CHANGED; owner=HELD; owner_uid=HELD
 fi
 emit"""
 CLASSES = frozenset("""NONE EXPECTED_COMPONENT OWN_OTHER_COMPONENT SYSTEM_UI_COMPONENT
@@ -185,7 +213,9 @@ ACCESSIBILITY_MAGNIFICATION_OVERLAY NOTIFICATION_SHADE STATUS_BAR_ADDITIONAL NON
 HELD_DUMP HELD_OVERSIZE HELD_DISPLAY_OR_SHAPE HELD_CURRENT_SHAPE HELD_ID HELD_DETAIL
 HELD_DETAIL_SHAPE HELD_UNMAPPED_DECIMAL HELD_UNMAPPED_SYMBOL HELD_TYPE_SYNTAX HELD_RECHECK
 HELD_FOCUS_CHANGED""".split())
-LINE = re.compile(rb"FOCUS=([A-Z_]+) APP=([A-Z_]+) TYPE=([A-Z_]+)\r?\n")
+OWNER_CLASSES = frozenset("NONE HELD SYSTEM_UID SYSTEMUI INPUT OWN OTHER".split())
+OWNER_UID_CLASSES = frozenset("NONE HELD SYSTEM_UID OTHER".split())
+LINE = re.compile(rb"FOCUS=([A-Z_]+) APP=([A-Z_]+) TYPE=([A-Z_]+) OWNER=([A-Z_]+) OWNER_UID=([A-Z_]+)\r?\n")
 PACKAGES = frozenset({"app.hypou.explore.kmp","app.hypou.explore.kmp.test"})
 
 def guest_script(package):
@@ -193,16 +223,26 @@ def guest_script(package):
     return SHELL.replace("__PACKAGE__", package)
 
 def held(reason):
-    return {"currentFocus":reason,"focusedApp":reason,"currentType":reason}
+    return {"currentFocus":reason,"focusedApp":reason,"currentType":reason,"currentOwnerClass":"HELD","currentOwnerUidClass":"HELD"}
 
 def classify(payload):
     if len(payload)>256: return held("HELD_GUEST_OUTPUT")
     match=LINE.fullmatch(payload)
     if not match: return held("HELD_GUEST_OUTPUT")
-    focus,app,typ=(g.decode("ascii") for g in match.groups())
-    if focus not in CLASSES or app not in CLASSES or typ not in TYPES:
+    focus,app,typ,owner,owner_uid=(g.decode("ascii") for g in match.groups())
+    if (focus not in CLASSES or app not in CLASSES or typ not in TYPES or
+        owner not in OWNER_CLASSES or owner_uid not in OWNER_UID_CLASSES):
         return held("HELD_GUEST_OUTPUT")
-    return {"currentFocus":focus,"focusedApp":app,"currentType":typ}
+    if (owner=="NONE")!=(owner_uid=="NONE") or (owner=="HELD")!=(owner_uid=="HELD"):
+        return held("HELD_GUEST_OUTPUT")
+    if (focus=="NONE")!=(owner=="NONE") or (typ=="NONE")!=(owner=="NONE"):
+        return held("HELD_GUEST_OUTPUT")
+    if ((owner=="SYSTEM_UID" and owner_uid!="SYSTEM_UID") or
+        (owner=="OTHER" and owner_uid!="OTHER") or
+        (owner not in {"NONE","HELD"} and (focus.startswith("HELD_") or
+          typ.startswith("HELD_") and typ not in {"HELD_UNMAPPED_DECIMAL","HELD_UNMAPPED_SYMBOL","HELD_TYPE_SYNTAX"}))):
+        return held("HELD_GUEST_OUTPUT")
+    return {"currentFocus":focus,"focusedApp":app,"currentType":typ,"currentOwnerClass":owner,"currentOwnerUidClass":owner_uid}
 
 def main():
     adb, serial, out = sys.argv[1:]
@@ -263,7 +303,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     p.kill()
                     p.wait(2)
-    result={"schema":3,"scope":"optional-ordinary-explore-focus-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,"runId":run,"runAttempt":attempt,"events":events,"errors":errors}
+    result={"schema":4,"scope":"optional-ordinary-explore-focus-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,"runId":run,"runAttempt":attempt,"events":events,"errors":errors}
     with out.open("x",encoding="utf-8") as f: json.dump(result,f,separators=(",",":"));f.write("\n")
     print("Focus observations:",len(events),"monitor errors:",len(errors))
     return 0 if events and not errors else 1

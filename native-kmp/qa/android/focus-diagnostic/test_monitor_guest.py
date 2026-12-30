@@ -12,8 +12,12 @@ APP="ActivityRecord{bcdef1 u0 app.hypou.explore.kmp/androidx.activity.ComponentA
 def display(current=CURRENT, focused=APP):
     return f"Display: mDisplayId=0\n    mCurrentFocus={current}\n    mFocusedApp={focused}\n"
 
-def detail(current=CURRENT, attrs="    mAttrs={(0,0)(fillxfill) sim={adjust=pan} ty=SYSTEM_ERROR fmt=TRANSLUCENT}\n"):
-    return f"WINDOW MANAGER WINDOWS (dumpsys window windows)\n  Window #0 {current}:\n    mOwnerUid=12345 package=secret.foreign.owner\n{attrs}    mCurrentFocus=Window{{deadc0 u0 excluded global footer PRIVATE_SENTINEL}}\n"
+def owner_meta(uid="12345",package="secret.foreign.owner"):
+    return f"    mOwnerUid={uid} showForAllUsers=false package={package} appop=SYSTEM_ALERT_WINDOW\n"
+
+def detail(current=CURRENT, attrs="    mAttrs={(0,0)(fillxfill) sim={adjust=pan} ty=SYSTEM_ERROR fmt=TRANSLUCENT}\n",owner=None):
+    owner=owner_meta() if owner is None else owner
+    return f"WINDOW MANAGER WINDOWS (dumpsys window windows)\n  Window #0 {current}:\n{owner}{attrs}    mCurrentFocus=Window{{deadc0 u0 excluded global footer PRIVATE_SENTINEL}}\n"
 
 # Mock exact allowed dumpsys calls with an inherited synthetic input pipe.
 # No ADB, files, real device, or shell from external data.
@@ -51,13 +55,14 @@ class GuestMonitorTests(unittest.TestCase):
             else "detail" if call==expected_id else "unexpected" for index,call in enumerate(raw_calls)]
         self.assertEqual(out.stderr,b"")
         self.assertLessEqual(len(out.stdout),256)
-        for secret in (b"PRIVATE_SENTINEL",b"secret.foreign.owner",b"123abc",b"12345",b"deadc0",b"app.hypou"):
+        self.assertRegex(out.stdout,rb"^[A-Z_= ]+\n$")
+        for secret in (b"PRIVATE_SENTINEL",b"secret.foreign.owner",b"123abc",b"12345",b"deadc0",b"app.hypou",b"com.android.systemui",b"com.android.inputmethod.latin",b"com.google.android.inputmethod.latin"):
             self.assertNotIn(secret,out.stdout)
         return monitor.classify(out.stdout),calls
 
     def test_exact_system_error_but_not_a_cause_claim(self):
         result,calls=self.sample()
-        self.assertEqual(result,dict(currentFocus="OTHER_TITLE",focusedApp="EXPECTED_COMPONENT",currentType="SYSTEM_ERROR"))
+        self.assertEqual(result,dict(currentFocus="OTHER_TITLE",focusedApp="EXPECTED_COMPONENT",currentType="SYSTEM_ERROR",currentOwnerClass="OTHER",currentOwnerUidClass="OTHER"))
         self.assertEqual(calls,["before","detail","after"])
 
     def test_known_type_and_own_component(self):
@@ -189,6 +194,73 @@ class GuestMonitorTests(unittest.TestCase):
                 result,calls=self.sample(selected=detail(attrs=f"    mAttrs={{ ty={token}}}\n"))
                 self.assertEqual(result["currentType"],expected)
                 self.assertEqual(calls,["before","detail","after"])
+
+
+    def test_current_matched_owner_metadata_fixed_classes_only(self):
+        for uid,package,expected,expected_uid in (
+            ("1000","android","SYSTEM_UID","SYSTEM_UID"),
+            ("1000","com.android.systemui","SYSTEMUI","SYSTEM_UID"),
+            ("18887","com.android.systemui","SYSTEMUI","OTHER"),
+            ("18888","com.google.android.inputmethod.latin","INPUT","OTHER"),
+            ("18889","com.android.inputmethod.latin","INPUT","OTHER"),
+            ("18890","app.hypou.explore.kmp","OWN","OTHER"),
+            ("18891","app.hypou.explore.kmp.test","OTHER","OTHER"),
+            ("18892","secret.foreign.owner","OTHER","OTHER"),
+            ("2147483647","secret.foreign.owner","OTHER","OTHER"),
+        ):
+            with self.subTest(uid=uid,package=package):
+                result,calls=self.sample(selected=detail(owner=owner_meta(uid,package)))
+                self.assertEqual(result["currentOwnerClass"],expected)
+                self.assertEqual(result["currentOwnerUidClass"],expected_uid)
+                self.assertEqual(result["currentType"],"SYSTEM_ERROR")
+                self.assertEqual(calls,["before","detail","after"])
+
+    def test_owner_metadata_malformed_missing_duplicated_or_outside_record_held(self):
+        invalid=[
+            "",owner_meta("01000"),owner_meta("-1"),owner_meta("2147483648"),
+            owner_meta("1000x"),owner_meta("1000","null"),owner_meta("1000","invalid.package/name"),
+            owner_meta("1000","com.android.systemui injected"),owner_meta().replace("showForAllUsers=false ",""),
+            owner_meta().replace("appop=SYSTEM_ALERT_WINDOW",""),owner_meta()+owner_meta("1000","android"),
+        ]
+        for line in invalid:
+            with self.subTest(line=line):
+                result,calls=self.sample(selected=detail(owner=line))
+                self.assertEqual(result["currentOwnerClass"],"HELD")
+                self.assertEqual(result["currentOwnerUidClass"],"HELD")
+                self.assertEqual(result["currentType"],"SYSTEM_ERROR")
+                self.assertEqual(calls,["before","detail","after"])
+        for selected in (owner_meta()+detail(owner=""),detail(owner="")+owner_meta()):
+            result,calls=self.sample(selected=selected)
+            self.assertEqual(result["currentOwnerClass"],"HELD")
+            self.assertEqual(result["currentOwnerUidClass"],"HELD")
+            self.assertEqual(result["currentType"],"SYSTEM_ERROR")
+            self.assertEqual(calls,["before","detail","after"])
+
+    def test_owner_class_observation_revoked_when_same_window_fence_fails(self):
+        for after in (display("Window{999aaa u0 another PRIVATE_SENTINEL title}"),display(focused="null")):
+            result,calls=self.sample(second=after,selected=detail(owner=owner_meta("1000","com.android.systemui")))
+            self.assertEqual(result["currentOwnerClass"],"HELD")
+            self.assertEqual(result["currentOwnerUidClass"],"HELD")
+            self.assertEqual(result["currentType"],"HELD_FOCUS_CHANGED")
+            self.assertEqual(calls,["before","detail","after"])
+        result,calls=self.sample(display("null"))
+        self.assertEqual(result["currentOwnerClass"],"NONE")
+        self.assertEqual(result["currentOwnerUidClass"],"NONE")
+        self.assertEqual(calls,["before"])
+
+    def test_owner_receipt_parser_rejects_inconsistent_fixed_enums(self):
+        for raw in (
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=OTHER\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=OTHER OWNER_UID=SYSTEM_UID\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=NONE OWNER_UID=NONE\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=HELD OWNER_UID=OTHER\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=HELD_FOCUS_CHANGED OWNER=OWN OWNER_UID=OTHER\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=HELD_DETAIL_SHAPE OWNER=SYSTEMUI OWNER_UID=SYSTEM_UID\n",
+            b"FOCUS=HELD_UNRECOGNIZED APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=SYSTEM_UID\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=FOREIGN_RAW OWNER_UID=OTHER\n",
+        ):
+            self.assertEqual(monitor.classify(raw)["currentType"],"HELD_GUEST_OUTPUT")
+            self.assertEqual(monitor.classify(raw)["currentOwnerClass"],"HELD")
 
     def test_output_parser_rejects_extra_or_unknown_output(self):
         for bad in (b"PRIVATE", b"x"*257, b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=MALICIOUS\n",b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=SYSTEM_ERROR\nPRIVATE\n"):
