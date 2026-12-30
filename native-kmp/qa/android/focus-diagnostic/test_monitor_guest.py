@@ -56,13 +56,13 @@ class GuestMonitorTests(unittest.TestCase):
         self.assertEqual(out.stderr,b"")
         self.assertLessEqual(len(out.stdout),256)
         self.assertRegex(out.stdout,rb"^[A-Z_= ]+\n$")
-        for secret in (b"PRIVATE_SENTINEL",b"secret.foreign.owner",b"123abc",b"12345",b"deadc0",b"app.hypou",b"com.android.systemui",b"com.android.inputmethod.latin",b"com.google.android.inputmethod.latin"):
+        for secret in (b"PRIVATE_SENTINEL",b"secret.foreign.owner",b"123abc",b"12345",b"deadc0",b"app.hypou",b"com.android.systemui",b"com.android.inputmethod.latin",b"com.google.android.inputmethod.latin",b"UnsupportedDisplaySizeDialog",b"UnsupportedCompileSdkDialog",b"DeprecatedTargetSdkVersionDialog",b"DeprecatedAbiDialog"):
             self.assertNotIn(secret,out.stdout)
         return monitor.classify(out.stdout),calls
 
     def test_exact_system_error_but_not_a_cause_claim(self):
         result,calls=self.sample()
-        self.assertEqual(result,dict(currentFocus="OTHER_TITLE",focusedApp="EXPECTED_COMPONENT",currentType="SYSTEM_ERROR",currentOwnerClass="OTHER",currentOwnerUidClass="OTHER"))
+        self.assertEqual(result,dict(currentFocus="OTHER_TITLE",focusedApp="EXPECTED_COMPONENT",currentType="SYSTEM_ERROR",currentOwnerClass="OTHER",currentOwnerUidClass="OTHER",currentSystemPhoneClass="NOT_SYSTEM_PHONE"))
         self.assertEqual(calls,["before","detail","after"])
 
     def test_known_type_and_own_component(self):
@@ -250,17 +250,83 @@ class GuestMonitorTests(unittest.TestCase):
 
     def test_owner_receipt_parser_rejects_inconsistent_fixed_enums(self):
         for raw in (
-            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=OTHER\n",
-            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=OTHER OWNER_UID=SYSTEM_UID\n",
-            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=NONE OWNER_UID=NONE\n",
-            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=HELD OWNER_UID=OTHER\n",
-            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=HELD_FOCUS_CHANGED OWNER=OWN OWNER_UID=OTHER\n",
-            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=HELD_DETAIL_SHAPE OWNER=SYSTEMUI OWNER_UID=SYSTEM_UID\n",
-            b"FOCUS=HELD_UNRECOGNIZED APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=SYSTEM_UID\n",
-            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=FOREIGN_RAW OWNER_UID=OTHER\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=OTHER PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=OTHER OWNER_UID=SYSTEM_UID PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=NONE OWNER_UID=NONE PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=HELD OWNER_UID=OTHER PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=HELD_FOCUS_CHANGED OWNER=OWN OWNER_UID=OTHER PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=HELD_DETAIL_SHAPE OWNER=SYSTEMUI OWNER_UID=SYSTEM_UID PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
+            b"FOCUS=HELD_UNRECOGNIZED APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=SYSTEM_UID PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=FOREIGN_RAW OWNER_UID=OTHER PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
         ):
             self.assertEqual(monitor.classify(raw)["currentType"],"HELD_GUEST_OUTPUT")
             self.assertEqual(monitor.classify(raw)["currentOwnerClass"],"HELD")
+
+    def test_exact_cts_app_warning_titles_only_same_system_window(self):
+        cases=(("UnsupportedDisplaySizeDialog","APP_WARNING_DISPLAY_SIZE"),
+               ("UnsupportedCompileSdkDialog","APP_WARNING_COMPILE_SDK"),
+               ("DeprecatedTargetSdkVersionDialog","APP_WARNING_TARGET_SDK"),
+               ("DeprecatedAbiDialog","APP_WARNING_ABI"))
+        for title,expected in cases:
+            current=f"Window{{123abc u0 {title}}}"
+            for token in ("PHONE","2002"):
+                with self.subTest(title=title,token=token):
+                    result,calls=self.sample(display(current),selected=detail(current,
+                        f"    mAttrs={{ ty={token}}}\n",owner=owner_meta("1000","android")))
+                    self.assertEqual(result["currentSystemPhoneClass"],expected)
+                    self.assertEqual(result["currentFocus"],"OTHER_TITLE")
+                    self.assertEqual(calls,["before","detail","after"])
+        for title in ("DeprecatedAbiDialog PRIVATE_SENTINEL","PRIVATE_SENTINEL DeprecatedAbiDialog",
+                      "DeprecatedAbiDialogX","unknown PRIVATE_SENTINEL"):
+            current=f"Window{{123abc u0 {title}}}"
+            result,calls=self.sample(display(current),selected=detail(current,
+                "    mAttrs={ ty=PHONE}\n",owner=owner_meta("1000","android")))
+            self.assertEqual(result["currentSystemPhoneClass"],"OTHER_SYSTEM_PHONE")
+            self.assertEqual(calls,["before","detail","after"])
+
+    def test_phone_title_category_requires_exact_type_owner_package_and_same_window(self):
+        current="Window{123abc u0 DeprecatedAbiDialog}"
+        for token,meta,expected in (
+            ("SYSTEM_ERROR",owner_meta("1000","android"),"NOT_SYSTEM_PHONE"),
+            ("PHONE",owner_meta("12345","android"),"NOT_SYSTEM_PHONE"),
+            ("PHONE",owner_meta("1000","com.android.systemui"),"OTHER_SYSTEM_PHONE"),
+            ("PHONE",owner_meta("1000","secret.foreign.owner"),"OTHER_SYSTEM_PHONE"),
+            ("PHONE",owner_meta("01000","android"),"HELD"),
+            ("PHONE",owner_meta("1000","android")*2,"HELD"),
+            ("PHONE","", "HELD"),
+            ("9000",owner_meta("1000","android"),"HELD"),
+        ):
+            result,calls=self.sample(display(current),selected=detail(current,
+                f"    mAttrs={{ ty={token}}}\n",owner=meta))
+            self.assertEqual(result["currentSystemPhoneClass"],expected)
+            self.assertEqual(calls,["before","detail","after"])
+        selected=detail(current,"    mAttrs={ ty=PHONE}\n",owner=owner_meta("1000","android"))
+        for after in (display("Window{999aaa u0 DeprecatedAbiDialog}"),display(current,focused="null")):
+            result,calls=self.sample(display(current),second=after,selected=selected)
+            self.assertEqual(result["currentSystemPhoneClass"],"HELD")
+            self.assertEqual(calls,["before","detail","after"])
+        result,calls=self.sample(display("null"))
+        self.assertEqual(result["currentSystemPhoneClass"],"NONE")
+        self.assertEqual(calls,["before"])
+
+    def test_phone_receipt_strict_cross_field_consistency(self):
+        for raw in (
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=SYSTEM_UID PHONE_CLASS=APP_WARNING_ABI\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEMUI OWNER_UID=SYSTEM_UID PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=OTHER OWNER_UID=OTHER PHONE_CLASS=NOT_SYSTEM_PHONE\n",
+        ):
+            self.assertNotEqual(monitor.classify(raw)["currentType"],"HELD_GUEST_OUTPUT")
+        for raw in (
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=SYSTEM_UID PHONE_CLASS=HELD\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=SYSTEM_ERROR OWNER=SYSTEM_UID OWNER_UID=SYSTEM_UID PHONE_CLASS=APP_WARNING_ABI\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=OTHER OWNER_UID=OTHER PHONE_CLASS=APP_WARNING_ABI\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEMUI OWNER_UID=SYSTEM_UID PHONE_CLASS=APP_WARNING_ABI\n",
+            b"FOCUS=OTHER_COMPONENT APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=SYSTEM_UID PHONE_CLASS=APP_WARNING_ABI\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=PHONE OWNER=SYSTEM_UID OWNER_UID=SYSTEM_UID PHONE_CLASS=RAW_FOREIGN\n",
+            b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=HELD_RECHECK OWNER=HELD OWNER_UID=HELD PHONE_CLASS=OTHER_SYSTEM_PHONE\n",
+            b"FOCUS=NONE APP=EXPECTED_COMPONENT TYPE=NONE OWNER=NONE OWNER_UID=NONE PHONE_CLASS=HELD\n",
+        ):
+            self.assertEqual(monitor.classify(raw)["currentType"],"HELD_GUEST_OUTPUT")
 
     def test_output_parser_rejects_extra_or_unknown_output(self):
         for bad in (b"PRIVATE", b"x"*257, b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=MALICIOUS\n",b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=SYSTEM_ERROR\nPRIVATE\n"):

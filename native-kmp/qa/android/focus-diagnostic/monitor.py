@@ -14,7 +14,8 @@ app=HELD_DUMP
 type=HELD_DUMP
 owner=HELD
 owner_uid=HELD
-emit() { printf 'FOCUS=%s APP=%s TYPE=%s OWNER=%s OWNER_UID=%s\n' "$focus" "$app" "$type" "$owner" "$owner_uid"; }
+phone_class=HELD
+emit() { printf 'FOCUS=%s APP=%s TYPE=%s OWNER=%s OWNER_UID=%s PHONE_CLASS=%s\n' "$focus" "$app" "$type" "$owner" "$owner_uid" "$phone_class"; }
 line_count() { printf '%s\n' "$1" | grep -cE "$2"; }
 get_displays() {
     dumpsys -t 1 window displays 2>/dev/null |
@@ -59,10 +60,10 @@ current=$(printf '%s\n' "$display" | sed -nE 's/^[[:space:]]*mCurrentFocus=(.*)$
 focused=$(printf '%s\n' "$display" | sed -nE 's/^[[:space:]]*mFocusedApp=(.*)$/\1/p')
 focus=HELD_UNRECOGNIZED; app=HELD_UNRECOGNIZED; type=HELD_CURRENT_SHAPE
 if [ "$current" = null ]; then
-    focus=NONE; type=NONE; owner=NONE; owner_uid=NONE
+    focus=NONE; type=NONE; owner=NONE; owner_uid=NONE; phone_class=NONE
 else
     title=$(printf '%s\n' "$current" | sed -nE 's/^Window\{[0-9a-f]+ u[0-9]+ (.+)\}$/\1/p')
-    if [ -n "$title" ]; then focus=$(component_class "$title"); fi
+    if [ -n "$title" ]; then current_title=$title; focus=$(component_class "$title"); fi
 fi
 if [ "$focused" = null ]; then
     app=NONE
@@ -195,6 +196,24 @@ if ! after=$(get_displays); then type=HELD_RECHECK; owner=HELD; owner_uid=HELD; 
 if [ "${#after}" -gt 16384 ] || [ "$after" != "$display" ]; then
     type=HELD_FOCUS_CHANGED; owner=HELD; owner_uid=HELD
 fi
+# API35 AppWarnings.java creates four TYPE_PHONE dialogs in the system process.
+# Their Window.LayoutParams titles are exact CTS-stable literals. Compare only
+# inside this already correlated record; do not export titles/identities or claim
+# a target package, reason or authentic dialog identity from metadata alone.
+case "$type:$owner_uid" in
+    PHONE:SYSTEM_UID)
+        phone_class=OTHER_SYSTEM_PHONE
+        if [ "$owner_package" = android ] && [ "$focus" = OTHER_TITLE ]; then
+            case "$current_title" in
+                UnsupportedDisplaySizeDialog) phone_class=APP_WARNING_DISPLAY_SIZE;;
+                UnsupportedCompileSdkDialog) phone_class=APP_WARNING_COMPILE_SDK;;
+                DeprecatedTargetSdkVersionDialog) phone_class=APP_WARNING_TARGET_SDK;;
+                DeprecatedAbiDialog) phone_class=APP_WARNING_ABI;;
+            esac
+        fi;;
+    HELD_*:*|*:HELD) ;;
+    *:SYSTEM_UID|*:OTHER) phone_class=NOT_SYSTEM_PHONE;;
+esac
 emit"""
 CLASSES = frozenset("""NONE EXPECTED_COMPONENT OWN_OTHER_COMPONENT SYSTEM_UI_COMPONENT
 PERMISSION_CONTROLLER_COMPONENT LAUNCHER_COMPONENT IME_COMPONENT OTHER_COMPONENT
@@ -215,7 +234,8 @@ HELD_DETAIL_SHAPE HELD_UNMAPPED_DECIMAL HELD_UNMAPPED_SYMBOL HELD_TYPE_SYNTAX HE
 HELD_FOCUS_CHANGED""".split())
 OWNER_CLASSES = frozenset("NONE HELD SYSTEM_UID SYSTEMUI INPUT OWN OTHER".split())
 OWNER_UID_CLASSES = frozenset("NONE HELD SYSTEM_UID OTHER".split())
-LINE = re.compile(rb"FOCUS=([A-Z_]+) APP=([A-Z_]+) TYPE=([A-Z_]+) OWNER=([A-Z_]+) OWNER_UID=([A-Z_]+)\r?\n")
+PHONE_CLASSES = frozenset("NONE HELD NOT_SYSTEM_PHONE OTHER_SYSTEM_PHONE APP_WARNING_DISPLAY_SIZE APP_WARNING_COMPILE_SDK APP_WARNING_TARGET_SDK APP_WARNING_ABI".split())
+LINE = re.compile(rb"FOCUS=([A-Z_]+) APP=([A-Z_]+) TYPE=([A-Z_]+) OWNER=([A-Z_]+) OWNER_UID=([A-Z_]+) PHONE_CLASS=([A-Z_]+)\r?\n")
 PACKAGES = frozenset({"app.hypou.explore.kmp","app.hypou.explore.kmp.test"})
 
 def guest_script(package):
@@ -223,15 +243,15 @@ def guest_script(package):
     return SHELL.replace("__PACKAGE__", package)
 
 def held(reason):
-    return {"currentFocus":reason,"focusedApp":reason,"currentType":reason,"currentOwnerClass":"HELD","currentOwnerUidClass":"HELD"}
+    return {"currentFocus":reason,"focusedApp":reason,"currentType":reason,"currentOwnerClass":"HELD","currentOwnerUidClass":"HELD","currentSystemPhoneClass":"HELD"}
 
 def classify(payload):
     if len(payload)>256: return held("HELD_GUEST_OUTPUT")
     match=LINE.fullmatch(payload)
     if not match: return held("HELD_GUEST_OUTPUT")
-    focus,app,typ,owner,owner_uid=(g.decode("ascii") for g in match.groups())
+    focus,app,typ,owner,owner_uid,phone_class=(g.decode("ascii") for g in match.groups())
     if (focus not in CLASSES or app not in CLASSES or typ not in TYPES or
-        owner not in OWNER_CLASSES or owner_uid not in OWNER_UID_CLASSES):
+        owner not in OWNER_CLASSES or owner_uid not in OWNER_UID_CLASSES or phone_class not in PHONE_CLASSES):
         return held("HELD_GUEST_OUTPUT")
     if (owner=="NONE")!=(owner_uid=="NONE") or (owner=="HELD")!=(owner_uid=="HELD"):
         return held("HELD_GUEST_OUTPUT")
@@ -242,7 +262,18 @@ def classify(payload):
         (owner not in {"NONE","HELD"} and (focus.startswith("HELD_") or
           typ.startswith("HELD_") and typ not in {"HELD_UNMAPPED_DECIMAL","HELD_UNMAPPED_SYMBOL","HELD_TYPE_SYNTAX"}))):
         return held("HELD_GUEST_OUTPUT")
-    return {"currentFocus":focus,"focusedApp":app,"currentType":typ,"currentOwnerClass":owner,"currentOwnerUidClass":owner_uid}
+    if owner_uid=="NONE":
+        if phone_class!="NONE": return held("HELD_GUEST_OUTPUT")
+    elif typ.startswith("HELD_") or owner_uid=="HELD":
+        if phone_class!="HELD": return held("HELD_GUEST_OUTPUT")
+    elif typ=="PHONE" and owner_uid=="SYSTEM_UID":
+        if phone_class!="OTHER_SYSTEM_PHONE" and not (phone_class.startswith("APP_WARNING_") and
+            focus=="OTHER_TITLE" and owner=="SYSTEM_UID"):
+            return held("HELD_GUEST_OUTPUT")
+    elif phone_class!="NOT_SYSTEM_PHONE":
+        return held("HELD_GUEST_OUTPUT")
+    return {"currentFocus":focus,"focusedApp":app,"currentType":typ,"currentOwnerClass":owner,"currentOwnerUidClass":owner_uid,
+            "currentSystemPhoneClass":phone_class}
 
 def main():
     adb, serial, out = sys.argv[1:]
@@ -303,7 +334,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     p.kill()
                     p.wait(2)
-    result={"schema":4,"scope":"optional-ordinary-explore-focus-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,"runId":run,"runAttempt":attempt,"events":events,"errors":errors}
+    result={"schema":5,"scope":"optional-ordinary-explore-focus-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,"runId":run,"runAttempt":attempt,"events":events,"errors":errors}
     with out.open("x",encoding="utf-8") as f: json.dump(result,f,separators=(",",":"));f.write("\n")
     print("Focus observations:",len(events),"monitor errors:",len(errors))
     return 0 if events and not errors else 1

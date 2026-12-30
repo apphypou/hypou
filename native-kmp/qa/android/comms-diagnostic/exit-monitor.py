@@ -167,7 +167,8 @@ for retry in 1 2 3; do
         finish_record(); record=1; times=0; processes=0;
         match_pid=0; time_in_range=0; exact_process=0; valid_reason=0; next
     }
-    /^         timestamp=/ {
+    # API35 ApplicationExitInfo.dump adds two spaces after the 8-space record prefix.
+    /^          timestamp=/ {
         if (!record || ++times!=1 || NF!=7 ||
             $1 !~ /^timestamp=[0-9]{4}-[0-9]{2}-[0-9]{2}$/ ||
             $2 !~ /^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$/ ||
@@ -178,10 +179,10 @@ for retry in 1 2 3; do
         time_in_range=(stamp > start ".999" && stamp <= end ".999")
         next
     }
-    /^         process=/ {
+    /^          process=/ {
         if (!record || ++processes!=1 || $2 !~ /^reason=(0|[1-9]|1[0-6])$/) {hold("HELD_PROCESS");next}
         exact_process=($1=="process=" pkg); reason=substr($2,8)+0
-        line=$0; sub(/^         process=[^ ]+ reason=[0-9]+ /,"",line)
+        line=$0; sub(/^          process=[^ ]+ reason=[0-9]+ /,"",line)
         if (index(line,"(" label[reason] ") subreason=")==1 && line ~ / status=-?[0-9]+$/) valid_reason=1
         next
     }
