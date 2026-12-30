@@ -1,0 +1,114 @@
+"""J62 exact digest-only omission152 + original153 in sterile PostgreSQL.
+Only after same-run verified J61 through151. No provider/client, data or workers.
+"""
+import hashlib,os,re,stat
+from pathlib import Path
+import control as j59
+import j61_control as old
+import j61_catalog as catalog
+import j61_shape as shape
+import j62_policy as policy
+
+PINS={
+152:("supabase/migrations/20260927125200_background_worker_schedule.sql",1545,"20e0a59f7732b4d0610fe6295d22f846f92fcc1783ff8687b6427b92554caa7b","e2b90e56e4cdd269d41609ade79ba15e50b05f28"),
+153:("supabase/migrations/20260927125300_rls_statement_identity.sql",903,"2a315872f9b78853630aa70bff90a04baab17025e33b9beb9a61ab80b2c16209","a9bd994aff36e2398b0402091c1e67ef1ff1ef14"),
+}
+TRACE=frozenset(("151:base","152:digest_only","152:before","152:after","152:omission_verified","153:pre","153:policy_plan","153:source_possible","153:source_ack","153:post","153:commit_possible","153:commit_ack","153:verify","153:done"))
+check=old.check
+def note(marker):
+    check(marker in TRACE)
+    data=f"J62:{marker}\n".encode("ascii")
+    check(os.write(3,data)==len(data))
+def marker(s,label):
+    check(label in ("153:source","153:commit"))
+    v=("J62:"+label).encode()
+    s.write(b"SELECT '"+v+b"';\n")
+    check(s.line(len(v)+1)==v+b"\n")
+def source(root,i):
+    check(type(i) is int and i in PINS)
+    p,n,h,g=PINS[i];f=root/p
+    check(f.resolve(strict=True)==f and stat.S_ISREG(f.lstat().st_mode) and f.stat().st_nlink==1)
+    b=f.read_bytes()
+    check(len(b)==n and b.endswith(b"\n") and hashlib.sha256(b).hexdigest()==h and hashlib.sha1(b"blob "+str(n).encode()+b"\0"+b).hexdigest()==g)
+    return b
+# No scheduler/HTTP/dispatcher exists. Namespace objects and dependencies
+# remain absent and complete extension+namespace metadata stays invariant.
+ABSENCE=b"""SELECT (
+ NOT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='dispatch_background_jobs')
+ AND NOT EXISTS(SELECT 1 FROM pg_namespace n WHERE n.nspname IN ('net','cron') AND
+   (EXISTS(SELECT 1 FROM pg_depend d WHERE d.refclassid='pg_namespace'::regclass AND d.refobjid=n.oid)
+    OR EXISTS(SELECT 1 FROM pg_class c WHERE c.relnamespace=n.oid)
+    OR EXISTS(SELECT 1 FROM pg_proc p WHERE p.pronamespace=n.oid)
+    OR EXISTS(SELECT 1 FROM pg_type t WHERE t.typnamespace=n.oid)))
+ AND to_regclass('net.http_request_queue') IS NULL AND to_regclass('net._http_response') IS NULL
+ AND to_regclass('cron.job') IS NULL AND to_regclass('cron.job_run_details') IS NULL
+ AND NOT EXISTS(SELECT 1 FROM pg_extension WHERE extname IN ('pg_cron','pg_net'))
+ AND NOT EXISTS(SELECT 1 FROM public.background_jobs)
+) IS TRUE;
+"""
+EXTENSIONS=b"""SELECT 'EXT:'||encode(sha256(convert_to(jsonb_build_array(
+ (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.oid) FROM pg_extension e),
+ (SELECT jsonb_agg(to_jsonb(n) ORDER BY n.oid) FROM pg_namespace n WHERE n.nspname IN ('net','cron'))
+)::text,'UTF8')),'hex');
+"""
+def capture(s,root,readonly,invariants=None):
+    # The old #151 capture checks all expected table directory/row emptiness,
+    # worker absence, stock/buckets, exact #151 source body/shape and catalog.
+    snap,stock=old.capture(s,151,readonly,catalog,root,None if invariants is None else invariants[0])
+    s.write(old.SCOPE)
+    old.scalar(s,ABSENCE)
+    s.write(EXTENSIONS);ext=s.line(69)
+    check(re.fullmatch(rb"EXT:[0-9a-f]{64}\n",ext) is not None)
+    # Prior #147 actual-proven scalar policy is the exact same-run AST template;
+    # its existing policy is explicitly untouched by #153's source skip guard.
+    old.scalar(s,shape.check_sql(147).encode())
+    s.write(old.RESTORE)
+    oid,policies=policy.read(s)
+    inv=(stock,ext,oid)
+    if invariants is not None:check(inv==invariants)
+    policy_keys={("policy",)+k for k in policies if k[0]=="public"}
+    check(policy_keys=={k for k in snap if k[:2]==("policy","public")})
+    return (snap,policies),inv
+def sequence(root,sql153,connect):
+    # No #152 source argument exists here. Only exact source153 is writable.
+    def fresh(inv=None):
+        with connect() as s:
+            old.scalar(s,b"SELECT true;\n");s.write(old.READONLY)
+            v,newinv=capture(s,root,True,inv)
+            s.write(b"ROLLBACK;\n");s.finish()
+        return v,newinv
+    current,inv=fresh()
+    note("151:base")
+    # Caller already hashed #152 bytes; no session sends them or creates any
+    # synthetic dispatcher, marker, grant, extension, network or scheduling DDL.
+    note("152:digest_only")
+    pre,_=fresh(inv);check(pre==current);note("152:before")
+    post,_=fresh(inv);check(post==pre);note("152:after")
+    note("152:omission_verified")
+    note("153:pre")
+    with connect() as s:
+        old.scalar(s,b"SELECT true;\n");s.write(old.BEGIN)
+        before,_=capture(s,root,False,inv);check(before==post)
+        want,affected=policy.plan(before[1],inv[2])
+        check(want and affected)
+        note("153:policy_plan")
+        note("153:source_possible")
+        s.write(sql153);marker(s,"153:source");note("153:source_ack")
+        after,_=capture(s,root,False,inv)
+        changed=policy.prove(before[1],after[1],inv[2])
+        check(changed=={("policy",)+k for k in affected})
+        b,a=before[0],after[0]
+        check(set(b)==set(a) and {k for k in b if b[k]!=a[k]}==changed)
+        note("153:post")
+        note("153:commit_possible")
+        s.write(b"COMMIT;\n");marker(s,"153:commit");note("153:commit_ack");s.finish()
+    readback,_=fresh(inv);check(readback==after)
+    note("153:verify");note("153:done")
+    return (152,153) # exact omission, then exact original, not equivalent production
+def run(root,cid,work):
+    root=Path(root).resolve(strict=True)
+    # Digest-only #152 file admission, then discard bytes before opening session.
+    check(len(source(root,152))==1545)
+    sql153=source(root,153)
+    try:return sequence(root,sql153,lambda:j59.Session(cid,work))
+    except Exception:raise old.HOLD("J62 not verified; dispose without retry") from None
