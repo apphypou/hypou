@@ -154,7 +154,7 @@ HOOKS=(
  ("issue_graphql_placeholder","set_graphql_placeholder","sql_drop",("DROP EXTENSION",),"80e0c97f0a475697c1b517e0d27887bfa0c2baf138229735a58a345d2168505b",True),
 )
 def acl(owner,grant):
-    return ("p.proacl IS NOT NULL AND (SELECT array_agg((CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END)||':'||a.is_grantable::text ORDER BY (CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END) COLLATE \"C\") FROM aclexplode(p.proacl) a)=ARRAY['PUBLIC:false','postgres:"+str(grant).lower()+"','supabase_admin:false']::text[] AND NOT EXISTS(SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantor<>"+owner+" OR a.privilege_type<>'EXECUTE')")
+    return ("p.proacl IS NOT NULL AND (SELECT array_agg((CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END)||':'||a.is_grantable::text ORDER BY (CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END) COLLATE \"C\") FROM aclexplode(p.proacl) a)=ARRAY[" + ("'PUBLIC:false','postgres:true','supabase_admin:false'" if grant else "'PUBLIC:false','dashboard_user:false','supabase_admin:true'") + "]::text[] AND NOT EXISTS(SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantor<>"+owner+" OR a.privilege_type<>'EXECUTE')")
 def hook_sql():
     # Exact all active stock event triggers (two unfiltered local NOTIFY,
     # three guarded extension hooks; placeholder DROP EXTENSION only).
@@ -172,6 +172,34 @@ def hook_sql():
       " JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace JOIN pg_catalog.pg_language l ON l.oid=p.prolang"+
       " WHERE e.evtenabled IN ('O','A') AND "+known+" IS DISTINCT FROM true)"+
       " AND (SELECT count(*) FROM pg_catalog.pg_event_trigger WHERE evtenabled IN ('O','A'))=6)")
+# Failure-only, single bounded scalar. Never admits a hook or changes a role.
+HOOK_HOLDS=("directory","prior_pgrst","event","owner","routine","body","grantees","options","provenance","unclassified")
+def hook_diag_sql():
+    j=(" FROM pg_catalog.pg_event_trigger e JOIN pg_catalog.pg_proc p ON p.oid=e.evtfoid"
+       " JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace JOIN pg_catalog.pg_language l ON l.oid=p.prolang")
+    active="e.evtenabled IN ('O','A')"
+    names=sorted([k[0] for k in prior.HOOK_SOURCE]+[r[0] for r in HOOKS])
+    def array(values):return "ARRAY["+",".join(map(L,values))+"]::text[]"
+    def exists(name,predicate):
+        return "EXISTS(SELECT 1"+j+" WHERE "+active+" AND e.evtname="+L(name)+" AND ("+predicate+") IS TRUE)"
+    tests={"directory":"(SELECT array_agg(e.evtname::text ORDER BY e.evtname::text COLLATE \"C\") FROM pg_catalog.pg_event_trigger e WHERE "+active+")="+array(names),
+           "prior_pgrst":" AND ".join(exists(name,prior.allowed_hook()) for name,event in prior.HOOK_SOURCE)}
+    per={}
+    who="(CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END)"
+    for name,fn,event,tags,h,graphql in HOOKS:
+        roles=("PUBLIC","postgres","supabase_admin") if graphql else ("PUBLIC","dashboard_user","supabase_admin")
+        q={
+          "event":"p.proname="+L(fn)+" AND e.evtevent="+L(event)+" AND e.evttags="+array(tags)+" AND e.evtenabled='O'",
+          "owner":"p.proowner="+BOOT+" AND e.evtowner="+BOOT,
+          "routine":"n.nspname='extensions' AND l.lanname='plpgsql' AND p.prokind='f' AND p.pronargs=0 AND p.pronargdefaults=0 AND p.prorettype='pg_catalog.event_trigger'::regtype AND NOT p.proretset AND NOT p.prosecdef AND NOT p.proleakproof AND NOT p.proisstrict AND p.provolatile='v' AND p.proparallel='u' AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']::text[]",
+          "body":"pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex')="+L(h),
+          "grantees":"p.proacl IS NOT NULL AND (SELECT array_agg("+who+" ORDER BY "+who+" COLLATE \"C\") FROM aclexplode(p.proacl) a)="+array(roles),
+          "options":"(SELECT array_agg("+who+"||':'||a.is_grantable::text ORDER BY "+who+" COLLATE \"C\") FROM aclexplode(p.proacl) a)="+array(tuple(r+":"+str(r==("postgres" if graphql else "supabase_admin")).lower() for r in roles)),
+          "provenance":"NOT EXISTS(SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantor<>"+BOOT+" OR a.privilege_type<>'EXECUTE')"}
+        for k,v in q.items():per.setdefault(k,[]).append(exists(name,v))
+    tests.update({k:" AND ".join(v) for k,v in per.items()})
+    ck(set(tests)==set(HOOK_HOLDS[:-1]))
+    return ("SELECT CASE "+" ".join("WHEN ("+tests[k]+") IS NOT TRUE THEN "+L(k) for k in HOOK_HOLDS[:-1])+" ELSE 'unclassified' END;\n").encode("ascii")
 # The exact trusted extension is admitted only from stock absence. No
 # already-installed alternate path, and no extension installation if missing.
 OPS=(("%","similarity_op","%",True),("<%","word_similarity_op","%>",True),("%>","word_similarity_commutator_op","<%",True),

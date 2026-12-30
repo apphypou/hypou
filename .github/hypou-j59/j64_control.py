@@ -30,6 +30,7 @@ def trace_plan():
         rows+=["J64:%d:readback:"%i+v for v in labels(i)]+["J64:%d:fresh_verified"%i]
     return tuple(rows+["J64:157:done"])
 TRACE=frozenset(trace_plan())|frozenset("J64:package_"+category+"_hold"for category in ext.PACKAGE_HOLDS)
+TRACE=TRACE|frozenset("J64:hook_"+v+"_hold" for v in ext.HOOK_HOLDS)
 def note(label):
     check(label in TRACE)
     b=(label+"\n").encode("ascii");check(os.write(3,b)==len(b))
@@ -100,11 +101,21 @@ def settings_identity(s,completed):
     if completed<157:check(raw==b"ABSENT\n");return None
     check(re.fullmatch(rb"[1-9][0-9]{0,9}\n",raw)is not None)
     oid=int(raw);check(previous.oid(oid));return oid
+def hook_scalar(s,sql):
+    s.write(sql);raw=s.line(8)
+    if raw==b"t\n":return
+    if raw==b"f\n":
+        s.write(ext.hook_diag_sql());d=s.line(16)
+        matches=[v for v in ext.HOOK_HOLDS if d==(v+"\n").encode("ascii")]
+        if len(matches)==1:note("J64:hook_"+matches[0]+"_hold")
+    check(False)
 def capture(s,root,completed,readonly,inv,emit):
     data,newinv=capture_after(s,root,completed,readonly,inv,emit)
     s.write(old.SCOPE)
     for label,items in ext.groups(completed):
-        emit(label);old.scalar(s,previous.bool_sql(items))
+        emit(label);sql=previous.bool_sql(items)
+        if label=="extension_hooks":hook_scalar(s,sql)
+        else:old.scalar(s,sql)
     emit("extension_snapshot");s.write(ext.SNAP_SQL);es=ext.parse_snap(s.line(ext.CAP),completed)
     for label,items in meta.groups(completed):
         emit(label);old.scalar(s,previous.bool_sql(items))
