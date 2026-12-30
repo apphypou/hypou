@@ -203,10 +203,16 @@ def parse_rows(b):
             if sql is not None:ck(type(sql) is str and type(tree) is str and 0<len(sql.encode())<LIMIT and 0<len(tree.encode())<LIMIT)
         out[key]=tuple(r[3:8])+(r[8],r[9],parse_node(r[10]),parse_node(r[11]))
     return out
-def read(s):
+def read(s,emit=quiet):
+    emit("post_read_uid")
     s.write(UID_SQL);oid=frame(s.line(128),128)
     ck(type(oid) is list and len(oid)==2 and all(type(x) is int and 0<x<=4294967295 for x in oid))
-    s.write(POLICY_SQL.encode());return tuple(oid),parse_rows(s.line(LIMIT))
+    emit("post_read_frame")
+    s.write(POLICY_SQL.encode());raw=s.line(LIMIT)
+    if raw==b"HOLD\n":
+        emit("post_read_oversize_hold");ck(False)
+    emit("post_read_parse")
+    return tuple(oid),parse_rows(raw)
 def plan(before,oid,emit=quiet):
     # Exact #147 policy already wrapped and unchanged by #153 condition.
     k=("public","ai_consent_receipts","Users read their AI consent receipts")
@@ -245,14 +251,74 @@ def plan(before,oid,emit=quiet):
         emit(phase)
         raise
     return expected,affected
-def prove(before,after,oid):
-    want,affected=plan(before,oid);ck(set(before)==set(after))
-    for key,r in after.items():
+# Diagnostics classify only a fixed, metadata-free enum of the first unequal
+# exact AST field. Nothing from the raw policy/key/value is emitted. An AST
+# mismatch ALWAYS fails; this is not normalization or an acceptance rule.
+AST_REASONS=frozenset(("rte_eref_cols","rte_eref","rte_alias","rte_permissions","rte_relation","var_syntax","var_semantic","query_has_sublinks","query_targetlist","query_other","target_entry","sublink","func_callformat","func","operator","boolean","const","node_shape","field_directory","group_shape","null_shape","other"))
+def ast_reason(expected,actual):
+    ck(expected!=actual)
+    def category(path,fallback):
+        # RTE alias metadata or derived column-name list; distinguish actual
+        # relation/permission/variable binding changes. Do not output names.
+        if ("RANGETBLENTRY",":eref") in path:
+            return "rte_eref_cols" if ("ALIAS",":colnames") in path else "rte_eref"
+        if ("RANGETBLENTRY",":alias") in path:return "rte_alias"
+        if ("QUERY",":rteperminfos") in path or any(t=="RTEPERMISSIONINFO" for t,_ in path):return "rte_permissions"
+        for tag,key in reversed(path):
+            if tag=="RANGETBLENTRY":return "rte_relation"
+            if tag=="VAR":return "var_syntax" if key in (":varnosyn",":varattnosyn") else "var_semantic"
+            if tag=="QUERY":
+                if key==":hasSubLinks":return "query_has_sublinks"
+                if key==":targetList":return "query_targetlist"
+                return "query_other"
+            if tag=="TARGETENTRY":return "target_entry"
+            if tag=="SUBLINK":return "sublink"
+            if tag=="FUNCEXPR":return "func_callformat" if key==":funcformat" else "func"
+            if tag in ("OPEXPR","SCALARARRAYOPEXPR","DISTINCTEXPR","NULLIFEXPR","ROWCOMPAREEXPR"):return "operator"
+            if tag=="BOOLEXPR":return "boolean"
+            if tag=="CONST":return "const"
+        return fallback
+    def first(x,y,path):
+        ck(x!=y and len(path)<=100)
+        if x is None or y is None:return category(path,"null_shape")
+        if type(x) is not type(y):return category(path,"node_shape")
+        if isinstance(x,Node):
+            if x.tag!=y.tag:return category(path,"node_shape")
+            if tuple(k for k,_ in x.fields)!=tuple(k for k,_ in y.fields):
+                return category(path+((x.tag,":field_directory"),),"field_directory")
+            for (k,a),(_,b) in zip(x.fields,y.fields):
+                if a==b:continue
+                q=path+((x.tag,k),)
+                if len(a)!=len(b):return category(q,"field_directory")
+                return next(first(v,w,q) for v,w in zip(a,b) if v!=w)
+        elif isinstance(x,Group):
+            if x.bracket!=y.bracket or len(x.values)!=len(y.values):return category(path,"group_shape")
+            return next(first(v,w,path) for v,w in zip(x.values,y.values) if v!=w)
+        return category(path,"other")
+    r=first(expected,actual,());ck(r in AST_REASONS);return r
+def prove(before,after,oid,emit=quiet):
+    emit("post_plan_repeat")
+    want,affected=plan(before,oid)
+    emit("post_policy_keyset")
+    ck(set(before)==set(after))
+    emit("post_policy_compare")
+    for ordinal,(key,r) in enumerate(after.items(),1):
+        def hold(label):
+            # Stable SQL C-collation order; ordinal only, never key or identifier.
+            ck(1<=ordinal<=512)
+            emit("post_policy_ordinal_%03d"%ordinal)
+            emit(label);ck(False)
         fields,ast=want[key]
-        ck(r[:5]==fields and (r[7],r[8])==ast)
-        if key not in affected:ck(before[key]==r)
+        if r[:5]!=fields:
+            hold("post_policy_identity_hold")
+        for j,name,exp in ((7,"using",ast[0]),(8,"check",ast[1])):
+            if r[j]!=exp:
+                hold("post_"+name+"_ast_"+ast_reason(exp,r[j])+"_hold")
+        if key not in affected:
+            if before[key]!=r:hold("post_policy_unchanged_hold")
         else:
             # If a field wasn't rewritten, its deparse must be exactly unchanged.
             for i,j in ((5,7),(6,8)):
-                if r[j]==before[key][j]:ck(r[i]==before[key][i])
+                if r[j]==before[key][j] and r[i]!=before[key][i]:
+                    hold("post_policy_deparse_hold")
     return {("policy",)+key for key in affected}
