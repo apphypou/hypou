@@ -623,4 +623,52 @@ class HostRouteJourneyTest {
     }
 
 
+
+    @Test fun avatarReadTicketCannotCrossHostRouteOrExactMemberRetirement():Unit=runBlocking {
+        withContext(Dispatchers.Main.immediate){
+            val mem=Memory();mem.owner=a;mem.onboarded=true
+            var featureCalls=0
+            val g=graph(mem,ApiTransport{featureCalls++;error("No feature request in admission test")})
+            g.account.login("fixture@example.invalid","Synthetic-password1")
+            val host=AvatarHostJourneyState(admit(g,AndroidHostJourney(),a))
+            var j by host
+            val member=checkNotNull(j.member)
+            try{
+                assertNull(host.capture(member,j.routeGeneration))
+                j=j.select(Tab.PROFILE)
+                val first=checkNotNull(host.capture(member,j.routeGeneration))
+                assertTrue(first());assertTrue(g.isCurrentAvatarReadMember(member,a))
+                assertFalse(g.isCurrentAvatarReadMember(member,b))
+                j=j.select(Tab.TRADES)
+                assertFalse(first())
+                j=j.select(Tab.PROFILE)
+                val second=checkNotNull(host.capture(member,j.routeGeneration))
+                assertTrue(second());assertFalse(first())
+                j=j.openProfileCommerce(member,j.routeGeneration,a,ProfileCommerceDestination.SAVED)
+                assertFalse(second());assertNull(host.capture(member,j.routeGeneration))
+                j=j.back()
+                val third=checkNotNull(host.capture(member,j.routeGeneration))
+                assertTrue(third())
+                // Gate retirement may precede the UI transition; public media's
+                // separate exact member check cannot admit the old lease.
+                g.invalidate()
+                assertFalse(g.isCurrentAvatarReadMember(member,a))
+                val replacement=checkNotNull(g.refresh(a))
+                try{
+                    assertNotSame(member,replacement)
+                    assertTrue(g.isCurrentAvatarReadMember(replacement,a))
+                    assertFalse(g.isCurrentAvatarReadMember(member,a)) // same owner cannot rebind the old lease
+                    j=j.copy(member=replacement)
+                    assertFalse(third())
+                    assertTrue(checkNotNull(host.capture(replacement,j.routeGeneration))())
+                }finally{replacement.close()}
+                host.retire()
+                assertFalse(third());assertNull(host.capture(member,j.routeGeneration))
+                j=j.copy(generation=j.generation+1)
+                assertNull(host.capture(member,j.routeGeneration))
+                assertEquals(0,featureCalls)
+            }finally{host.retire();member.close();g.close()}
+        }
+    }
+
 }

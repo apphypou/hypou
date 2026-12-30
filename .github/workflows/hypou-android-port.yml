@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '59d3456c55793f8f82cd122864f76b417bba7e1e' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '63048223de09599668499511c21eb8a5994b3f1c' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 59d3456c55793f8f82cd122864f76b417bba7e1e
+          test "$parent" = 63048223de09599668499511c21eb8a5994b3f1c
           test "$GITHUB_RUN_ATTEMPT" = 1
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -36,15 +36,30 @@ jobs:
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           mkdir "$RUNNER_TEMP/hypou-proof"
           cd native-kmp
-          echo '4157f8ad3f73ff386cbd3a5ae1e528375d606f396b32b32c1fe7ebc4cd97d6a3  qa/android/expected-instrumentation.json' | sha256sum -c -
+          echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -
           echo 'a51eed96eedcb60f6bffae0ae79fa31429dc541484821a8ecc0a1c7d6a14b4c7  qa/android/emulator-smoke.sh' | sha256sum -c -
-          echo 'd13ef60c9193b8b8819a08671aae8ea6b1c95c0344fd41f69c8542068a2968de  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
+          echo '3868b1226b26f56504fc652082a3045223d870b114ac941ba50cde61321eb265  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
           echo '0d7630bed679fb06e5b95ba4608ddb466f78823d54aea3835a6cfbb1c3bdf456  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
-          echo 'd132cf2a4ef133848be42a0828ec8ee4be84698374446a2703af844ad4760fc0  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
+          echo '5a9d9a4f8b494fe19b7478ef8f9c0afbc096229ef959a102ccf320f5346b9a07  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
           echo '194381eba88f230362d277aee81ca986d46e6632369f0f4f24846864edd6a63d  feature-comms/build.gradle.kts' | sha256sum -c -
-          echo 'b6c5159c7c07f8afcb97930293b48307e77face7f2f1d5438f4a6bc69cb58a3a  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
-          echo '8690229500967057e201a89e7b8740929e069b6d26dbe876a32983eec670c763  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
+          echo '2d4dceb0b5e67805675c39f56c218e2e4be7daf43792fd7eb0c7067d0623c74e  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
+          echo '132a8f020f8fc88420bb0810673bc98146f6d79784332fe20aad64da763ab84d  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
           echo '36a66ff67c7947a29a9675fe8c086a24e85d79f617d0c6b914748867be4dc6b1  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' | sha256sum -c -
+          echo 'fcfa4592abd5940c14ea865fbde5ca250587786fe5de8dc2157c0277d34bab4d  androidApp/src/androidTest/java/app/hypou/nativepreview/HostRouteJourneyTest.kt' | sha256sum -c -
+          echo '99822da62e699b38cec18f6e93a0aac40a811ea96dffd0a63a1e7073ce110fcb  androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' | sha256sum -c -
+          echo 'ebf272cf3e7daa1157afe4b1448dbbca633602ba48adaf7f0abc0c4f7b567fb7  androidApp/src/main/java/app/hypou/nativepreview/AvatarHostJourneyState.kt' | sha256sum -c -
+          echo '8f03e6634a3d78974132f9e5c949929565c277791543e128a2e9c85eb350ec7d  bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt' | sha256sum -c -
+          echo 'f69937c6f45482dc3ea72e1b9e4e11c1ae24199ed14c31ef92651e55d8df2497  bridge/src/commonMain/kotlin/app/hypou/bridge/HostPolicy.kt' | sha256sum -c -
+          echo '5bcd113308733316ccd6f3d77569263d58dfe486aaf474f0a74e0bd9d2241ff7  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidProfileAvatarHomeProof.kt' | sha256sum -c -
+          echo 'b3c3faf428764da5c86d302fda7d26fdfd9bd5e04117554189d28a2fdb92580d  feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' | sha256sum -c -
+          echo '5a12bf72fc9cec67213cd9882b0709136aaf394c29810a7ebecd57aa10627f3f  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidProfileAvatarHome.kt' | sha256sum -c -
+          echo '91785b0c78e5b990a84aba1b8ab2e6ae97eb1deadad66810f33c555849c223c3  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
+          echo '10a6b73fdeedd52d3fbf594c1c5ea0ad1c1fd4f9770b62413d89614594b42ec2  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/OwnProfileAvatarMediaProof.kt' | sha256sum -c -
+          echo 'e0acb0f290cdac2d59103172f0a9c762e441f519223cdfa8277d5fedba581ebd  feature-explore/src/androidMain/kotlin/app/hypou/explore/AndroidOwnProfileAvatar.kt' | sha256sum -c -
+          echo '2a4f5a6fc1f44809b3e89350097351c16afbc9b0742bafa71e9ca832176ad5ce  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExplorePublicImageFetch.kt' | sha256sum -c -
+          echo '3d42db2f13bdb68f90c01d43b4a7f54ac6ddb627576bf0c5c6075bb11f07b093  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreThumbnail.kt' | sha256sum -c -
+          echo 'fdd959f2d61bbbad6d8332081b93409959289ced6f043ff0389bf1e609d7a020  feature-explore/src/commonMain/kotlin/app/hypou/explore/OwnProfileAvatarReader.kt' | sha256sum -c -
+          echo 'b832646f315296d6653daf185a7cc3df4c4cae59e99a501a6a2a362898a565ba  feature-explore/src/commonTest/kotlin/app/hypou/explore/OwnProfileAvatarReaderTest.kt' | sha256sum -c -
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
       - name: Assemble offline debug APK and instrumentation
@@ -116,7 +131,7 @@ jobs:
               cases=[c for f in (pathlib.Path(module)/'build/test-results/jvmTest').glob('TEST-*.xml') for c in ET.parse(f).getroot().iter('testcase')]
               assert cases and all(all(c.find(t) is None for t in ('skipped','failure','error')) for c in cases),module
               counts[module]=len(cases)
-          assert counts=={'bridge':24,'shared':10,'feature-account':122,'feature-explore':108,'feature-market':175,'feature-comms':45}
+          assert counts=={'bridge':24,'shared':10,'feature-account':122,'feature-explore':114,'feature-market':175,'feature-comms':45}
           (pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof/jvm.json').write_text(json.dumps(counts))
           print(counts)
           PY
@@ -328,8 +343,8 @@ jobs:
           source=os.environ['GITHUB_SHA'];run=os.environ['GITHUB_RUN_ID'];attempt=os.environ['GITHUB_RUN_ATTEMPT']
           assert re.fullmatch('[0-9a-f]{40}',source) and re.fullmatch('[1-9][0-9]{0,20}',run) and attempt=='1'
           proof=pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof'
-          jvm={'bridge':24,'shared':10,'feature-account':122,'feature-explore':108,'feature-market':175,'feature-comms':45}
-          emu={'androidApp':32,'feature-account':31,'feature-comms':49,'feature-explore':48,'feature-market':78}
+          jvm={'bridge':24,'shared':10,'feature-account':122,'feature-explore':114,'feature-market':175,'feature-comms':45}
+          emu={'androidApp':33,'feature-account':32,'feature-comms':49,'feature-explore':55,'feature-market':78}
           MARKET = {
               'app.hypou.market.AndroidListingVideoVaultTest': ('vault-unit.json','android-variant-host-unit-synthetic-vault',['boundedStreamAcceptsLimitAndRejectsOversizeWithoutTruncation', 'cancellationInterruptsSyntheticBlockingSourceClosesAndRetiresTemp', 'cancellationRevokesReaderAndReleasesLockWithoutDeletingStage', 'emptyStalledAndUnverifiedFrameOrModifiedTempNeverCommit', 'foreignOrChangedStageNeverCallsSuspendConsumer', 'lockRemainsHeldAcrossSuspensionUntilConsumerAndFdFinish', 'partialOrInvalidConsumerNeverSealsAndStageCanBeReopened', 'reopenedVaultRehashesAndNeverReturnsTamperedStage', 'scopeIsolatedAcrossOriginOwnerAndItemAndExactDiscardOnly', 'stagesExactBytesDigestAndReopensWithoutOverwritingSameUuid', 'streamDigestRejectsSameLengthCorruptionAfterInitialRehash', 'suspendLeaseStreamsExactChunksAndRevokesReaderAfterEof']),
               'app.hypou.market.AndroidListingVideoByteProofTest': ('video-byte-unit.json','android-variant-host-unit-synthetic-byte-proof',['cancellationOfActualChunkSourcePropagates', 'exactMultiChunkDigestAndEofAreMeasuredWithoutWholeFileReads', 'repeatedEmptyAndOutOfContractReadsFailClosed', 'shortExtraOrChangedBytesNeverSealEvidence', 'withdrawalAfterActualReadCannotForwardChunkOrProduceReceipt']),
@@ -377,7 +392,7 @@ jobs:
               assert len(cases)==len(set(cases))==n
           inventory=pathlib.Path('qa/android/expected-instrumentation.json').read_bytes()
           inv_sha=hashlib.sha256(inventory).hexdigest()
-          assert inv_sha=='4157f8ad3f73ff386cbd3a5ae1e528375d606f396b32b32c1fe7ebc4cd97d6a3'
+          assert inv_sha=='251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8'
           expected=json.loads(inventory)
           assert {m:len(v) for m,v in expected.items()}==emu
           for module,keys in expected.items():
@@ -385,7 +400,7 @@ jobs:
               assert sorted(cases)==sorted(keys)
           instrument=load(proof/'instrumentation.json')
           assert instrument['valid'] is True and instrument['gradleExitCode']==0 and instrument['inventorySha256']==inv_sha
-          assert instrument['expected']==instrument['passed']==238 and all(instrument[k]==0 for k in ('failed','errored','skipped','notRun'))
+          assert instrument['expected']==instrument['passed']==247 and all(instrument[k]==0 for k in ('failed','errored','skipped','notRun'))
           for module,defs in [('feature-market',MARKET),('feature-comms',COMMS)]:
               actual=files(module,'build/test-results/testDebugUnitTest')
               assert {p.name for p in actual}=={'TEST-'+c+'.xml' for c in defs} and len(actual)==len(defs)
@@ -397,15 +412,15 @@ jobs:
                       'passed':len(names),'expected':names,'rawSha256':hashes[str(p)],'scope':scope,
                       'actualMediaDecoded':False,'emulator':False,'production':False,'provider':False}
           market=sum(len(d[2]) for d in MARKET.values());comms=sum(len(d[2]) for d in COMMS.values())
-          assert sum(jvm.values())==484 and sum(emu.values())==238 and market==83 and comms==40
+          assert sum(jvm.values())==490 and sum(emu.values())==247 and market==83 and comms==40
           off=load(proof/'ordinary-off.json')
           assert off['manifestVerified'] is True and all(off[k] is False for k in ('voiceSdkResolved','fcmSdkResolved','staging','providerConfig','appLaunchedByThisCheck'))
           assert hashlib.sha256((proof/'Hypou-offline-debug.apk').read_bytes()).hexdigest()==off['apkSha256']
           r={'source':source,'runId':run,'runAttempt':attempt,'inventorySha256':inv_sha,'apkSha256':off['apkSha256'],
-             'jvm':484,'emulator':238,'marketHost':83,'commsHost':40,'passed':845,'rawXmlSha256':hashes,
+             'jvm':490,'emulator':247,'marketHost':83,'commsHost':40,'passed':860,'rawXmlSha256':hashes,
              'staging':False,'provider':False,'physical':False}
           with (proof/'serial-evidence.json').open('x') as f:json.dump(r,f,sort_keys=True);f.write('\n')
-          print('Exact ordinary serial evidence: 845/845 passed')
+          print('Exact ordinary serial evidence: 860/860 passed')
           PY
       - name: Preserve test receipts
         if: always()

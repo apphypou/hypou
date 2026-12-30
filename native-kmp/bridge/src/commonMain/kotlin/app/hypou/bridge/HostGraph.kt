@@ -63,6 +63,11 @@ class HostGraph private constructor(
     @Throws(Exception::class)
     suspend fun retireAfterConfirmedBlock(member:HostMember,peerID:String):Boolean =
         validOwner(peerID) && !member.userID.equals(peerID,true) && gate.retire(member.lease)
+    /** Exact member admission for Android's public avatar image boundary.
+     * No network, token lookup, account mutation or provider action. */
+    fun isCurrentAvatarReadMember(member:HostMember,expectedOwner:String):Boolean =
+        expectedOwner==member.userID && member.isOpenForAvatarRead() &&
+            gate.witnessesCurrent(member.lease) && member.isOpenForAvatarRead()
     suspend fun invalidate() { gate.invalidate() }
     suspend fun close() { gate.invalidate(); closeGraph() }
     companion object {
@@ -125,6 +130,7 @@ class HostMember internal constructor(internal val lease:MemberLease, private va
         if(closed.value)throw InactiveSession()
         return rows
     }
+    internal fun isOpenForAvatarRead():Boolean=!closed.value
     val profileStats=ProfileStatsReader(userID,api)
     val navigationBadges=NavigationBadgeReader(userID,api)
     @Throws(Exception::class)

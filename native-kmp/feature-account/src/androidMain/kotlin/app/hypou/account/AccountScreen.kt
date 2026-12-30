@@ -59,6 +59,10 @@ interface AndroidSocialFlow {
     var initial by remember(controller){mutableStateOf(initialEntry)}
     val uri=LocalUriHandler.current
     var state by remember(controller){mutableStateOf(AccountSnapshot(AccountPage.LOGIN,"",null,"",null))}
+    val context=LocalContext.current
+    val avatarHome=remember(controller,context){ProfileAvatarHomeFence()}
+    var avatarEpoch by remember(controller){mutableIntStateOf(0)}
+    fun retireAvatar(){avatarHome.retire();avatarEpoch++}
     var busy by remember(controller){mutableStateOf(false)}
     var restored by remember(controller){mutableStateOf(preview)}
     var resendUntil by remember(state.page,state.email,controller){mutableStateOf(0L)}
@@ -73,6 +77,7 @@ interface AndroidSocialFlow {
     val splitOnboarding=onAndroidOnboardingCurrent!=null && onAndroidOnboardingCompleted!=null
     fun accept(result:AccountSnapshot, force:Boolean=false,completion:AndroidOnboardingCompletion?=null) {
         val previous=state.hostOwner()
+        if(result.page!=AccountPage.HOME || result.hostOwner()!=previous)retireAvatar()
         state=result
         if(result.resendConfirmed) resendUntil=SystemClock.elapsedRealtime()+60_000L
         // Raw owner is not an admitted member. Notify the transient continuation fence first,
@@ -88,8 +93,8 @@ interface AndroidSocialFlow {
     var email by remember(page,controller,state.userId){mutableStateOf(state.email)}
     var pw by remember(page,controller,state.userId){mutableStateOf(TextFieldValue(""))};var confirm by remember(page,controller,state.userId){mutableStateOf(TextFieldValue(""))}
     val visibility=remember(page,controller,state.userId){AccountPasswordVisibility()}
-    val context=LocalContext.current
     val activityOwner=remember(context){accountActivity(context) as? LifecycleOwner}
+    var avatarForeground by remember(activityOwner){mutableStateOf(activityOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true)}
     val shareRoute=remember(controller,state.userId,activityOwner){OwnProfileShareRoute()}
     val shareLaunch=LocalOwnProfileShareLauncher.current
     val latestCallback by rememberUpdatedState(callbackUrl)
@@ -102,6 +107,16 @@ interface AndroidSocialFlow {
         }
         activityOwner?.lifecycle?.addObserver(observer)
         onDispose{activityOwner?.lifecycle?.removeObserver(observer);visibility.hide();shareRoute.retire()}
+    }
+    DisposableEffect(activityOwner,avatarHome){
+        val observer=LifecycleEventObserver{_,event->
+            if(event==Lifecycle.Event.ON_RESUME)avatarForeground=true
+            if(event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
+                retireAvatar();avatarForeground=false
+            }
+        }
+        activityOwner?.lifecycle?.addObserver(observer)
+        onDispose{activityOwner?.lifecycle?.removeObserver(observer);avatarHome.retire()}
     }
     fun foreground()=activityOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true
     var code by remember(page,controller,state.userId){mutableStateOf("")};var accepted by remember(page,controller,state.userId){mutableStateOf(false)}
@@ -141,6 +156,7 @@ interface AndroidSocialFlow {
             }
             if(target!=null) state=AccountSnapshot(target,"",null,"",null)
         } else if(restored && !busy) {
+            if(page==AccountPage.HOME)retireAvatar()
             if(action==AccountAction.LOGOUT)cancelGuestAuth() // explicit cancellation, irrespective of RPC outcome
             // The tap owns this exact origin route callback; never consult a newer
             // same-owner composition's callback after the write has suspended.
@@ -196,6 +212,7 @@ interface AndroidSocialFlow {
     }
     LaunchedEffect(controller,callbackUrl) {
         if(controller!=null && (callbackUrl!=null || !restored)) {
+            if(state.page==AccountPage.HOME)retireAvatar()
             visibility.hide();shareRoute.retire();busy=true
             try {
                 val selected=initial;initial=AccountEntry.LOGIN
@@ -253,6 +270,21 @@ interface AndroidSocialFlow {
             AndroidOnboardingChoices(active,finalChoice,::finishOnboarding)
         }
         if(page==AccountPage.HOME){
+            val avatarOwner=state.hostOwner()
+            val avatarSurface=LocalAndroidProfileAvatar.current
+            if(avatarSurface!=null && controller!=null && avatarOwner!=null && restored && !busy &&
+                avatarForeground && latestCallback==null && !settingsOpen){
+                val home=remember(controller,avatarOwner,avatarHome,avatarEpoch){avatarHome.capture()}
+                DisposableEffect(home){onDispose{home.retire()}}
+                val displayName=state.profile?.name.orEmpty()
+                val binding=remember(home,avatarOwner,displayName){
+                    AndroidProfileAvatarHome(avatarOwner,displayName,
+                        stillVisible={home.current() && restored && !busy && avatarForeground && foreground() && !settingsOpen &&
+                            latestCallback==null && state.page==AccountPage.HOME && state.hostOwner()==avatarOwner},
+                        ioCurrent=home::current)
+                }
+                avatarSurface(binding)
+            }
             Text(state.profile?.name.orEmpty(),style=MaterialTheme.typography.titleLarge)
             Text(state.email,style=MaterialTheme.typography.bodyMedium)
             state.profile?.location?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
@@ -266,7 +298,7 @@ interface AndroidSocialFlow {
                     fun current()=shareRoute.accepts(ticket) && foreground() && !settingsOpen &&
                         latestCallback==null && state.page==AccountPage.HOME && state.hostOwner()==readyOwner
                     if(!current())return@TextButton
-                    shareFailed=false;busy=true
+                    retireAvatar();shareFailed=false;busy=true
                     scope.launch {
                         try {
                             val accepted=controller.shareOwnPublicProfile(readyOwner,::current){share->
@@ -286,12 +318,12 @@ interface AndroidSocialFlow {
                 ProfileCommerceActions(active && latestCallback==null){destination->
                     if(active && foreground() && !settingsOpen && latestCallback==null &&
                         state.page==AccountPage.HOME && state.hostOwner()==readyOwner){
-                        shareRoute.retire()
+                        retireAvatar();shareRoute.retire()
                         onOpenCommerce(readyOwner,destination)
                     }
                 }
             }
-            if(settings!=null)TextButton({shareRoute.retire();settingsOpen=true}){Text("Preferências e bloqueios")}
+            if(settings!=null)TextButton({retireAvatar();shareRoute.retire();settingsOpen=true}){Text("Preferências e bloqueios")}
         }
         if(state.status.isNotEmpty())Text(state.status,Modifier.semantics { liveRegion=LiveRegionMode.Polite })
         if(busy)CircularProgressIndicator()

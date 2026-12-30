@@ -6,14 +6,14 @@ spec=importlib.util.spec_from_file_location("monitor",Path(__file__).with_name("
 monitor=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(monitor)
 PACKAGE="app.hypou.explore.kmp"
-CURRENT="Window{123abc u0 unrelated PRIVATE title}"
+CURRENT="Window{123abc u0 unrelated PRIVATE_SENTINEL title}"
 APP="ActivityRecord{bcdef1 u0 app.hypou.explore.kmp/androidx.activity.ComponentActivity t4}"
 
 def display(current=CURRENT, focused=APP):
     return f"Display: mDisplayId=0\n    mCurrentFocus={current}\n    mFocusedApp={focused}\n"
 
 def detail(current=CURRENT, attrs="    mAttrs={(0,0)(fillxfill) sim={adjust=pan} ty=SYSTEM_ERROR fmt=TRANSLUCENT}\n"):
-    return f"WINDOW MANAGER WINDOWS (dumpsys window windows)\n  Window #0 {current}:\n    mOwnerUid=12345 package=secret.foreign.owner\n{attrs}    mCurrentFocus=Window{{deadc0 u0 excluded global footer PRIVATE}}\n"
+    return f"WINDOW MANAGER WINDOWS (dumpsys window windows)\n  Window #0 {current}:\n    mOwnerUid=12345 package=secret.foreign.owner\n{attrs}    mCurrentFocus=Window{{deadc0 u0 excluded global footer PRIVATE_SENTINEL}}\n"
 
 # Mock exact allowed dumpsys calls with an inherited synthetic input pipe.
 # No ADB, files, real device, or shell from external data.
@@ -51,7 +51,7 @@ class GuestMonitorTests(unittest.TestCase):
             else "detail" if call==expected_id else "unexpected" for index,call in enumerate(raw_calls)]
         self.assertEqual(out.stderr,b"")
         self.assertLessEqual(len(out.stdout),256)
-        for secret in (b"PRIVATE",b"secret.foreign.owner",b"123abc",b"12345",b"deadc0",b"app.hypou"):
+        for secret in (b"PRIVATE_SENTINEL",b"secret.foreign.owner",b"123abc",b"12345",b"deadc0",b"app.hypou"):
             self.assertNotIn(secret,out.stdout)
         return monitor.classify(out.stdout),calls
 
@@ -68,7 +68,7 @@ class GuestMonitorTests(unittest.TestCase):
         self.assertEqual(calls,["before","detail","after"])
 
     def test_changed_focus_fails_type_closed(self):
-        result,calls=self.sample(second=display("Window{999aaa u0 another PRIVATE title}"))
+        result,calls=self.sample(second=display("Window{999aaa u0 another PRIVATE_SENTINEL title}"))
         self.assertEqual(result["currentType"],"HELD_FOCUS_CHANGED")
         self.assertEqual(calls,["before","detail","after"])
 
@@ -86,14 +86,14 @@ class GuestMonitorTests(unittest.TestCase):
                 self.assertEqual(calls,["before","detail"])
 
     def test_different_current_identity_holds(self):
-        result,calls=self.sample(selected=detail("Window{999aaa u0 unrelated PRIVATE title}"))
+        result,calls=self.sample(selected=detail("Window{999aaa u0 unrelated PRIVATE_SENTINEL title}"))
         self.assertEqual(result["currentType"],"HELD_DETAIL_SHAPE")
         self.assertEqual(calls,["before","detail"])
 
     def test_noncanonical_identity_never_queries_window(self):
         for bad in ("0","0123abc","f123abcd","abcdabcde"):
             with self.subTest(bad=bad):
-                result,calls=self.sample(display(f"Window{{{bad} u0 unrelated PRIVATE title}}"))
+                result,calls=self.sample(display(f"Window{{{bad} u0 unrelated PRIVATE_SENTINEL title}}"))
                 self.assertEqual(result["currentType"],"HELD_ID")
                 self.assertEqual(calls,["before"])
 
@@ -106,10 +106,89 @@ class GuestMonitorTests(unittest.TestCase):
         self.assertEqual(calls,["before"])
 
     def test_unknown_type_only_fixed_enum(self):
-        for attrs in ("    mAttrs={ ty=9876}\n","    mAttrs={ ty=UNKNOWN}\n"):
-            result,calls=self.sample(selected=detail(attrs=attrs))
-            self.assertEqual(result["currentType"],"HELD_UNKNOWN_TYPE")
+        for token,expected in (("9876","HELD_UNMAPPED_DECIMAL"),("UNKNOWN","HELD_UNMAPPED_SYMBOL")):
+            result,calls=self.sample(selected=detail(attrs=f"    mAttrs={{ ty={token}}}\n"))
+            self.assertEqual(result["currentType"],expected)
             self.assertEqual(calls,["before","detail","after"])
+
+
+    def test_all_official_api35_symbols_and_decimal_fallback(self):
+        # Official WindowManager.LayoutParams @IntToString mappings and
+        # exact FIRST_SUB_WINDOW=1000/FIRST_SYSTEM_WINDOW=2000 constants.
+        expected=(
+            ("BASE_APPLICATION",1),
+            ("APPLICATION",2),
+            ("APPLICATION_STARTING",3),
+            ("DRAWN_APPLICATION",4),
+            ("APPLICATION_PANEL",1000),
+            ("APPLICATION_MEDIA",1001),
+            ("APPLICATION_SUB_PANEL",1002),
+            ("APPLICATION_ABOVE_SUB_PANEL",1005),
+            ("APPLICATION_ATTACHED_DIALOG",1003),
+            ("APPLICATION_MEDIA_OVERLAY",1004),
+            ("STATUS_BAR",2000),
+            ("SEARCH_BAR",2001),
+            ("PHONE",2002),
+            ("SYSTEM_ALERT",2003),
+            ("KEYGUARD",2004),
+            ("TOAST",2005),
+            ("SYSTEM_OVERLAY",2006),
+            ("PRIORITY_PHONE",2007),
+            ("SYSTEM_DIALOG",2008),
+            ("KEYGUARD_DIALOG",2009),
+            ("SYSTEM_ERROR",2010),
+            ("INPUT_METHOD",2011),
+            ("INPUT_METHOD_DIALOG",2012),
+            ("WALLPAPER",2013),
+            ("STATUS_BAR_PANEL",2014),
+            ("SECURE_SYSTEM_OVERLAY",2015),
+            ("DRAG",2016),
+            ("STATUS_BAR_SUB_PANEL",2017),
+            ("POINTER",2018),
+            ("NAVIGATION_BAR",2019),
+            ("VOLUME_OVERLAY",2020),
+            ("BOOT_PROGRESS",2021),
+            ("INPUT_CONSUMER",2022),
+            ("NAVIGATION_BAR_PANEL",2024),
+            ("DISPLAY_OVERLAY",2026),
+            ("MAGNIFICATION_OVERLAY",2027),
+            ("PRESENTATION",2037),
+            ("PRIVATE_PRESENTATION",2030),
+            ("VOICE_INTERACTION",2031),
+            ("ACCESSIBILITY_OVERLAY",2032),
+            ("VOICE_INTERACTION_STARTING",2033),
+            ("DOCK_DIVIDER",2034),
+            ("QS_DIALOG",2035),
+            ("SCREENSHOT",2036),
+            ("APPLICATION_OVERLAY",2038),
+            ("ACCESSIBILITY_MAGNIFICATION_OVERLAY",2039),
+            ("NOTIFICATION_SHADE",2040),
+            ("STATUS_BAR_ADDITIONAL",2041),
+        )
+        self.assertEqual(len(expected),48)
+        self.assertEqual(len({n for n,_ in expected}),48)
+        self.assertEqual(len({v for _,v in expected}),48)
+        for name,value in expected:
+            for token in (name,str(value)):
+                with self.subTest(token=token):
+                    result,calls=self.sample(selected=detail(attrs=f"    mAttrs={{ ty={token}}}\n"))
+                    self.assertEqual(result["currentType"],name)
+                    self.assertEqual(calls,["before","detail","after"])
+
+    def test_exact_decimal_bounds_and_invalid_type_syntax_never_export_token(self):
+        for token,expected in (
+            ("0","HELD_UNMAPPED_DECIMAL"),("-1","HELD_UNMAPPED_DECIMAL"),
+            ("2147483647","HELD_UNMAPPED_DECIMAL"),("-2147483648","HELD_UNMAPPED_DECIMAL"),
+            ("2023","HELD_UNMAPPED_DECIMAL"),("2147483648","HELD_TYPE_SYNTAX"),
+            ("-2147483649","HELD_TYPE_SYNTAX"),("99999999999","HELD_TYPE_SYNTAX"),
+            ("-0","HELD_TYPE_SYNTAX"),("02010","HELD_TYPE_SYNTAX"),("+2010","HELD_TYPE_SYNTAX"),
+            ("0x7da","HELD_TYPE_SYNTAX"),("secret.foreign.owner","HELD_TYPE_SYNTAX"),
+            ("FOREIGN_UNKNOWN","HELD_UNMAPPED_SYMBOL"),("SYSTEM_ERROR2","HELD_TYPE_SYNTAX"),
+        ):
+            with self.subTest(token=token):
+                result,calls=self.sample(selected=detail(attrs=f"    mAttrs={{ ty={token}}}\n"))
+                self.assertEqual(result["currentType"],expected)
+                self.assertEqual(calls,["before","detail","after"])
 
     def test_output_parser_rejects_extra_or_unknown_output(self):
         for bad in (b"PRIVATE", b"x"*257, b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=MALICIOUS\n",b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=SYSTEM_ERROR\nPRIVATE\n"):

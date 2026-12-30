@@ -39,11 +39,13 @@ internal object ExplorePublicImageFetch {
     }
     private fun bytes(r:ExploreImageResponse,active:()->Unit):ByteArray? {
         if(r.status!=200 || r.length>ceiling)return null
+        active()
         val input=r.stream() ?: return null
         return input.use{
+            active()
             val result=ByteArrayOutputStream();val buffer=ByteArray(8192)
             while(true) {
-                active();val n=input.read(buffer)
+                active();val n=input.read(buffer);active()
                 if(n<0)break
                 if(n==0 || result.size()+n>ceiling)return null
                 result.write(buffer,0,n)
@@ -55,10 +57,11 @@ internal object ExplorePublicImageFetch {
         val first=https(source) ?: return null
         active()
         val target=get(first).use{r->
+            active()
             if(r.status!=302)return bytes(r,active)
             signed(first,r.locations)
         } ?: return null
         active()
-        return get(target).use{r->bytes(r,active)}
+        return get(target).use{r->active();bytes(r,active)}
     }
 }

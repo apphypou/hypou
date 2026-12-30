@@ -100,6 +100,7 @@ class AndroidInboxProof {
     }
 
     @Test fun lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry() {
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_START)
         val oldReceipt=kotlinx.coroutines.CompletableDeferred<Unit>()
         val started=java.util.concurrent.atomic.AtomicBoolean(false)
         val completed=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -123,22 +124,40 @@ class AndroidInboxProof {
             }
         }
         ui.setContent { CommsScreen(svc,conversation=thread) }
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_MOUNTED)
         waitText("Mensagem 1")
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_INITIAL_VISIBLE)
         ui.waitUntil(6_000){started.get() && signals.size==1}
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_READ_PENDING)
         val obsolete=signals.single()
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_SIGNAL)
         ui.runOnIdle { obsolete() }
         waitText("Sem acesso. Toque para tentar novamente.")
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENIAL_VISIBLE)
         ui.waitUntil(6_000){signals.isEmpty()}
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_SUB_RETIRED)
         ui.runOnIdle { oldReceipt.complete(Unit) }
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_RECEIPT_RELEASED)
         ui.waitUntil(6_000){completed.get()}
         ui.waitForIdle()
         ui.onNodeWithText("Sem acesso. Toque para tentar novamente.").assertExists()
         ui.onNodeWithText("Mensagem 1").assertDoesNotExist()
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_RECEIPT_IGNORED)
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_MANUAL_RETRY)
         ui.onNodeWithText("Sem acesso. Toque para tentar novamente.").performClick()
         waitText("Mensagem 3")
         ui.waitUntil(6_000){signals.size==1}
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_REOPENED)
         ui.runOnIdle { obsolete() };ui.waitForIdle();assertEquals(3,calls.get())
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_IGNORED)
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_CURRENT_SIGNAL)
         ui.runOnIdle { signals.single()() };waitText("Mensagem 4")
+        // Observe the final rendered receipt, not only the coroutine response.
+        ui.waitForIdle()
+        ui.onNodeWithText("Mensagem 4").assertIsDisplayed()
+        ui.onNodeWithText("Sem acesso. Toque para tentar novamente.").assertDoesNotExist()
+        assertEquals(4,calls.get());assertEquals(1,signals.size)
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FINAL_VISIBLE)
     }
 
     @Test fun consentRequiresCorrectOwnerAndValidTimestamp()=runBlocking {

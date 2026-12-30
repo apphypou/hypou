@@ -22,6 +22,9 @@ import app.hypou.bridge.*
 import app.hypou.comms.*
 import app.hypou.explore.ExploreScreen
 import app.hypou.explore.ExploreScreenWithRootNotice
+import app.hypou.explore.AndroidOwnProfileAvatar
+import app.hypou.account.LocalAndroidProfileAvatar
+import app.hypou.account.AndroidProfileAvatarHome
 import app.hypou.explore.ProfileSavedCatalogReader
 import app.hypou.explore.ProfileSavedCatalogScreen
 import app.hypou.market.*
@@ -36,7 +39,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
     val graph=installation.graph; val jobs=rememberCoroutineScope()
     val appContext=LocalContext.current.applicationContext
     val reminderStore=remember(graph,appContext){PendingProposalStore(appContext)}
-    var journey by remember(graph) { mutableStateOf(AndroidHostJourney()) }
+    val avatarJourney=remember(graph){AvatarHostJourneyState(AndroidHostJourney())}
+    var journey by avatarJourney
     var reminderNotice by remember(graph){mutableStateOf("")}
     var reminderBinding by remember(graph){mutableStateOf<Pair<HostMember,String>?>(null)}
     fun reminderSession(origin:HostMember)=reminderBinding?.takeIf{it.first===origin}?.second
@@ -97,7 +101,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             if(journey.member!=null)guestAuth=null
             transition(journey.graphInvalidated())
         }
-        onDispose {obs.cancel();journey.member?.close()}
+        onDispose {avatarJourney.retire();obs.cancel();journey.member?.close()}
     }
     // Consume exactly once. A public item may use only the present verified member or
     // the guest public reader; the pending guest pulse is discarded on identity transition.
@@ -411,12 +415,25 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                     onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)
                 Tab.PROFILE -> {
                     val editRoute=journey.routeGeneration
-                    AccountScreen(controller=graph.accountController,
-                    onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser,
-                    profileStats=current.profileStats,onOpenCommerce={owner,destination->
-                        journey=journey.openProfileCommerce(current,tradeRoute,owner,destination)
-                    },onAndroidProfileEditCurrent={journey.member===current && journey.tab==Tab.PROFILE &&
-                        journey.routeGeneration==editRoute && journey.profileCommerce==null})
+                    val avatarRoute=remember(current,editRoute){avatarJourney.capture(current,editRoute)}
+                    val avatarSurface:@Composable (AndroidProfileAvatarHome)->Unit={ home ->
+                        // Keep the original exact member/route and HOME ticket.
+                        // No late callback can inherit a newer same-owner route.
+                        if(home.owner==current.userID)key(home){
+                            AndroidOwnProfileAvatar(home.owner,current.config.origin,current.api,editRoute,home.displayName,
+                                stillCurrent={avatarRoute?.invoke()==true && home.stillVisible()},
+                                ioCurrent={avatarRoute?.invoke()==true && home.ioCurrent()},
+                                memberCurrent={graph.isCurrentAvatarReadMember(current,home.owner)})
+                        }
+                    }
+                    CompositionLocalProvider(LocalAndroidProfileAvatar provides avatarSurface){
+                        AccountScreen(controller=graph.accountController,
+                        onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser,
+                        profileStats=current.profileStats,onOpenCommerce={owner,destination->
+                            journey=journey.openProfileCommerce(current,tradeRoute,owner,destination)
+                        },onAndroidProfileEditCurrent={journey.member===current && journey.tab==Tab.PROFILE &&
+                            journey.routeGeneration==editRoute && journey.profileCommerce==null})
+                    }
                 }
             }
         }

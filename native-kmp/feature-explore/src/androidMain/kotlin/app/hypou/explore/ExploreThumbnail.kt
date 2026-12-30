@@ -24,20 +24,56 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
 /** Same approved media-origin gate, anonymous one-hop read and bounded bitmap decode. */
-internal suspend fun loadExploreBitmap(source:String):Bitmap? = withContext(Dispatchers.IO) {
+internal suspend fun loadExploreBitmap(source:String):Bitmap? = loadExploreBitmapScoped(source,{true},{true})
+
+/** Same anonymous bounded loader. Avatar caller supplies only atomic UI-route
+ * permits and a synchronous exact member witness, never Compose state in IO.
+ * A blocking already-started GET cannot be undone; no late bitmap is admitted. */
+internal suspend fun loadExploreBitmapScoped(source:String,ioCurrent:()->Boolean,
+    memberCurrent:()->Boolean,
+    get:(java.net.URI)->ExploreImageResponse={ExploreImageHttp.get(it)},
+    decode:(ByteArray,BitmapFactory.Options)->Bitmap?={bytes,options->
+        BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+    }):Bitmap? {
+    // Keep ownership until the suspension returns to its caller. Prompt
+    // cancellation of withContext must not lose a decoded, unadmitted bitmap.
+    val pending=java.util.concurrent.atomic.AtomicReference<Bitmap?>(null)
     try {
-        val bytes=ExplorePublicImageFetch.read(source,{url->
-            ensureActive();ExploreImageHttp.get(url)
-        },{ensureActive()}) ?: return@withContext null
-        val bounds=BitmapFactory.Options().also { it.inJustDecodeBounds=true }
-        BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
-        if(bounds.outWidth !in 1..16384 || bounds.outHeight !in 1..16384) return@withContext null
-        var scale=1
-        while(maxOf(bounds.outWidth,bounds.outHeight)/scale>640) scale*=2
-        ensureActive()
-        BitmapFactory.decodeByteArray(bytes,0,bytes.size, BitmapFactory.Options().also { it.inSampleSize=scale })
+        val result=withContext(Dispatchers.IO){
+            fun active(){
+                ensureActive()
+                if(!ioCurrent() || !memberCurrent() || !ioCurrent())
+                    throw CancellationException("Media route retired.")
+            }
+            active()
+            val bytes=ExplorePublicImageFetch.read(source,{url->
+                active();get(url)
+            },::active) ?: return@withContext null
+            active()
+            val bounds=BitmapFactory.Options().also { it.inJustDecodeBounds=true }
+            BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+            active()
+            if(bounds.outWidth !in 1..16384 || bounds.outHeight !in 1..16384) return@withContext null
+            var scale=1
+            while(maxOf(bounds.outWidth,bounds.outHeight)/scale>640) scale*=2
+            active()
+            val bitmap=decode(bytes,BitmapFactory.Options().also { it.inSampleSize=scale })
+            pending.set(bitmap)
+            active()
+            bitmap
+        }
+        currentCoroutineContext().ensureActive()
+        if(result==null)return null
+        if(!ioCurrent() || !memberCurrent() || !ioCurrent())return null
+        check(pending.compareAndSet(result,null))
+        return result
     } catch(e:CancellationException) { throw e }
-    catch(_:Exception) { null }
+    catch(_:Exception) { return null }
+    finally {
+        // Only an untransferred candidate is owned here. Never recycle a
+        // successfully admitted/displayed Compose bitmap.
+        pending.getAndSet(null)?.let{if(!it.isRecycled)it.recycle()}
+    }
 }
 private sealed interface ThumbnailDisplay {
     data object Loading:ThumbnailDisplay

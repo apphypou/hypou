@@ -8,6 +8,7 @@
     "app.hypou.nativepreview.HostAdaptiveNavigationTest#navigationBadgeUsesDestinationSemanticsAndNeverMasksFailureAsZero",
     "app.hypou.nativepreview.HostOwnerJourneyTest#verifiedOwnerJourneyDropsOfferAndLateCallbacksAcrossLogoutAndReplacement",
     "app.hypou.nativepreview.HostRouteJourneyTest#acceptedTradeUsesRealConversationAndRejectsStaleRouteAndRetiredMember",
+    "app.hypou.nativepreview.HostRouteJourneyTest#avatarReadTicketCannotCrossHostRouteOrExactMemberRetirement",
     "app.hypou.nativepreview.HostRouteJourneyTest#cancelAndExternalGuestLinkFenceSuspendedAdmissionAndOldAccountCallbacks",
     "app.hypou.nativepreview.HostRouteJourneyTest#chatTradeUsesExactConversationFkAndBackRestoresThatThreadOnlyForCurrentOwner",
     "app.hypou.nativepreview.HostRouteJourneyTest#onboardingFirstListingRequiresFreshAdmissionAndBackReturnsExploreWithoutGuestReplay",
@@ -40,6 +41,7 @@
     "app.hypou.account.AndroidOnboardingFinalChoiceTest#exploreChoiceIsExplicitAndRetiredHostTapCannotComplete",
     "app.hypou.account.AndroidOnboardingFinalChoiceTest#finalPageDoesNotCompleteAndBackPreservesInterestsThenFirstListingIsExplicit",
     "app.hypou.account.AndroidOnboardingFinalChoiceTest#unknownFinalChoiceCannotBeDiscardedByBackAndSameChoiceOnlyVerifies",
+    "app.hypou.account.AndroidProfileAvatarHomeProof#homeAvatarTicketRetiresOnEditAndPauseAndNeverRebindsOnReturn",
     "app.hypou.account.AndroidProfileCommerceActionsTest#enabledButtonsDeliverExactDestinationAndDisabledDoNotDeliver",
     "app.hypou.account.NativeAccountFlowTest#appleBrowserLaunchWaitsForCallbackWithoutAuthenticating",
     "app.hypou.account.NativeAccountFlowTest#googleExplicitChoiceOnlyExchangesOnceAndRequiresActualProfile",
@@ -165,7 +167,14 @@
     "app.hypou.explore.ExploreWishMatchesUiTest#remountKeepsInFlightReadAndRetiredOwnerCannotPopulateGuest",
     "app.hypou.explore.ExploreWishMatchesUiTest#sameOwnerRemountRefreshesKnownZeroOnceWithoutRecompositionPolling",
     "app.hypou.explore.ExploreWishMatchesUiTest#unavailableMatchKeepsRemainingPreviewsAccessibleWithoutInventingCount",
-    "app.hypou.explore.ExploreWishMatchesUiTest#unknownTotalWithNoPreviewsPresentsAnExplicitRefreshNotAnEmptyClaim"
+    "app.hypou.explore.ExploreWishMatchesUiTest#unknownTotalWithNoPreviewsPresentsAnExplicitRefreshNotAnEmptyClaim",
+    "app.hypou.explore.OwnProfileAvatarMediaProof#actualUnadmittedBitmapIsRecycledWhenDecoderCancelsItsJob",
+    "app.hypou.explore.OwnProfileAvatarMediaProof#memberRetirementDuringBodyPreventsNextChunkAndDecode",
+    "app.hypou.explore.OwnProfileAvatarMediaProof#publicAvatarDirectResponseUsesExistingBoundedReadWithoutSecondRequest",
+    "app.hypou.explore.OwnProfileAvatarMediaProof#publicAvatarDoesNotQualifyForItemMediaRedirectEvenAtSameOrigin",
+    "app.hypou.explore.OwnProfileAvatarMediaProof#revokedRouteOrMemberBeforePublicGetNeverOpensMedia",
+    "app.hypou.explore.OwnProfileAvatarMediaProof#routeRetirementDuringExistingGetPrecludesAnyBitmapOrSecondGet",
+    "app.hypou.explore.OwnProfileAvatarMediaProof#unadmittedDecodedBitmapIsRecycledButTransferredBitmapIsNot"
   ],
   "feature-market": [
     "app.hypou.market.AndroidChatTradeRouteTest#chatContractUsesFreshExistingDetailAndCannotMutateOnEntryOrBack",

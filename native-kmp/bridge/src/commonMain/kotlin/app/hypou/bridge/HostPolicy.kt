@@ -27,7 +27,14 @@ fun interface CredentialSource { suspend fun tokenFor(owner: String): String? }
 class MemberLease internal constructor(val owner: String) // equality is by object identity, never merely owner ID
 class SessionGate {
     private val lock = Mutex()
-    private var active: MemberLease? = null
+    // One authoritative identity reference: every existing write is still
+    // under lock. A read-only IO witness can observe exact retirement without
+    // taking a token, blocking on Main, or introducing a second state source.
+    private val activeWitness=MutableStateFlow<MemberLease?>(null)
+    private var active:MemberLease?
+        get()=activeWitness.value
+        set(value){activeWitness.value=value}
+    internal fun witnessesCurrent(lease:MemberLease):Boolean=activeWitness.value===lease
     private val invalidations=MutableStateFlow(0L)
     internal val changes=invalidations.asStateFlow()
     private var revision=Any()
