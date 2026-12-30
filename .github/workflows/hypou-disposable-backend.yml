@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j62-153-sterile' && github.event.before == '7a4d3de4a3b0cd55523a359987fcb9a91eca9b05' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j62-153-sterile' && github.event.before == '6f767db7d9d79f189f52732d5751635136000ae5' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -371,7 +371,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=7a4d3de4a3b0cd55523a359987fcb9a91eca9b05
+          BASE=6f767db7d9d79f189f52732d5751635136000ae5
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -380,16 +380,16 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="7a4d3de4a3b0cd55523a359987fcb9a91eca9b05"
+          base="6f767db7d9d79f189f52732d5751635136000ae5"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
           assert p[-1]==b"" and len(p)==9
           assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6)}=={
               (b"M",".github/workflows/hypou-disposable-backend.yml"),
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"A",".github/hypou-j59/j62_control.py"),
-              (b"A",".github/hypou-j59/j62_policy.py")}
+              (b"M",".github/hypou-j59/j62_control.py"),
+              (b"M",".github/hypou-j59/j62_policy.py")}
           PY
-          echo '9384f6b6444deb2ab21e8f38197dc69891663fc6b9b3ffd3337e5e432d96c0d2  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '24b0ab2a90057bc9121c3421f594696e1a1480bd43fdb775b4a394a7a433c81d  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -443,8 +443,13 @@ jobs:
           j62='no_verified_marker'
           try:
            tr=read('j62-fixed-trace',4096).decode('ascii').splitlines()
-           expected=['J62:151:base','J62:152:digest_only','J62:152:before','J62:152:after','J62:152:omission_verified','J62:153:pre','J62:153:policy_plan','J62:153:source_possible','J62:153:source_ack','J62:153:post','J62:153:commit_possible','J62:153:commit_ack','J62:153:verify','J62:153:done']
-           if not tr or tr!=expected[:len(tr)] or j61!='J61:151:done':raise ValueError()
+           expected=['J62:151:base','J62:152:digest_only','J62:152:before','J62:152:after','J62:152:omission_verified','J62:153:pre','J62:153:rw_capture','J62:153:rw_equal','J62:153:template_row','J62:153:template_deparse','J62:153:template_sublink','J62:153:template_query_tag','J62:153:template_query_fields','J62:153:template_query_values','J62:153:template_can_set_tag','J62:153:template_jointree','J62:153:template_target','J62:153:template_function','J62:153:policy_fields','J62:153:policy_plan','J62:153:source_possible','J62:153:source_ack','J62:153:post','J62:153:commit_possible','J62:153:commit_ack','J62:153:verify','J62:153:done']
+           holds={'J62:153:policy_row_hold','J62:153:policy_lexical_hold','J62:153:policy_wrapped_hold','J62:153:policy_transform_hold','J62:153:policy_count_hold','J62:153:policy_affected_hold'}
+           if tr and tr[-1] in holds:
+            n=expected.index('J62:153:policy_fields')+1
+            if tr[:-1]!=expected[:n]:raise ValueError()
+           elif not tr or tr!=expected[:len(tr)]:raise ValueError()
+           if j61!='J61:151:done':raise ValueError()
            j62=tr[-1]
           except Exception:pass
           print('Hypou J62 fixed trace: '+j62+' cleanup='+clean+' omission152SqlSent=false')

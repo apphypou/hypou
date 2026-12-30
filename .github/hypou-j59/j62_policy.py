@@ -85,26 +85,36 @@ def uid_node(f,oid,uuid):
     ck(fieldset(f)=={"funcid","funcresulttype","funcretset","funcvariadic","funcformat","funccollid","inputcollid","args","location"})
     expected={"funcid":str(oid),"funcresulttype":str(uuid),"funcretset":"false","funcvariadic":"false","funcformat":"0","funccollid":"0","inputcollid":"0","args":"<>"}
     ck(all(field(f,k)==v for k,v in expected.items()))
-def scalar_template(tree,oid,uuid):
+def quiet(_label):pass
+def scalar_template(tree,oid,uuid,emit=quiet):
     # Prior #147 source-exact RLS shape separately verified in this same DB.
     # Its scalar SubLink template must also satisfy exact no-FROM/no-filter/no-
     # extra-target/no-aggregation/no-lock/no-limit structure.
+    emit("template_sublink")
     subs=[n for n in walk(tree) if n.tag=="SUBLINK"];ck(len(subs)==1);sub=subs[0]
     ck(fieldset(sub)=={"subLinkType","subLinkId","testexpr","operName","subselect","location"})
     ck(all(field(sub,k)==v for k,v in {"subLinkType":"4","subLinkId":"0","testexpr":"<>","operName":"<>"}.items()))
+    emit("template_query_tag")
     q=field(sub,"subselect");ck(isinstance(q,Node) and q.tag=="QUERY")
     # PG17 Query includes these exact read/write fields; queryId is read_write_ignore.
     flags=("hasAggs","hasWindowFuncs","hasTargetSRFs","hasSubLinks","hasDistinctOn","hasRecursive","hasModifyingCTE","hasForUpdate","hasRowSecurity","isReturn","groupDistinct")
     empties=("utilityStmt","cteList","rtable","rteperminfos","mergeActionList","mergeJoinCondition","onConflict","returningList","groupClause","groupingSets","havingQual","windowClause","distinctClause","sortClause","limitOffset","limitCount","rowMarks","setOperations","constraintDeps","withCheckOptions")
     fixed={"commandType":"1","querySource":"0","resultRelation":"0","mergeTargetRelation":"0","override":"0","limitOption":"0"}
-    # transformSubLink uses parse_sub_analyze(..., false, true): canSetTag=false.
+    # REL_17_12 analyze.c transformStmt sets canSetTag=true. The false
+    # argument to parse_sub_analyze is locked_from_parent, not canSetTag.
+    emit("template_query_fields")
     ck(fieldset(q)==set(flags)|set(empties)|set(fixed)|{"canSetTag","jointree","targetList","stmt_location","stmt_len"})
+    emit("template_query_values")
     ck(all(field(q,k)=="false" for k in flags) and all(field(q,k)=="<>" for k in empties) and all(field(q,k)==v for k,v in fixed.items()))
-    ck(field(q,"canSetTag")=="false")
+    emit("template_can_set_tag")
+    ck(field(q,"canSetTag")=="true")
+    emit("template_jointree")
     j=field(q,"jointree");ck(isinstance(j,Node) and j.tag=="FROMEXPR" and fieldset(j)=={"fromlist","quals"} and field(j,"fromlist")=="<>" and field(j,"quals")=="<>")
+    emit("template_target")
     t=one_list(field(q,"targetList"));ck(isinstance(t,Node) and t.tag=="TARGETENTRY")
     ck(fieldset(t)=={"expr","resno","resname","ressortgroupref","resorigtbl","resorigcol","resjunk"})
     ck(all(field(t,k)==v for k,v in {"resno":"1","resname":"uid","ressortgroupref":"0","resorigtbl":"0","resorigcol":"0","resjunk":"false"}.items()))
+    emit("template_function")
     f=field(t,"expr");uid_node(f,oid,uuid)
     return sub,f
 def occurrences(text):
@@ -197,27 +207,43 @@ def read(s):
     s.write(UID_SQL);oid=frame(s.line(128),128)
     ck(type(oid) is list and len(oid)==2 and all(type(x) is int and 0<x<=4294967295 for x in oid))
     s.write(POLICY_SQL.encode());return tuple(oid),parse_rows(s.line(LIMIT))
-def plan(before,oid):
+def plan(before,oid,emit=quiet):
     # Exact #147 policy already wrapped and unchanged by #153 condition.
     k=("public","ai_consent_receipts","Users read their AI consent receipts")
+    emit("template_row")
     row=before[k];ck(row[2]=="r" and row[3] is True and row[6] is None and row[8] is None)
+    emit("template_deparse")
     ck(type(row[5]) is str and "SELECT auth.uid()" in row[5] and occurrences(row[5])==1)
-    sub,func=scalar_template(row[7],*oid)
+    sub,func=scalar_template(row[7],*oid,emit=emit)
+    emit("policy_fields")
     expected={};affected=set()
-    for key,r in before.items():
-        ck(len(r)==9)
-        a=[]
-        for text,tree in ((r[5],r[7]),(r[6],r[8])):
-            eligible=key[0]=="public" and text is not None and "auth.uid()" in text and "SELECT auth.uid()" not in text
-            if not eligible:a.append(tree);continue
-            n=occurrences(text);ck(n>0)
-            # Prevent double-wrapping any existing scalar template whose SQL
-            # spelling fails the migration skip condition.
-            ck(not any(x==sub for x in walk(tree)))
-            transformed,count=replace_uid(tree,sub,func,oid[0]);ck(count==n)
-            a.append(transformed);affected.add(key)
-        expected[key]=(r[:5],tuple(a))
-    ck(affected and k not in affected)
+    phase="policy_row_hold"
+    try:
+        for key,r in before.items():
+            phase="policy_row_hold"
+            ck(len(r)==9)
+            a=[]
+            for text,tree in ((r[5],r[7]),(r[6],r[8])):
+                phase="policy_row_hold"
+                eligible=key[0]=="public" and text is not None and "auth.uid()" in text and "SELECT auth.uid()" not in text
+                if not eligible:a.append(tree);continue
+                phase="policy_lexical_hold"
+                n=occurrences(text);ck(n>0)
+                # Prevent double-wrapping any existing scalar template whose SQL
+                # spelling fails the migration skip condition.
+                phase="policy_wrapped_hold"
+                ck(not any(x==sub for x in walk(tree)))
+                phase="policy_transform_hold"
+                transformed,count=replace_uid(tree,sub,func,oid[0])
+                phase="policy_count_hold"
+                ck(count==n)
+                a.append(transformed);affected.add(key)
+            expected[key]=(r[:5],tuple(a))
+        phase="policy_affected_hold"
+        ck(affected and k not in affected)
+    except Exception:
+        emit(phase)
+        raise
     return expected,affected
 def prove(before,after,oid):
     want,affected=plan(before,oid);ck(set(before)==set(after))
