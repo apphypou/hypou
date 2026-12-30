@@ -152,6 +152,19 @@ import java.util.UUID
         val head=if(older)null else guard.beginHead()
         if(!older && id!=null && textGateway!=null){authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null}
         fun latest()=current() && (head==null || guard.currentHead(stamp,head))
+        suspend fun denyCurrentRead(){
+            if(!latest())return
+            val denied=engine.denyRead(p)
+            if(denied || durableText && id!=null){
+                val erased=try{textCheckpoint?.retire() ?: true}
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){false}
+                if(latest()){
+                    if(!denied)engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync()
+                    notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."
+                }
+            }
+        }
         val identityFence:((ChatIdentity)->Boolean)?=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
         val readFence:(()->Boolean)?=if(durableText)({guard.currentRoute(stamp) && (head==null || guard.currentHead(stamp,head))}) else null
         try {
@@ -182,6 +195,11 @@ import java.util.UUID
                         catch(e:ChatReadDenied){throw e}
                         catch(_:Exception){ChatAuthorityDecision(ChatWriteAuthority.UNKNOWN,null)}
                 }else null
+                if(status?.denied==true){
+                    // Exact authenticated 401/403 is a normal, explicit
+                    // denial result here, not a missing/closed authority.
+                    denyCurrentRead();return
+                }
                 if(!current() || !engine.messageResult(p,messages))return
                 if(accepted!=null)engine.setTerms(accepted)
                 if(status!=null && latest()){authority=status.authority;localAttachment=status.localAttachment;authorityHead=head}
@@ -207,16 +225,7 @@ import java.util.UUID
             if(!latest())return
             sync(older);if(!older){accessDenied=false;notice=""}
         } catch(e:CancellationException){engine.fail(p);if(durableText && latest()){checkpointReady=false;checkpointFailed=true};throw e}
-        catch(_:ChatReadDenied){if(latest()){
-            val denied=engine.denyRead(p)
-            if(denied || durableText && id!=null){
-                val erased=try{textCheckpoint?.retire() ?: true}catch(_:Exception){false}
-                if(latest()){
-                    if(!denied)engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync()
-                    notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."
-                }
-            }
-        }}
+        catch(_:ChatReadDenied){denyCurrentRead()}
         catch(_:Exception){engine.fail(p);if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}}
     }
     fun openThread(id:String,markOpening:Boolean){

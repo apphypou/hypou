@@ -1,0 +1,143 @@
+name: Hypou Android · isolated Comms denial diagnostic
+on:
+  push:
+    branches: [kmp-native/android-comms-denial-diagnostic]
+    paths: ['.github/workflows/hypou-android-comms-denial-diagnostic.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-android-comms-denial-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-comms-denial-diagnostic' && github.event.before == '52e5ceac8085b9bf4d8f1a4815746f4dd2d00bf5' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            native-kmp
+      - name: Verify exact parent, source and diagnostic scope
+        id: scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 52e5ceac8085b9bf4d8f1a4815746f4dd2d00bf5
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          actual=$(git diff --name-only "$parent" "$GITHUB_SHA" | LC_ALL=C sort)
+          expected=$(printf '%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidCommsGateway.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatWriteAuthorityProof.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' 'native-kmp/qa/android/comms-denial-diagnostic/run.sh' 'native-kmp/qa/android/comms-denial-diagnostic/expected.json' '.github/workflows/hypou-android-comms-denial-diagnostic.yml' | LC_ALL=C sort)
+          test "$actual" = "$expected"
+          [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          mkdir -m 700 "$RUNNER_TEMP/hypou-proof"
+          cd native-kmp
+          echo '436789c5d421a10a3a6dc171065dbaaee21cdee06f8d31edd0b1e7c43d76c71f  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidCommsGateway.kt' | sha256sum -c -
+          echo '0ebdedaa7e2525977316a93cc30f7e9b8a2186484992d9dcb18a9dc30403cc50  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo '018b5bf7195929736f6f8227d5925dbba62055c2a87fe387ac0c7ebf15ef133f  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatWriteAuthorityProof.kt' | sha256sum -c -
+          echo '8343e4c789ab8b8af32fd1863b4d4fe3bf061ef4dd57d5391b6375d899c066ca  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
+          echo 'f6aa77602a4abe2e11541e3ac7191684714b060d7eee569ff010d535a2ad66c5  qa/android/comms-denial-diagnostic/run.sh' | sha256sum -c -
+          echo '9a944ad0e278318de13aeae8a3679ad6460c3718ebcaff4271ac24b520c151b4  qa/android/comms-denial-diagnostic/expected.json' | sha256sum -c -
+          echo '9c6574639b13a50b147a4abb59d56003f1ecdfa118c3ff4873d57b7c89801d5e  qa/android/verify-instrumentation.py' | sha256sum -c -
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+      - name: Two exact Comms methods on owned API35 AVD (not full gate)
+        id: diagnostic
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          env \
+            'ORG_GRADLE_PROJECT_hypou.enableStaging=false' \
+            'ORG_GRADLE_PROJECT_hypou.stagingHost=' \
+            'ORG_GRADLE_PROJECT_hypou.stagingPublicKey=' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleWebClientId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidPreviewLinks=false' \
+            'ORG_GRADLE_PROJECT_hypou.enableVoiceSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidVoiceEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidLiveKitHost=' \
+            'ORG_GRADLE_PROJECT_hypou.enableFcmSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedOrigin=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmSenderId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmPublicClientKey=' \
+            bash native-kmp/qa/android/comms-denial-diagnostic/run.sh
+      - name: Preserve exact named synthetic results (not ordinary gate)
+        if: always()
+        env:
+          SCOPE_OUTCOME: ${{ steps.scope.outcome }}
+          DIAGNOSTIC_OUTCOME: ${{ steps.diagnostic.outcome }}
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,pathlib,xml.etree.ElementTree as ET
+          base=pathlib.Path("native-kmp/feature-comms/build/outputs/androidTest-results/connected")
+          proof=pathlib.Path(os.environ["RUNNER_TEMP"])/"hypou-proof"
+          proof.mkdir(mode=0o700,exist_ok=True)
+          out=proof/"diagnostic"
+          out.mkdir(mode=0o700)
+          expected=["app.hypou.comms.AndroidChatTextRecoveryProof#exactCurrentStatusDenialRetiresAttemptWithoutDispatch","app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry"]
+          report={"diagnosticOnly":True,"ordinaryGateValidated":False,"source":os.environ["GITHUB_SHA"],"runId":os.environ["GITHUB_RUN_ID"],"runAttempt":os.environ["GITHUB_RUN_ATTEMPT"],"expected":expected,"scopeOutcome":os.environ["SCOPE_OUTCOME"],"diagnosticOutcome":os.environ["DIAGNOSTIC_OUTCOME"],"cases":{x:"NOT_RUN" for x in expected},"rawXml":[],"verifiedTwoMethods":False}
+          raw=sorted(base.rglob("TEST-*.xml"))
+          seen={}
+          issues=[]
+          if len(raw)>8: issues.append("HELD_XML_COUNT")
+          else:
+            for i,f in enumerate(raw):
+              try:
+                if f.is_symlink() or not f.is_file() or f.stat().st_size>2_000_000: raise ValueError()
+                data=f.read_bytes()
+                if len(data)>2_000_000: raise ValueError()
+                root=ET.fromstring(data)
+                if root.tag not in ("testsuite","testsuites"): raise ValueError()
+                cases=list(root.iter("testcase"))
+                if len(cases)>2: raise ValueError()
+                for case in cases:
+                  key=case.attrib.get("classname","")+"#"+case.attrib.get("name","")
+                  tags=[x for x in ("failure","error","skipped") if case.find(x) is not None]
+                  if key not in expected or key in seen or len(tags)>1: raise ValueError()
+                  seen[key]=tags[0].upper() if tags else "PASSED"
+                name=f"targeted-{i}.xml"
+                (out/name).write_bytes(data)
+                report["rawXml"].append({"name":name,"sha256":hashlib.sha256(data).hexdigest()})
+              except (OSError,ValueError,ET.ParseError): issues.append("HELD_XML")
+          if not issues:
+            report["cases"].update(seen)
+          else:
+            report["cases"]={x:"HELD_XML" for x in expected}
+          receipt=proof/"targeted-instrumentation.json"
+          exact_receipt=False
+          if receipt.is_file() and not receipt.is_symlink() and receipt.stat().st_size<=100000:
+            try:
+              data=receipt.read_bytes()
+              d=json.loads(data)
+              m=d["modules"]["feature-comms"]
+              exact_receipt=(d["scope"]=="offline-compose-instrumentation" and d["deviceApi"]==35 and d["physical"] is False and d["realProvider"] is False and d["staging"] is False and d["valid"] is True and d["gradleExitCode"]==0 and d["inventorySha256"]=="9a944ad0e278318de13aeae8a3679ad6460c3718ebcaff4271ac24b520c151b4" and d["expected"]==d["passed"]==2 and d["failed"]==d["errored"]==d["skipped"]==d["notRun"]==0 and set(d["modules"])=={"feature-comms"} and m["exact"] is True and m["results"]=={x:"passed" for x in expected})
+              (out/"targeted-instrumentation.json").write_bytes(data)
+            except (OSError,ValueError,KeyError,TypeError): issues.append("HELD_RECEIPT")
+          report["issues"]=issues
+          report["verifiedTwoMethods"]=not issues and report["scopeOutcome"]==report["diagnosticOutcome"]=="success" and report["runAttempt"]=="1" and exact_receipt and all(report["cases"][x]=="PASSED" for x in expected)
+          (out/"diagnostic-summary.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("Targeted Comms cases:",report["cases"],"ordinary gate not run")
+          if report["diagnosticOutcome"]=="success" and not report["verifiedTwoMethods"]: raise SystemExit(1)
+          PY
+      - name: Upload isolated diagnostic (never an ordinary gate receipt)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-comms-denial-diagnostic-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hypou-proof/diagnostic
+          if-no-files-found: error
+          retention-days: 2

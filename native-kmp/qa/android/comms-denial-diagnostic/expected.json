@@ -1,0 +1,6 @@
+{
+  "feature-comms": [
+    "app.hypou.comms.AndroidChatTextRecoveryProof#exactCurrentStatusDenialRetiresAttemptWithoutDispatch",
+    "app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry"
+  ]
+}

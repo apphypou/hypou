@@ -17,7 +17,10 @@ internal class ChatWriteUnavailable:IllegalStateException("Conversa indisponíve
 internal class ChatLocalAttachmentPermit(private val verify:suspend ()->Boolean){
     suspend fun valid():Boolean=verify()
 }
-internal class ChatAuthorityDecision(val authority:ChatWriteAuthority,val localAttachment:ChatLocalAttachmentPermit?)
+internal class ChatAuthorityDecision(val authority:ChatWriteAuthority,val localAttachment:ChatLocalAttachmentPermit?,
+    val denied:Boolean=false) {
+    init {require(!denied || (authority==ChatWriteAuthority.UNKNOWN && localAttachment==null))}
+}
 /** Bearer tokens are read per request; redirect following is off. Observer supplied by
  * authenticated Supabase Realtime host, never replaced by an imaginary local receipt. */
 class AndroidCommsGateway internal constructor(baseURL:String,private val publishableKey:String,override val account:String,
@@ -56,7 +59,18 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         }
         currentRoute();val current=credential();currentIdentity(current)
         val query=q.entries.joinToString("&"){(k,v)->URLEncoder.encode(k,"UTF-8")+"="+URLEncoder.encode(v,"UTF-8")}
-        val result = try { withContext(Dispatchers.IO) {
+        // A denied HTTP result is carried as a typed internal absence from IO.
+        // Revalidate the same admitted session on the caller before declaring it
+        // authoritative; do not launch an exceptional status result from IO.
+        suspend fun confirmedDenial(){
+            if(identityCurrent!=null){
+                currentIdentity(current)
+                val after=try{credential()}catch(x:kotlinx.coroutines.CancellationException){throw x}
+                    catch(_:Exception){throw kotlinx.coroutines.CancellationException("Chat session no longer confirmed.")}
+                currentIdentity(after);currentIdentity(current)
+            }
+        }
+        val result:String? = try { withContext(Dispatchers.IO) {
             suspend fun permit(){
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 currentIdentity(current)
@@ -84,7 +98,7 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
                 permit()
                 val status=conn.responseCode
                 permit()
-                if(status==401 || status==403)throw ChatReadDenied()
+                if(status==401 || status==403)return@withContext null
                 check(if(responseLimit==null)status in 200..299 else status==boundedStatus) {"Não foi possível confirmar a solicitação."}
                 permit()
                 val raw=if(responseLimit==null)conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
@@ -92,16 +106,10 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
                 permit();raw
             } finally { conn.disconnect() }
         }} catch(e:ChatReadDenied){
-            // A denied HTTP result must belong to the still-current captured session.
-            // Ordinary legacy requests without an identity lease retain their prior behavior.
-            if(identityCurrent!=null){
-                currentIdentity(current)
-                val after=try{credential()}catch(x:kotlinx.coroutines.CancellationException){throw x}
-                    catch(_:Exception){throw kotlinx.coroutines.CancellationException("Chat session no longer confirmed.")}
-                currentIdentity(after);currentIdentity(current)
-            }
-            throw e
+            // Keep injected/legacy gateway denials consistent with the exact fence.
+            confirmedDenial();throw e
         }
+        if(result==null){confirmedDenial();throw ChatReadDenied()}
         val after=credential() // Drop a late response after account replacement, including private media URLs.
         currentIdentity(after);currentIdentity(current)
         return result
@@ -152,7 +160,12 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         identityCurrent:((ChatIdentity)->Boolean)?=null):ChatAuthorityDecision {
         var captured:ChatIdentity?=null
         val bound=authorityIdentity(stillCurrent,identityCurrent){captured=it}
-        val status=readWriteAuthorityBound(thread,stillCurrent,bound)
+        val status=try{readWriteAuthorityBound(thread,stillCurrent,bound)}
+            catch(_:ChatReadDenied){
+                // Presentation consumes this exact verified denial explicitly;
+                // closed, malformed and unavailable authority remain distinct.
+                return ChatAuthorityDecision(ChatWriteAuthority.UNKNOWN,null,denied=true)
+            }
         val local=localCredentialCurrent
         val expected=checkNotNull(captured)
         val permit=if(status==ChatWriteAuthority.OPEN && local!=null)ChatLocalAttachmentPermit{

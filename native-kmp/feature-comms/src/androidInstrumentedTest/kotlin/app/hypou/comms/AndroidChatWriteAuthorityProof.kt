@@ -88,6 +88,18 @@ class AndroidChatWriteAuthorityProof {
                     else->error("unexpected route")
                 }
             }
+            // Presentation gets a typed exact denial, never an uncaught
+            // status exception; dispatch methods still reject denied writes.
+            val decision=g.writeAuthority(thread,{true})
+            val classified=when(mode){
+                "accepted","completed"->ChatWriteAuthority.OPEN
+                "cancelled","rejected","pending","proposal"->ChatWriteAuthority.CLOSED
+                else->ChatWriteAuthority.UNKNOWN
+            }
+            assertEquals(mode,classified,decision.authority)
+            assertEquals(mode,mode=="denied",decision.denied)
+            assertNull(decision.localAttachment)
+            assertEquals(0,writes)
             val result=runCatching{g.sendScoped(pending,{true})}
             if(mode in setOf("accepted","completed")){assertEquals(row,result.getOrThrow().id);assertEquals(1,writes)}
             else{
