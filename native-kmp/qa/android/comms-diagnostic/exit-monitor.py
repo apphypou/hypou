@@ -102,7 +102,12 @@ EOF_READY
 [ "$package $pid $ticks" = "$ready" ] || emit HELD_READY
 # Exact marker emitter PID equals both the payload PID and current exact
 # target pidof, and its kernel start-generation must match the emitter.
-current=$(get_pid) || emit HELD_PID
+current=$(get_pid); rc=$?
+case "$rc" in
+    0) ;;
+    1) emit HELD_PID_INITIAL_ABSENT;;
+    *) emit HELD_PID_INITIAL_AMBIGUOUS;;
+esac
 [ "$current" = "$pid" ] || emit HELD_PID_CHANGED
 current_ticks=$(get_ticks) || emit HELD_START
 [ "$current_ticks" = "$ticks" ] || emit HELD_START_CHANGED
@@ -118,7 +123,7 @@ for i in $(seq 1 180); do
         # Current lookup must be exact ENOENT, not an access/error ambiguity.
         proc_not_visible || emit HELD_START
         gone=true; break
-    else emit HELD_PID
+    else emit HELD_PID_POLL_AMBIGUOUS
     fi
     sleep 1
 done
@@ -209,7 +214,7 @@ INITIALIZATION_FAILURE PERMISSION_CHANGE EXCESSIVE_RESOURCE_USAGE USER_REQUESTED
 USER_STOPPED DEPENDENCY_DIED OTHER FREEZER PACKAGE_STATE_CHANGE PACKAGE_UPDATED
 HELD_UNKNOWN HELD_HEADER HELD_PACKAGE HELD_RECORD HELD_TIMESTAMP HELD_PROCESS
 HELD_MATCH_REASON HELD_MULTIPLE HELD_CLOCK HELD_UNKNOWN_OUTPUT
-HELD_NO_MATCH HELD_READY NO_READY HELD_PID HELD_PID_CHANGED
+HELD_NO_MATCH HELD_READY NO_READY HELD_PID_INITIAL_ABSENT HELD_PID_INITIAL_AMBIGUOUS HELD_PID_POLL_AMBIGUOUS HELD_PID_CHANGED
 HELD_START HELD_START_CHANGED HELD_TIME HELD_TIMEOUT HELD_DUMP HELD_OVERSIZE HELD_RECHECK""".split())
 
 def guest_script(nonce):

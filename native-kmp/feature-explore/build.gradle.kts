@@ -32,6 +32,7 @@ android {
     namespace = "app.hypou.explore.kmp"
     compileSdk = 35
     defaultConfig { minSdk = 24 }
+    testOptions { targetSdk = 35 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
 }

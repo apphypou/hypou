@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == 'b5ee30cbaf9447058e359876bfb1c47a5be4408c' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '1001de59eec66b0d10814a5f05103eeb4d5493c7' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = b5ee30cbaf9447058e359876bfb1c47a5be4408c
+          test "$parent" = 1001de59eec66b0d10814a5f05103eeb4d5493c7
           test "$GITHUB_RUN_ATTEMPT" = 1
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -39,13 +39,14 @@ jobs:
           echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -
           echo '7f0d6115f310b14c3b863a0b8cf85fd729323a47380470e93179244c7e7c5178  qa/android/emulator-smoke.sh' | sha256sum -c -
           echo '506b6cb76e4e8e2fac1e234ed13d80d2d8e861593d7141140237ea0064da1ea1  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
-          echo 'ab54bac4f197ba0cdb715ac318e2f96874852e6b1cf30a3c7668ee21a6fd13e0  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
+          echo '8887d1be90586984da7424b6ebc8b81867b0ab5c3d860a20799603d5208a50e4  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
           echo '0d7630bed679fb06e5b95ba4608ddb466f78823d54aea3835a6cfbb1c3bdf456  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
           echo '2367791ffd1858e25c6ea6b341d3a3791a63269bd8188942c6251853bbed5b09  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
           echo 'd6e8647b0f670aa2449db85dfe34bfacd57a889748b008ae45fc27ba7fbb3ea3  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
           echo '194381eba88f230362d277aee81ca986d46e6632369f0f4f24846864edd6a63d  feature-comms/build.gradle.kts' | sha256sum -c -
           echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
           echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
+          echo '85dd27b46971b1f226cca892f57b9a41593383082435ae1bd6362ddc6a195ed1  feature-explore/build.gradle.kts' | sha256sum -c -
           echo '36a66ff67c7947a29a9675fe8c086a24e85d79f617d0c6b914748867be4dc6b1  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' | sha256sum -c -
           echo 'fcfa4592abd5940c14ea865fbde5ca250587786fe5de8dc2157c0277d34bab4d  androidApp/src/androidTest/java/app/hypou/nativepreview/HostRouteJourneyTest.kt' | sha256sum -c -
           echo '99822da62e699b38cec18f6e93a0aac40a811ea96dffd0a63a1e7073ce110fcb  androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' | sha256sum -c -
@@ -95,6 +96,24 @@ jobs:
             '-Phypou.androidFcmPublicClientKey='
           )
           bash gradlew --console=plain "${flags[@]}" -I "$PWD/qa/android/ordinary-off/ordinary-off-provenance.init.gradle" "${tasks[@]}" :androidApp:hypouOrdinaryOffArtifacts
+          explore_tests=(feature-explore/build/outputs/apk/androidTest/debug/*.apk)
+          test "${#explore_tests[@]}" -eq 1
+          test -f "${explore_tests[0]}" && test ! -L "${explore_tests[0]}" || exit 1
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "${explore_tests[0]}" | python3 -I -B -c '
+          import sys, xml.etree.ElementTree as ET
+          a = "{http://schemas.android.com/apk/res/android}"
+          m = ET.parse(sys.stdin).getroot()
+          pkg = "app.hypou.explore.kmp.test"
+          sdk = m.findall("uses-sdk")
+          inst = m.findall("instrumentation")
+          ok = (m.tag == "manifest" and m.get("package") == pkg and
+                len(sdk) == 1 and sdk[0].get(a+"minSdkVersion") == "24" and
+                sdk[0].get(a+"targetSdkVersion") == "35" and len(inst) == 1 and
+                inst[0].get(a+"name") == "androidx.test.runner.AndroidJUnitRunner" and
+                inst[0].get(a+"targetPackage") == pkg)
+          if not ok: sys.exit("Explore test APK manifest mismatch")
+          '
+          printf '%s\n' 'Explore test APK manifest verified: expected package and runner, minSdk=24, targetSdk=35.'
           apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
           test -s "$apk"
           test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
