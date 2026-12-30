@@ -29,7 +29,7 @@ def trace_plan():
         rows+=["J64:%d:post:"%i+v for v in labels(i)]+["J64:%d:%s"%(i,v)for v in ("catalog_delta","policy_delta","extension_delta","target_delta","identity_delta","post_verified","commit_possible","commit_ack","package_post")]
         rows+=["J64:%d:readback:"%i+v for v in labels(i)]+["J64:%d:fresh_verified"%i]
     return tuple(rows+["J64:157:done"])
-TRACE=frozenset(trace_plan())
+TRACE=frozenset(trace_plan())|frozenset("J64:package_"+category+"_hold"for category in ext.PACKAGE_HOLDS)
 def note(label):
     check(label in TRACE)
     b=(label+"\n").encode("ascii");check(os.write(3,b)==len(b))
@@ -158,5 +158,10 @@ def sequence(root,sources,connect,probe):
     note("J64:157:done");return ORDINALS
 def run(root,cid,work):
     root=Path(root).resolve(strict=True)
-    try:return sequence(root,{i:meta.read_source(root,i)for i in ORDINALS},lambda:j59.Session(cid,work),lambda:ext.package(cid,work))
+    def probe():
+        try:return ext.package(cid,work)
+        except ext.PackageHold as e:
+            note("J64:package_"+e.category+"_hold")
+            raise
+    try:return sequence(root,{i:meta.read_source(root,i)for i in ORDINALS},lambda:j59.Session(cid,work),probe)
     except Exception:raise old.HOLD("J64 not verified; dispose without retry")from None

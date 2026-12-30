@@ -10,38 +10,114 @@ FUNCTIONS=[["set_limit","float4","float4","set_limit",True,"v","u"],["show_limit
 L=prior.literal
 def fq(name,args):return "extensions."+name+"("+args+")"
 def ref(sig,kind="procedure"):return L(sig)+"::pg_catalog.reg"+kind+"::oid"
+PACKAGE_STAGES=("config_alias","config_canonical","server_wrapped","bundle","wrapper_shape","server_argv0","version","share","lib","file_entries","file_contents","module","complete")
+PACKAGE_HOLDS=frozenset(PACKAGE_STAGES+("transport","receipt"))
+class PackageHold(ValueError):
+    def __init__(self,category):
+        ck(category in PACKAGE_HOLDS);self.category=category
+        super().__init__("J64 package HOLD")
+def package_stage(raw):
+    # Only an exact finite ordered prefix of private marker lines is admitted.
+    if type(raw)is not bytes or not raw or len(raw)>512 or not raw.endswith(b"\n"):return "transport"
+    try:labels=tuple(raw[:-1].decode("ascii").split("\n"))
+    except UnicodeError:return "transport"
+    return labels[-1] if labels and labels==PACKAGE_STAGES[:len(labels)] else "transport"
 PACKAGE_SCRIPT=r"""set -eu
 export LC_ALL=C
-# The pinned disposable image has read-only rootfs and only known data/tmp
-# mounts. Admit only canonical resolved immutable package locations.
+# Only fixed marker words on inherited stderr. Suppress raw tool/shell errors.
+exec 3>&2
+exec 2>/dev/null
+mark(){ printf '%s\n' "$1" >&3; }
 valid_path(){
   case "$1" in /nix/store/*|/usr/lib/postgresql/*|/usr/share/postgresql/*) ;; *) return 1;; esac
   case "$1" in *[!A-Za-z0-9_./+:-]*) return 1;; esac
   test -e "$1"
 }
-cfg=$(command -v pg_config); cfg=$(realpath -e -- "$cfg"); valid_path "$cfg"
-test -f "$cfg"; test -x "$cfg"
-server=$(realpath -e -- /proc/1/exe);valid_path "$server";test -f "$server"
-test "${server##*/}" = postgres;test "${server%/*}" = "${cfg%/*}"
+canon(){
+  case "$1" in /*) ;; *) return 1;; esac
+  test -e "$1" || return 1
+  local p
+  p=$(realpath "$1") || return 1
+  valid_path "$p" || return 1
+  printf '%s\n' "$p"
+}
+mark config_alias
+cfg_alias=$(command -v pg_config)
+launch=$(command -v postgres)
+test "$cfg_alias" = /nix/var/nix/profiles/default/bin/pg_config
+test "$launch" = /nix/var/nix/profiles/default/bin/postgres
+test -e "$cfg_alias";test -e "$launch"
+test "${cfg_alias%/*}" = "${launch%/*}"
+mark config_canonical
+cfg=$(canon "$cfg_alias");valid_path "$cfg";test -f "$cfg";test -x "$cfg"
+wrapper=$(canon "$launch");valid_path "$wrapper";test -f "$wrapper";test -x "$wrapper"
+test "${cfg##*/}" = pg_config
+test "${wrapper##*/}" = postgres
+test "${cfg%/*}" = "${wrapper%/*}"
+mark server_wrapped
+# Pinned Nix buildEnv wraps the copied postgres executable exactly once.
+# /proc/1/exe is the hidden ELF, not the launch shell wrapper.
+server=$(canon /proc/1/exe);valid_path "$server";test -f "$server";test -x "$server"
+test "$server" = "${cfg%/*}/.postgres-wrapped"
+test ! -L "$server"
+mark bundle
+bundle=${cfg%/bin/pg_config}
+case "$bundle" in /nix/store/*-postgresql-and-plugins-17.12) ;; *) exit 2;; esac
+relative=${bundle#/nix/store/}
+case "$relative" in */*) exit 2;; esac
+test "$cfg" = "$bundle/bin/pg_config"
+test "$wrapper" = "$bundle/bin/postgres"
+test "$server" = "$bundle/bin/.postgres-wrapped"
+mark wrapper_shape
+# Exact generated make-shell-wrapper script: --inherit-argv0 and one
+# --set NIX_PGLIBDIR. Never source or execute the wrapper during the probe.
+size=$(stat -c %s "$wrapper");test "$size" -gt 0;test "$size" -le 2048
+test "$(wc -l < "$wrapper")" -eq 3
+first=$(sed -n '1p' "$wrapper")
+case "$first" in '#! /nix/store/'*'/bin/bash -e') ;; *) exit 2;; esac
+interpreter=${first#\#! };interpreter=${interpreter% -e}
+valid_path "$interpreter";test -f "$interpreter";test -x "$interpreter"
+test "$(sed -n '2p' "$wrapper")" = "export NIX_PGLIBDIR='$bundle/lib'"
+test "$(sed -n '3p' "$wrapper")" = "exec -a \"\$0\" \"$server\"  \"\$@\" "
+mark server_argv0
+# Read only the first NUL-delimited field, never /proc/1/environ.
+# This binds the inherited argv0 to the same profile alias used for pg_config.
+IFS= read -r -d '' argv0 < /proc/1/cmdline
+test "$argv0" = "$launch"
+mark version
 test "$("$cfg" --version)" = 'PostgreSQL 17.12'
-share=$("$cfg" --sharedir); lib=$("$cfg" --pkglibdir)
-share=$(realpath -e -- "$share/extension");lib=$(realpath -e -- "$lib")
-valid_path "$share";valid_path "$lib";test -d "$share";test -d "$lib"
-# Reject alternative control/SQL files including version-specific aux control.
+mark share
+# Nix PG17 preserves argv0 symlink path for installation paths.
+# Query pg_config through the same launch-alias directory, not the canonical
+# executable path, because it reproduces the server's sharedir resolution.
+share=$("$cfg_alias" --sharedir)
+share=$(canon "$share/extension")
+valid_path "$share";test -d "$share"
+mark lib
+# The official Nix patch resolves $libdir via NIX_PGLIBDIR. Supply the exact
+# wrapper-bound value for this read-only pg_config invocation only.
+lib=$(NIX_PGLIBDIR="$bundle/lib" "$cfg_alias" --pkglibdir)
+lib=$(canon "$lib")
+valid_path "$lib";test -d "$lib"
+test "$lib" = "$(canon "$bundle/lib")"
+mark file_entries
 set -- "$share"/pg_trgm*
 test "$#" = 8
+mark file_contents
 for f in "$@"; do
   name=${f##*/}
   case "$name" in pg_trgm.control|pg_trgm--1.0--1.1.sql|pg_trgm--1.1--1.2.sql|pg_trgm--1.2--1.3.sql|pg_trgm--1.3.sql|pg_trgm--1.3--1.4.sql|pg_trgm--1.4--1.5.sql|pg_trgm--1.5--1.6.sql) ;; *) exit 2;; esac
-  f=$(realpath -e -- "$f");valid_path "$f";test -f "$f";test ! -L "$f"
-  size=$(stat -c %s -- "$f");test "$size" -gt 0;test "$size" -le 65536
-  hash=$(sha256sum -- "$f");hash=${hash%% *}
+  f=$(canon "$f");valid_path "$f";test -f "$f";test ! -L "$f"
+  size=$(stat -c %s "$f");test "$size" -gt 0;test "$size" -le 65536
+  hash=$(sha256sum "$f");hash=${hash%% *}
   printf '%s %s %s\n' "$name" "$size" "$hash"
 done
-f=$(realpath -e -- "$lib/pg_trgm.so");valid_path "$f";test -f "$f";test ! -L "$f"
-size=$(stat -c %s -- "$f");test "$size" -gt 0;test "$size" -le 67108864
-hash=$(sha256sum -- "$f");hash=${hash%% *}
+mark module
+f=$(canon "$lib/pg_trgm.so");valid_path "$f";test -f "$f";test ! -L "$f"
+size=$(stat -c %s "$f");test "$size" -gt 0;test "$size" -le 67108864
+hash=$(sha256sum "$f");hash=${hash%% *}
 printf 'MODULE %s %s\n' "$size" "$hash"
+mark complete
 """
 def package_parse(raw):
     ck(type(raw)is bytes and 0<len(raw)<2048 and raw.endswith(b"\n"))
@@ -53,13 +129,22 @@ def package_parse(raw):
         seen[name]=(int(n),d)
     mod=seen.pop("MODULE");ck(0<mod[0]<=67108864 and seen=={f:(n,h)for f,n,h in FILES})
     return mod
+def package_result(code,markers,stdout):
+    stage=package_stage(markers)
+    if type(code)is not int or code!=0:raise PackageHold(stage)
+    if stage!="complete":raise PackageHold("transport")
+    try:return package_parse(stdout)
+    except (ValueError,KeyError,TypeError,UnicodeError):raise PackageHold("receipt")from None
+
 def package(cid,work):
     # Only the already owned container, exact pinned-image read-only rootfs
-    # verified by outer shell; no network/installation, raw output private.
+    # verified by outer shell; no network/install, raw outputs stay private.
     ck(type(cid)is str and re.fullmatch("[a-f0-9]{64}",cid)is not None)
-    p=subprocess.run(["docker","--host","unix:///var/run/docker.sock","exec","-i",cid,"/bin/sh","-s"],
-        input=PACKAGE_SCRIPT.encode(),env=j59.hostenv(work),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20,check=True)
-    return package_parse(p.stdout)
+    try:
+        p=subprocess.run(["docker","--host","unix:///var/run/docker.sock","exec","-i",cid,"/bin/bash","-s"],
+           input=PACKAGE_SCRIPT.encode(),env=j59.hostenv(work),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=False)
+    except (OSError,subprocess.TimeoutExpired):raise PackageHold("transport")from None
+    return package_result(p.returncode,p.stderr,p.stdout)
 
 BOOT="10::oid"
 HOOKS=(
