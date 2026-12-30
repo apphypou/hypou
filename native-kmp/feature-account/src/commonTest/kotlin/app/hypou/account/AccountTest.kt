@@ -25,6 +25,22 @@ class AccountTest {
         run.startCoroutine(object:Continuation<Unit>{override val context=EmptyCoroutineContext;override fun resumeWith(result:Result<Unit>){completed=true;failure=result.exceptionOrNull()}})
         assertTrue(completed,"Fixture failed to complete");failure?.let{throw it}
     }
+    @Test fun localCredentialComparisonNeverRefreshesOrReturnsForeignSession()=testNow {
+        val f=Fixture()
+        assertFalse(f.svc.matchesLocalCredential(a,"fixture-access"))
+        f.raw=session(a,expiry=1001L) // active() would refresh near expiry; local check must not.
+        assertTrue(f.svc.matchesLocalCredential(a,"fixture-access"))
+        assertFalse(f.svc.matchesLocalCredential(b,"fixture-access"))
+        assertFalse(f.svc.matchesLocalCredential(a,"different-bearer"))
+        f.raw=session(a).replace("fixture-access","replacement-access")
+        assertFalse(f.svc.matchesLocalCredential(a,"fixture-access"))
+        assertTrue(f.svc.matchesLocalCredential(a,"replacement-access"))
+        f.raw=session(a,expiry=1000L)
+        assertFalse(f.svc.matchesLocalCredential(a,"fixture-access"))
+        f.raw="malformed"
+        assertFalse(f.svc.matchesLocalCredential(a,"fixture-access"))
+        assertTrue(f.calls.isEmpty())
+    }
     private class PushSlot:AccountVault {
         var raw:String?=null
         override fun load()=raw

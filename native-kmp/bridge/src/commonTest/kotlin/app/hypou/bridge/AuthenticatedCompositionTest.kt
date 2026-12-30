@@ -47,6 +47,33 @@ class AuthenticatedCompositionTest {
         assertFailsWith<InactiveSession> {next.accessToken()};assertFailsWith<InactiveSession> {next.api.execute(request)}
     }
 
+    @Test fun attachmentCredentialCheckRequiresExactLiveMemberAndNeverAcquiresNetworkToken()=runTest {
+        val store=Memory();store.set(a);store.onboarded=true
+        val acct=AccountService(store,store,store);val gate=SessionGate();var tokenReads=0
+        val graph=HostGraph.injected(StagingConfig("https://test.example","sb_publishable_synthetic"),acct,gate,
+            CredentialSource{owner->tokenReads++;acct.tokenFor(owner)}) {
+            ClientSlot(ApiTransport{error("Attachment admission must not use network")},{})
+        }
+        val first=assertNotNull(graph.refresh(a))
+        val initial=store.requests
+        assertTrue(first.matchesLocalCredential(a,"token-"+a))
+        assertFalse(first.matchesLocalCredential(b,"token-"+a))
+        store.raw=store.raw!!.replace("token-"+a,"replacement")
+        assertFalse(first.matchesLocalCredential(a,"token-"+a))
+        store.set(a)
+        assertTrue(first.matchesLocalCredential(a,"token-"+a))
+        graph.invalidate()
+        assertFalse(first.matchesLocalCredential(a,"token-"+a))
+        assertEquals(initial,store.requests);assertEquals(0,tokenReads)
+        val next=assertNotNull(graph.refresh(a))
+        val rebound=store.requests
+        assertFalse(first.matchesLocalCredential(a,"token-"+a))
+        assertTrue(next.matchesLocalCredential(a,"token-"+a))
+        next.close();assertFalse(next.matchesLocalCredential(a,"token-"+a))
+        first.close()
+        assertEquals(rebound,store.requests);assertEquals(0,tokenReads)
+    }
+
     @Test fun sameIdentityCompletionIsVerifiedWithoutManualContinueAndNotForFailedOrUnchangedSteps() {
         assertFalse(HostAdmission.shouldRefresh(b,b,"INTERESTS","INTERESTS",false))
         assertFalse(HostAdmission.shouldRefresh(b,b,"INTERESTS","HOME",true))

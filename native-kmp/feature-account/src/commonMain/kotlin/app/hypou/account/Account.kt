@@ -236,6 +236,19 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         if(current.account.userId==expectedUserId) current.access else null
     }
     override suspend fun accessToken(): String? = mutex.withLock { if (saved() == null) null else active().access }
+    /** Local attachment admission only. Compare an already held bearer to the
+     * exact installed, unexpired vault record. Never call active(), refresh an
+     * auth session, execute AccountWire, log or return any credential. */
+    suspend fun matchesLocalCredential(expectedOwner:String,expectedBearer:String):Boolean = mutex.withLock {
+        if(expectedBearer.isBlank() || !userID.matches(expectedOwner))return@withLock false
+        try {
+            val raw=vault.load() ?:return@withLock false
+            val session=decode(raw)
+            session.account.userId==expectedOwner && session.access==expectedBearer &&
+                session.expires>life.nowEpochSeconds() && vault.load()==raw
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){false}
+    }
     // Device settings never authorize a remote operation or return a token.
     internal suspend fun <T> localSetting(expected:String, work:()->T):T = mutex.withLock {
         val session=saved() ?: fail(AccountIssue.UNAUTHORIZED)

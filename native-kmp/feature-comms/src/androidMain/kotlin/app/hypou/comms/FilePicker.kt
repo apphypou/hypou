@@ -13,68 +13,186 @@ import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
-private suspend fun prepare(context:Context,uri:Uri):Pair<String,ByteArray> = withContext(Dispatchers.IO) {
+/** Main-thread, composition-bound picker identity. Foreground/head renewal
+ * after opaque DocumentsUI is not a new owner or form. The callback carries its
+ * exact generation; the URI remains ephemeral until a fresh authority admits
+ * local preparation. A retired composition cannot return any selection. */
+internal class ChatAttachmentPickerGate<T:Any>(private val current:()->Boolean={true}) {
+    data class View(val request:Long?,val selected:Boolean,val retired:Boolean)
+    private var generation=0L
+    private var request:Long?=null
+    private var launched=false
+    private var selected:T?=null
+    private var retired=false
+    val view get()=View(request,selected!=null,retired)
+    private fun live():Boolean{
+        if(retired)return false
+        if(!current()){retire();return false}
+        return true
+    }
+    fun begin(eligible:Boolean):Long? {
+        if(!eligible || !live() || request!=null || selected!=null)return null
+        check(generation<Long.MAX_VALUE);generation++
+        request=generation;launched=false;return generation
+    }
+    fun claimLaunch(id:Long,eligible:Boolean):Boolean {
+        if(!live() || request!=id || launched)return false
+        if(!eligible){request=null;return false}
+        launched=true;return true
+    }
+    fun receive(id:Long,result:T?):Boolean {
+        if(!live() || request!=id || !launched)return false
+        request=null;launched=false;selected=result;return true
+    }
+    fun take(eligible:Boolean):T? {
+        if(!live() || !eligible || request!=null)return null
+        return selected.also{selected=null}
+    }
+    fun remove(){if(live() && request==null)selected=null}
+    fun retire(){retired=true;request=null;selected=null;launched=false}
+    fun launchFailed(id:Long){if(request==id)retire()}
+}
+
+private suspend fun prepare(context:Context,uri:Uri,permit:()->Boolean,local:ChatLocalAttachmentPermit):Pair<String,ByteArray> = withContext(Dispatchers.IO) {
+    suspend fun current(){
+        ensureActive()
+        // Check the admitted exact credential/owner lease before and after
+        // every provider boundary. This is a local vault check, not auth refresh.
+        if(!permit() || !local.valid() || !permit())throw CancellationException("Chat selection retired.")
+        ensureActive()
+    }
     require(uri.scheme=="content");val cr=context.contentResolver
-    val declared=requireNotNull(cr.getType(uri)).lowercase().substringBefore(';')
+    current();val declared=requireNotNull(cr.getType(uri)).lowercase().substringBefore(';');current()
     val cap=(if(declared.startsWith("video/"))50 else if(declared.startsWith("image/"))15 else 10)*1024*1024
-    val bytes=cr.openInputStream(uri)!!.use{src->val out=ByteArrayOutputStream();val buf=ByteArray(65536)
-        var n=src.read(buf);while(n>=0){ensureActive();if(n>0){require(out.size()+n<=cap);out.write(buf,0,n)};n=src.read(buf)};out.toByteArray()}
-    require(bytes.isNotEmpty())
+    current();val bytes=cr.openInputStream(uri)!!.use{src->val out=ByteArrayOutputStream();val buf=ByteArray(65536)
+        while(true){current();val n=src.read(buf);current();if(n<0)break
+            if(n>0){require(out.size()+n<=cap);out.write(buf,0,n)}}
+        out.toByteArray()}
+    current();require(bytes.isNotEmpty())
     if(declared.startsWith("image/")){
         val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
         BitmapFactory.decodeByteArray(bytes,0,bytes.size,options);require(options.outWidth>0 && options.outHeight>0)
         var sample=1;while(maxOf(options.outWidth,options.outHeight)/sample>1600)sample*=2
         options.inSampleSize=sample;options.inJustDecodeBounds=false
         val bitmap=requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size,options))
-        try{val out=ByteArrayOutputStream();check(bitmap.compress(Bitmap.CompressFormat.JPEG,82,out));"image/jpeg" to out.toByteArray()}finally{bitmap.recycle()}
+        try{current();val out=ByteArrayOutputStream();check(bitmap.compress(Bitmap.CompressFormat.JPEG,82,out));current();"image/jpeg" to out.toByteArray()}finally{bitmap.recycle()}
     }else{
         require(declared.startsWith("video/")||declared.startsWith("audio/"));val r=MediaMetadataRetriever()
-        try {r.setDataSource(context,uri);val meta=if(declared.startsWith("video/"))MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO else MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO
-            require(r.extractMetadata(meta)=="yes")
+        try {current();r.setDataSource(context,uri);current();val meta=if(declared.startsWith("video/"))MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO else MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO
+            require(r.extractMetadata(meta)=="yes");current()
         }finally{r.release()}
         declared to bytes
     }
 }
 
-@Composable internal fun FilePicker(context:Context,thread:String,account:String,service:AndroidChatFiles,enabled:Boolean,visible:Boolean,voice:VoiceSource?=null,permission:VoicePermissionPort?=null,refresh:suspend ()->Unit) {
+@Composable internal fun FilePicker(context:Context,thread:String,account:String,service:AndroidChatFiles,enabled:Boolean,visible:Boolean,voice:VoiceSource?=null,permission:VoicePermissionPort?=null,
+    verifyEnabled:Boolean=enabled,writeLease:()->(()->Boolean)? = { { true } },readLease:()->(()->Boolean)? = { { true } },
+    authorityHead:Long?=null,
+    localPreparationLease:()->ChatLocalAttachmentPermit? = {
+        if(service is AndroidCommsGateway)null else ChatLocalAttachmentPermit{true}
+    },
+    identityCurrent:((ChatIdentity)->Boolean)?=null,pickerCurrent:()->Boolean={true},refresh:suspend ()->Unit) {
     val scope=rememberCoroutineScope();var attempt by remember(thread){mutableStateOf<ChatMediaAttempt?>(null)}
     var bytes by remember(thread){mutableStateOf<ByteArray?>(null)};var busy by remember(thread){mutableStateOf(false)}
     var note by remember(thread){mutableStateOf("")}
-    val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-        if(uri!=null)scope.launch {
-            busy=true
-            try{val (mime,content)=prepare(context,uri);val f=requireNotNull(ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),mime,content.size.toLong()))
-                attempt=ChatMediaAttempt(f);bytes=content;note="Arquivo selecionado. Nada foi enviado."}
-            catch(e:CancellationException){throw e}catch(_:Exception){note="Não foi possível preparar o arquivo."}finally{busy=false}
+    val activeWriteLease by rememberUpdatedState(writeLease)
+    val activeLocalPreparation by rememberUpdatedState(localPreparationLease)
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestVisible by rememberUpdatedState(visible)
+    val picker=remember(account,thread){ChatAttachmentPickerGate<Uri>(pickerCurrent)}
+    var pickerView by remember(picker){mutableStateOf(picker.view)}
+    fun updatePicker(){pickerView=picker.view}
+    DisposableEffect(picker){onDispose{picker.retire()}}
+    pickerView.request?.let{request->key(picker,request){
+        val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+            picker.receive(request,uri?.takeIf{it.scheme=="content"});updatePicker()
+        }
+        LaunchedEffect(request){
+            val eligible=latestEnabled && latestVisible && activeWriteLease()?.invoke()==true
+            val claimed=picker.claimLaunch(request,eligible);updatePicker()
+            if(claimed)try{pick.launch(arrayOf("image/*","video/*","audio/*"))}
+                catch(e:CancellationException){picker.launchFailed(request);updatePicker();throw e}
+                catch(_:RuntimeException){picker.launchFailed(request);updatePicker();note="Não foi possível abrir o seletor. Volte e tente novamente."}
+        }
+    }}
+    // Callback can arrive before Activity STARTED or before a fresh status read.
+    // Wait with the URI only in memory; no ContentResolver until current authority.
+    // A newly confirmed head may coalesce UNKNOWN -> OPEN without changing
+    // enabled. The actual head is a wake key for the same deferred selection.
+    LaunchedEffect(pickerView.selected,enabled,visible,authorityHead){
+        val permit=activeWriteLease()
+        if(pickerView.selected && enabled && visible && permit!=null && permit()){
+            val local=activeLocalPreparation()
+            if(local==null || !local.valid() || !permit() || !pickerCurrent()){
+                note="Sessão local não confirmada. Verifique a conversa."
+                return@LaunchedEffect
+            }
+            val uri=picker.take(true);updatePicker()
+            if(uri!=null){
+                busy=true
+                // Stable form scope; consuming the selection must not cancel
+                // preparation because the effect's own selected key changed.
+                scope.launch{
+                    try {
+                        val (mime,content)=prepare(context,uri,{permit() && pickerCurrent()},local)
+                        if(!permit() || !pickerCurrent() || !local.valid() || !permit() || !latestEnabled || !latestVisible)return@launch
+                        val f=requireNotNull(ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),mime,content.size.toLong()))
+                        attempt=ChatMediaAttempt(f);bytes=content;note="Arquivo selecionado. Nada foi enviado."
+                    }catch(e:CancellationException){throw e}
+                    catch(_:Exception){note="Não foi possível preparar o arquivo."}
+                    finally{busy=false}
+                }
+            }
         }
     }
     val a=attempt
-    if(a==null){TextButton(enabled=enabled && !busy,onClick={pick.launch(arrayOf("image/*","video/*","audio/*"))}){Text("Anexar mídia")}
-        VoiceCaptureButton(context,visible,enabled&&!busy,voice,permission){recorded->
+    if(a==null){
+        TextButton(enabled=enabled && visible && !busy && !pickerView.retired && pickerView.request==null && !pickerView.selected,onClick={
+            picker.begin(latestEnabled && latestVisible && activeWriteLease()?.invoke()==true);updatePicker()
+        }){Text("Anexar mídia")}
+        if(pickerView.selected){
+            Text("Arquivo escolhido. Verifique a conversa para preparar.")
+            TextButton(enabled=!busy,onClick={picker.remove();updatePicker()}){Text("Remover seleção")}
+        }
+        VoiceCaptureButton(context,visible,enabled&&!busy&&pickerView.request==null&&!pickerView.selected,voice,permission){recorded->
+            if(!pickerCurrent() || !latestEnabled || !latestVisible || activeWriteLease()?.invoke()!=true)return@VoiceCaptureButton
             val f=ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),"audio/mp4",recorded.size.toLong())
             if(f!=null){attempt=ChatMediaAttempt(f);bytes=recorded;note="Áudio gravado. Toque em enviar para compartilhar."}
         }}
     else{
         fun execute(action:ChatAttachmentAction){
-            if(busy || !enabled)return
+            if(busy || !visible || (if(action==ChatAttachmentAction.VERIFY)!verifyEnabled else !enabled))return
+            val lease=(if(action==ChatAttachmentAction.VERIFY)readLease() else activeWriteLease()) ?: return
+            val permit={lease() && pickerCurrent()}
+            if(!permit())return
             busy=true;scope.launch{
                 try{
-                    val result=performChatAttachmentAction(a,action,bytes,service)
+                    val result=performChatAttachmentAction(a,action,bytes,service,permit,identityCurrent)
+                    if(!permit())return@launch
                     if(result!=null && a.confirm(result)){
                         attempt=null;bytes=null;note="Anexo enviado."
                         try{refresh()}catch(e:CancellationException){throw e}catch(_:Exception){note="Anexo enviado. Não foi possível atualizar."}
                     }else note=if(action==ChatAttachmentAction.VERIFY)"Aguardando confirmação. Não foi reenviado." else "Envio não confirmado."
-                }catch(e:CancellationException){throw e}catch(_:Exception){
+                }catch(e:CancellationException){throw e}
+                catch(_:ChatReadDenied){
+                    // Re-run existing authenticated route read/retirement logic;
+                    // never retry the attachment mutation from an authorization failure.
+                    note="Acesso não confirmado. Verifique a conversa."
+                    try{refresh()}catch(e:CancellationException){throw e}catch(_:Exception){}
+                }catch(_:ChatWriteUnavailable){
+                    note="Conversa indisponível para novos envios. Verifique a tentativa."
+                    try{refresh()}catch(e:CancellationException){throw e}catch(_:Exception){}
+                }catch(_:Exception){
                     note=if(action==ChatAttachmentAction.VERIFY)"Não foi possível verificar o envio." else "Envio não confirmado."
                 }finally{busy=false}
             }
         }
         val awaiting=a.stage==MediaStage.AWAITING_RECEIPT
-        TextButton(enabled=enabled && !busy,onClick={execute(if(awaiting)ChatAttachmentAction.VERIFY else ChatAttachmentAction.SEND)}){
+        TextButton(enabled=(if(awaiting)verifyEnabled else enabled) && visible && !busy,onClick={execute(if(awaiting)ChatAttachmentAction.VERIFY else ChatAttachmentAction.SEND)}){
             Text(if(awaiting)"Verificar envio" else "Enviar anexo")
         }
         if(awaiting && a.file.usesRpcRequestId && !a.discardRequested)
-            TextButton(enabled=enabled && !busy,onClick={execute(ChatAttachmentAction.RETRY_AUDIO)}){Text("Tentar reenviar áudio")}
+            TextButton(enabled=enabled && visible && !busy,onClick={execute(ChatAttachmentAction.RETRY_AUDIO)}){Text("Tentar reenviar áudio")}
         if(a.stage==MediaStage.SELECTED)TextButton(enabled=!busy,onClick={attempt=null;bytes=null;note=""}){Text("Remover anexo")}
     }
     if(note.isNotEmpty())Text(note,style=MaterialTheme.typography.labelSmall)

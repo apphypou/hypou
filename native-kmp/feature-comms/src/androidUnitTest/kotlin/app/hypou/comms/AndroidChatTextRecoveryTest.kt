@@ -170,12 +170,28 @@ class AndroidChatTextRecoveryTest {
     }
     @Test fun unconfirmedExplicitAttemptWritesOnceAndOnlyReadsAfterLostResponse()=runBlocking{
         val calls=mutableListOf<Local>()
+        val match="00000000-0000-4000-8000-000000000007"
+        val conversation="""[{"id":"$thread","match_id":"$match"}]"""
+        val negotiation="""[{"id":"$match","user_a_id":"$owner","user_b_id":"$other","status":"accepted"}]"""
         val g=AndroidCommsGateway(origin,"fixture-public",owner,{ChatIdentity(owner,session)},{_,_->CommsSubscription{}},
-            {url->val result=when(calls.size){0->200 to "[]";1->200 to terms;2->500 to "";else->200 to receipt()}
+            {url->val result=when(calls.size){
+                0->{assertEquals("/rest/v1/messages",url.path);200 to "[]"}
+                1->{assertEquals("/rest/v1/profiles",url.path);200 to terms}
+                2->{assertEquals("/rest/v1/conversations",url.path);200 to conversation}
+                3->{assertEquals("/rest/v1/matches",url.path);200 to negotiation}
+                4->{assertEquals("/rest/v1/rpc/send_message",url.path);500 to ""}
+                5->{assertEquals("/rest/v1/messages",url.path);200 to receipt()}
+                else->error("Unexpected retry or request")
+            }
                 Local(url,result.first,result.second).also{calls+=it}})
         assertNotNull(g.sendCheckpointedText(p,{true},{it.accessToken==session}))
-        assertEquals(listOf("GET","GET","POST","GET"),calls.map{it.requestMethod})
-        val sent=org.json.JSONObject(calls[2].sent.toString("UTF-8"))
+        assertEquals(listOf("GET","GET","GET","GET","POST","GET"),calls.map{it.requestMethod})
+        fun query(call:Local)=java.net.URLDecoder.decode(call.url.query,"UTF-8").split("&").toSet()
+        assertEquals(setOf("id=eq.$thread","select=id,match_id","limit=2"),query(calls[2]))
+        assertEquals(setOf("id=eq.$match","select=id,user_a_id,user_b_id,status","limit=2"),query(calls[3]))
+        assertEquals(query(calls.first()),query(calls.last()))
+        assertEquals(1,calls.count{it.requestMethod=="POST"})
+        val sent=org.json.JSONObject(calls[4].sent.toString("UTF-8"))
         assertEquals(request,sent.getString("p_request_id"));assertEquals(p.content,sent.getString("p_content"))
         assertEquals(thread,sent.getString("p_conversation_id"));assertEquals(4,sent.length())
     }

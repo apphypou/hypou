@@ -4,22 +4,30 @@ package app.hypou.comms
 internal enum class ChatAttachmentAction { SEND, VERIFY, RETRY_AUDIO }
 
 internal suspend fun performChatAttachmentAction(
-    attempt:ChatMediaAttempt,action:ChatAttachmentAction,bytes:ByteArray?,service:AndroidChatFiles
-):CommsMessage? = when(action) {
+    attempt:ChatMediaAttempt,action:ChatAttachmentAction,bytes:ByteArray?,service:AndroidChatFiles,
+    permit:(()->Boolean)?=null,identityCurrent:((ChatIdentity)->Boolean)?=null
+):CommsMessage? {
+    val gateway=service as? AndroidCommsGateway
+    fun current(){if(permit?.invoke()==false)throw kotlinx.coroutines.CancellationException("Chat route retired.")}
+    suspend fun receipt():CommsMessage? {current();return if(gateway!=null)gateway.mediaReceiptScoped(attempt.file,permit,identityCurrent) else service.mediaReceipt(attempt.file)}
+    suspend fun send():CommsMessage {current();return if(gateway!=null)gateway.sendMediaScoped(attempt.file,permit,identityCurrent) else service.sendMedia(attempt.file)}
+    suspend fun upload(content:ByteArray){current();if(gateway!=null)gateway.uploadMediaScoped(attempt.file,content,permit,identityCurrent) else service.uploadMedia(attempt.file,content)}
+    return when(action) {
     ChatAttachmentAction.VERIFY ->
-        if(attempt.stage==MediaStage.AWAITING_RECEIPT)service.mediaReceipt(attempt.file) else null
+        if(attempt.stage==MediaStage.AWAITING_RECEIPT)receipt() else null
     ChatAttachmentAction.RETRY_AUDIO -> {
         if(attempt.stage!=MediaStage.AWAITING_RECEIPT || !attempt.file.usesRpcRequestId || attempt.discardRequested)null
-        else service.mediaReceipt(attempt.file) ?: if(attempt.beginExplicitAudioRetry())service.sendMedia(attempt.file) else null
+        else receipt() ?: if(attempt.beginExplicitAudioRetry())send() else null
     }
     ChatAttachmentAction.SEND -> {
         if(attempt.stage !in setOf(MediaStage.SELECTED,MediaStage.READY_TO_SEND))null
         else {
             if(attempt.startUpload()){
-                try{service.uploadMedia(attempt.file,requireNotNull(bytes));attempt.uploadConfirmed()}
+                try{upload(requireNotNull(bytes));attempt.uploadConfirmed()}
                 catch(e:Exception){attempt.uploadFailed();throw e}
             }
-            if(attempt.beginWrite())service.sendMedia(attempt.file) else null
+            if(attempt.beginWrite())send() else null
         }
     }
+}
 }

@@ -31,6 +31,7 @@ class AndroidNewHypeProof {
     private val thread="00000000-0000-4000-8000-000000000003"
     private val stamp="2026-12-29T05:10:00.000001+00:00"
     private val marker="/rest/v1/conversation_hype_states"
+    private val match="00000000-0000-4000-8000-000000000008"
     private class Local(url:URL,val reply:(Local)->Pair<Int,String>,val onOutput:(Local)->Unit):HttpsURLConnection(url) {
         val sent=ByteArrayOutputStream();private val response by lazy{reply(this)}
         override fun setRequestMethod(value:String){if(value=="PATCH"){if(connected)throw ProtocolException("Already connected");method=value}else super.setRequestMethod(value)}
@@ -53,6 +54,20 @@ class AndroidNewHypeProof {
             {_,_->CommsSubscription{}},{url->onOpen(url);Local(url,reply,onOutput)})
     private fun conversation(status:String="accepted",owner:String=me)=JSONArray().put(JSONObject().put("id",thread)
         .put("matches",JSONObject().put("user_a_id",owner).put("user_b_id",peer).put("status",status))).toString()
+    /** Separate status authority reads are not Hype opening/marker operations. */
+    private fun statusReply(c:Local):Pair<Int,String>? = when {
+        c.url.path=="/rest/v1/conversations" && c.query()["select"]=="id,match_id"->{
+            assertEquals(mapOf("id" to "eq.$thread","select" to "id,match_id","limit" to "2"),c.query())
+            assertEquals("GET",c.requestMethod)
+            200 to """[{"id":"$thread","match_id":"$match"}]"""
+        }
+        c.url.path=="/rest/v1/matches"->{
+            assertEquals(mapOf("id" to "eq.$match","select" to "id,user_a_id,user_b_id,status","limit" to "2"),c.query())
+            assertEquals("GET",c.requestMethod)
+            200 to """[{"id":"$match","user_a_id":"$me","user_b_id":"$peer","status":"accepted"}]"""
+        }
+        else->null
+    }
     private fun receipt(owner:String=me,at:String=stamp)=JSONArray().put(JSONObject().put("conversation_id",thread)
         .put("user_id",owner).put("opened_at",at)).toString()
     private fun verifyMarker(c:Local){
@@ -164,6 +179,7 @@ class AndroidNewHypeProof {
     @Test fun directHostRouteDoesNotMarkOpeningWithoutKnownHypeTap(){
         val calls=CopyOnWriteArrayList<String>()
         val g=gateway{c->
+            statusReply(c)?.let{answer->calls.add(c.requestMethod+" "+c.url.path+" [authority]");return@gateway answer}
             calls.add(c.requestMethod+" "+c.url.path)
             when(c.url.path){
                 "/rest/v1/rpc/conversation_page"->200 to JSONArray().put(entry()).toString()
@@ -176,11 +192,14 @@ class AndroidNewHypeProof {
         ui.waitUntil(6000){calls.any{it=="PATCH /rest/v1/messages"}}
         ui.waitForIdle()
         assertTrue(calls.none{it.endsWith(marker) || it.endsWith("/rest/v1/conversations")})
+        assertTrue(calls.contains("GET /rest/v1/conversations [authority]"))
+        assertTrue(calls.contains("GET /rest/v1/matches [authority]"))
     }
     @Test fun backDuringHeldMembershipCannotDispatchMarker(){
         val entered=AtomicBoolean(false);val returned=AtomicBoolean(false);val release=CountDownLatch(1)
         val calls=CopyOnWriteArrayList<String>()
         val g=gateway{c->
+            statusReply(c)?.let{answer->calls.add(c.requestMethod+" "+c.url.path+" [authority]");return@gateway answer}
             calls.add(c.requestMethod+" "+c.url.path)
             when(c.url.path){
                 "/rest/v1/rpc/conversation_page"->200 to JSONArray().put(entry()).toString()
@@ -206,6 +225,7 @@ class AndroidNewHypeProof {
     @Test fun failedReadReceiptDoesNotMarkOrImplicitlyRetryOpening(){
         val recovered=AtomicBoolean(false);val calls=CopyOnWriteArrayList<String>()
         val g=gateway{c->
+            statusReply(c)?.let{answer->calls.add(c.requestMethod+" "+c.url.path+" [authority]");return@gateway answer}
             calls.add(c.requestMethod+" "+c.url.path)
             when(c.url.path){
                 "/rest/v1/rpc/conversation_page"->200 to JSONArray().put(entry()).toString()
@@ -226,6 +246,7 @@ class AndroidNewHypeProof {
     @Test fun newHypeMovesToOrdinaryInboxOnlyAfterExplicitTapAndConfirmedOpening(){
         val opened=AtomicBoolean(false);val calls=CopyOnWriteArrayList<String>()
         val g=gateway{c->
+            statusReply(c)?.let{answer->calls.add(c.requestMethod+" "+c.url.path+" [authority]");return@gateway answer}
             calls.add(c.requestMethod+" "+c.url.path)
             when(c.url.path){
                 "/rest/v1/rpc/conversation_page"->200 to JSONArray().put(entry(opened=opened.get())).toString()

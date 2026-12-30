@@ -67,8 +67,22 @@ for i in {1..90}; do
 done
 [[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
 [[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
-"$adb_bin" shell input keyevent KEYCODE_WAKEUP
-"$adb_bin" shell wm dismiss-keyguard
+# Only the exact fresh disposable AVD above may receive display settings.
+[[ "$ANDROID_SERIAL" == emulator-5556 ]]
+[[ "$("$adb_bin" devices | awk 'NR>1&&NF {print $1" "$2}')" == 'emulator-5556 device' ]]
+[[ "$("$adb_bin" -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" == hypou_native_qa ]]
+# Compose semantics do not prove that the physical display is awake. Retain
+# real window-focus checks late in the suite; never simulate a focus event.
+"$adb_bin" -s "$ANDROID_SERIAL" shell svc power stayon true
+[[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell settings get global stay_on_while_plugged_in | tr -d '\r')" == 15 ]]
+"$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current put system screen_off_timeout 1800000
+[[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current get system screen_off_timeout | tr -d '\r')" == 1800000 ]]
+battery="$("$adb_bin" -s "$ANDROID_SERIAL" shell dumpsys battery | tr -d '\r')"
+powered=false
+if grep -Eq '^[[:space:]]*(AC|USB|Wireless|Dock) powered: true$' <<<"$battery"; then powered=true; fi
+printf 'Disposable AVD screen settings: stayOnMask=15 screenOffTimeoutMs=1800000 powered=%s\n' "$powered"
+"$adb_bin" -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_WAKEUP
+"$adb_bin" -s "$ANDROID_SERIAL" shell wm dismiss-keyguard
 "$adb_bin" shell cmd connectivity airplane-mode enable
 "$adb_bin" shell svc wifi disable
 "$adb_bin" shell svc data disable

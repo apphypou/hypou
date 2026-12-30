@@ -58,6 +58,11 @@ import java.util.UUID
     var inboxReady by remember(engine,archiveTab){mutableStateOf(false)}
     var accessDenied by remember(engine,s.thread,archiveTab){mutableStateOf(false)}
     var privateEpoch by remember(engine){mutableIntStateOf(0)}
+    // Attachment form identity is independent from the foreground/head epoch:
+    // DocumentsUI can legitimately stop and resume the same exact form.
+    val attachmentGeneration=remember(engine){java.util.concurrent.atomic.AtomicLong(0L)}
+    var attachmentEpoch by remember(engine){mutableStateOf(0L)}
+    fun retireAttachment(){attachmentEpoch=attachmentGeneration.incrementAndGet()}
     // A new owner, thread or private-data retirement always starts a fresh viewport.
     val timeline=key(engine,s.thread,privateEpoch){rememberLazyListState()}
     val guard=remember(engine){AndroidChatContinuations()}
@@ -68,12 +73,24 @@ import java.util.UUID
     var checkpointFailed by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
     var discardText by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
     var tradeReady by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
+    var authority by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(ChatWriteAuthority.UNKNOWN)}
+    var authorityHead by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf<Long?>(null)}
+    var localAttachment by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf<ChatLocalAttachmentPermit?>(null)}
     fun current()=guard.currentRoute(stamp)
-    fun invalidate(){guard.invalidate();busy=false;adminBusy=false;checkpointReady=!durableText;discardText=false;clearSelection()}
+    // Main-thread decision; only the immutable epoch lease crosses into IO.
+    fun writeLease():(()->Boolean)? {
+        if(!current() || !visible || accessDenied || engine.snapshot().terms!=true)return null
+        if(textGateway==null)return {guard.currentRoute(stamp)}
+        val head=authorityHead ?: return null
+        if(authority!=ChatWriteAuthority.OPEN || !guard.currentHead(stamp,head))return null
+        return {guard.currentHead(stamp,head)}
+    }
+    fun invalidate(){guard.invalidate();authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null
+        busy=false;adminBusy=false;checkpointReady=!durableText;discardText=false;clearSelection()}
     val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
     fun forgetPrivateUi(){
         historyOpen=false;previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;tradeReady=false;text="";play=null;confirmDelete=null;showTerms=false
-        showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;invalidate();privateEpoch++
+        showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;retireAttachment();invalidate();privateEpoch++
     }
     fun sync(older:Boolean=false){
         val previous=s
@@ -133,6 +150,7 @@ import java.util.UUID
         val id=engine.snapshot().thread
         val p=(if(id==null) engine.inboxPage(older) else engine.messagePage(older))?:return
         val head=if(older)null else guard.beginHead()
+        if(!older && id!=null && textGateway!=null){authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null}
         fun latest()=current() && (head==null || guard.currentHead(stamp,head))
         val identityFence:((ChatIdentity)->Boolean)?=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
         val readFence:(()->Boolean)?=if(durableText)({guard.currentRoute(stamp) && (head==null || guard.currentHead(stamp,head))}) else null
@@ -154,8 +172,19 @@ import java.util.UUID
             } else {
                 val accepted=if(!older){if(durableText)checkNotNull(textGateway).acceptedTermsScoped(readFence,identityFence) else service.acceptedTerms()} else null
                 val messages=if(durableText)checkNotNull(textGateway).messagesScoped(id,p.cursor,readFence,identityFence) else service.messages(id,p.cursor)
+                // A genuine 401/403 on the exact status query has existing
+                // private-route denial semantics. Read authority before consuming
+                // this pending message-page request so denyRead(p) remains valid.
+                val status=if(!older && textGateway!=null && latest()){
+                    val statusHead=checkNotNull(head)
+                    try{textGateway.writeAuthority(id,{guard.currentHead(stamp,statusHead)},identityFence)}
+                        catch(e:CancellationException){throw e}
+                        catch(e:ChatReadDenied){throw e}
+                        catch(_:Exception){ChatAuthorityDecision(ChatWriteAuthority.UNKNOWN,null)}
+                }else null
                 if(!current() || !engine.messageResult(p,messages))return
                 if(accepted!=null)engine.setTerms(accepted)
+                if(status!=null && latest()){authority=status.authority;localAttachment=status.localAttachment;authorityHead=head}
                 if(!older && accepted==true && durableText && latest())reconcileText(id,checkNotNull(head))
                 if(!older){if(latest())tradeReady=true;sync()
                     // A rejected read-receipt write is not a confirmed read. It does not
@@ -192,18 +221,18 @@ import java.util.UUID
     }
     fun openThread(id:String,markOpening:Boolean){
         if(engine.open(id)){
-            historyOpen=false;
+            historyOpen=false;retireAttachment()
             tradeReady=false;pendingOpening=id.lowercase().takeIf{markOpening && service is AndroidCommsGateway}
             invalidate();sync()
         }
     }
-    fun back(){pendingOpening=null;tradeReady=false;invalidate();engine.back();sync()}
+    fun back(){retireAttachment();pendingOpening=null;tradeReady=false;invalidate();engine.back();sync()}
     BackHandler(s.thread!=null){back()}
     BackHandler(s.thread==null && selecting && !historyOpen){if(!adminBusy)clearSelection()}
     // A host-restored route is not proof that the user tapped a known new Hype.
     LaunchedEffect(engine,conversation){if(conversation!=null)openThread(conversation,false)}
     LaunchedEffect(engine,s.thread,visible,archiveTab){if(visible)refresh()}
-    DisposableEffect(engine){onDispose{guard.invalidate();engine.logout()}}
+    DisposableEffect(engine){onDispose{attachmentGeneration.incrementAndGet();guard.invalidate();engine.logout()}}
     DisposableEffect(engine,context){
         fun activity(c:Context):Activity? = when(c){is Activity -> c; is ContextWrapper -> if(c.baseContext===c)null else activity(c.baseContext);else->null}
         val own=activity(context)
@@ -355,12 +384,22 @@ import java.util.UUID
                     current() && visible && tradeReady && !accessDenied && engine.snapshot().thread==thread
                 }}
             }
-            if(!accessDenied && s.terms==true) {
+            val writable=writeLease()!=null
+            if(textGateway!=null && !accessDenied && !writable && s.terms==true){
+                Text(if(authority==ChatWriteAuthority.CLOSED)"Conversa encerrada. Você pode consultar o histórico."
+                    else "Não foi possível confirmar que a conversa aceita novos envios.")
+                TextButton(enabled=!busy && visible,onClick={scope.launch{refresh()}},
+                    modifier=Modifier.testTag("comms.authority.refresh")){Text("Verificar conversa")}
+            }
+            // Keep a staged session panel mounted during a temporary status read.
+            // All new permission/signaling actions still require writeLease. A
+            // confirmed closed conversation or route denial retires the panel.
+            // Provider flags remain OFF; occupied/in-flight call behavior is a
+            // separate staged runtime gate, not validated by ordinary offline tests.
+            if(!accessDenied && s.terms==true && (textGateway==null || authority!=ChatWriteAuthority.CLOSED)) {
                 val thread=s.thread!!
                 key(engine,thread,stamp) {
-                    voiceControls?.invoke(thread) {
-                        current() && engine.snapshot().thread==thread && engine.snapshot().terms==true && !accessDenied
-                    }
+                    voiceControls?.invoke(thread) {writeLease()!=null && engine.snapshot().thread==thread}
                 }
             }
             LazyColumn(Modifier.weight(1f).testTag("chat.timeline"),state=timeline){
@@ -375,14 +414,29 @@ import java.util.UUID
                         if(file!=null && ChatMediaRules().canDelete(m,service.account))TextButton(onClick={confirmDelete=m}){Text("Excluir")}
                     }}}
             if(s.terms==false)TextButton(onClick={showTerms=true}){Text("Ler os termos para conversar")}
-            if(!accessDenied && service is AndroidChatFiles)key(s.thread,privateEpoch){FilePicker(context,s.thread!!,service.account,service,s.terms==true,visible){refresh()}}
+            if(!accessDenied && service is AndroidChatFiles)key(engine,s.thread,privateEpoch,attachmentEpoch){
+                val formEpoch=attachmentEpoch
+                FilePicker(context,s.thread!!,service.account,service,writable,visible,
+                    verifyEnabled=s.terms==true && visible,writeLease=::writeLease,authorityHead=authorityHead,
+                    localPreparationLease={
+                        if(writeLease()==null)null
+                        else if(textGateway==null)ChatLocalAttachmentPermit{true}
+                        else localAttachment
+                    },
+                    readLease={if(current() && visible && !accessDenied)({guard.currentRoute(stamp)}) else null},
+                    identityCurrent=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null,
+                    pickerCurrent={attachmentGeneration.get()==formEpoch}){refresh()}
+            }
             if(durableText && checkpointFailed && !accessDenied)TextButton(enabled=!busy,onClick={scope.launch{refresh()}},
                 modifier=Modifier.testTag("comms.text-recovery-refresh")){Text("Tentativa local indisponível. Verificar novamente")}
             OutlinedTextField(value=if(durableText && !checkpointReady)"" else text,onValueChange={text=it},
-                enabled=s.terms==true && s.pending==null && checkpointReady,label={Text("Sua mensagem")},modifier=Modifier.fillMaxWidth())
+                enabled=writable && s.pending==null && checkpointReady,label={Text("Sua mensagem")},modifier=Modifier.fillMaxWidth())
             if(durableText && checkpointReady && s.pending!=null)TextButton(enabled=!busy,onClick={discardText=true},
                 modifier=Modifier.testTag("comms.text-discard")){Text("Descartar tentativa local")}
-            Button(enabled=!busy && s.terms==true && checkpointReady && (s.pending!=null || text.isNotBlank()),onClick={
+            val verifyOnly=durableText && !writable && s.pending!=null && s.terms==true && visible && !accessDenied && checkpointReady
+            Button(enabled=!busy && ((writable && checkpointReady && (s.pending!=null || text.isNotBlank())) || verifyOnly),onClick={
+                if(verifyOnly){scope.launch{refresh()};return@Button}
+                val permit=writeLease() ?: return@Button
                 val p=engine.retry()?:engine.prepareSend(text,UUID.randomUUID().toString());sync()
                 if(p==null)notice="Digite de 1 a 4.000 caracteres." else {busy=true;scope.launch {
                     var savedForDispatch=!durableText
@@ -392,8 +446,8 @@ import java.util.UUID
                             // Durable storage must acknowledge before any attempt can be dispatched.
                             check(checkpoint.retain(p){guard.currentRoute(stamp)})
                             savedForDispatch=true
-                            gateway.sendCheckpointedText(p,{guard.currentRoute(stamp) && checkpoint.stillAdmitted()},checkpoint::matchesIdentity)
-                        }else service.send(p)
+                            gateway.sendCheckpointedText(p,{permit() && checkpoint.stillAdmitted()},checkpoint::matchesIdentity)
+                        }else if(textGateway!=null)textGateway.sendScoped(p,permit) else service.send(p)
                         if(!current())return@launch
                         if(ack!=null){
                             // Exact server proof retires the local receipt before showing success.
@@ -404,6 +458,7 @@ import java.util.UUID
                         }else notice="Envio não confirmado. Tente novamente."
                     }
                     catch(e:CancellationException){if(!current())throw e else if(durableText){checkpointReady=false;checkpointFailed=true}}
+                    catch(_:ChatWriteUnavailable){if(current()){authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null;notice="Conversa indisponível para novos envios. Verifique a conversa."}}
                     catch(_:ChatReadDenied){
                         if(current() && durableText){
                             val erased=try{textCheckpoint?.retire() ?: true}catch(_:Exception){false}
@@ -412,7 +467,7 @@ import java.util.UUID
                     }
                     catch(_:Exception){if(current())notice=if(savedForDispatch)"Envio não confirmado. Tente novamente." else "Tentativa local não guardada. Nenhum novo envio foi iniciado."}finally{if(current()){busy=false;sync()}}
                 }}
-            }){Text(if(s.pending!=null)"Tentar novamente" else "Enviar")}
+            }){Text(if(verifyOnly)"Verificar mensagem" else if(s.pending!=null)"Tentar novamente" else "Enviar")}
         }
         if(notice.isNotBlank()) TextButton(enabled=!adminBusy && !selecting,onClick={scope.launch{refresh()}}){Text(notice)}
     }

@@ -223,7 +223,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             val uid=current.userID
             val auth:suspend ()->ChatIdentity={ ChatIdentity(uid,current.accessToken()) }
             val rt=AndroidChatRealtime(current.config.origin.toHttpUrl(),current.config.publishableKey,uid,auth)
-            AndroidCommsGateway(current.config.origin,current.config.publishableKey,uid,auth,rt::observe)
+            AndroidCommsGateway.withLocalAttachmentCredential(current.config.origin,current.config.publishableKey,uid,auth,rt::observe){bearer->
+                current.matchesLocalCredential(uid,bearer)
+            }
         }
         DisposableEffect(current) { onDispose { market.close() } }
         val pendingTradeReader=remember(current) {

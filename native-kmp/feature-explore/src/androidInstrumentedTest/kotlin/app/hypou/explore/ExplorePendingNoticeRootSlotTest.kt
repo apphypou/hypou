@@ -1,5 +1,7 @@
 package app.hypou.explore
 
+import android.app.KeyguardManager
+import android.os.PowerManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,12 +28,35 @@ class ExplorePendingNoticeRootSlotTest {
         ui.activityRule.scenario.onActivity{focused=it.window.decorView.hasWindowFocus()}
         return focused
     }
+    // Diagnostics measure actual platform state only; neither a READY feed
+    // nor a resumed Activity stands in for a focused Android window.
+    private fun focusSnapshot():String {
+        var state="unavailable"
+        ui.activityRule.scenario.onActivity { activity->
+            val decor=activity.window.decorView
+            val power=activity.getSystemService(PowerManager::class.java)
+            val keyguard=activity.getSystemService(KeyguardManager::class.java)
+            state="interactive="+power?.isInteractive+
+                ", keyguardLocked="+keyguard?.isKeyguardLocked+
+                ", deviceLocked="+keyguard?.isDeviceLocked+
+                ", lifecycle="+activity.lifecycle.currentState+
+                ", decorAttached="+decor.isAttachedToWindow+
+                ", decorShown="+decor.isShown+
+                ", displayState="+decor.display?.state+
+                ", windowFlags="+activity.window.attributes.flags+
+                ", windowFocused="+decor.hasWindowFocus()
+        }
+        return state
+    }
+    private fun diagnosticSnapshot():String=try{focusSnapshot()}catch(_:AssertionError){"unavailable"}catch(_:Exception){"unavailable"}
     private fun awaitFocusedWindow(){
+        fun failure(e:Throwable):Nothing=throw AssertionError(
+            "Actual synthetic Activity window never focused: "+diagnosticSnapshot(),e)
         try{ui.waitUntil(5000){actualWindowFocused()}}
-        catch(e:ComposeTimeoutException){throw AssertionError("Actual synthetic Activity window never focused",e)}
-        catch(e:AssertionError){throw AssertionError("Actual synthetic Activity window never focused",e)}
-        catch(e:Exception){throw AssertionError("Actual synthetic Activity window never focused",e)}
-        check(actualWindowFocused()){"Synthetic Activity window is not focused"}
+        catch(e:ComposeTimeoutException){failure(e)}
+        catch(e:AssertionError){failure(e)}
+        catch(e:Exception){failure(e)}
+        check(actualWindowFocused()){"Synthetic Activity window is not focused: "+diagnosticSnapshot()}
     }
     private fun confirmedFeed(controller:ExploreController):Boolean {
         var ready=false
@@ -87,6 +112,7 @@ class ExplorePendingNoticeRootSlotTest {
                     if(live())Text("Root notice fixture",Modifier.testTag(tag))
                 })
             }}
+            println("Mounted Explore focus state: "+diagnosticSnapshot())
             awaitRoot(controller)
             ui.onNodeWithText("Busca",substring=false).performClick()
             ui.onNodeWithTag(tag).assertDoesNotExist()

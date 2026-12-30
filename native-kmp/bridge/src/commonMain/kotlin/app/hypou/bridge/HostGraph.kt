@@ -55,7 +55,10 @@ class HostGraph private constructor(
         val lease=gate.bindIfCurrent(check,owner) ?: return null
         val provider=gate.tokenSource(lease,credentials)
         val slot=reader(provider)
-        return HostMember(lease, provider, gate.guardTransport(lease,slot.api),slot.close,config)
+        return HostMember(lease, provider, gate.guardTransport(lease,slot.api),slot.close,config,
+            localCredential={bearer->
+                gate.isCurrent(lease) && account.matchesLocalCredential(owner,bearer) && gate.isCurrent(lease)
+            })
     }
     @Throws(Exception::class)
     suspend fun retireAfterConfirmedBlock(member:HostMember,peerID:String):Boolean =
@@ -100,7 +103,8 @@ class GuestExplore internal constructor(api:ApiTransport,origin:String,private v
 class HostObservation internal constructor(private val stop:() -> Unit) { fun cancel()=stop() }
 class ClientSlot(val api:ApiTransport,val close:()->Unit)
 class HostMember internal constructor(internal val lease:MemberLease, private val credentials:AccessTokenProvider,
-    transport:ApiTransport, private val release:()->Unit, val config:StagingConfig) {
+    transport:ApiTransport, private val release:()->Unit, val config:StagingConfig,
+    private val localCredential:(suspend (String)->Boolean)?=null) {
     val userID=lease.owner
     /** Private scope for the feed, killed on identity change or disappearing signed-in host. */
     private val scope=CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -129,6 +133,12 @@ class HostMember internal constructor(internal val lease:MemberLease, private va
         val t=credentials.accessToken() ?: throw InactiveSession()
         if (closed.value) throw InactiveSession()
         return t
+    }
+    /** Exact already-held attachment credential, without token acquisition or
+     * network I/O. Verify this particular member before and after the host gate. */
+    suspend fun matchesLocalCredential(expectedOwner:String,expectedBearer:String):Boolean {
+        if(closed.value || expectedOwner!=userID || expectedBearer.isBlank())return false
+        return localCredential?.invoke(expectedBearer)==true && !closed.value
     }
     /** Native media uses this same lease; Swift receives no API credentials from this operation. */
     @Throws(Exception::class)

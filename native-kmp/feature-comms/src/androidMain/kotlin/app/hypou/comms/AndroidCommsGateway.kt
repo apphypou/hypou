@@ -10,14 +10,33 @@ import java.net.URLEncoder
 import javax.net.ssl.HttpsURLConnection
 
 data class ChatIdentity(val accountId:String,val accessToken:String)
+internal enum class ChatWriteAuthority { OPEN, CLOSED, UNKNOWN }
+internal class ChatWriteUnavailable:IllegalStateException("Conversa indisponível para novos envios.")
+/** No bearer is exposed by this capability. It only re-checks an already
+ * admitted, current local attachment authority. */
+internal class ChatLocalAttachmentPermit(private val verify:suspend ()->Boolean){
+    suspend fun valid():Boolean=verify()
+}
+internal class ChatAuthorityDecision(val authority:ChatWriteAuthority,val localAttachment:ChatLocalAttachmentPermit?)
 /** Bearer tokens are read per request; redirect following is off. Observer supplied by
  * authenticated Supabase Realtime host, never replaced by an imaginary local receipt. */
 class AndroidCommsGateway internal constructor(baseURL:String,private val publishableKey:String,override val account:String,
     private val identity:suspend ()->ChatIdentity,
     private val changes:(String,()->Unit)->CommsSubscription,
-    private val open:(java.net.URL)->HttpsURLConnection):CommsGateway, AndroidChatFiles, ChatAdministration, AndroidMissedCallHistorySource, AndroidBulkArchiveSource {
+    private val open:(java.net.URL)->HttpsURLConnection,
+    private val localCredentialCurrent:(suspend (String)->Boolean)?=null):CommsGateway, AndroidChatFiles, ChatAdministration, AndroidMissedCallHistorySource, AndroidBulkArchiveSource {
     constructor(baseURL:String,publishableKey:String,account:String,identity:suspend ()->ChatIdentity,changes:(String,()->Unit)->CommsSubscription)
         :this(baseURL,publishableKey,account,identity,changes,{it.openConnection() as HttpsURLConnection})
+    companion object {
+        /** Android host supplies an exact no-network current-member/vault check.
+         * The existing constructor stays compatible; without this capability a
+         * real gateway cannot open a selected local provider stream. */
+        fun withLocalAttachmentCredential(baseURL:String,publishableKey:String,account:String,
+            identity:suspend ()->ChatIdentity,changes:(String,()->Unit)->CommsSubscription,
+            localCredentialCurrent:suspend (String)->Boolean):AndroidCommsGateway =
+            AndroidCommsGateway(baseURL,publishableKey,account,identity,changes,
+                {it.openConnection() as HttpsURLConnection},localCredentialCurrent)
+    }
     private val base=URI(baseURL)
     init {require(base.scheme=="https" && base.host!=null && base.userInfo==null && base.port in listOf(-1,443) && base.path in listOf("","/") && base.query==null && base.fragment==null && publishableKey.isNotBlank())}
     private suspend fun credential():ChatIdentity {
@@ -38,7 +57,18 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         currentRoute();val current=credential();currentIdentity(current)
         val query=q.entries.joinToString("&"){(k,v)->URLEncoder.encode(k,"UTF-8")+"="+URLEncoder.encode(v,"UTF-8")}
         val result = try { withContext(Dispatchers.IO) {
-            suspend fun permit(){kotlinx.coroutines.currentCoroutineContext().ensureActive();currentIdentity(current)}
+            suspend fun permit(){
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                currentIdentity(current)
+                if(identityCurrent!=null){
+                    // An exact-bound status/dispatch must see the still installed
+                    // credential at each IO boundary, not merely the earlier capture.
+                    val live=try{credential()}
+                        catch(e:kotlinx.coroutines.CancellationException){throw e}
+                        catch(_:Exception){throw kotlinx.coroutines.CancellationException("Chat session no longer confirmed.")}
+                    currentIdentity(live);currentIdentity(current)
+                }
+            }
             permit()
             val conn=open(base.resolve(path+(if(query.isEmpty()) "" else "?"+query)).toURL())
             try {
@@ -76,6 +106,69 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         currentIdentity(after);currentIdentity(current)
         return result
     }
+    /** Exact bearer for the whole fresh authority/dispatch sequence. */
+    private suspend fun authorityIdentity(stillCurrent:(()->Boolean)?,identityCurrent:((ChatIdentity)->Boolean)?,
+        capture:((ChatIdentity)->Unit)?=null): (ChatIdentity)->Boolean {
+        if(stillCurrent?.invoke()==false)throw kotlinx.coroutines.CancellationException("Chat route retired.")
+        val expected=credential()
+        fun bound(value:ChatIdentity)=value==expected &&
+            stillCurrent?.invoke()!=false && identityCurrent?.invoke(value)!=false
+        if(!bound(expected))throw kotlinx.coroutines.CancellationException("Chat session retired.")
+        capture?.invoke(expected)
+        return ::bound
+    }
+    private suspend fun readWriteAuthorityBound(thread:String,stillCurrent:(()->Boolean)?,bound:(ChatIdentity)->Boolean):ChatWriteAuthority {
+        // Fixed flat projections permit strict bounded JSON (including duplicate keys).
+        // Status must belong to the exact matched negotiation and current participant.
+        return try {
+            require(ChatMediaRules().validMessageId(thread) && ChatMediaRules().validMessageId(account))
+            val conv=MissedCallStrictRows(request("/rest/v1/conversations",q=mapOf(
+                "id" to "eq."+thread,"select" to "id,match_id","limit" to "2"),
+                stillCurrent=stillCurrent,responseLimit=4096,identityCurrent=bound),1).parse().single()
+            check(conv.keys==setOf("id","match_id") && conv["id"]==thread)
+            val matchId=checkNotNull(conv["match_id"]);check(ChatMediaRules().validMessageId(matchId))
+            val match=MissedCallStrictRows(request("/rest/v1/matches",q=mapOf(
+                "id" to "eq."+matchId,"select" to "id,user_a_id,user_b_id,status","limit" to "2"),
+                stillCurrent=stillCurrent,responseLimit=4096,identityCurrent=bound),1).parse().single()
+            check(match.keys==setOf("id","user_a_id","user_b_id","status") && match["id"]==matchId)
+            val userA=checkNotNull(match["user_a_id"]);val userB=checkNotNull(match["user_b_id"])
+            check(ChatMediaRules().validMessageId(userA) && ChatMediaRules().validMessageId(userB) && !userA.equals(userB,true))
+            check(userA.equals(account,true) xor userB.equals(account,true))
+            requireNotNull(ChatSafetyRules().target(account,userA,userB))
+            if(stillCurrent?.invoke()==false || !bound(credential()))throw kotlinx.coroutines.CancellationException("Chat authority retired.")
+            when(match["status"]){
+                "accepted","completed"->ChatWriteAuthority.OPEN
+                "cancelled","rejected","pending","proposal"->ChatWriteAuthority.CLOSED
+                else->ChatWriteAuthority.UNKNOWN
+            }
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        // Only an actual exact-current authenticated 401/403 is a denial.
+        // Absent, invalid, closed and unavailable status are read-only, never
+        // grounds for retiring an uncertain local attempted message.
+        catch(e:ChatReadDenied){throw e}
+        catch(_:Exception){ChatWriteAuthority.UNKNOWN}
+    }
+    internal suspend fun writeAuthority(thread:String,stillCurrent:(()->Boolean)?=null,
+        identityCurrent:((ChatIdentity)->Boolean)?=null):ChatAuthorityDecision {
+        var captured:ChatIdentity?=null
+        val bound=authorityIdentity(stillCurrent,identityCurrent){captured=it}
+        val status=readWriteAuthorityBound(thread,stillCurrent,bound)
+        val local=localCredentialCurrent
+        val expected=checkNotNull(captured)
+        val permit=if(status==ChatWriteAuthority.OPEN && local!=null)ChatLocalAttachmentPermit{
+            // This callback is injected by the exact HostMember and is local
+            // vault comparison only; do not invoke credential()/identity() here.
+            try{bound(expected) && local(expected.accessToken) && bound(expected)}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){false}
+        }else null
+        return ChatAuthorityDecision(status,permit)
+    }
+
+    private suspend fun requireWriteAuthority(thread:String,stillCurrent:(()->Boolean)?,bound:(ChatIdentity)->Boolean){
+        if(readWriteAuthorityBound(thread,stillCurrent,bound)!=ChatWriteAuthority.OPEN)throw ChatWriteUnavailable()
+    }
+
     override suspend fun missedCallHistory(stillCurrent:()->Boolean):List<AndroidMissedCall> =
         AndroidMissedCallReader(account,AndroidMissedCallRead{path,q,limit->
             request(path,q=q,stillCurrent=stillCurrent,responseLimit=limit)
@@ -124,7 +217,17 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         return row.stringOrNull("chat_terms_accepted_at")?.let { ChatConsentTime.valid(it) } == true}
     private fun now():String {val f=java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",java.util.Locale.ROOT);f.timeZone=java.util.TimeZone.getTimeZone("UTC");return f.format(java.util.Date())}
     override suspend fun acceptTerms(){request("/rest/v1/profiles","PATCH",mapOf("user_id" to "eq.$account"),JSONObject().put("chat_terms_accepted_at",now()));check(acceptedTerms())}
-    override suspend fun send(p:PendingSend):CommsMessage {check(p.account==account && acceptedTerms());return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread).put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request))))}
+    override suspend fun send(p:PendingSend):CommsMessage = sendScoped(p)
+    internal suspend fun sendScoped(p:PendingSend,stillCurrent:(()->Boolean)?=null,
+        identityCurrent:((ChatIdentity)->Boolean)?=null):CommsMessage {
+        require(p.account==account)
+        val bound=authorityIdentity(stillCurrent,identityCurrent)
+        check(acceptedTermsScoped(stillCurrent,bound))
+        requireWriteAuthority(p.thread,stillCurrent,bound)
+        return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread)
+            .put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request),
+            stillCurrent=stillCurrent,identityCurrent=bound)))
+    }
     /** Recovery lookup is owner + thread + request + kind, never a page guess. */
     internal suspend fun verifyTextAttempt(p:PendingSend,stillCurrent:()->Boolean,identityCurrent:(ChatIdentity)->Boolean):CommsMessage? {
         require(p.account==account && ChatMediaRules().validMessageId(p.thread) && ChatMediaRules().validMessageId(p.request))
@@ -149,19 +252,21 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
     internal suspend fun sendCheckpointedText(p:PendingSend,stillCurrent:()->Boolean,identityCurrent:(ChatIdentity)->Boolean):CommsMessage? {
         require(p.account==account)
         val prior=verifyTextAttempt(p,stillCurrent,identityCurrent);if(prior!=null)return prior
+        val bound=authorityIdentity(stillCurrent,identityCurrent)
         val terms=MissedCallStrictRows(request("/rest/v1/profiles",q=mapOf(
             "user_id" to "eq.$account","select" to "user_id,chat_terms_accepted_at","limit" to "2"),
-            stillCurrent=stillCurrent,responseLimit=4096,identityCurrent=identityCurrent),1).parse().single()
+            stillCurrent=stillCurrent,responseLimit=4096,identityCurrent=bound),1).parse().single()
         check(terms.keys==setOf("user_id","chat_terms_accepted_at") &&
             terms["user_id"]?.equals(account,true)==true && terms["chat_terms_accepted_at"]?.let(ChatConsentTime::valid)==true)
+        requireWriteAuthority(p.thread,stillCurrent,bound)
         try{
             request("/rest/v1/rpc/send_message","POST",body=JSONObject().put("p_conversation_id",p.thread)
                 .put("p_content",p.content).put("p_message_type","text").put("p_request_id",p.request),
-                stillCurrent=stillCurrent,responseLimit=32_768,identityCurrent=identityCurrent)
+                stillCurrent=stillCurrent,responseLimit=32_768,identityCurrent=bound)
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:ChatReadDenied){throw e}
         catch(_:Exception){}
-        return verifyTextAttempt(p,stillCurrent,identityCurrent)
+        return verifyTextAttempt(p,stillCurrent,bound)
     }
     override suspend fun read(thread:String)=readScoped(thread)
     internal suspend fun readScoped(thread:String,stillCurrent:(()->Boolean)?=null,identityCurrent:((ChatIdentity)->Boolean)?=null){
@@ -250,35 +355,69 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         return other
     }
     private val mediaRules=ChatMediaRules()
-    override suspend fun uploadMedia(f:SelectedChatFile,bytes:ByteArray) {
-        require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,bytes.size.toLong())==f && acceptedTerms())
-
+    override suspend fun uploadMedia(f:SelectedChatFile,bytes:ByteArray) = uploadMediaScoped(f,bytes)
+    internal suspend fun uploadMediaScoped(f:SelectedChatFile,bytes:ByteArray,stillCurrent:(()->Boolean)?=null,
+        identityCurrent:((ChatIdentity)->Boolean)?=null) {
+        require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,bytes.size.toLong())==f)
+        val bound=authorityIdentity(stillCurrent,identityCurrent)
+        check(acceptedTermsScoped(stillCurrent,bound))
+        requireWriteAuthority(f.thread,stillCurrent,bound)
         withContext(Dispatchers.IO) {
-            suspend fun conn(path:String):HttpsURLConnection { val me=credential();return open(base.resolve(path).toURL()).apply{
-                instanceFollowRedirects=false;connectTimeout=8000;readTimeout=45000;setRequestProperty("apikey",publishableKey);setRequestProperty("Authorization","Bearer "+me.accessToken)
-            }}
+            suspend fun permit():ChatIdentity {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val me=try{credential()}
+                    catch(e:kotlinx.coroutines.CancellationException){throw e}
+                    catch(_:Exception){throw kotlinx.coroutines.CancellationException("Chat session no longer confirmed.")}
+                if(!bound(me))throw kotlinx.coroutines.CancellationException("Chat session retired.")
+                return me
+            }
+            suspend fun conn(path:String):HttpsURLConnection {
+                val me=permit();val result=open(base.resolve(path).toURL())
+                try {
+                    permit()
+                    return result.apply{
+                        instanceFollowRedirects=false;connectTimeout=8000;readTimeout=45000
+                        setRequestProperty("apikey",publishableKey);setRequestProperty("Authorization","Bearer "+me.accessToken)
+                    }
+                }catch(e:Exception){result.disconnect();throw e}
+            }
             val upload=conn("/storage/v1/object/chat-media-private/"+f.path)
             try {
-                upload.requestMethod="POST";upload.doOutput=true;upload.setRequestProperty("Content-Type",f.mime);upload.setRequestProperty("x-upsert","false");upload.setFixedLengthStreamingMode(bytes.size)
-                upload.outputStream.use{it.write(bytes)};check(upload.responseCode in 200..299)
+                upload.requestMethod="POST";upload.doOutput=true;upload.setRequestProperty("Content-Type",f.mime)
+                upload.setRequestProperty("x-upsert","false");upload.setFixedLengthStreamingMode(bytes.size)
+                permit()
+                upload.outputStream.use{permit();it.write(bytes);permit()}
+                permit();val status=upload.responseCode;permit();check(status in 200..299)
             } catch(e:kotlinx.coroutines.CancellationException){throw e}
             catch(_:Exception) {
+                // An uncertain upload may only be verified, never uploaded a second time.
                 val verify=conn("/storage/v1/object/authenticated/chat-media-private/"+f.path)
-                try {verify.requestMethod="HEAD";check(verify.responseCode==200 && verify.contentType.substringBefore(';')==f.mime && verify.contentLength.toLong()==f.bytes)}finally{verify.disconnect()}
+                try {verify.requestMethod="HEAD";permit();val status=verify.responseCode;permit()
+                    check(status==200 && verify.contentType.substringBefore(';')==f.mime && verify.contentLength.toLong()==f.bytes)
+                }finally{verify.disconnect()}
             } finally {upload.disconnect()}
         }
-        credential() // No successful upload checkpoint if the member lease ended.
+        if(!bound(credential()))throw kotlinx.coroutines.CancellationException("Chat session retired.")
     }
-    override suspend fun sendMedia(f:SelectedChatFile):CommsMessage {
-        check(acceptedTerms())
+    override suspend fun sendMedia(f:SelectedChatFile):CommsMessage = sendMediaScoped(f)
+    internal suspend fun sendMediaScoped(f:SelectedChatFile,stillCurrent:(()->Boolean)?=null,
+        identityCurrent:((ChatIdentity)->Boolean)?=null):CommsMessage {
         require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,f.bytes)==f)
+        val bound=authorityIdentity(stillCurrent,identityCurrent)
+        check(acceptedTermsScoped(stillCurrent,bound))
+        requireWriteAuthority(f.thread,stillCurrent,bound)
         val b=JSONObject().put("p_conversation_id",f.thread).put("p_message_type",f.kind).put("p_media_url",f.reference)
             .put("p_content",if(f.kind=="image")"📷 Imagem" else if(f.kind=="audio")"🎤 Áudio" else "🎬 Vídeo")
         if(f.usesRpcRequestId)b.put("p_request_id",f.id)
-        return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=b)))
+        return row(JSONObject(request("/rest/v1/rpc/send_message","POST",body=b,stillCurrent=stillCurrent,identityCurrent=bound)))
     }
-    override suspend fun mediaReceipt(f:SelectedChatFile):CommsMessage? {
-        require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,f.bytes)==f);val a=JSONArray(request("/rest/v1/messages",q=mapOf("conversation_id" to "eq."+f.thread,"sender_id" to "eq."+account,"media_url" to "eq."+f.reference,"limit" to "2")))
+    override suspend fun mediaReceipt(f:SelectedChatFile):CommsMessage? = mediaReceiptScoped(f)
+    internal suspend fun mediaReceiptScoped(f:SelectedChatFile,stillCurrent:(()->Boolean)?=null,
+        identityCurrent:((ChatIdentity)->Boolean)?=null):CommsMessage? {
+        require(f.owner.equals(account,true) && mediaRules.select(f.thread,f.owner,f.id,f.mime,f.bytes)==f)
+        val bound=authorityIdentity(stillCurrent,identityCurrent)
+        val a=JSONArray(request("/rest/v1/messages",q=mapOf("conversation_id" to "eq."+f.thread,"sender_id" to "eq."+account,"media_url" to "eq."+f.reference,"limit" to "2"),
+            stillCurrent=stillCurrent,responseLimit=32768,identityCurrent=bound))
         check(a.length()<=1);return if(a.length()==1)row(a.getJSONObject(0)) else null
     }
     override suspend fun playback(m:CommsMessage):String {

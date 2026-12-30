@@ -28,6 +28,7 @@ class AndroidInboxProof {
     private val thread="00000000-0000-4000-8000-000000000003"
     private val message="00000000-0000-4000-8000-000000000004"
     private val stamp="2026-12-29T05:10:00.000001+00:00"
+    private val match="00000000-0000-4000-8000-000000000005"
     private class Local(url:URL,val reply:(Local)->Pair<Int,String>):HttpsURLConnection(url) {
         val sent=ByteArrayOutputStream()
         private val response by lazy { reply(this) }
@@ -63,6 +64,8 @@ class AndroidInboxProof {
         val service=gateway { c ->
             when(c.url.path){
                 "/rest/v1/rpc/conversation_page" -> if(inbox.incrementAndGet()==1)200 to JSONArray().put(entry).toString() else 403 to ""
+                "/rest/v1/conversations" -> 200 to """[{"id":"$thread","match_id":"$match"}]"""
+                "/rest/v1/matches" -> 200 to """[{"id":"$match","user_a_id":"$me","user_b_id":"$peer","status":"accepted"}]"""
                 "/rest/v1/profiles" -> 200 to JSONArray().put(JSONObject().put("user_id",me).put("chat_terms_accepted_at",stamp)).toString()
                 "/rest/v1/messages" -> if(c.requestMethod=="PATCH"){
                     val query=c.url.query.split('&').associate { component ->
