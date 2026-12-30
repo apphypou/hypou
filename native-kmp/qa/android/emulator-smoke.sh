@@ -52,42 +52,115 @@ fi
 export ANDROID_AVD_HOME="$RUNNER_TEMP/hypou-native-avd"
 mkdir -m 700 "$ANDROID_AVD_HOME"
 printf 'no\n' | "$avdmanager" create avd -n hypou_native_qa -k "$image" --device pixel_4 >/dev/null
+# Fixed, non-sensitive stage markers locate any fail-closed preflight gate.
+begin_stage() { printf 'HYPOU_EMU_PREFLIGHT:%s:begin\n' "$1"; }
+end_stage() { printf 'HYPOU_EMU_PREFLIGHT:%s:ok\n' "$1"; }
+begin_stage local_adb
+# Standard hosted local adb only. Never redirect a command to a connected
+# physical device or a remote daemon. Preserve the runner's existing ACL.
+[[ -z "${ADB_SERVER_SOCKET:-}" && -z "${ANDROID_ADB_SERVER_ADDRESS:-}" && -z "${ANDROID_ADB_SERVER_PORT:-}" ]]
 "$adb_bin" start-server
-[[ "$("$adb_bin" devices | awk 'NR>1&&NF {print $1}')" == '' ]]
+end_stage local_adb
+begin_stage empty_before_launch
+before_devices="$("$adb_bin" devices | tr -d '\r' | awk 'NR>1&&NF {print $1" "$2}')"
+[[ -z "$before_devices" ]]
+end_stage empty_before_launch
+begin_stage launch_owned_avd
 "$emulator_bin" -avd hypou_native_qa -port 5556 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none >"$RUNNER_TEMP/hypou-emulator.log" 2>&1 &
 pid=$!
 export ANDROID_SERIAL=emulator-5556
-stop() { "$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true; }
+# The emulator console may be unavailable even while the guest transport is
+# healthy. Only use its old best-effort cleanup after exact ownership proof.
+owned_device=false
+stop() {
+  if [[ "$owned_device" == true ]] && kill -0 "$pid" 2>/dev/null; then timeout 10s "$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; fi
+  kill "$pid" 2>/dev/null || true
+}
 trap stop EXIT
+kill -0 "$pid"
+end_stage launch_owned_avd
+begin_stage adb_wait_for_device
 timeout 150s "$adb_bin" -s "$ANDROID_SERIAL" wait-for-device
+end_stage adb_wait_for_device
+begin_stage boot_wait
+boot=''
 for i in {1..90}; do
   kill -0 "$pid" || { echo 'Emulator stopped before ready'; exit 3; }
-  if [[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]; then break; fi
+  # A reboot during initialization may transiently drop the shell; keep the
+  # original bounded polling behavior, never treat that as boot completion.
+  if boot="$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')"; then
+    if [[ "$boot" == 1 ]]; then break; fi
+  else boot=''; fi
   sleep 3
 done
-[[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
-[[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
-# Only the exact fresh disposable AVD above may receive display settings.
+[[ "$boot" == 1 ]]
+end_stage boot_wait
+begin_stage sdk35
+sdk="$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')"
+[[ "$sdk" == 35 ]]
+end_stage sdk35
+begin_stage sole_owned_device
 [[ "$ANDROID_SERIAL" == emulator-5556 ]]
-[[ "$("$adb_bin" devices | awk 'NR>1&&NF {print $1" "$2}')" == 'emulator-5556 device' ]]
-[[ "$("$adb_bin" -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" == hypou_native_qa ]]
+kill -0 "$pid"
+device_list="$("$adb_bin" devices | tr -d '\r' | awk 'NR>1&&NF {print $1" "$2}')"
+[[ "$device_list" == 'emulator-5556 device' ]]
+end_stage sole_owned_device
+begin_stage guest_avd_identity
+# Official Android adblib names the modern ro.boot property and legacy
+# ro.kernel version. Both supplied values, if present, must agree exactly.
+avd_boot="$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.boot.qemu.avd_name | tr -d '\r')"
+avd_kernel="$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu.avd_name | tr -d '\r')"
+[[ -z "$avd_boot" || "$avd_boot" == hypou_native_qa ]]
+[[ -z "$avd_kernel" || "$avd_kernel" == hypou_native_qa ]]
+[[ "$avd_boot" == hypou_native_qa || "$avd_kernel" == hypou_native_qa ]]
+qemu_boot="$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.boot.qemu | tr -d '\r')"
+qemu_kernel="$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')"
+[[ -z "$qemu_boot" || "$qemu_boot" == 1 ]]
+[[ -z "$qemu_kernel" || "$qemu_kernel" == 1 ]]
+[[ "$qemu_boot" == 1 || "$qemu_kernel" == 1 ]]
+kill -0 "$pid"
+owned_device=true
+end_stage guest_avd_identity
 # Compose semantics do not prove that the physical display is awake. Retain
 # real window-focus checks late in the suite; never simulate a focus event.
+begin_stage stay_on_set
 "$adb_bin" -s "$ANDROID_SERIAL" shell svc power stayon true
-[[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell settings get global stay_on_while_plugged_in | tr -d '\r')" == 15 ]]
+end_stage stay_on_set
+begin_stage stay_on_readback
+stay_on="$("$adb_bin" -s "$ANDROID_SERIAL" shell settings get global stay_on_while_plugged_in | tr -d '\r')"
+if [[ "$stay_on" =~ ^[0-9]{1,3}$ ]]; then printf 'HYPOU_EMU_PREFLIGHT:stay_on_mask=%s\n' "$stay_on"; fi
+[[ "$stay_on" == 15 ]]
+end_stage stay_on_readback
+begin_stage screen_timeout_set
 "$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current put system screen_off_timeout 1800000
-[[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current get system screen_off_timeout | tr -d '\r')" == 1800000 ]]
+end_stage screen_timeout_set
+begin_stage screen_timeout_readback
+screen_timeout="$("$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current get system screen_off_timeout | tr -d '\r')"
+if [[ "$screen_timeout" =~ ^[0-9]{1,10}$ ]]; then printf 'HYPOU_EMU_PREFLIGHT:screen_off_timeout_ms=%s\n' "$screen_timeout"; fi
+[[ "$screen_timeout" == 1800000 ]]
+end_stage screen_timeout_readback
+begin_stage battery_diagnostic
 battery="$("$adb_bin" -s "$ANDROID_SERIAL" shell dumpsys battery | tr -d '\r')"
 powered=false
 if grep -Eq '^[[:space:]]*(AC|USB|Wireless|Dock) powered: true$' <<<"$battery"; then powered=true; fi
 printf 'Disposable AVD screen settings: stayOnMask=15 screenOffTimeoutMs=1800000 powered=%s\n' "$powered"
+end_stage battery_diagnostic
+begin_stage wake
 "$adb_bin" -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_WAKEUP
+end_stage wake
+begin_stage dismiss_keyguard
 "$adb_bin" -s "$ANDROID_SERIAL" shell wm dismiss-keyguard
-"$adb_bin" shell cmd connectivity airplane-mode enable
-"$adb_bin" shell svc wifi disable
-"$adb_bin" shell svc data disable
-[[ "$("$adb_bin" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
-for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb_bin" shell settings put global "$k" 0; done
+end_stage dismiss_keyguard
+begin_stage airplane_mode
+"$adb_bin" -s "$ANDROID_SERIAL" shell cmd connectivity airplane-mode enable
+"$adb_bin" -s "$ANDROID_SERIAL" shell svc wifi disable
+"$adb_bin" -s "$ANDROID_SERIAL" shell svc data disable
+airplane="$("$adb_bin" -s "$ANDROID_SERIAL" shell settings get global airplane_mode_on | tr -d '\r')"
+[[ "$airplane" == 1 ]]
+end_stage airplane_mode
+begin_stage animation_scales
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb_bin" -s "$ANDROID_SERIAL" shell settings put global "$k" 0; done
+end_stage animation_scales
 tasks=()
 while read -r module; do
   tasks+=(":${module}:connectedDebugAndroidTest")
