@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '52e5ceac8085b9bf4d8f1a4815746f4dd2d00bf5' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '0eb8d7c409d23f02b7de409df3285f7dd60ff295' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 52e5ceac8085b9bf4d8f1a4815746f4dd2d00bf5
+          test "$parent" = 0eb8d7c409d23f02b7de409df3285f7dd60ff295
           test "$GITHUB_RUN_ATTEMPT" = 1
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -37,7 +37,7 @@ jobs:
           mkdir "$RUNNER_TEMP/hypou-proof"
           cd native-kmp
           echo '5ec7cb50e36a84dafae1600854e72088e5001da932a0604cea064a6f2bfeaa57  qa/android/expected-instrumentation.json' | sha256sum -c -
-          echo '8e378e88243a1a978f7799b439636a0b46969db445d69d07b2a71a4a86764990  qa/android/emulator-smoke.sh' | sha256sum -c -
+          echo '8dbe28a8a5d1d2b7780a679c320ecc2f01957ea8e7f3a50ab5c85ede59e0923e  qa/android/emulator-smoke.sh' | sha256sum -c -
           echo '05ac3218c6e83b645c5ceb052b0053cc9dbc49afbc7e77c9301e31166b34c4de  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
           echo '36a66ff67c7947a29a9675fe8c086a24e85d79f617d0c6b914748867be4dc6b1  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' | sha256sum -c -
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -

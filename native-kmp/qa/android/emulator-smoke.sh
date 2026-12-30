@@ -156,10 +156,66 @@ end_stage guest_avd_identity
 begin_stage stay_on_set
 "$adb_bin" -s "$ANDROID_SERIAL" shell svc power stayon true
 end_stage stay_on_set
+# API35 BatteryManager bits are AC=1 USB=2 Wireless=4 Dock=8. PowerManagerService
+# uses isPowered(setting), not equality with the svc requested all-source mask.
+# Require a current nonzero supported setting, actual charger bit intersection,
+# and matching service state; a stale/mismatched observation is never success.
+parse_powered_mask() {
+  awk '
+    BEGIN { bits["AC powered"]=1; bits["USB powered"]=2; bits["Wireless powered"]=4; bits["Dock powered"]=8 }
+    /UPDATES STOPPED/ { bad=1 }
+    /^[[:space:]]*(AC|USB|Wireless|Dock) powered:/ {
+      sub(/^[[:space:]]*/, "")
+      if ($0 !~ /^(AC|USB|Wireless|Dock) powered: (true|false)$/) { bad=1; next }
+      split($0, fields, ": "); key=fields[1]
+      if (++seen[key] != 1) bad=1
+      if (fields[2]=="true") mask+=bits[key]
+    }
+    END { for (key in bits) if (seen[key]!=1) bad=1; if (bad) exit 1; print mask+0 }
+  '
+}
+parse_stay_service() {
+  awk '
+    /^[[:space:]]*mStayOnWhilePluggedInSetting=/ {
+      sub(/^[[:space:]]*mStayOnWhilePluggedInSetting=/, "")
+      if (++settings!=1 || $0 !~ /^([1-9]|1[0-5])$/) bad=1; setting=$0
+    }
+    /^[[:space:]]*mStayOn=/ {
+      sub(/^[[:space:]]*mStayOn=/, "")
+      if (++effective!=1 || $0 !~ /^(true|false)$/) bad=1; on=$0
+    }
+    END { if (bad || settings!=1 || effective!=1) exit 1; print setting " " on }
+  '
+}
+read_effective_stay_on() {
+  local configured battery power source_bits service_state service_setting service_on
+  configured="$(timeout --kill-after=1s 5s "$adb_bin" -s "$ANDROID_SERIAL" shell settings get global stay_on_while_plugged_in | tr -d '\r')" || return 1
+  [[ "$configured" =~ ^([1-9]|1[0-5])$ ]] || return 1
+  battery="$(timeout --kill-after=1s 5s "$adb_bin" -s "$ANDROID_SERIAL" shell dumpsys -t 3 battery | tr -d '\r' | head -c 32769)" || return 1
+  [[ "${#battery}" -le 32768 ]] || return 1
+  source_bits="$(parse_powered_mask <<<"$battery")" || return 1
+  [[ "$source_bits" =~ ^([0-9]|1[0-5])$ ]] || return 1
+  power="$(timeout --kill-after=1s 5s "$adb_bin" -s "$ANDROID_SERIAL" shell dumpsys -t 3 power | tr -d '\r' | head -c 262145)" || return 1
+  [[ "${#power}" -le 262144 ]] || return 1
+  service_state="$(parse_stay_service <<<"$power")" || return 1
+  read -r service_setting service_on <<<"$service_state"
+  printf 'HYPOU_EMU_PREFLIGHT:stay_on_mask=%s powered_mask=%s service_mask=%s service_stay_on=%s\n' "$configured" "$source_bits" "$service_setting" "$service_on"
+  [[ "$configured" == "$service_setting" && "$service_on" == true ]] || return 1
+  (( (configured & source_bits) != 0 )) || return 1
+  stay_on="$configured"; powered_mask="$source_bits"
+}
+verify_effective_stay_on() {
+  local attempt
+  for attempt in 1 2 3 4; do
+    if read_effective_stay_on; then return 0; fi
+    printf 'HYPOU_EMU_PREFLIGHT:stay_on_effective_attempt=%s:hold\n' "$attempt"
+    if (( attempt < 4 )); then sleep 1; fi
+  done
+  echo 'HOLD: no verified effective stay-on source on owned AVD'
+  return 1
+}
 begin_stage stay_on_readback
-stay_on="$("$adb_bin" -s "$ANDROID_SERIAL" shell settings get global stay_on_while_plugged_in | tr -d '\r')"
-if [[ "$stay_on" =~ ^[0-9]{1,3}$ ]]; then printf 'HYPOU_EMU_PREFLIGHT:stay_on_mask=%s\n' "$stay_on"; fi
-[[ "$stay_on" == 15 ]]
+verify_effective_stay_on
 end_stage stay_on_readback
 begin_stage screen_timeout_set
 "$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current put system screen_off_timeout 1800000
@@ -170,10 +226,10 @@ if [[ "$screen_timeout" =~ ^[0-9]{1,10}$ ]]; then printf 'HYPOU_EMU_PREFLIGHT:sc
 [[ "$screen_timeout" == 1800000 ]]
 end_stage screen_timeout_readback
 begin_stage battery_diagnostic
-battery="$("$adb_bin" -s "$ANDROID_SERIAL" shell dumpsys battery | tr -d '\r')"
-powered=false
-if grep -Eq '^[[:space:]]*(AC|USB|Wireless|Dock) powered: true$' <<<"$battery"; then powered=true; fi
-printf 'Disposable AVD screen settings: stayOnMask=15 screenOffTimeoutMs=1800000 powered=%s\n' "$powered"
+# Recheck after the exact screen-timeout setting/readback; do not infer charger
+# state from svc success, and never change/simulate battery state.
+verify_effective_stay_on
+printf 'Disposable AVD screen settings: stayOnMask=%s poweredMask=%s screenOffTimeoutMs=1800000 effective=true\n' "$stay_on" "$powered_mask"
 end_stage battery_diagnostic
 begin_stage wake
 "$adb_bin" -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_WAKEUP
