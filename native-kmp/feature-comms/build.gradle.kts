@@ -40,7 +40,7 @@ android {
     if(voiceSdk)sourceSets.getByName("main").manifest.srcFile("src/voiceAndroid/AndroidManifest.xml")
 }
 
-android { defaultConfig { testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner" } }
+android { defaultConfig { testInstrumentationRunner="app.hypou.comms.HypouOwnedCommsTestRunner" } }
 kotlin.sourceSets.getByName("androidInstrumentedTest").dependencies {
     implementation(libs.coroutines.test)
     implementation(project.dependencies.platform(libs.compose.bom))

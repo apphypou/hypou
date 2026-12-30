@@ -125,6 +125,29 @@ class AccountController(private val service:AccountService) {
         finally{guard.unlock()}
     }
 
+    /** Android-only authenticated edit; no location mutation on stale Profile route. */
+    internal suspend fun saveAndroidProfileEdit(expected:String,fields:AccountFields,
+        stillCurrent:()->Boolean):AccountSnapshot{
+        if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
+        try{
+            val baseline=profile
+            fun current()=page==AccountPage.EDIT_PROFILE && owner?.userId==expected &&
+                profile===baseline && baseline?.userId==expected && baseline?.onboarded==true && stillCurrent()
+            if(!current())return snapshot("A conta ou tela mudou.")
+            val edited=service.saveAndroidProfileEditFor(fields.name,fields.bio,fields.location,
+                checkNotNull(baseline).location,expected,::current)
+            if(!current() || edited.userId!=expected || !edited.onboarded)return snapshot("A conta ou tela mudou.")
+            profile=edited;page=AccountPage.HOME
+            return snapshot()
+        }catch(e:CancellationException){throw e}
+        catch(e:AccountProblem){
+            if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()!=owner?.userId)cleared()
+            return snapshot(if(e.issue==AccountIssue.UNCONFIRMED_WRITE)
+                "Não foi possível confirmar a alteração. Confira os mesmos dados antes de editar novamente." else message(e))
+        }catch(_:Exception){return snapshot("Não foi possível confirmar a alteração. Confira os mesmos dados antes de editar novamente.")}
+        finally{guard.unlock()}
+    }
+
     suspend fun perform(action:AccountAction,fields:AccountFields):AccountSnapshot = performInternal(action,fields,null)
     /** Security settings actions are scoped to the account that opened the settings sheet. */
     suspend fun performSettings(action:AccountAction,expectedOwner:String):AccountSnapshot =

@@ -105,6 +105,15 @@ class DurableMarketplace(owner:String,private val api:MarketRepository,private v
     override suspend fun ratingContext(id:String)=whileOpen{ratings().ratingContext(id)}
     override suspend fun sendRating(review:MarketRatingContext,score:Int,comment:String)=writes.withLock { whileOpen{ratings().sendRating(review,score,comment)} }
     override suspend fun tradeDetail(id:String)=whileOpen{(api as? MarketTradeDetailsSource ?: error("Detalhes indisponíveis.")).tradeDetail(id)}
+    internal val supportsTradeItemPreviews:Boolean get()=api is ScopedProposalMarket || api is RemoteMarketplace
+    internal suspend fun tradeItemPreviews(id:String,current:()->Boolean)=whileOpen{
+        fun admitted()=lifetime.value && current()
+        when(val source=api){
+            is ScopedProposalMarket->{source.requireTradePreviewOwner(owner);source.tradeItemPreviews(id,::admitted)}
+            is RemoteMarketplace->{source.requireTradePreviewOwner(owner);source.tradeItemPreviews(id,::admitted)}
+            else->error("Itens da negociação indisponíveis.")
+        }
+    }
     override suspend fun listings()=whileOpen{api.listings()}
     override suspend fun wishes()=whileOpen{api.wishes()}
     override suspend fun trades()=whileOpen{api.trades()}

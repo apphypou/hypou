@@ -94,6 +94,11 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     // held before any dispatch. No later tap may replay or change that request.
     private class AndroidOnboardingCategoryAttempt(val owner:String,val session:String,val categories:List<String>)
     private var androidOnboardingCategoryAttempt:AndroidOnboardingCategoryAttempt?=null
+    // A native edit with uncertain acknowledgement keeps its exact immutable
+    // intent until same-intent readback or an explicit identity installation.
+    private class AndroidProfileEditAttempt(val owner:String,val session:String,val name:String,
+        val bio:String,val location:String,val changed:Boolean)
+    private var androidProfileEditAttempt:AndroidProfileEditAttempt?=null
     // A distinct per-project Keychain slot, installed by the staging host before auth UI.
     private var pushVault: AccountVault? = null
     @Throws(Exception::class)
@@ -225,7 +230,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             removeAndroidPush(saved() ?: fail(AccountIssue.UNAUTHORIZED))
         }
         if (next == null || old != next.account.userId) { vault.store(null); whileCurrent(null){life.clearPrivateData(old)} }
-        vault.store(next?.wire); androidOnboardingPending=null;androidOnboardingCategoryAttempt=null
+        vault.store(next?.wire); androidOnboardingPending=null;androidOnboardingCategoryAttempt=null;androidProfileEditAttempt=null
         recovery = null;recoveryOwner=null;links?.forget()
     }
     private fun saved() = vault.load()?.let(::decode)
@@ -413,6 +418,84 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         val r=profiles(call("POST","rest/v1/profiles",obj("user_id" to s.account.userId,"display_name" to name.trim(),"bio" to bio,"location" to location),
             s.access,mapOf("on_conflict" to "user_id"),"resolution=merge-duplicates,return=representation"),s.account.userId).singleOrNull()
         if(r==null || r.name != name.trim() || r.bio != bio || r.location != location) fail(AccountIssue.UNCONFIRMED_WRITE); r
+    }
+    /** Native Android established-profile edit. An unchanged text label does not
+     * touch location or either coordinate. A changed free-text label explicitly
+     * clears both; this client has not selected a verified approximate region.
+     * The legacy saveProfileFor (including iOS and initial onboarding) is untouched. */
+    internal suspend fun saveAndroidProfileEditFor(name:String,bio:String,location:String,
+        previousLocation:String,expected:String,stillCurrent:()->Boolean):AccountProfile = mutex.withLock {
+        if(name.trim().isEmpty() || name.trim().length>80 || bio.length>500 || location.length>100)
+            fail(AccountIssue.INVALID_NAME)
+        if(!stillCurrent() || !userID.matches(expected) || expected!=expected.lowercase() ||
+            saved()?.account?.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
+        val s=active(expected)
+        val exact=vault.load() ?:fail(AccountIssue.UNAUTHORIZED)
+        fun current(){
+            val installed=decode(exact)
+            if(!stillCurrent() || vault.load()!=exact || installed.account.userId!=expected ||
+                installed.access!=s.access || installed.expires<=life.nowEpochSeconds())
+                fail(AccountIssue.UNAUTHORIZED)
+        }
+        current()
+        val held=androidProfileEditAttempt
+        if(held!=null && (held.owner!=expected || held.session!=exact ||
+            held.name!=name.trim() || held.bio!=bio || held.location!=location))
+            fail(AccountIssue.UNCONFIRMED_WRITE)
+        // A remounted UI may display a different baseline. An unresolved edit
+        // reuses the originally selected coordinate intent, not a new decision.
+        val attempt=held ?: AndroidProfileEditAttempt(expected,exact,name.trim(),bio,location,location!=previousLocation)
+        val changed=attempt.changed
+        val fields=setOf("user_id","display_name","location","bio","onboarding_completed")
+        val select="user_id,display_name,location,bio,onboarding_completed"+if(changed)",latitude,longitude" else ""
+        val query=mapOf("user_id" to "eq."+expected,"onboarding_completed" to "eq.true","select" to select)
+        val body=buildJsonObject{
+            put("display_name",attempt.name);put("bio",attempt.bio)
+            if(changed){put("location",attempt.location);put("latitude",JsonNull);put("longitude",JsonNull)}
+        }
+        fun receipt(raw:String):AccountProfile? = runCatching {
+            val row=StrictAndroidOnboardingRows(raw).decode().single()
+            require(row.keys==(if(changed)fields+setOf("latitude","longitude") else fields) &&
+                row["user_id"]==JsonPrimitive(expected) && row["display_name"]==JsonPrimitive(attempt.name) &&
+                row["bio"]==JsonPrimitive(attempt.bio) && row["onboarding_completed"]==JsonPrimitive(true))
+            val label=row["location"] as? JsonPrimitive ?:error("Missing location.")
+            require(label===JsonNull || label.isString)
+            if(changed)require(label==JsonPrimitive(attempt.location) && row["latitude"]===JsonNull && row["longitude"]===JsonNull)
+            AccountProfile(expected,attempt.name,if(label===JsonNull)"" else label.content,attempt.bio,true)
+        }.getOrNull()
+        fun confirmed(profile:AccountProfile):AccountProfile{
+            current()
+            if(androidProfileEditAttempt!==attempt)fail(AccountIssue.UNCONFIRMED_WRITE)
+            androidProfileEditAttempt=null
+            return profile
+        }
+        if(held==null){
+            current()
+            // Reserve before entering the network call. Cancellation or a
+            // lost/foreign/malformed response cannot erase this attempt.
+            androidProfileEditAttempt=attempt
+            val response=try{whileCurrent(exact){wire.send(AccountRequest("PATCH","rest/v1/profiles",query,
+                body.toString(),s.access,"return=representation"))}}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:AccountProblem){throw e}
+            catch(_:Exception){AccountReply(0,"")}
+            current()
+            if(response.status==401 || response.status==403)fail(AccountIssue.UNAUTHORIZED)
+            if(response.status==429)fail(AccountIssue.RATE_LIMIT)
+            if(response.status==200)receipt(response.json)?.let{return@withLock confirmed(it)}
+            if(response.status!=0 && response.status!=200 && response.status !in 500..599)
+                fail(AccountIssue.UNCONFIRMED_WRITE)
+        }
+        // Unknown outcome or explicit same-intent retry permits one read-only
+        // exact query, never a second PATCH or inferred coordinate receipt.
+        current()
+        val verify=whileCurrent(exact){wire.send(AccountRequest("GET","rest/v1/profiles",
+            query+("limit" to "2"),null,s.access))}
+        current()
+        if(verify.status==401 || verify.status==403)fail(AccountIssue.UNAUTHORIZED)
+        if(verify.status!=200)fail(AccountIssue.UNCONFIRMED_WRITE)
+        val verified=receipt(verify.json) ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+        confirmed(verified)
     }
     /** Only Android's explicit third step uses these separate operations.
      * The receipt is process-local and object-identity-bound to the exact

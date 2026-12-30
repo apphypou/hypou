@@ -1,0 +1,119 @@
+"""Host-only synthetic fixture tests for the guest shell. Never invoke ADB."""
+import base64, importlib.util, os, subprocess, unittest
+from pathlib import Path
+
+spec=importlib.util.spec_from_file_location("monitor",Path(__file__).with_name("monitor.py"))
+monitor=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(monitor)
+PACKAGE="app.hypou.explore.kmp"
+CURRENT="Window{123abc u0 unrelated PRIVATE title}"
+APP="ActivityRecord{bcdef1 u0 app.hypou.explore.kmp/androidx.activity.ComponentActivity t4}"
+
+def display(current=CURRENT, focused=APP):
+    return f"Display: mDisplayId=0\n    mCurrentFocus={current}\n    mFocusedApp={focused}\n"
+
+def detail(current=CURRENT, attrs="    mAttrs={(0,0)(fillxfill) sim={adjust=pan} ty=SYSTEM_ERROR fmt=TRANSLUCENT}\n"):
+    return f"WINDOW MANAGER WINDOWS (dumpsys window windows)\n  Window #0 {current}:\n    mOwnerUid=12345 package=secret.foreign.owner\n{attrs}    mCurrentFocus=Window{{deadc0 u0 excluded global footer PRIVATE}}\n"
+
+# Mock exact allowed dumpsys calls with an inherited synthetic input pipe.
+# No ADB, files, real device, or shell from external data.
+MOCK=r"""
+exec 9<&0
+dumpsys() {
+    [ "$#" = 4 ] && [ "$1" = -t ] && [ "$2" = 1 ] && [ "$3" = window ] || exit 99
+    IFS='|' read -r expected payload <&9 || exit 98
+    [ "$4" = "$expected" ] || exit 97
+    printf '%s\n' "$4" >&8
+    printf '%s' "$payload" | base64 -d
+}
+"""
+
+class GuestMonitorTests(unittest.TestCase):
+    def sample(self, first=None, second=None, selected=None, expected_id="123abc"):
+        first=display() if first is None else first
+        second=first if second is None else second
+        selected=detail() if selected is None else selected
+        payload="".join(key+"|"+base64.b64encode(value.encode()).decode()+"\n"
+            for key,value in (("displays",first),(expected_id,selected),("displays",second)))
+        read_fd,write_fd=os.pipe()
+        try:
+            try:
+                script='exec 8>&"$TRACE_FD"\n'+MOCK+monitor.guest_script(PACKAGE)
+                out=subprocess.run(["bash","-c",script],env=dict(os.environ,TRACE_FD=str(write_fd)),
+                    input=payload.encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                    pass_fds=(write_fd,),check=True,timeout=4)
+            finally:
+                os.close(write_fd)
+            raw_calls=os.read(read_fd,128).decode().splitlines()
+        finally:
+            os.close(read_fd)
+        calls=["before" if index==0 and call=="displays" else "after" if call=="displays"
+            else "detail" if call==expected_id else "unexpected" for index,call in enumerate(raw_calls)]
+        self.assertEqual(out.stderr,b"")
+        self.assertLessEqual(len(out.stdout),256)
+        for secret in (b"PRIVATE",b"secret.foreign.owner",b"123abc",b"12345",b"deadc0",b"app.hypou"):
+            self.assertNotIn(secret,out.stdout)
+        return monitor.classify(out.stdout),calls
+
+    def test_exact_system_error_but_not_a_cause_claim(self):
+        result,calls=self.sample()
+        self.assertEqual(result,dict(currentFocus="OTHER_TITLE",focusedApp="EXPECTED_COMPONENT",currentType="SYSTEM_ERROR"))
+        self.assertEqual(calls,["before","detail","after"])
+
+    def test_known_type_and_own_component(self):
+        own="Window{123abc u0 app.hypou.explore.kmp/androidx.activity.ComponentActivity}"
+        result,calls=self.sample(display(own),selected=detail(own,"    mAttrs={(0,0)(fillxfill) ty=BASE_APPLICATION}\n"))
+        self.assertEqual(result["currentFocus"],"EXPECTED_COMPONENT")
+        self.assertEqual(result["currentType"],"BASE_APPLICATION")
+        self.assertEqual(calls,["before","detail","after"])
+
+    def test_changed_focus_fails_type_closed(self):
+        result,calls=self.sample(second=display("Window{999aaa u0 another PRIVATE title}"))
+        self.assertEqual(result["currentType"],"HELD_FOCUS_CHANGED")
+        self.assertEqual(calls,["before","detail","after"])
+
+    def test_changed_app_fails_type_closed(self):
+        result,calls=self.sample(second=display(focused="null"))
+        self.assertEqual(result["currentType"],"HELD_FOCUS_CHANGED")
+
+    def test_duplicate_headers_and_attributes_hold(self):
+        for selected in (detail()+f"  Window #1 {CURRENT}:\n",
+                         detail()+"    mAttrs={ty=INPUT_METHOD}\n",
+                         detail(attrs="    mAttrs={ ty=SYSTEM_ERROR ty=INPUT_METHOD}\n")):
+            with self.subTest(selected=selected):
+                result,calls=self.sample(selected=selected)
+                self.assertEqual(result["currentType"],"HELD_DETAIL_SHAPE")
+                self.assertEqual(calls,["before","detail"])
+
+    def test_different_current_identity_holds(self):
+        result,calls=self.sample(selected=detail("Window{999aaa u0 unrelated PRIVATE title}"))
+        self.assertEqual(result["currentType"],"HELD_DETAIL_SHAPE")
+        self.assertEqual(calls,["before","detail"])
+
+    def test_noncanonical_identity_never_queries_window(self):
+        for bad in ("0","0123abc","f123abcd","abcdabcde"):
+            with self.subTest(bad=bad):
+                result,calls=self.sample(display(f"Window{{{bad} u0 unrelated PRIVATE title}}"))
+                self.assertEqual(result["currentType"],"HELD_ID")
+                self.assertEqual(calls,["before"])
+
+    def test_null_and_bad_display_never_query_window(self):
+        result,calls=self.sample(display("null"))
+        self.assertEqual(result["currentType"],"NONE")
+        self.assertEqual(calls,["before"])
+        result,calls=self.sample(display()+display())
+        self.assertEqual(result["currentType"],"HELD_DISPLAY_OR_SHAPE")
+        self.assertEqual(calls,["before"])
+
+    def test_unknown_type_only_fixed_enum(self):
+        for attrs in ("    mAttrs={ ty=9876}\n","    mAttrs={ ty=UNKNOWN}\n"):
+            result,calls=self.sample(selected=detail(attrs=attrs))
+            self.assertEqual(result["currentType"],"HELD_UNKNOWN_TYPE")
+            self.assertEqual(calls,["before","detail","after"])
+
+    def test_output_parser_rejects_extra_or_unknown_output(self):
+        for bad in (b"PRIVATE", b"x"*257, b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=MALICIOUS\n",b"FOCUS=OTHER_TITLE APP=EXPECTED_COMPONENT TYPE=SYSTEM_ERROR\nPRIVATE\n"):
+            self.assertEqual(monitor.classify(bad)["currentType"],"HELD_GUEST_OUTPUT")
+        with self.assertRaises(ValueError): monitor.guest_script("secret.foreign.owner")
+
+if __name__=="__main__": unittest.main()

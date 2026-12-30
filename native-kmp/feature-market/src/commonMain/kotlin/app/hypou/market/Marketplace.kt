@@ -80,6 +80,8 @@ class RemoteMarketplace(owner:String, private val origin:String, private val tra
     override suspend fun ratingContext(id:String)=rating.context(id)
     override suspend fun sendRating(review:MarketRatingContext,score:Int,comment:String)=rating.send(review,score,comment)
     override suspend fun tradeDetail(id:String)=fetchTradeDetail(owner,id,transport)
+    internal fun requireTradePreviewOwner(expectedOwner:String){check(owner==MarketRules.uuid(expectedOwner)){"A conta selecionada mudou."}}
+    internal suspend fun tradeItemPreviews(id:String,current:()->Boolean)=fetchTradeItemPreviews(owner,id,transport,current)
     /** The request filter is not proof of the response owner. Require the returned row to match it. */
     private fun ownedListingIdentity(row:Map<String,Any?>,expected:String?=null):String {
         val id=MarketRules.uuid(row.text("id"));val who=MarketRules.uuid(row.text("user_id"))

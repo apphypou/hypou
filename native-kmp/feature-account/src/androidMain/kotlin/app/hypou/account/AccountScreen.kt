@@ -32,7 +32,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
-@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}, null, null,null,null) }
+@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}, null, null,null,null,null) }
 /** Android-only home destinations. No Market repository is available in Account. */
 enum class ProfileCommerceDestination { CREATE, ITEMS, SAVED, WISHES }
 class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
@@ -42,13 +42,15 @@ interface AndroidSocialFlow {
 }
 @Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={},browser:AndroidBrowserSocialFlow?=null,initialEntry:AccountEntry=AccountEntry.LOGIN,onGuestAuthOwner:(String?)->Unit={},onGuestAuthCancelled:()->Unit={},profileStats:ProfileStatsReader?=null,
     onOpenCommerce:((String,ProfileCommerceDestination)->Unit)?=null,
-    onAndroidOnboardingCurrent:(()->Boolean)?=null,onAndroidOnboardingCompleted:((AndroidOnboardingCompletion)->Unit)?=null) {
-    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser, initialEntry, onGuestAuthOwner, onGuestAuthCancelled, profileStats,onOpenCommerce,onAndroidOnboardingCurrent,onAndroidOnboardingCompleted) }
+    onAndroidOnboardingCurrent:(()->Boolean)?=null,onAndroidOnboardingCompleted:((AndroidOnboardingCompletion)->Unit)?=null,
+    onAndroidProfileEditCurrent:(()->Boolean)?=null) {
+    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser, initialEntry, onGuestAuthOwner, onGuestAuthCancelled, profileStats,onOpenCommerce,onAndroidOnboardingCurrent,onAndroidOnboardingCompleted,onAndroidProfileEditCurrent) }
 }
 
 @Composable private fun AccountForm(controller: AccountController?, onIdentityChanged:(String?)->Unit,
     social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?, initialEntry:AccountEntry, onGuestAuthOwner:(String?)->Unit, onGuestAuthCancelled:()->Unit, profileStats:ProfileStatsReader?,onOpenCommerce:((String,ProfileCommerceDestination)->Unit)?,
-    onAndroidOnboardingCurrent:(()->Boolean)?,onAndroidOnboardingCompleted:((AndroidOnboardingCompletion)->Unit)?) {
+    onAndroidOnboardingCurrent:(()->Boolean)?,onAndroidOnboardingCompleted:((AndroidOnboardingCompletion)->Unit)?,
+    onAndroidProfileEditCurrent:(()->Boolean)?) {
     val preview = controller == null
     val notifyOwner by rememberUpdatedState(onIdentityChanged)
     val consumed by rememberUpdatedState(onCallbackConsumed)
@@ -140,6 +142,9 @@ interface AndroidSocialFlow {
             if(target!=null) state=AccountSnapshot(target,"",null,"",null)
         } else if(restored && !busy) {
             if(action==AccountAction.LOGOUT)cancelGuestAuth() // explicit cancellation, irrespective of RPC outcome
+            // The tap owns this exact origin route callback; never consult a newer
+            // same-owner composition's callback after the write has suspended.
+            val editOrigin=onAndroidProfileEditCurrent
             visibility.hide();shareRoute.retire();busy=true
             scope.launch { try {
                 val owner=state.userId
@@ -163,6 +168,16 @@ interface AndroidSocialFlow {
                         }
                         return@launch
                     }
+                }
+                if(action==AccountAction.SUBMIT && page==AccountPage.EDIT_PROFILE && owner!=null &&
+                    state.profile?.onboarded==true && editOrigin!=null){
+                    fun current()=state.page==AccountPage.EDIT_PROFILE && state.userId==owner &&
+                        state.profile?.onboarded==true && !settingsOpen && latestCallback==null && foreground() &&
+                        editOrigin.invoke()
+                    if(!current())return@launch
+                    val edited=controller.saveAndroidProfileEdit(owner,fields,::current)
+                    if(current())accept(edited)
+                    return@launch
                 }
                 val result=when {
                     action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM && owner!=null -> {

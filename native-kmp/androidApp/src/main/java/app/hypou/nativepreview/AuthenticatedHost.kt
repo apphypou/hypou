@@ -409,11 +409,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 }
                 Tab.CHAT -> CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
                     onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)
-                Tab.PROFILE -> AccountScreen(controller=graph.accountController,
+                Tab.PROFILE -> {
+                    val editRoute=journey.routeGeneration
+                    AccountScreen(controller=graph.accountController,
                     onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser,
                     profileStats=current.profileStats,onOpenCommerce={owner,destination->
                         journey=journey.openProfileCommerce(current,tradeRoute,owner,destination)
-                    })
+                    },onAndroidProfileEditCurrent={journey.member===current && journey.tab==Tab.PROFILE &&
+                        journey.routeGeneration==editRoute && journey.profileCommerce==null})
+                }
             }
         }
     }

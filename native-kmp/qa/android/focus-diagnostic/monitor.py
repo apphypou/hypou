@@ -1,48 +1,138 @@
-"""Synthetic owned-AVD focus observation; no raw window titles or other-app identifiers are emitted."""
+"""Synthetic owned-AVD focus observation; no raw window titles or other-app identifiers leave the guest."""
 import json, os, re, selectors, signal, subprocess, sys, time
 from pathlib import Path
 
 MARKER = re.compile(rb"v1:(before|focused|failed):([1-4]):(app\.hypou\.explore\.kmp(?:\.test)?)")
-WINDOW = re.compile(r"Window\{[0-9a-f]+ u[0-9]+ (.+)\}")
-APP = re.compile(r"ActivityRecord\{[0-9a-f]+ u[0-9]+ ([A-Za-z0-9_.$]+/[A-Za-z0-9_.$]+) t-?[0-9]+[^}]*\}+")
-COMP = re.compile(r"[A-Za-z0-9_.$]+/[A-Za-z0-9_.$]+")
-SHELL = "dumpsys -t 2 window displays | grep -E '^[[:space:]]*(Display: mDisplayId=|mCurrentFocus=|mFocusedApp=)' | head -c 16385"
+# All external identities/window titles/types remain inside the guest. The only adb
+# sample stdout accepted by this monitor is one fixed-enum line.
+SHELL = r"""exec 2>/dev/null
+set -o pipefail || exit 1
+export LC_ALL=C
+package='__PACKAGE__'
+focus=HELD_DUMP
+app=HELD_DUMP
+type=HELD_DUMP
+emit() { printf 'FOCUS=%s APP=%s TYPE=%s\n' "$focus" "$app" "$type"; }
+line_count() { printf '%s\n' "$1" | grep -cE "$2"; }
+get_displays() {
+    dumpsys -t 1 window displays 2>/dev/null |
+        grep -E '^[[:space:]]*(Display: mDisplayId=|mCurrentFocus=|mFocusedApp=)' |
+        head -c 16385
+}
+component_class() {
+    title=$1
+    case "$title" in
+        "$package/androidx.activity.ComponentActivity") printf EXPECTED_COMPONENT; return;;
+        "$package/.ComponentActivity") printf OWN_OTHER_COMPONENT; return;;
+    esac
+    if printf '%s\n' "$title" | grep -qE '^[A-Za-z0-9_.$]+/[A-Za-z0-9_.$]+$'; then
+        owner=${title%%/*}
+        case "$owner" in
+            "$package") printf OWN_OTHER_COMPONENT;;
+            com.android.systemui) printf SYSTEM_UI_COMPONENT;;
+            com.android.permissioncontroller|com.google.android.permissioncontroller) printf PERMISSION_CONTROLLER_COMPONENT;;
+            com.android.launcher3|com.google.android.apps.nexuslauncher) printf LAUNCHER_COMPONENT;;
+            com.google.android.inputmethod.latin|com.android.inputmethod.latin) printf IME_COMPONENT;;
+            *) printf OTHER_COMPONENT;;
+        esac
+        return
+    fi
+    case "$title" in
+        'Application Error:'*|'Application Not Responding:'*|'App Not Responding:'*) printf ERROR_OR_ANR_TITLE;;
+        InputMethod|InputMethodDialog) printf IME_TITLE;;
+        *) printf OTHER_TITLE;;
+    esac
+}
+if ! display=$(get_displays); then emit; exit; fi
+if [ "${#display}" -gt 16384 ]; then
+    focus=HELD_OVERSIZE; app=HELD_OVERSIZE; type=HELD_OVERSIZE; emit; exit
+fi
+if [ "$(line_count "$display" '^[[:space:]]*Display: mDisplayId=')" != 1 ] ||
+   [ "$(line_count "$display" '^[[:space:]]*Display: mDisplayId=0([[:space:]]|$)')" != 1 ] ||
+   [ "$(line_count "$display" '^[[:space:]]*mCurrentFocus=')" != 1 ] ||
+   [ "$(line_count "$display" '^[[:space:]]*mFocusedApp=')" != 1 ]; then
+    focus=HELD_DISPLAY_OR_SHAPE; app=HELD_DISPLAY_OR_SHAPE; type=HELD_DISPLAY_OR_SHAPE; emit; exit
+fi
+current=$(printf '%s\n' "$display" | sed -nE 's/^[[:space:]]*mCurrentFocus=(.*)$/\1/p')
+focused=$(printf '%s\n' "$display" | sed -nE 's/^[[:space:]]*mFocusedApp=(.*)$/\1/p')
+focus=HELD_UNRECOGNIZED; app=HELD_UNRECOGNIZED; type=HELD_CURRENT_SHAPE
+if [ "$current" = null ]; then
+    focus=NONE; type=NONE
+else
+    title=$(printf '%s\n' "$current" | sed -nE 's/^Window\{[0-9a-f]+ u[0-9]+ (.+)\}$/\1/p')
+    if [ -n "$title" ]; then focus=$(component_class "$title"); fi
+fi
+if [ "$focused" = null ]; then
+    app=NONE
+else
+    title=$(printf '%s\n' "$focused" | sed -nE 's/^ActivityRecord\{[0-9a-f]+ u[0-9]+ ([A-Za-z0-9_.$]+\/[A-Za-z0-9_.$]+) t-?[0-9]+[^}]*\}+$/\1/p')
+    if [ -n "$title" ]; then app=$(component_class "$title"); fi
+fi
+if [ "$focus" = NONE ] || [ "$focus" = HELD_UNRECOGNIZED ]; then emit; exit; fi
+# RootWindowContainer.getWindowsByName parses a signed positive hexadecimal int;
+# prevent title-substring fallback by accepting only canonical positive int hashes.
+id=$(printf '%s\n' "$current" | sed -nE 's/^Window\{([0-9a-f]+) u[0-9]+ .+\}$/\1/p')
+if ! printf '%s\n' "$id" | grep -qE '^([1-9a-f][0-9a-f]{0,6}|[1-7][0-9a-f]{7})$'; then
+    type=HELD_ID; emit; exit
+fi
+# WMS selective identity query; its global footer is suppressed inside the guest.
+if ! detail=$(dumpsys -t 1 window "$id" 2>/dev/null |
+       grep -E '^  Window #[0-9]+ Window\{|^    mAttrs=\{' | head -c 16385); then
+    type=HELD_DETAIL; emit; exit
+fi
+if [ "${#detail}" -gt 16384 ]; then type=HELD_OVERSIZE; emit; exit; fi
+if [ "$(line_count "$detail" '^  Window #[0-9]+ Window\{')" != 1 ] ||
+   [ "$(line_count "$detail" '^    mAttrs=\{')" != 1 ]; then type=HELD_DETAIL_SHAPE; emit; exit; fi
+header=$(printf '%s\n' "$detail" | sed -nE 's/^  Window #0 (Window\{.+\}):$/\1/p')
+attrs=$(printf '%s\n' "$detail" | sed -nE '/^    mAttrs=\{/p')
+if [ "$header" != "$current" ]; then type=HELD_DETAIL_SHAPE; emit; exit; fi
+# LayoutParams.toString places the fixed type token before later attrs/title.
+# Reject ambiguous/missing type; never print the raw attribute text.
+if [ -z "$attrs" ] || ! printf '%s\n' "$attrs" | grep -q ' ty='; then type=HELD_DETAIL_SHAPE; emit; exit; fi
+rest=${attrs#* ty=}
+case "$rest" in *' ty='*) type=HELD_DETAIL_SHAPE; emit; exit;; esac
+candidate=$(printf '%s\n' "$rest" | sed -nE 's/^([A-Z_]+)([[:space:]}].*|$)/\1/p')
+case "$candidate" in
+    BASE_APPLICATION|APPLICATION|APPLICATION_STARTING|DRAWN_APPLICATION|APPLICATION_PANEL|APPLICATION_ATTACHED_DIALOG|APPLICATION_MEDIA|APPLICATION_SUB_PANEL|APPLICATION_ABOVE_SUB_PANEL|APPLICATION_MEDIA_OVERLAY|INPUT_METHOD|INPUT_METHOD_DIALOG|SYSTEM_DIALOG|SYSTEM_ERROR|STATUS_BAR|NAVIGATION_BAR|NOTIFICATION_SHADE|APPLICATION_OVERLAY|KEYGUARD_DIALOG|PRESENTATION|PRIVATE_PRESENTATION|TOAST|ACCESSIBILITY_OVERLAY) type=$candidate;;
+    *) type=HELD_UNKNOWN_TYPE;;
+esac
+# A second exact display sample is a correlation fence, not proof against ABA.
+# If the sampled focus/app changed, no type claim is made.
+if ! after=$(get_displays); then type=HELD_RECHECK; emit; exit; fi
+if [ "${#after}" -gt 16384 ] || [ "$after" != "$display" ]; then
+    type=HELD_FOCUS_CHANGED
+fi
+emit"""
+CLASSES = frozenset("""NONE EXPECTED_COMPONENT OWN_OTHER_COMPONENT SYSTEM_UI_COMPONENT
+PERMISSION_CONTROLLER_COMPONENT LAUNCHER_COMPONENT IME_COMPONENT OTHER_COMPONENT
+ERROR_OR_ANR_TITLE IME_TITLE OTHER_TITLE HELD_DUMP HELD_OVERSIZE
+HELD_DISPLAY_OR_SHAPE HELD_UNRECOGNIZED""".split())
+TYPES = frozenset("""NONE BASE_APPLICATION APPLICATION APPLICATION_STARTING
+DRAWN_APPLICATION APPLICATION_PANEL APPLICATION_ATTACHED_DIALOG APPLICATION_MEDIA
+APPLICATION_SUB_PANEL APPLICATION_ABOVE_SUB_PANEL APPLICATION_MEDIA_OVERLAY INPUT_METHOD
+INPUT_METHOD_DIALOG SYSTEM_DIALOG SYSTEM_ERROR STATUS_BAR NAVIGATION_BAR
+NOTIFICATION_SHADE APPLICATION_OVERLAY KEYGUARD_DIALOG PRESENTATION
+PRIVATE_PRESENTATION TOAST ACCESSIBILITY_OVERLAY HELD_DUMP HELD_OVERSIZE
+HELD_DISPLAY_OR_SHAPE HELD_CURRENT_SHAPE HELD_ID HELD_DETAIL HELD_DETAIL_SHAPE
+HELD_UNKNOWN_TYPE HELD_RECHECK HELD_FOCUS_CHANGED""".split())
+LINE = re.compile(rb"FOCUS=([A-Z_]+) APP=([A-Z_]+) TYPE=([A-Z_]+)\r?\n")
+PACKAGES = frozenset({"app.hypou.explore.kmp","app.hypou.explore.kmp.test"})
 
-def component_class(title, package):
-    if title == package + "/androidx.activity.ComponentActivity":
-        return "EXPECTED_COMPONENT"
-    if title in (package + "/.ComponentActivity",):
-        # A relative component name is not the required qualified activity.
-        return "OWN_OTHER_COMPONENT"
-    if COMP.fullmatch(title):
-        owner = title.split("/", 1)[0]
-        if owner == package: return "OWN_OTHER_COMPONENT"
-        if owner == "com.android.systemui": return "SYSTEM_UI_COMPONENT"
-        if owner in {"com.android.permissioncontroller", "com.google.android.permissioncontroller"}: return "PERMISSION_CONTROLLER_COMPONENT"
-        if owner in {"com.android.launcher3", "com.google.android.apps.nexuslauncher"}: return "LAUNCHER_COMPONENT"
-        if owner in {"com.google.android.inputmethod.latin", "com.android.inputmethod.latin"}: return "IME_COMPONENT"
-        return "OTHER_COMPONENT"
-    if title.startswith(("Application Error:", "Application Not Responding:", "App Not Responding:")):
-        return "ERROR_OR_ANR_TITLE"
-    if title in {"InputMethod","InputMethodDialog"}: return "IME_TITLE"
-    return "OTHER_TITLE"
+def guest_script(package):
+    if package not in PACKAGES: raise ValueError("Unexpected fixture package")
+    return SHELL.replace("__PACKAGE__", package)
 
-def classify(payload, package):
-    if len(payload) > 16384:
-        return {"currentFocus":"HELD_OVERSIZE","focusedApp":"HELD_OVERSIZE"}
-    try: rows = payload.decode("utf-8", errors="strict").splitlines()
-    except UnicodeError:
-        return {"currentFocus":"HELD_ENCODING","focusedApp":"HELD_ENCODING"}
-    displays = [r.strip() for r in rows if r.strip().startswith("Display: mDisplayId=")]
-    current = [r.strip().partition("=")[2] for r in rows if r.strip().startswith("mCurrentFocus=")]
-    apps = [r.strip().partition("=")[2] for r in rows if r.strip().startswith("mFocusedApp=")]
-    if len(displays)!=1 or not re.match(r"^Display: mDisplayId=0(?:\s|$)",displays[0]) or len(current)!=1 or len(apps)!=1:
-        return {"currentFocus":"HELD_DISPLAY_OR_SHAPE","focusedApp":"HELD_DISPLAY_OR_SHAPE"}
-    def pick(value, pattern):
-        if value=="null": return "NONE"
-        m=pattern.fullmatch(value)
-        return component_class(m.group(1),package) if m else "HELD_UNRECOGNIZED"
-    return {"currentFocus":pick(current[0],WINDOW),"focusedApp":pick(apps[0],APP)}
+def held(reason):
+    return {"currentFocus":reason,"focusedApp":reason,"currentType":reason}
+
+def classify(payload):
+    if len(payload)>256: return held("HELD_GUEST_OUTPUT")
+    match=LINE.fullmatch(payload)
+    if not match: return held("HELD_GUEST_OUTPUT")
+    focus,app,typ=(g.decode("ascii") for g in match.groups())
+    if focus not in CLASSES or app not in CLASSES or typ not in TYPES:
+        return held("HELD_GUEST_OUTPUT")
+    return {"currentFocus":focus,"focusedApp":app,"currentType":typ}
 
 def main():
     adb, serial, out = sys.argv[1:]
@@ -91,10 +181,10 @@ def main():
                         known.add(key)
                         stamp=time.monotonic_ns()
                         try:
-                            sample=subprocess.run([adb,"-s",serial,"shell",SHELL],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=3,check=True)
-                            classification=classify(sample.stdout,package)
+                            sample=subprocess.run([adb,"-s",serial,"shell",guest_script(package)],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=4,check=True)
+                            classification=classify(sample.stdout)
                         except (OSError,subprocess.SubprocessError):
-                            classification={"currentFocus":"HELD_DUMP","focusedApp":"HELD_DUMP"}
+                            classification=held("HELD_DUMP")
                         events.append({"stage":stage,"sequence":sequence,"monotonicNs":stamp,**classification})
         finally:
             if p.poll() is None:
@@ -103,7 +193,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     p.kill()
                     p.wait(2)
-    result={"schema":1,"scope":"optional-ordinary-explore-focus-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,"runId":run,"runAttempt":attempt,"events":events,"errors":errors}
+    result={"schema":2,"scope":"optional-ordinary-explore-focus-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,"runId":run,"runAttempt":attempt,"events":events,"errors":errors}
     with out.open("x",encoding="utf-8") as f: json.dump(result,f,separators=(",",":"));f.write("\n")
     print("Focus observations:",len(events),"monitor errors:",len(errors))
     return 0 if events and not errors else 1

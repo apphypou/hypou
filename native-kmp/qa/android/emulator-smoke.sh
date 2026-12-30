@@ -93,6 +93,13 @@ export ANDROID_SERIAL=emulator-5556
 # healthy. Only use its old best-effort cleanup after exact ownership proof.
 owned_device=false
 focus_monitor_pid=''
+comms_monitor_pid=''
+stop_comms_monitor() {
+  [[ -n "$comms_monitor_pid" ]] || return 0
+  kill -TERM "$comms_monitor_pid" 2>/dev/null || true
+  wait "$comms_monitor_pid" 2>/dev/null || true
+  comms_monitor_pid=''
+}
 stop_focus_monitor() {
   [[ -n "$focus_monitor_pid" ]] || return 0
   # GNU timeout owns this exact spawned process group, with an 8s
@@ -102,6 +109,7 @@ stop_focus_monitor() {
   focus_monitor_pid=''
 }
 stop() {
+  stop_comms_monitor
   stop_focus_monitor
   if [[ "$owned_device" == true ]] && kill -0 "$pid" 2>/dev/null; then timeout 10s "$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; fi
   kill "$pid" 2>/dev/null || true
@@ -257,17 +265,49 @@ if ! kill -0 "$focus_monitor_pid" 2>/dev/null; then
   stop_focus_monitor
   echo 'Optional Explore focus observer unavailable; ordinary tests unchanged.'
 fi
+# Optional exact-run Comms marker observation. No broad logcat or process dump;
+# a nonce is transmitted only as an instrumentation argument, never in receipts.
+# If launch/identity cannot be established no marker arg is passed. Ordinary
+# test tasks and their independent result never depend on the observer.
+comms_diag_args=()
+if comms_diag_nonce="$(python3 -I -B -c 'import secrets; print(secrets.token_hex(16))')" && [[ "$comms_diag_nonce" =~ ^[0-9a-f]{32}$ ]]; then
+  HYPOU_COMMS_DIAGNOSTIC_NONCE="$comms_diag_nonce" timeout --kill-after=8s 1100s python3 -I -B qa/android/comms-diagnostic/monitor.py "$adb_bin" "$ANDROID_SERIAL" "$RUNNER_TEMP/hypou-proof/comms-observations.json" &
+  comms_monitor_pid=$!
+  sleep 1
+  if kill -0 "$comms_monitor_pid" 2>/dev/null; then
+    comms_diag_args+=("-Pandroid.testInstrumentationRunnerArguments.hypouOwnedCommsDiagnostic=$comms_diag_nonce")
+  else
+    stop_comms_monitor
+    echo 'Optional Comms diagnostic observer unavailable; ordinary tests unchanged.'
+  fi
+else
+  echo 'Optional Comms diagnostic identity unavailable; ordinary tests unchanged.'
+fi
+unset comms_diag_nonce
+# Observability-only ordering experiment: keep the complete exact module set,
+# but execute Explore first in this same owned AVD / same Gradle invocation.
+# This is not an assertion of isolation or a fix for the focus failure.
+modules="$(python3 - <<'PY_ORDER'
+import json
+order=("feature-explore","androidApp","feature-account","feature-comms","feature-market")
+inventory=json.load(open("qa/android/expected-instrumentation.json"))
+if type(inventory) is not dict or len(inventory)!=len(order) or set(inventory)!=set(order):
+    raise SystemExit("Unexpected instrumentation module inventory")
+print("\n".join(order))
+PY_ORDER
+)"
 tasks=()
 while read -r module; do
   tasks+=(":${module}:connectedDebugAndroidTest")
-done < <(python3 -c 'import json; print("\n".join(json.load(open("qa/android/expected-instrumentation.json"))))')
-(( ${#tasks[@]} >= 4 ))
+done <<< "$modules"
+(( ${#tasks[@]} == 5 ))
 # Continue independent module tasks after test failures, but retain both fail-closed results.
 gradle_status=0
 bash gradlew --continue --console=plain -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= \
-  '-Pandroid.testInstrumentationRunnerArguments.hypouOwnedFocusDiagnostic=1' "${tasks[@]}" || gradle_status=$?
+  '-Pandroid.testInstrumentationRunnerArguments.hypouOwnedFocusDiagnostic=1' "${comms_diag_args[@]}" "${tasks[@]}" || gradle_status=$?
 # Optional classification is separate from raw test/Gradle receipt and cannot
 # turn a failure into a pass or suppress a passing test.
+stop_comms_monitor
 stop_focus_monitor
 receipt_status=0
 python3 qa/android/verify-instrumentation.py "$PWD" qa/android/expected-instrumentation.json "$RUNNER_TEMP/hypou-proof/instrumentation.json" --gradle-exit "$gradle_status" || receipt_status=$?

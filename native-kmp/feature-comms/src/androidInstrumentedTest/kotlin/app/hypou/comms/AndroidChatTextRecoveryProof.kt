@@ -55,12 +55,14 @@ class AndroidChatTextRecoveryProof {
         override fun getServerCertificates():Array<Certificate> = emptyArray()
     }
     @Test fun restoredAttemptIsVerifiedButNeverSentUntilExplicitRetry(){
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.RESTORED_START)
         val writes=CopyOnWriteArrayList<String>();val reads=CopyOnWriteArrayList<String>()
         val confirmed=AtomicBoolean(false)
         val status=java.util.concurrent.atomic.AtomicReference("cancelled")
         val memory=java.util.concurrent.atomic.AtomicReference<String?>()
         fun checkpoint()=AndroidChatTextCheckpoint(AndroidChatTextJournal(memory::get,memory::set),origin,owner,{it},{session})
         runBlocking{assertTrue(checkpoint().retain(p){true})}
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.RESTORED_JOURNAL)
         val current=checkpoint()
         val g=AndroidCommsGateway(origin,"fixture-public",owner,{ChatIdentity(owner,session)},{_,_->CommsSubscription{}},
             {url->Local(url){c->
@@ -86,25 +88,44 @@ class AndroidChatTextRecoveryProof {
                 }
             }})
         ui.setContent{CommsScreen(g,conversation=thread,textCheckpoint=current)}
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.RESTORED_MOUNTED)
         ui.waitUntil(5_000){ui.onAllNodesWithText("Texto aguardando").fetchSemanticsNodes().isNotEmpty()}
         assertTrue(reads.isNotEmpty());assertTrue(writes.isEmpty())
         // Closed status never discards the local attempt or permits retry; only read verification.
         ui.waitUntil(5_000){ui.onAllNodesWithText("Verificar mensagem").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithText("Tentar novamente").assertDoesNotExist()
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.RESTORED_CLOSED_VERIFIED)
         ui.onNodeWithText("Verificar mensagem").performClick()
         ui.waitUntil(5_000){reads.size>=2 &&
             ui.onAllNodesWithText("Verificar mensagem").fetchSemanticsNodes().any{
                 !it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)}}
         assertTrue(writes.isEmpty());assertNotNull(memory.get())
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.RESTORED_CLOSED_RECHECKED)
         status.set("accepted")
         ui.onNodeWithTag("comms.authority.refresh").performClick()
         ui.waitUntil(5_000){ui.onAllNodesWithText("Tentar novamente").fetchSemanticsNodes().any{
             !it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)}}
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.RESTORED_OPEN_CONFIRMED)
         ui.onNodeWithText("Tentar novamente").performClick()
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.RESTORED_RETRY_DISPATCH)
         ui.waitUntil(5_000){writes.size==1 && memory.get()==null}
-        assertEquals(listOf(request),writes)
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.RESTORED_EXACT_RECEIPT)
+        // Durable erasure on IO can precede Main confirmation, text clear and sync.
+        // Wait for the matching actual timeline bubble, not the old editable draft.
+        val sentBubble=hasText(p.content) and hasAnyAncestor(hasTestTag("chat.timeline"))
+        ui.waitUntil(5_000){writes.size==1 && memory.get()==null &&
+            ui.onAllNodes(sentBubble).fetchSemanticsNodes().isNotEmpty() &&
+            ui.onAllNodesWithText("Enviar").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNode(sentBubble).assertIsDisplayed()
+        ui.onNodeWithText("Tentar novamente").assertDoesNotExist()
+        ui.onNodeWithText("Sua mensagem").assertIsEnabled()
+        ui.onNodeWithText("Enviar").assertIsNotEnabled() // empty confirmed composer, no retry
+        ui.waitForIdle()
+        assertEquals(listOf(request),writes);assertNull(memory.get())
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.RESTORED_FINAL_VISIBLE)
     }
     @Test fun authoritativeDeniedReadBeforeRecoveryLoadRetiresPersistedAttempt(){
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TERMS_DENIAL_START)
         val memory=java.util.concurrent.atomic.AtomicReference<String?>()
         fun checkpoint()=AndroidChatTextCheckpoint(AndroidChatTextJournal(memory::get,memory::set),origin,owner,{it},{session})
         runBlocking{assertTrue(checkpoint().retain(p){true})}
@@ -121,9 +142,11 @@ class AndroidChatTextRecoveryProof {
         assertFalse(requests.contains("POST /rest/v1/rpc/send_message"))
         ui.onNodeWithText(p.content).assertDoesNotExist()
         runBlocking{assertNull(checkpoint().load(thread){true})}
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TERMS_DENIAL_END)
     }
 
     @Test fun exactCurrentStatusDenialRetiresAttemptWithoutDispatch(){
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.STATUS_DENIAL_START)
         val memory=java.util.concurrent.atomic.AtomicReference<String?>()
         fun checkpoint()=AndroidChatTextCheckpoint(AndroidChatTextJournal(memory::get,memory::set),origin,owner,{it},{session})
         runBlocking{assertTrue(checkpoint().retain(p){true})}
@@ -151,6 +174,7 @@ class AndroidChatTextRecoveryProof {
         assertFalse(calls.any{it.contains("/rpc/send_message") || it.contains("/storage/")})
         ui.onNodeWithText(p.content).assertDoesNotExist()
         runBlocking{assertNull(checkpoint().load(thread){true})}
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.STATUS_DENIAL_END)
     }
 
 }
