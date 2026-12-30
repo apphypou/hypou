@@ -1,0 +1,5 @@
+{
+  "feature-explore": [
+    "app.hypou.explore.ExplorePendingNoticeRootSlotTest#noticeRootSlotIsHiddenForSearchFiltersAndNestedDetail"
+  ]
+}

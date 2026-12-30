@@ -2,6 +2,10 @@ package app.hypou.explore
 
 import android.app.KeyguardManager
 import android.os.PowerManager
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,14 +53,39 @@ class ExplorePendingNoticeRootSlotTest {
         return state
     }
     private fun diagnosticSnapshot():String=try{focusSnapshot()}catch(_:AssertionError){"unavailable"}catch(_:Exception){"unavailable"}
+    // The isolated CI runner watches only this fixed tag, on its own AVD.
+    // This emits the test host's own component identity, never another app's title.
+    private var focusSequence=0
+    private fun focusMarker(stage:String,sequence:Int){
+        if(InstrumentationRegistry.getArguments().getString("hypouOwnedFocusDiagnostic")!="1" ||
+            Build.VERSION.SDK_INT!=35 || Build.HARDWARE !in setOf("ranchu","goldfish"))return
+        try{ui.activityRule.scenario.onActivity { activity->
+            val target=InstrumentationRegistry.getInstrumentation().targetContext.packageName
+            val component=activity.componentName
+            if(component.packageName!=target || target !in setOf("app.hypou.explore.kmp","app.hypou.explore.kmp.test") ||
+                component.className!="androidx.activity.ComponentActivity" || activity.window.decorView.display?.displayId!=0)return@onActivity
+            Log.i("HypouExploreFocusDiag","v1:$stage:$sequence:$target")
+        }}catch(_:Exception){/* Probe unavailable; original assertion remains authoritative. */}
+          catch(_:AssertionError){/* Probe unavailable; original assertion remains authoritative. */}
+    }
     private fun awaitFocusedWindow(){
-        fun failure(e:Throwable):Nothing=throw AssertionError(
-            "Actual synthetic Activity window never focused: "+diagnosticSnapshot(),e)
+        val sequence=++focusSequence
+        focusMarker("before",sequence)
+        fun failure(e:Throwable):Nothing{
+            val snapshot=diagnosticSnapshot()
+            focusMarker("failed",sequence)
+            // Failure is already decided. Keep the failing own window mounted
+            // briefly for the bounded host snapshot; never retry the assertion.
+            if(InstrumentationRegistry.getArguments().getString("hypouOwnedFocusDiagnostic")=="1" &&
+                Build.VERSION.SDK_INT==35 && Build.HARDWARE in setOf("ranchu","goldfish"))SystemClock.sleep(3000)
+            throw AssertionError("Actual synthetic Activity window never focused: "+snapshot,e)
+        }
         try{ui.waitUntil(5000){actualWindowFocused()}}
         catch(e:ComposeTimeoutException){failure(e)}
         catch(e:AssertionError){failure(e)}
         catch(e:Exception){failure(e)}
-        check(actualWindowFocused()){"Synthetic Activity window is not focused: "+diagnosticSnapshot()}
+        if(!actualWindowFocused())failure(AssertionError("Synthetic Activity window is not focused"))
+        focusMarker("focused",sequence)
     }
     private fun confirmedFeed(controller:ExploreController):Boolean {
         var ready=false

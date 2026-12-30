@@ -1,0 +1,127 @@
+name: Hypou Android · isolated Explore focus diagnostic
+on:
+  push:
+    branches: [kmp-native/android-focus-diagnostic]
+    paths: ['.github/workflows/hypou-android-focus-diagnostic.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-android-focus-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-focus-diagnostic' && github.event.before == '52e5ceac8085b9bf4d8f1a4815746f4dd2d00bf5' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            native-kmp
+      - name: Verify exact parent, source and diagnostic scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 52e5ceac8085b9bf4d8f1a4815746f4dd2d00bf5
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          actual=$(git diff --name-only "$parent" "$GITHUB_SHA" | LC_ALL=C sort)
+          expected=$(printf '%s\n' 'native-kmp/feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' 'native-kmp/qa/android/focus-diagnostic/run.sh' 'native-kmp/qa/android/focus-diagnostic/monitor.py' 'native-kmp/qa/android/focus-diagnostic/expected.json' '.github/workflows/hypou-android-focus-diagnostic.yml' | LC_ALL=C sort)
+          test "$actual" = "$expected"
+          [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          mkdir -m 700 "$RUNNER_TEMP/hypou-proof"
+          cd native-kmp
+          echo '36a66ff67c7947a29a9675fe8c086a24e85d79f617d0c6b914748867be4dc6b1  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' | sha256sum -c -
+          echo 'e4caa495936e3ca5da7ed5667c4a81490c94f5545d1a53422e0f65b23cb7bddd  qa/android/focus-diagnostic/run.sh' | sha256sum -c -
+          echo '669310110a6c1a76a03f4567bacd5676ce6fa79feddbd3a78b8c4050c8bf5099  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
+          echo '1b6d4e2d8eca72d05cad2f60f9800bc75816a8c072c2748d0dd66f0fc5d5d5b5  qa/android/focus-diagnostic/expected.json' | sha256sum -c -
+          echo '9c6574639b13a50b147a4abb59d56003f1ecdfa118c3ff4873d57b7c89801d5e  qa/android/verify-instrumentation.py' | sha256sum -c -
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+      - name: One exact Explore focus method on owned API35 AVD (not full gate)
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          env \
+            'ORG_GRADLE_PROJECT_hypou.enableStaging=false' \
+            'ORG_GRADLE_PROJECT_hypou.stagingHost=' \
+            'ORG_GRADLE_PROJECT_hypou.stagingPublicKey=' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleWebClientId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidPreviewLinks=false' \
+            'ORG_GRADLE_PROJECT_hypou.enableVoiceSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidVoiceEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidLiveKitHost=' \
+            'ORG_GRADLE_PROJECT_hypou.enableFcmSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedOrigin=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmSenderId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmPublicClientKey=' \
+            bash native-kmp/qa/android/focus-diagnostic/run.sh
+      - name: Preserve targeted classification and one exact raw method receipt
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,pathlib,shutil,xml.etree.ElementTree as ET
+          base=pathlib.Path("native-kmp/feature-explore/build/outputs/androidTest-results/connected")
+          proof=pathlib.Path(os.environ["RUNNER_TEMP"])/"hypou-proof"
+          proof.mkdir(mode=0o700,exist_ok=True)
+          out=proof/"diagnostic"
+          out.mkdir(mode=0o700)
+          expected="app.hypou.explore.ExplorePendingNoticeRootSlotTest#noticeRootSlotIsHiddenForSearchFiltersAndNestedDetail"
+          report={"diagnosticOnly":True,"ordinaryGateValidated":False,"source":os.environ["GITHUB_SHA"],"runId":os.environ["GITHUB_RUN_ID"],"runAttempt":os.environ["GITHUB_RUN_ATTEMPT"],"expected":expected,"caseResult":"NOT_RUN","rawXmlSha256":None,"focusObservationAvailable":False,"focusEvents":[]}
+          raw=sorted(base.rglob("TEST-*.xml"))
+          if len(raw)==1:
+            try:
+              data=raw[0].read_bytes()
+              root=ET.fromstring(data)
+              cases=list(root.iter("testcase"))
+              if root.tag not in ("testsuite","testsuites") or len(cases)!=1: raise ValueError()
+              case=cases[0]
+              if case.attrib.get("classname","")+"#"+case.attrib.get("name","")!=expected: raise ValueError()
+              tags=[x for x in ("failure","error","skipped") if case.find(x) is not None]
+              if len(tags)>1: raise ValueError()
+              report["caseResult"]=tags[0].upper() if tags else "PASSED"
+              report["rawXmlSha256"]=hashlib.sha256(data).hexdigest()
+              (out/"targeted-method.xml").write_bytes(data)
+            except (OSError,ValueError,ET.ParseError): report["caseResult"]="HELD_XML"
+          elif raw: report["caseResult"]="HELD_XML"
+          f=proof/"focus-observations.json"
+          if f.is_file():
+            try:
+              d=json.loads(f.read_bytes())
+              allowed={"EXPECTED_COMPONENT","OWN_OTHER_COMPONENT","SYSTEM_UI_COMPONENT","PERMISSION_CONTROLLER_COMPONENT","LAUNCHER_COMPONENT","IME_COMPONENT","OTHER_COMPONENT","ERROR_OR_ANR_TITLE","IME_TITLE","OTHER_TITLE","HELD_OVERSIZE","HELD_ENCODING","HELD_DISPLAY_OR_SHAPE","HELD_UNRECOGNIZED","HELD_DUMP","NONE"}
+              assert d["schema"]==1 and d["diagnosticOnly"] is True and d["ordinaryGateValidated"] is False and isinstance(d["events"],list) and len(d["events"])<=8
+              assert isinstance(d["errors"],list) and all(x in {"LOGCAT_EXIT","LOGCAT_EOF","LOGCAT_OVERSIZE","DUPLICATE_OR_EXCESS_MARKER"} for x in d["errors"])
+              events=[]
+              for e in d["events"]:
+                assert set(e)=={"stage","sequence","monotonicNs","currentFocus","focusedApp"} and e["stage"] in {"before","focused","failed"} and type(e["sequence"]) is int and 1<=e["sequence"]<=4 and type(e["monotonicNs"]) is int and e["monotonicNs"]>0 and e["currentFocus"] in allowed and e["focusedApp"] in allowed
+                events.append(e)
+              assert len(set((e["sequence"],e["stage"]) for e in events))==len(events)
+              report["focusEvents"]=events
+              report["focusObservationAvailable"]=bool(events) and not d["errors"] and any(e["stage"] in {"failed","focused"} and not e["currentFocus"].startswith("HELD_") and not e["focusedApp"].startswith("HELD_") for e in events)
+            except (ValueError,AssertionError,KeyError,TypeError,OSError): pass
+          (out/"diagnostic-summary.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("One targeted method:",report["caseResult"],"focus observation:",report["focusObservationAvailable"],"ordinary gate not run")
+          PY
+      - name: Upload isolated diagnostic (never an ordinary gate receipt)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-explore-focus-diagnostic-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hypou-proof/diagnostic
+          if-no-files-found: error
+          retention-days: 2
