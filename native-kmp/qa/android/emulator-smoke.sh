@@ -20,7 +20,27 @@ emulator_bin="$ANDROID_HOME/emulator/emulator"
 export PATH="$ANDROID_HOME/platform-tools:$cli:$PATH"
 image='system-images;android-35;google_apis;x86_64'
 # Hosted SDK licenses only; do not accept new terms or install Play Store images.
-"$sdkmanager" --sdk_root="$ANDROID_HOME" 'emulator' "$image" </dev/null
+# One bounded second attempt only for the same exact official install request.
+# Never remove installer/cache paths ourselves; sdkmanager owns its state.
+# A forced timeout/kill is a HOLD, not a retry against a possibly active installer.
+sdk_install() { timeout --kill-after=15s 300s "$sdkmanager" --sdk_root="$ANDROID_HOME" 'emulator' "$image" </dev/null; }
+printf 'HYPOU_EMU_PREFLIGHT:sdk_install_attempt1:begin\n'
+if sdk_install; then
+  printf 'HYPOU_EMU_PREFLIGHT:sdk_install_attempt1:ok\n'
+else
+  sdk_status=$?
+  printf 'HYPOU_EMU_PREFLIGHT:sdk_install_attempt1:failed:%s\n' "$sdk_status"
+  if (( sdk_status >= 124 )); then exit "$sdk_status"; fi
+  sleep 5
+  printf 'HYPOU_EMU_PREFLIGHT:sdk_install_attempt2:begin\n'
+  if sdk_install; then
+    printf 'HYPOU_EMU_PREFLIGHT:sdk_install_attempt2:ok\n'
+  else
+    sdk_status=$?
+    printf 'HYPOU_EMU_PREFLIGHT:sdk_install_attempt2:failed:%s\n' "$sdk_status"
+    exit "$sdk_status"
+  fi
+fi
 [[ -x "$emulator_bin" ]]
 # Ubuntu Noble AMD64 libpulse0 provides libpulse.so.0; no audio daemon or host capture.
 # The emulator's ELF dependency is required even with the guest launched -no-audio.
