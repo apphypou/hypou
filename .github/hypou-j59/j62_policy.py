@@ -202,6 +202,7 @@ def parse_rows(b):
             ck((sql is None)==(tree is None))
             if sql is not None:ck(type(sql) is str and type(tree) is str and 0<len(sql.encode())<LIMIT and 0<len(tree.encode())<LIMIT)
         out[key]=tuple(r[3:8])+(r[8],r[9],parse_node(r[10]),parse_node(r[11]))
+    ck(tuple(out)==tuple(sorted(out,key=lambda k:tuple(x.encode('utf8') for x in k))))
     return out
 def read(s,emit=quiet):
     emit("post_read_uid")
@@ -213,7 +214,14 @@ def read(s,emit=quiet):
         emit("post_read_oversize_hold");ck(False)
     emit("post_read_parse")
     return tuple(oid),parse_rows(raw)
-def plan(before,oid,emit=quiet):
+def plan(before,oid,catalog,emit=quiet):
+    # Exact four source-bound historical RTE expansions only. Bind the prior
+    # actual ordinal016 USING diagnostic to the current same-run PRE keyset.
+    from j62_rte_evolution import bind_observed_ordinal,prepare,expand
+    emit("evolution_ordinal")
+    ck(bind_observed_ordinal(before) is True)
+    emit("evolution_template")
+    ctx=prepare(before,catalog)
     # Exact #147 policy already wrapped and unchanged by #153 condition.
     k=("public","ai_consent_receipts","Users read their AI consent receipts")
     emit("template_row")
@@ -229,7 +237,7 @@ def plan(before,oid,emit=quiet):
             phase="policy_row_hold"
             ck(len(r)==9)
             a=[]
-            for text,tree in ((r[5],r[7]),(r[6],r[8])):
+            for mode,text,tree in (("using",r[5],r[7]),("check",r[6],r[8])):
                 phase="policy_row_hold"
                 eligible=key[0]=="public" and text is not None and "auth.uid()" in text and "SELECT auth.uid()" not in text
                 if not eligible:a.append(tree);continue
@@ -243,6 +251,8 @@ def plan(before,oid,emit=quiet):
                 transformed,count=replace_uid(tree,sub,func,oid[0])
                 phase="policy_count_hold"
                 ck(count==n)
+                phase="policy_rte_evolution_hold"
+                transformed=expand(key,mode,transformed,ctx)
                 a.append(transformed);affected.add(key)
             expected[key]=(r[:5],tuple(a))
         phase="policy_affected_hold"
@@ -296,9 +306,9 @@ def ast_reason(expected,actual):
             return next(first(v,w,path) for v,w in zip(x.values,y.values) if v!=w)
         return category(path,"other")
     r=first(expected,actual,());ck(r in AST_REASONS);return r
-def prove(before,after,oid,emit=quiet):
+def prove(before,after,oid,catalog,emit=quiet):
     emit("post_plan_repeat")
-    want,affected=plan(before,oid)
+    want,affected=plan(before,oid,catalog)
     emit("post_policy_keyset")
     ck(set(before)==set(after))
     emit("post_policy_compare")

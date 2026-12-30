@@ -8,12 +8,13 @@ import j61_control as old
 import j61_catalog as catalog
 import j61_shape as shape
 import j62_policy as policy
+import j62_rte_evolution as evolution
 
 PINS={
 152:("supabase/migrations/20260927125200_background_worker_schedule.sql",1545,"20e0a59f7732b4d0610fe6295d22f846f92fcc1783ff8687b6427b92554caa7b","e2b90e56e4cdd269d41609ade79ba15e50b05f28"),
 153:("supabase/migrations/20260927125300_rls_statement_identity.sql",903,"2a315872f9b78853630aa70bff90a04baab17025e33b9beb9a61ab80b2c16209","a9bd994aff36e2398b0402091c1e67ef1ff1ef14"),
 }
-TRACE=frozenset(("151:base","152:digest_only","152:before","152:after","152:omission_verified","153:pre","153:rw_capture","153:rw_equal","153:template_row","153:template_deparse","153:template_sublink","153:template_query_tag","153:template_query_fields","153:template_query_values","153:template_can_set_tag","153:template_jointree","153:template_target","153:template_function","153:policy_fields","153:policy_row_hold","153:policy_lexical_hold","153:policy_wrapped_hold","153:policy_transform_hold","153:policy_count_hold","153:policy_affected_hold","153:policy_plan","153:source_possible","153:source_ack","153:post_capture_old","153:post_capture_absence","153:post_capture_ext","153:post_capture_147","153:post_capture_policy_read","153:post_read_uid","153:post_read_frame","153:post_transport_startup_nonzero_hold","153:post_transport_startup_exit127_hold","153:post_transport_read_eof_hold","153:post_transport_frame_invalid_hold","153:post_transport_deadline_hold","153:post_transport_pipe_closed_hold","153:post_read_oversize_hold","153:post_read_parse","153:post_capture_invariant","153:post_capture_keyset","153:post_capture_done","153:post_plan_repeat","153:post_policy_keyset","153:post_policy_compare","153:post_policy_proven","153:post_affected_exact","153:post_catalog_keyset","153:post_catalog_delta","153:post_policy_identity_hold","153:post_policy_unchanged_hold","153:post_policy_deparse_hold","153:post_using_ast_rte_eref_cols_hold","153:post_using_ast_rte_eref_hold","153:post_using_ast_rte_alias_hold","153:post_using_ast_rte_permissions_hold","153:post_using_ast_rte_relation_hold","153:post_using_ast_var_syntax_hold","153:post_using_ast_var_semantic_hold","153:post_using_ast_query_has_sublinks_hold","153:post_using_ast_query_targetlist_hold","153:post_using_ast_query_other_hold","153:post_using_ast_target_entry_hold","153:post_using_ast_sublink_hold","153:post_using_ast_func_callformat_hold","153:post_using_ast_func_hold","153:post_using_ast_operator_hold","153:post_using_ast_boolean_hold","153:post_using_ast_const_hold","153:post_using_ast_node_shape_hold","153:post_using_ast_field_directory_hold","153:post_using_ast_group_shape_hold","153:post_using_ast_null_shape_hold","153:post_using_ast_other_hold","153:post_check_ast_rte_eref_cols_hold","153:post_check_ast_rte_eref_hold","153:post_check_ast_rte_alias_hold","153:post_check_ast_rte_permissions_hold","153:post_check_ast_rte_relation_hold","153:post_check_ast_var_syntax_hold","153:post_check_ast_var_semantic_hold","153:post_check_ast_query_has_sublinks_hold","153:post_check_ast_query_targetlist_hold","153:post_check_ast_query_other_hold","153:post_check_ast_target_entry_hold","153:post_check_ast_sublink_hold","153:post_check_ast_func_callformat_hold","153:post_check_ast_func_hold","153:post_check_ast_operator_hold","153:post_check_ast_boolean_hold","153:post_check_ast_const_hold","153:post_check_ast_node_shape_hold","153:post_check_ast_field_directory_hold","153:post_check_ast_group_shape_hold","153:post_check_ast_null_shape_hold","153:post_check_ast_other_hold","153:post","153:commit_possible","153:commit_ack","153:verify","153:done"))|frozenset("153:post_policy_ordinal_%03d"%i for i in range(1,513))
+TRACE=frozenset(("151:base","152:digest_only","152:before","152:after","152:omission_verified","153:pre","153:rw_capture","153:rw_equal","153:evolution_ordinal","153:evolution_template","153:template_row","153:template_deparse","153:template_sublink","153:template_query_tag","153:template_query_fields","153:template_query_values","153:template_can_set_tag","153:template_jointree","153:template_target","153:template_function","153:policy_fields","153:policy_row_hold","153:policy_lexical_hold","153:policy_wrapped_hold","153:policy_transform_hold","153:policy_count_hold","153:policy_rte_evolution_hold","153:policy_affected_hold","153:policy_plan","153:source_possible","153:source_ack","153:post_capture_old","153:post_capture_absence","153:post_capture_ext","153:post_capture_147","153:post_capture_policy_read","153:post_read_uid","153:post_read_frame","153:post_transport_startup_nonzero_hold","153:post_transport_startup_exit127_hold","153:post_transport_read_eof_hold","153:post_transport_frame_invalid_hold","153:post_transport_deadline_hold","153:post_transport_pipe_closed_hold","153:post_read_oversize_hold","153:post_read_parse","153:post_capture_columns","153:post_capture_invariant","153:post_capture_keyset","153:post_capture_done","153:post_plan_repeat","153:post_policy_keyset","153:post_policy_compare","153:post_policy_proven","153:post_affected_exact","153:post_catalog_keyset","153:post_catalog_delta","153:post_policy_identity_hold","153:post_policy_unchanged_hold","153:post_policy_deparse_hold","153:post_using_ast_rte_eref_cols_hold","153:post_using_ast_rte_eref_hold","153:post_using_ast_rte_alias_hold","153:post_using_ast_rte_permissions_hold","153:post_using_ast_rte_relation_hold","153:post_using_ast_var_syntax_hold","153:post_using_ast_var_semantic_hold","153:post_using_ast_query_has_sublinks_hold","153:post_using_ast_query_targetlist_hold","153:post_using_ast_query_other_hold","153:post_using_ast_target_entry_hold","153:post_using_ast_sublink_hold","153:post_using_ast_func_callformat_hold","153:post_using_ast_func_hold","153:post_using_ast_operator_hold","153:post_using_ast_boolean_hold","153:post_using_ast_const_hold","153:post_using_ast_node_shape_hold","153:post_using_ast_field_directory_hold","153:post_using_ast_group_shape_hold","153:post_using_ast_null_shape_hold","153:post_using_ast_other_hold","153:post_check_ast_rte_eref_cols_hold","153:post_check_ast_rte_eref_hold","153:post_check_ast_rte_alias_hold","153:post_check_ast_rte_permissions_hold","153:post_check_ast_rte_relation_hold","153:post_check_ast_var_syntax_hold","153:post_check_ast_var_semantic_hold","153:post_check_ast_query_has_sublinks_hold","153:post_check_ast_query_targetlist_hold","153:post_check_ast_query_other_hold","153:post_check_ast_target_entry_hold","153:post_check_ast_sublink_hold","153:post_check_ast_func_callformat_hold","153:post_check_ast_func_hold","153:post_check_ast_operator_hold","153:post_check_ast_boolean_hold","153:post_check_ast_const_hold","153:post_check_ast_node_shape_hold","153:post_check_ast_field_directory_hold","153:post_check_ast_group_shape_hold","153:post_check_ast_null_shape_hold","153:post_check_ast_other_hold","153:post","153:commit_possible","153:commit_ack","153:verify","153:done"))|frozenset("153:post_policy_ordinal_%03d"%i for i in range(1,513))
 check=old.check
 def note(marker):
     check(marker in TRACE)
@@ -70,8 +71,14 @@ def capture(s,root,readonly,invariants=None,emit=quiet):
     s.write(old.RESTORE)
     emit("post_capture_policy_read")
     oid,policies=policy.read(s,emit=emit)
+    # Fixed catalog-only capture. Bind current physical columns, outer relation
+    # IDs, built-in UUID equality identity and role to the same-run invariant.
+    emit("post_capture_columns")
+    s.write(old.SCOPE)
+    s.write(evolution.COL_SQL);cols=evolution.parse_catalog(s.line(evolution.COL_CAP))
+    s.write(old.RESTORE)
     emit("post_capture_invariant")
-    inv=(stock,ext,oid)
+    inv=(stock,ext,oid,cols)
     if invariants is not None:check(inv==invariants)
     emit("post_capture_keyset")
     policy_keys={("policy",)+k for k in policies if k[0]=="public"}
@@ -101,7 +108,7 @@ def sequence(root,sql153,connect):
         before,_=capture(s,root,False,inv)
         note("153:rw_equal")
         check(before==post)
-        want,affected=policy.plan(before[1],inv[2],emit=lambda label:note("153:"+label))
+        want,affected=policy.plan(before[1],inv[2],inv[3],emit=lambda label:note("153:"+label))
         check(want and affected)
         note("153:policy_plan")
         note("153:source_possible")
@@ -112,7 +119,7 @@ def sequence(root,sql153,connect):
             # TransportFault category is source-defined finite enum only.
             note("153:post_transport_"+e.category+"_hold")
             raise
-        changed=policy.prove(before[1],after[1],inv[2],emit=lambda label:note("153:"+label))
+        changed=policy.prove(before[1],after[1],inv[2],inv[3],emit=lambda label:note("153:"+label))
         note("153:post_policy_proven")
         note("153:post_affected_exact")
         check(changed=={("policy",)+k for k in affected})

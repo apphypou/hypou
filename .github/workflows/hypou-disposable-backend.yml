@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j62-153-sterile' && github.event.before == 'ef9c2e4da7a31bc05fb19d00e331cdaebcecd221' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j62-153-sterile' && github.event.before == 'dab4d07e4ff86feece2f64b1a5de3914af2fb4b5' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -343,6 +343,7 @@ jobs:
             /.github/hypou-j59/j61_shape.py
             /.github/hypou-j59/j62_control.py
             /.github/hypou-j59/j62_policy.py
+            /.github/hypou-j59/j62_rte_evolution.py
             /.github/hypou-j59/launch.py
             /.github/hypou-j59/logical.py
             /.github/hypou-j59/physical.py
@@ -371,7 +372,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=ef9c2e4da7a31bc05fb19d00e331cdaebcecd221
+          BASE=dab4d07e4ff86feece2f64b1a5de3914af2fb4b5
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -380,16 +381,17 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="ef9c2e4da7a31bc05fb19d00e331cdaebcecd221"
+          base="dab4d07e4ff86feece2f64b1a5de3914af2fb4b5"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          assert p[-1]==b"" and len(p)==9
-          assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6)}=={
+          assert p[-1]==b"" and len(p)==11
+          assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6,8)}=={
               (b"M",".github/workflows/hypou-disposable-backend.yml"),
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
               (b"M",".github/hypou-j59/j62_control.py"),
-              (b"M",".github/hypou-j59/j62_policy.py")}
+              (b"M",".github/hypou-j59/j62_policy.py"),
+              (b"A",".github/hypou-j59/j62_rte_evolution.py")}
           PY
-          echo '923cd569fe112c0225be326310dc96a1390182e9fd5407c5ff11a5cb285c0856  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo 'e30a60d462c3d1982513b97b1aa8b93a75bb533dc57b4ae9905c7ada8f834781  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -443,8 +445,8 @@ jobs:
           j62='no_verified_marker';post_ordinal='none'
           try:
            tr=read('j62-fixed-trace',4096).decode('ascii').splitlines()
-           expected=['J62:151:base','J62:152:digest_only','J62:152:before','J62:152:after','J62:152:omission_verified','J62:153:pre','J62:153:rw_capture','J62:153:rw_equal','J62:153:template_row','J62:153:template_deparse','J62:153:template_sublink','J62:153:template_query_tag','J62:153:template_query_fields','J62:153:template_query_values','J62:153:template_can_set_tag','J62:153:template_jointree','J62:153:template_target','J62:153:template_function','J62:153:policy_fields','J62:153:policy_plan','J62:153:source_possible','J62:153:source_ack','J62:153:post_capture_old','J62:153:post_capture_absence','J62:153:post_capture_ext','J62:153:post_capture_147','J62:153:post_capture_policy_read','J62:153:post_read_uid','J62:153:post_read_frame','J62:153:post_read_parse','J62:153:post_capture_invariant','J62:153:post_capture_keyset','J62:153:post_capture_done','J62:153:post_plan_repeat','J62:153:post_policy_keyset','J62:153:post_policy_compare','J62:153:post_policy_proven','J62:153:post_affected_exact','J62:153:post_catalog_keyset','J62:153:post_catalog_delta','J62:153:post','J62:153:commit_possible','J62:153:commit_ack','J62:153:verify','J62:153:done']
-           holds={'J62:153:policy_row_hold','J62:153:policy_lexical_hold','J62:153:policy_wrapped_hold','J62:153:policy_transform_hold','J62:153:policy_count_hold','J62:153:policy_affected_hold'}
+           expected=['J62:151:base','J62:152:digest_only','J62:152:before','J62:152:after','J62:152:omission_verified','J62:153:pre','J62:153:rw_capture','J62:153:rw_equal','J62:153:evolution_ordinal','J62:153:evolution_template','J62:153:template_row','J62:153:template_deparse','J62:153:template_sublink','J62:153:template_query_tag','J62:153:template_query_fields','J62:153:template_query_values','J62:153:template_can_set_tag','J62:153:template_jointree','J62:153:template_target','J62:153:template_function','J62:153:policy_fields','J62:153:policy_plan','J62:153:source_possible','J62:153:source_ack','J62:153:post_capture_old','J62:153:post_capture_absence','J62:153:post_capture_ext','J62:153:post_capture_147','J62:153:post_capture_policy_read','J62:153:post_read_uid','J62:153:post_read_frame','J62:153:post_read_parse','J62:153:post_capture_columns','J62:153:post_capture_invariant','J62:153:post_capture_keyset','J62:153:post_capture_done','J62:153:post_plan_repeat','J62:153:post_policy_keyset','J62:153:post_policy_compare','J62:153:post_policy_proven','J62:153:post_affected_exact','J62:153:post_catalog_keyset','J62:153:post_catalog_delta','J62:153:post','J62:153:commit_possible','J62:153:commit_ack','J62:153:verify','J62:153:done']
+           holds={'J62:153:policy_row_hold','J62:153:policy_lexical_hold','J62:153:policy_wrapped_hold','J62:153:policy_transform_hold','J62:153:policy_count_hold','J62:153:policy_rte_evolution_hold','J62:153:policy_affected_hold'}
            post_holds={'J62:153:post_policy_identity_hold','J62:153:post_policy_unchanged_hold','J62:153:post_policy_deparse_hold','J62:153:post_using_ast_rte_eref_cols_hold','J62:153:post_using_ast_rte_eref_hold','J62:153:post_using_ast_rte_alias_hold','J62:153:post_using_ast_rte_permissions_hold','J62:153:post_using_ast_rte_relation_hold','J62:153:post_using_ast_var_syntax_hold','J62:153:post_using_ast_var_semantic_hold','J62:153:post_using_ast_query_has_sublinks_hold','J62:153:post_using_ast_query_targetlist_hold','J62:153:post_using_ast_query_other_hold','J62:153:post_using_ast_target_entry_hold','J62:153:post_using_ast_sublink_hold','J62:153:post_using_ast_func_callformat_hold','J62:153:post_using_ast_func_hold','J62:153:post_using_ast_operator_hold','J62:153:post_using_ast_boolean_hold','J62:153:post_using_ast_const_hold','J62:153:post_using_ast_node_shape_hold','J62:153:post_using_ast_field_directory_hold','J62:153:post_using_ast_group_shape_hold','J62:153:post_using_ast_null_shape_hold','J62:153:post_using_ast_other_hold','J62:153:post_check_ast_rte_eref_cols_hold','J62:153:post_check_ast_rte_eref_hold','J62:153:post_check_ast_rte_alias_hold','J62:153:post_check_ast_rte_permissions_hold','J62:153:post_check_ast_rte_relation_hold','J62:153:post_check_ast_var_syntax_hold','J62:153:post_check_ast_var_semantic_hold','J62:153:post_check_ast_query_has_sublinks_hold','J62:153:post_check_ast_query_targetlist_hold','J62:153:post_check_ast_query_other_hold','J62:153:post_check_ast_target_entry_hold','J62:153:post_check_ast_sublink_hold','J62:153:post_check_ast_func_callformat_hold','J62:153:post_check_ast_func_hold','J62:153:post_check_ast_operator_hold','J62:153:post_check_ast_boolean_hold','J62:153:post_check_ast_const_hold','J62:153:post_check_ast_node_shape_hold','J62:153:post_check_ast_field_directory_hold','J62:153:post_check_ast_group_shape_hold','J62:153:post_check_ast_null_shape_hold','J62:153:post_check_ast_other_hold'}
            if tr and tr[-1] in holds:
             n=expected.index('J62:153:policy_fields')+1
