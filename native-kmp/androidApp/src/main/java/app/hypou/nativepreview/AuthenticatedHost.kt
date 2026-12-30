@@ -12,6 +12,8 @@ import app.hypou.account.AccountPreferences
 import app.hypou.account.AccountScreen
 import app.hypou.account.AccountEntry
 import app.hypou.account.ProfileCommerceDestination
+import app.hypou.account.AndroidOnboardingChoice
+import app.hypou.account.AndroidOnboardingCompletion
 import app.hypou.account.PendingPublicItemAuth
 import app.hypou.account.GuestAuthContinuation
 import app.hypou.account.AndroidSocialFlow
@@ -56,7 +58,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
         if(journey.member!=null)guestAuth=null
         transition(journey.clear())
     }
-    fun sync(hint:String?) {
+    fun sync(hint:String?,onboarding:AndroidOnboardingCompletion?=null,onboardingEntry:Long?=null) {
+        if(onboarding!=null && (onboardingEntry==null || hint!=onboarding.owner ||
+                !journey.acceptsAnonymousAccount(onboardingEntry)))return
         transition(journey.beginRefresh(hint))
         val task=journey.generation
         val request=guestAuth?.request
@@ -64,13 +68,24 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             try {
                 // Read the *current* journey after the suspended graph check returns.
                 val next=graph.refresh(hint)
+                val eligibleOnboarding=onboarding!=null && onboardingEntry!=null &&
+                    journey.generation==task && journey.acceptsAnonymousAccount(onboardingEntry)
                 transition(journey.finishRefresh(task,next))
                 if(next!=null && journey.member===next && journey.generation==task) {
-                    val item=journey.pendingGuestItem(guestAuth,request,task,next)
+                    val firstListing=eligibleOnboarding && onboarding?.choice==AndroidOnboardingChoice.FIRST_LISTING
+                    val item=if(firstListing)null else journey.pendingGuestItem(guestAuth,request,task,next)
                     // A verified Home retires this pending slot even if owner/request mismatch.
-                    // Consume before a fresh read; an unavailable item never replays later.
+                    // An explicit first-listing choice outranks the old guest route; Explore
+                    // retains its exact same-request, same-owner continuation behavior.
                     guestAuth=null
-                    if(item!=null)journey=journey.resumeGuestItem(next,item)
+                    if(firstListing){
+                        val completed=checkNotNull(onboarding)
+                        val admittedRoute=journey.routeGeneration
+                        journey=journey.openOnboardingFirstListing(next,task,checkNotNull(onboardingEntry),admittedRoute,completed.owner,completed.choice)
+                    }else if(item!=null){
+                        val before=journey;val opened=before.resumeGuestItem(next,item)
+                        if(journey===before)journey=opened
+                    }
                 }
             }
             catch(e:CancellationException){throw e}
@@ -167,6 +182,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                     },
                     onGuestAuthCancelled={
                         if(journey.acceptsAnonymousAccount(accountEntry) && request!=null && guestAuth?.request===request)guestAuth=null
+                    },
+                    onAndroidOnboardingCurrent={journey.acceptsAnonymousAccount(accountEntry)},
+                    onAndroidOnboardingCompleted={completion->
+                        if(journey.acceptsAnonymousAccount(accountEntry))sync(completion.owner,completion,accountEntry)
                     })
             } }
             if(request!=null)TextButton(enabled=callback==null,onClick={cancelGuest()}) {Text("Cancelar e voltar a explorar")}
@@ -261,7 +280,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             launch { chatCount = read { current.navigationBadges.unreadMessages(current.userID).count } }
             launch { tradeCount = read { current.navigationBadges.pendingTrades(current.userID).count } }
         }
-        BackHandler(enabled = journey.profileCommerce!=null || journey.profileSavedDetail!=null || TabTrail.previous(journey.trail) != null) {
+        BackHandler(enabled = journey.onboardingFirstListing || journey.profileCommerce!=null || journey.profileSavedDetail!=null || TabTrail.previous(journey.trail) != null) {
             val before=journey
             val next=before.back()
             // A synchronous lease invalidation during a controller callback
@@ -269,7 +288,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             if(journey===before)journey=next
         }
         val profileCommerce=journey.profileCommerce
-        if(tab==Tab.PROFILE && profileCommerce!=null){
+        if(tab==Tab.EXPLORE && journey.onboardingFirstListing){
+            val firstRoute=journey.routeGeneration
+            Column(Modifier.fillMaxSize().safeDrawingPadding()){
+                MarketProfileCommerceScreen(market,MarketProfileDestination.CREATE){
+                    journey=journey.closeOnboardingFirstListing(current,firstRoute)
+                }
+            }
+        }else if(tab==Tab.PROFILE && profileCommerce!=null){
             // The focused Profile flow has no bottom tab bar. Child listing/wish Back
             // handlers retain existing busy/unsaved review semantics before host Back.
             val profileRoute=journey.routeGeneration

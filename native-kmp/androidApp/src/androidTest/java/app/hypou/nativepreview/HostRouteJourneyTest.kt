@@ -573,4 +573,54 @@ class HostRouteJourneyTest {
     }
 
 
+
+    @Test fun onboardingFirstListingRequiresFreshAdmissionAndBackReturnsExploreWithoutGuestReplay()=runBlocking {
+        withContext(Dispatchers.Main.immediate){
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val mem=Memory().apply{owner=a}
+            val g=graph(mem,ApiTransport{error("Opening first listing must not issue a Market or guest item request")})
+            var j=AndroidHostJourney()
+            try{
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a)
+                assertNull(j.member)
+                val request=requireNotNull(PendingPublicItemAuth.create(item,AccountEntry.REGISTER))
+                val guest=GuestAuthContinuation(request).observedOwner(a)
+                val entry=j.accountEntryGeneration
+                assertTrue(j.acceptsAnonymousAccount(entry))
+                // The independent graph still has to verify this exact profile.
+                mem.onboarded=true
+                j=j.beginRefresh(a)
+                val ticket=j.generation
+                val admitted=requireNotNull(g.refresh(a))
+                j=j.finishRefresh(ticket,admitted)
+                assertSame(admitted,j.member);assertEquals(Tab.EXPLORE,j.tab)
+                val route=j.routeGeneration
+                assertSame(j,j.openOnboardingFirstListing(admitted,ticket-1,entry,route,a,AndroidOnboardingChoice.FIRST_LISTING))
+                assertSame(j,j.openOnboardingFirstListing(admitted,ticket,entry-1,route,a,AndroidOnboardingChoice.FIRST_LISTING))
+                assertSame(j,j.openOnboardingFirstListing(admitted,ticket,entry,route-1,a,AndroidOnboardingChoice.FIRST_LISTING))
+                assertSame(j,j.openOnboardingFirstListing(admitted,ticket,entry,route,b,AndroidOnboardingChoice.FIRST_LISTING))
+                assertSame(j,j.openOnboardingFirstListing(admitted,ticket,entry,route,a,AndroidOnboardingChoice.EXPLORE))
+                assertEquals(item,j.pendingGuestItem(guest,request,ticket,admitted))
+                j=j.openOnboardingFirstListing(admitted,ticket,entry,route,a,AndroidOnboardingChoice.FIRST_LISTING)
+                assertTrue(j.onboardingFirstListing);assertSame(admitted,j.member);assertEquals(Tab.EXPLORE,j.tab)
+                assertNull(j.pendingGuestItem(guest,request,ticket,admitted))
+                assertSame(j,j.resumeGuestItem(admitted,item))
+                assertSame(j,j.closeOnboardingFirstListing(admitted,route))
+                val opened=j.routeGeneration
+                j=j.closeOnboardingFirstListing(admitted,opened)
+                assertFalse(j.onboardingFirstListing);assertEquals(Tab.EXPLORE,j.tab);assertSame(admitted,j.member)
+                assertSame(j,j.openOnboardingFirstListing(admitted,ticket,entry,route,a,AndroidOnboardingChoice.FIRST_LISTING))
+                j=j.clear()
+                mem.owner=b
+                g.account.login("fixture-b@example.invalid","Synthetic-password1")
+                j=admit(g,j,b)
+                val replacement=requireNotNull(j.member)
+                assertSame(j,j.openOnboardingFirstListing(admitted,j.generation,j.accountEntryGeneration-1,j.routeGeneration,a,AndroidOnboardingChoice.FIRST_LISTING))
+                assertSame(j,j.openOnboardingFirstListing(replacement,j.generation,j.accountEntryGeneration-1,j.routeGeneration,a,AndroidOnboardingChoice.FIRST_LISTING))
+            }finally{j=j.clear();g.close()}
+        }
+    }
+
+
 }

@@ -92,7 +92,17 @@ export ANDROID_SERIAL=emulator-5556
 # The emulator console may be unavailable even while the guest transport is
 # healthy. Only use its old best-effort cleanup after exact ownership proof.
 owned_device=false
+focus_monitor_pid=''
+stop_focus_monitor() {
+  [[ -n "$focus_monitor_pid" ]] || return 0
+  # GNU timeout owns this exact spawned process group, with an 8s
+  # escalation budget. TERM asks the monitor to finalize its enum receipt.
+  kill -TERM "$focus_monitor_pid" 2>/dev/null || true
+  wait "$focus_monitor_pid" 2>/dev/null || true
+  focus_monitor_pid=''
+}
 stop() {
+  stop_focus_monitor
   if [[ "$owned_device" == true ]] && kill -0 "$pid" 2>/dev/null; then timeout 10s "$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; fi
   kill "$pid" 2>/dev/null || true
 }
@@ -181,6 +191,16 @@ end_stage airplane_mode
 begin_stage animation_scales
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb_bin" -s "$ANDROID_SERIAL" shell settings put global "$k" 0; done
 end_stage animation_scales
+# Optional, read-only diagnostic from the exact owned AVD. The monitor never
+# influences the ordinary test result; no raw window titles are emitted.
+# It runs under a bounded process group and is stopped before AVD cleanup.
+timeout --kill-after=8s 1100s python3 -I -B qa/android/focus-diagnostic/monitor.py "$adb_bin" "$ANDROID_SERIAL" "$RUNNER_TEMP/hypou-proof/focus-observations.json" &
+focus_monitor_pid=$!
+sleep 1
+if ! kill -0 "$focus_monitor_pid" 2>/dev/null; then
+  stop_focus_monitor
+  echo 'Optional Explore focus observer unavailable; ordinary tests unchanged.'
+fi
 tasks=()
 while read -r module; do
   tasks+=(":${module}:connectedDebugAndroidTest")
@@ -188,7 +208,11 @@ done < <(python3 -c 'import json; print("\n".join(json.load(open("qa/android/exp
 (( ${#tasks[@]} >= 4 ))
 # Continue independent module tasks after test failures, but retain both fail-closed results.
 gradle_status=0
-bash gradlew --continue --console=plain -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= "${tasks[@]}" || gradle_status=$?
+bash gradlew --continue --console=plain -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= \
+  '-Pandroid.testInstrumentationRunnerArguments.hypouOwnedFocusDiagnostic=1' "${tasks[@]}" || gradle_status=$?
+# Optional classification is separate from raw test/Gradle receipt and cannot
+# turn a failure into a pass or suppress a passing test.
+stop_focus_monitor
 receipt_status=0
 python3 qa/android/verify-instrumentation.py "$PWD" qa/android/expected-instrumentation.json "$RUNNER_TEMP/hypou-proof/instrumentation.json" --gradle-exit "$gradle_status" || receipt_status=$?
 if (( gradle_status != 0 )); then exit "$gradle_status"; fi

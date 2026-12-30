@@ -3,6 +3,8 @@ package app.hypou.comms
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -17,7 +19,10 @@ internal class ChatWriteUnavailable:IllegalStateException("Conversa indisponíve
 internal class ChatLocalAttachmentPermit(private val verify:suspend ()->Boolean){
     suspend fun valid():Boolean=verify()
 }
-internal class ChatAuthorityDecision(val authority:ChatWriteAuthority,val localAttachment:ChatLocalAttachmentPermit?)
+internal class ChatAuthorityDecision(val authority:ChatWriteAuthority,val localAttachment:ChatLocalAttachmentPermit?,
+    val denied:Boolean=false) {
+    init {require(!denied || (authority==ChatWriteAuthority.UNKNOWN && localAttachment==null))}
+}
 /** Bearer tokens are read per request; redirect following is off. Observer supplied by
  * authenticated Supabase Realtime host, never replaced by an imaginary local receipt. */
 class AndroidCommsGateway internal constructor(baseURL:String,private val publishableKey:String,override val account:String,
@@ -37,6 +42,10 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
             AndroidCommsGateway(baseURL,publishableKey,account,identity,changes,
                 {it.openConnection() as HttpsURLConnection},localCredentialCurrent)
     }
+    // One gateway is owned by one admitted host member; route remounts reuse it.
+    // Do not key by rotating bearer, and never persist an attempted archive.
+    private val archiveMutex=Mutex()
+    private val archiveAttempts=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val base=URI(baseURL)
     init {require(base.scheme=="https" && base.host!=null && base.userInfo==null && base.port in listOf(-1,443) && base.path in listOf("","/") && base.query==null && base.fragment==null && publishableKey.isNotBlank())}
     private suspend fun credential():ChatIdentity {
@@ -44,7 +53,8 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         return identity().also { require(it.accountId.equals(account,true) && it.accessToken.isNotBlank()) }
     }
     private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null,prefer:String?=null,
-                                stillCurrent:(()->Boolean)?=null,responseLimit:Int?=null, boundedStatus:Int=200,identityCurrent:((ChatIdentity)->Boolean)?=null):String {
+                                stillCurrent:(()->Boolean)?=null,responseLimit:Int?=null, boundedStatus:Int=200,identityCurrent:((ChatIdentity)->Boolean)?=null,
+                                beforeBodyDispatch:(()->Unit)?=null):String {
         // Optional atomic route + session-generation lease. Check the exact credential at
         // every boundary before an operation can acquire the body stream, write, or dispatch.
         // A request already dispatched cannot be undone; its stale result is never authoritative.
@@ -56,7 +66,18 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         }
         currentRoute();val current=credential();currentIdentity(current)
         val query=q.entries.joinToString("&"){(k,v)->URLEncoder.encode(k,"UTF-8")+"="+URLEncoder.encode(v,"UTF-8")}
-        val result = try { withContext(Dispatchers.IO) {
+        // A denied HTTP result is carried as a typed internal absence from IO.
+        // Revalidate the same admitted session on the caller before declaring it
+        // authoritative; do not launch an exceptional status result from IO.
+        suspend fun confirmedDenial(){
+            if(identityCurrent!=null){
+                currentIdentity(current)
+                val after=try{credential()}catch(x:kotlinx.coroutines.CancellationException){throw x}
+                    catch(_:Exception){throw kotlinx.coroutines.CancellationException("Chat session no longer confirmed.")}
+                currentIdentity(after);currentIdentity(current)
+            }
+        }
+        val result:String? = try { withContext(Dispatchers.IO) {
             suspend fun permit(){
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 currentIdentity(current)
@@ -78,13 +99,13 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
                 if(body!=null){
                     val payload=body.toString().toByteArray(Charsets.UTF_8)
                     permit();conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json")
-                    permit()
+                    permit();beforeBodyDispatch?.invoke()
                     conn.outputStream.use{out->permit();out.write(payload);permit()}
                 }
                 permit()
                 val status=conn.responseCode
                 permit()
-                if(status==401 || status==403)throw ChatReadDenied()
+                if(status==401 || status==403)return@withContext null
                 check(if(responseLimit==null)status in 200..299 else status==boundedStatus) {"Não foi possível confirmar a solicitação."}
                 permit()
                 val raw=if(responseLimit==null)conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
@@ -92,16 +113,10 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
                 permit();raw
             } finally { conn.disconnect() }
         }} catch(e:ChatReadDenied){
-            // A denied HTTP result must belong to the still-current captured session.
-            // Ordinary legacy requests without an identity lease retain their prior behavior.
-            if(identityCurrent!=null){
-                currentIdentity(current)
-                val after=try{credential()}catch(x:kotlinx.coroutines.CancellationException){throw x}
-                    catch(_:Exception){throw kotlinx.coroutines.CancellationException("Chat session no longer confirmed.")}
-                currentIdentity(after);currentIdentity(current)
-            }
-            throw e
+            // Keep injected/legacy gateway denials consistent with the exact fence.
+            confirmedDenial();throw e
         }
+        if(result==null){confirmedDenial();throw ChatReadDenied()}
         val after=credential() // Drop a late response after account replacement, including private media URLs.
         currentIdentity(after);currentIdentity(current)
         return result
@@ -152,7 +167,12 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         identityCurrent:((ChatIdentity)->Boolean)?=null):ChatAuthorityDecision {
         var captured:ChatIdentity?=null
         val bound=authorityIdentity(stillCurrent,identityCurrent){captured=it}
-        val status=readWriteAuthorityBound(thread,stillCurrent,bound)
+        val status=try{readWriteAuthorityBound(thread,stillCurrent,bound)}
+            catch(_:ChatReadDenied){
+                // Presentation consumes this exact verified denial explicitly;
+                // closed, malformed and unavailable authority remain distinct.
+                return ChatAuthorityDecision(ChatWriteAuthority.UNKNOWN,null,denied=true)
+            }
         val local=localCredentialCurrent
         val expected=checkNotNull(captured)
         val permit=if(status==ChatWriteAuthority.OPEN && local!=null)ChatLocalAttachmentPermit{
@@ -311,26 +331,93 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         currentRoute();check(confirmed()){"Não foi possível confirmar a abertura."}
         return true
     }
-    override suspend fun archiveSelected(ids:List<String>,stillCurrent:()->Boolean):AndroidArchiveBatchResult {
+    override suspend fun archiveSelected(ids:List<String>,stillCurrent:()->Boolean):AndroidArchiveBatchResult =
+        archiveSelectedBound(ids,stillCurrent,null)
+    internal suspend fun archiveSelectedBound(ids:List<String>,stillCurrent:()->Boolean,
+        identityCurrent:((ChatIdentity)->Boolean)?):AndroidArchiveBatchResult =
+        archiveBatch(ids,stillCurrent,authorityIdentity(stillCurrent,identityCurrent))
+    /** The detail acts on the same personal archive receipt as a one-row batch.
+     * It is independent of message-write authority (closed histories may archive).
+     * Bind the exact admitted credential for the whole explicit action. */
+    internal suspend fun archiveDetail(thread:String,stillCurrent:()->Boolean,
+        identityCurrent:((ChatIdentity)->Boolean)?=null):AndroidArchiveBatchResult {
+        val bound=authorityIdentity(stillCurrent,identityCurrent)
+        // A direct/restored UUID is not an inbox membership receipt. Re-read
+        // the exact match participants, but CLOSED is still personal archiveable.
+        if(readWriteAuthorityBound(thread,stillCurrent,bound)==ChatWriteAuthority.UNKNOWN)throw ChatWriteUnavailable()
+        return archiveBatch(listOf(thread),stillCurrent,bound)
+    }
+    private suspend fun archiveBatch(ids:List<String>,stillCurrent:()->Boolean,
+        identityCurrent:((ChatIdentity)->Boolean)):AndroidArchiveBatchResult = archiveMutex.withLock {
         val path="/rest/v1/conversation_archives"
-        return AndroidArchiveBatch(account,read={id,permit->
-            request(path,q=mapOf("user_id" to "eq.$account","conversation_id" to "eq.$id",
-                "select" to "user_id,conversation_id","limit" to "2"),stillCurrent=permit,responseLimit=4096)
+        var readDenied=false
+        val result=AndroidArchiveBatch(account,read={id,permit->
+            val raw=try{
+                request(path,q=mapOf("user_id" to "eq.$account","conversation_id" to "eq.$id",
+                    "select" to "user_id,conversation_id","limit" to "2"),stillCurrent=permit,responseLimit=4096,
+                    identityCurrent=identityCurrent)
+            }catch(e:ChatReadDenied){readDenied=true;throw e}
+            // Only exact current readback retires an attempted marker. A missing,
+            // malformed or unavailable receipt never authorizes another POST.
+            if(AndroidArchiveSelection.exactReceipt(raw,account,id)){
+                if(!permit())throw kotlinx.coroutines.CancellationException("Archive route retired.")
+                archiveAttempts.remove(id.lowercase())
+            }
+            raw
         },write={id,permit->
-            val body=JSONObject().put("user_id",account).put("conversation_id",id)
-            val response=request(path,"POST",mapOf("on_conflict" to "user_id,conversation_id"),body,
-                "resolution=ignore-duplicates,return=minimal",stillCurrent=permit,responseLimit=4096,boundedStatus=201)
-            check(response.isEmpty())
+            val key=id.lowercase()
+            if(key !in archiveAttempts){
+                val body=JSONObject().put("user_id",account).put("conversation_id",id)
+                val response=request(path,"POST",mapOf("on_conflict" to "user_id,conversation_id"),body,
+                    "resolution=ignore-duplicates,return=minimal",stillCurrent=permit,responseLimit=4096,boundedStatus=201,
+                    identityCurrent=identityCurrent,beforeBodyDispatch={
+                        // No suspension between the exact IO lease check and this
+                        // process-local marker, before the first possible body dispatch.
+                        if(!permit())throw kotlinx.coroutines.CancellationException("Archive route retired.")
+                        check(archiveAttempts.add(key))
+                    })
+                check(response.isEmpty())
+            }
+            // A held thread reaches only the batch's following exact GET.
         }).submit(ids,stillCurrent)
+        if(readDenied)throw ChatReadDenied()
+        result
     }
     override suspend fun archive(thread:String,archived:Boolean){
-        require(ChatMediaRules().validMessageId(thread));val path="/rest/v1/conversation_archives"
-        val where=mapOf("user_id" to "eq.$account","conversation_id" to "eq.$thread")
-        try{if(archived)request(path,"POST",mapOf("on_conflict" to "user_id,conversation_id"),JSONObject().put("user_id",account).put("conversation_id",thread),"resolution=ignore-duplicates")
-            else request(path,"DELETE",where)}
-        catch(e:kotlinx.coroutines.CancellationException){throw e}
-        catch(_:Exception){val rows=JSONArray(request(path,q=where+("select" to "conversation_id")))
-            check(if(archived)rows.length()==1 && rows.getJSONObject(0).getString("conversation_id").equals(thread,true) else rows.length()==0)}
+        require(ChatMediaRules().validMessageId(thread))
+        if(archived){
+            check(archiveSelectedBound(listOf(thread),{true},null).confirmed==1)
+            return
+        }
+        unarchiveBound(thread,{true},null)
+    }
+    internal suspend fun unarchiveBound(thread:String,stillCurrent:()->Boolean,
+        identityCurrent:((ChatIdentity)->Boolean)?){
+        require(AndroidArchiveSelection.valid(thread))
+        val bound=authorityIdentity(stillCurrent,identityCurrent)
+        archiveMutex.withLock {
+            val path="/rest/v1/conversation_archives"
+            val where=mapOf("user_id" to "eq.$account","conversation_id" to "eq.$thread")
+            val key=thread.lowercase()
+            if(key in archiveAttempts){
+                // An archived inbox row alone cannot resolve a lost personal
+                // archive receipt. Before the opposite mutation, prove the exact
+                // current personal row; absent/invalid/unavailable remains HOLD.
+                val raw=request(path,q=where+mapOf("select" to "user_id,conversation_id","limit" to "2"),
+                    stillCurrent=stillCurrent,responseLimit=4096,identityCurrent=bound)
+                check(AndroidArchiveSelection.exactReceipt(raw,account,thread))
+                if(!stillCurrent() || !bound(credential()))throw kotlinx.coroutines.CancellationException("Archive route retired.")
+                archiveAttempts.remove(key)
+            }
+            // For non-held rows this is the existing explicit DELETE+readback path.
+            // Held rows reach it only after the exact archive receipt above.
+            try{request(path,"DELETE",where,stillCurrent=stillCurrent,identityCurrent=bound)}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){
+                val rows=JSONArray(request(path,q=where+("select" to "conversation_id"),
+                    stillCurrent=stillCurrent,identityCurrent=bound));check(rows.length()==0)
+            }
+        }
     }
     private suspend fun peer(thread:String):String {
         require(ChatMediaRules().validMessageId(thread))

@@ -48,6 +48,7 @@ import java.util.UUID
     var selecting by remember(engine,archiveTab){mutableStateOf(false)}
     var selected by remember(engine,archiveTab){mutableStateOf(emptySet<String>())}
     var confirmArchive by remember(engine,archiveTab){mutableStateOf<List<String>?>(null)}
+    var detailArchivedNotice by remember(engine){mutableStateOf(false)}
     fun clearSelection(){selecting=false;selected=emptySet();confirmArchive=null}
     var historyOpen by remember(engine){mutableStateOf(false)}
     var previews by remember(engine){mutableStateOf(emptyMap<String,String?>())}
@@ -73,6 +74,7 @@ import java.util.UUID
     var checkpointFailed by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
     var discardText by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
     var tradeReady by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(false)}
+    var detailArchiveReview by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf<String?>(null)}
     var authority by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf(ChatWriteAuthority.UNKNOWN)}
     var authorityHead by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf<Long?>(null)}
     var localAttachment by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf<ChatLocalAttachmentPermit?>(null)}
@@ -86,11 +88,11 @@ import java.util.UUID
         return {guard.currentHead(stamp,head)}
     }
     fun invalidate(){guard.invalidate();authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null
-        busy=false;adminBusy=false;checkpointReady=!durableText;discardText=false;clearSelection()}
+        busy=false;adminBusy=false;checkpointReady=!durableText;discardText=false;detailArchiveReview=null;clearSelection()}
     val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
     fun forgetPrivateUi(){
         historyOpen=false;previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;tradeReady=false;text="";play=null;confirmDelete=null;showTerms=false
-        showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;retireAttachment();invalidate();privateEpoch++
+        showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;detailArchivedNotice=false;retireAttachment();invalidate();privateEpoch++
     }
     fun sync(older:Boolean=false){
         val previous=s
@@ -152,6 +154,19 @@ import java.util.UUID
         val head=if(older)null else guard.beginHead()
         if(!older && id!=null && textGateway!=null){authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null}
         fun latest()=current() && (head==null || guard.currentHead(stamp,head))
+        suspend fun denyCurrentRead(){
+            if(!latest())return
+            val denied=engine.denyRead(p)
+            if(denied || durableText && id!=null){
+                val erased=try{textCheckpoint?.retire() ?: true}
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){false}
+                if(latest()){
+                    if(!denied)engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync()
+                    notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."
+                }
+            }
+        }
         val identityFence:((ChatIdentity)->Boolean)?=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
         val readFence:(()->Boolean)?=if(durableText)({guard.currentRoute(stamp) && (head==null || guard.currentHead(stamp,head))}) else null
         try {
@@ -182,6 +197,11 @@ import java.util.UUID
                         catch(e:ChatReadDenied){throw e}
                         catch(_:Exception){ChatAuthorityDecision(ChatWriteAuthority.UNKNOWN,null)}
                 }else null
+                if(status?.denied==true){
+                    // Exact authenticated 401/403 is a normal, explicit
+                    // denial result here, not a missing/closed authority.
+                    denyCurrentRead();return
+                }
                 if(!current() || !engine.messageResult(p,messages))return
                 if(accepted!=null)engine.setTerms(accepted)
                 if(status!=null && latest()){authority=status.authority;localAttachment=status.localAttachment;authorityHead=head}
@@ -207,26 +227,31 @@ import java.util.UUID
             if(!latest())return
             sync(older);if(!older){accessDenied=false;notice=""}
         } catch(e:CancellationException){engine.fail(p);if(durableText && latest()){checkpointReady=false;checkpointFailed=true};throw e}
-        catch(_:ChatReadDenied){if(latest()){
-            val denied=engine.denyRead(p)
-            if(denied || durableText && id!=null){
-                val erased=try{textCheckpoint?.retire() ?: true}catch(_:Exception){false}
-                if(latest()){
-                    if(!denied)engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync()
-                    notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."
-                }
-            }
-        }}
+        catch(_:ChatReadDenied){denyCurrentRead()}
         catch(_:Exception){engine.fail(p);if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}}
     }
     fun openThread(id:String,markOpening:Boolean){
         if(engine.open(id)){
-            historyOpen=false;retireAttachment()
+            historyOpen=false;detailArchivedNotice=false;retireAttachment()
             tradeReady=false;pendingOpening=id.lowercase().takeIf{markOpening && service is AndroidCommsGateway}
             invalidate();sync()
         }
     }
     fun back(){retireAttachment();pendingOpening=null;tradeReady=false;invalidate();engine.back();sync()}
+    fun detailArchiveCurrent(thread:String)=current() && visible && tradeReady && !accessDenied &&
+        !archiveTab && engine.snapshot().thread==thread
+    suspend fun archiveReadDenied(){
+        if(!current())return
+        val erased=try{textCheckpoint?.retire() ?: true}catch(_:Exception){false}
+        if(current()){
+            engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync()
+            notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."
+        }
+    }
+    fun canReviewDetailArchive(thread:String)=bulkArchive!=null && !fixture && !busy && !adminBusy &&
+        detailArchiveCurrent(thread) && AndroidArchiveSelection.valid(thread) &&
+        (textGateway==null || authority!=ChatWriteAuthority.UNKNOWN &&
+            authorityHead?.let{guard.currentHead(stamp,it)}==true)
     BackHandler(s.thread!=null){back()}
     BackHandler(s.thread==null && selecting && !historyOpen){if(!adminBusy)clearSelection()}
     // A host-restored route is not proof that the user tapped a known new Hype.
@@ -285,6 +310,33 @@ import java.util.UUID
     if(showTerms)AlertDialog(onDismissRequest={showTerms=false},title={Text("Termos de uso do chat")},
         text={Text(ChatTermsCopy.text,Modifier.verticalScroll(rememberScrollState()))},confirmButton={TextButton(onClick={showTerms=false;scope.launch{try{service.acceptTerms();refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível salvar seu aceite."}}}){Text("Li e aceito")}},
         dismissButton={TextButton(onClick={showTerms=false}){Text("Cancelar")}})
+    detailArchiveReview?.let{thread->
+        AlertDialog(onDismissRequest={if(!adminBusy)detailArchiveReview=null},
+            title={Text("Arquivar conversa?")},
+            text={Text("A conversa fica guardada em Arquivadas. Nenhuma mensagem será excluída.")},
+            confirmButton={TextButton(enabled=canReviewDetailArchive(thread),onClick={
+                if(!canReviewDetailArchive(thread))return@TextButton
+                val source=bulkArchive ?:return@TextButton
+                val exactRoute={guard.currentRoute(stamp)}
+                val identityFence=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
+                detailArchiveReview=null;adminBusy=true
+                scope.launch{
+                    try{
+                        val result=if(textGateway!=null)textGateway.archiveDetail(thread,exactRoute,identityFence)
+                            else source.archiveSelected(listOf(thread),exactRoute)
+                        if(!detailArchiveCurrent(thread))return@launch
+                        if(result.total==1 && result.confirmed==1 && engine.confirmArchiveReceipt(thread)){
+                            back();detailArchivedNotice=true
+                        }else notice="Não foi possível confirmar o arquivamento. Verifique antes de tentar novamente."
+                    }catch(e:CancellationException){throw e}
+                    catch(_:ChatReadDenied){if(detailArchiveCurrent(thread))archiveReadDenied()}
+                    catch(_:Exception){if(detailArchiveCurrent(thread))notice="Não foi possível confirmar o arquivamento. Verifique antes de tentar novamente."}
+                    finally{if(current())adminBusy=false}
+                }
+            },modifier=Modifier.testTag("comms.detail.archive.confirm")){Text("Arquivar")}},
+            dismissButton={TextButton(enabled=!adminBusy,onClick={detailArchiveReview=null},
+                modifier=Modifier.testTag("comms.detail.archive.cancel")){Text("Cancelar")}})
+    }
     val eligible=AndroidArchiveSelection.eligible(s.threads.filterNot{r->
         hypeTitles[r.id.lowercase()]!=null && r.id.lowercase() !in confirmedOpenings
     }.map{it.id})
@@ -300,13 +352,17 @@ import java.util.UUID
                 confirmArchive=null;adminBusy=true
                 scope.launch{
                     try{
-                        val result=bulkArchive.archiveSelected(ids){guard.currentRoute(stamp)}
+                        val exactRoute={guard.currentRoute(stamp)}
+                        val identityFence=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
+                        val result=if(textGateway!=null)textGateway.archiveSelectedBound(ids,exactRoute,identityFence)
+                            else bulkArchive.archiveSelected(ids,exactRoute)
                         if(!current())return@launch
                         clearSelection();refresh()
                         if(current() && !accessDenied)notice=if(result.confirmed==result.total)
                             "${result.confirmed} conversa(s) arquivada(s)."
                         else "${result.confirmed} de ${result.total} confirmadas. Verifique a lista antes de tentar novamente."
                     }catch(e:CancellationException){throw e}
+                    catch(_:ChatReadDenied){if(current())archiveReadDenied()}
                     catch(_:Exception){if(current()){clearSelection();notice="Não foi possível confirmar o arquivamento."}}
                     finally{if(current())adminBusy=false}
                 }
@@ -321,10 +377,11 @@ import java.util.UUID
         if(fixture)Text("Demonstração local",style=MaterialTheme.typography.labelMedium)
         Text(if(s.thread==null)"Conversas" else s.threads.firstOrNull{it.id==s.thread}?.name?:"Conversa",style=MaterialTheme.typography.headlineMedium)
         if(s.thread==null) {
+            if(detailArchivedNotice)Text("Conversa arquivada.",modifier=Modifier.testTag("comms.detail.archive.receipt"))
             if(historySource!=null && !fixture)TextButton(enabled=visible && !accessDenied && !adminBusy && !selecting,onClick={historyOpen=true},
                 modifier=Modifier.testTag("comms.calls")){Text("Chamadas")}
             TextButton(onClick={try{context.startActivity(Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:hypouapp@gmail.com")))}catch(_:android.content.ActivityNotFoundException){notice="Contato: hypouapp@gmail.com."}}){Text("Falar com o suporte")}
-            if(admin!=null)TextButton(enabled=!adminBusy && !selecting,onClick={if(engine.showArchive(!archiveTab)){invalidate();archiveTab=engine.archived;sync()}}){Text(if(archiveTab)"Voltar para conversas" else "Ver arquivadas")}
+            if(admin!=null)TextButton(enabled=!adminBusy && !selecting,onClick={if(engine.showArchive(!archiveTab)){invalidate();detailArchivedNotice=false;archiveTab=engine.archived;sync()}}){Text(if(archiveTab)"Voltar para conversas" else "Ver arquivadas")}
             if(inboxReady && s.threads.isEmpty() && !accessDenied){
                 Text(if(archiveTab)"Nenhuma conversa arquivada" else "Comece uma conversa por uma troca",style=MaterialTheme.typography.bodyLarge)
             }
@@ -372,12 +429,35 @@ import java.util.UUID
                         if(r.unread>0)Badge{Text(if(r.unread==1)"1 não lida" else "${r.unread} não lidas")}
                     }
                 }
-                if(admin!=null && !selecting)TextButton(enabled=!adminBusy,onClick={val archive = !archiveTab;adminBusy=true;scope.launch{try{admin.archive(r.id,archive);refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar a alteração."}finally{if(current())adminBusy=false}}}){Text(if(archiveTab)"Desarquivar" else "Arquivar")}
+                if(admin!=null && !selecting)TextButton(enabled=!adminBusy,onClick={
+                    val archive = !archiveTab
+                    if(!current() || !visible || accessDenied || adminBusy)return@TextButton
+                    adminBusy=true;scope.launch{
+                        try{
+                            if(textGateway!=null){
+                                val exactRoute={guard.currentRoute(stamp)}
+                                val identityFence=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
+                                if(archive)check(textGateway.archiveSelectedBound(listOf(r.id),exactRoute,identityFence).confirmed==1)
+                                else textGateway.unarchiveBound(r.id,exactRoute,identityFence)
+                            }else admin.archive(r.id,archive)
+                            refresh()
+                        }catch(e:CancellationException){throw e}
+                        catch(_:ChatReadDenied){if(current()){if(textGateway!=null)archiveReadDenied() else notice="Não foi possível confirmar a alteração."}}
+                        catch(_:Exception){if(current())notice="Não foi possível confirmar a alteração."}
+                        finally{if(current())adminBusy=false}
+                    }
+                }){Text(if(archiveTab)"Desarquivar" else "Arquivar")}
             }}
                 if(s.mayLoadThreads)item{TextButton(enabled=!adminBusy && !selecting,onClick={scope.launch{refresh(true)}}){Text("Mais conversas")}}}
         } else {
             Row{TextButton(onClick={back()}){Text("Voltar")}
                 if(admin!=null){TextButton(onClick={showReport=true}){Text("Denunciar")};TextButton(onClick={showBlock=true}){Text("Bloquear")}}}
+            val archiveThread=s.thread!!
+            if(bulkArchive!=null && !fixture && !archiveTab && tradeReady && !accessDenied){
+                TextButton(enabled=canReviewDetailArchive(archiveThread),onClick={
+                    if(canReviewDetailArchive(archiveThread))detailArchiveReview=archiveThread
+                },modifier=Modifier.testTag("comms.detail.archive")){Text("Arquivar conversa")}
+            }
             if(tradeReady && !accessDenied && visible){
                 val thread=s.thread!!
                 key(engine,thread,stamp){tradeControls?.invoke(thread){

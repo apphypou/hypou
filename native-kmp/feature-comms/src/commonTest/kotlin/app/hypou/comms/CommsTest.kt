@@ -16,6 +16,19 @@ class CommsTest {
     @Test fun scopeAndLogoutFence(){ready();val p=engine.prepareSend("oi",uuid(40))!!;val page=engine.messagePage(false)!!
         assertFalse(engine.messageResult(page,listOf(row(4).copy(thread=uuid(99)))))
         engine.logout();assertFalse(engine.confirm(p,row(5).copy(request=p.request)));assertNull(engine.retry());assertNull(engine.inboxPage(false));assertFalse(engine.open(id))}
+    @Test fun exactArchiveReceiptEvictsOnlyCurrentInboxRowWithoutRetiringAttempt(){
+        val other=uuid(90);val whenAt="2026-01-01T00:00:00Z"
+        assertTrue(engine.inboxResult(engine.inboxPage(false)!!,listOf(CommsThread(id,"Pessoa",whenAt,0),CommsThread(other,"Outra",whenAt,0))))
+        ready();val pending=assertNotNull(engine.prepareSend("oi",uuid(91)))
+        assertFalse(engine.confirmArchiveReceipt(other))
+        assertEquals(listOf(id,other),engine.snapshot().threads.map{it.id})
+        assertTrue(engine.confirmArchiveReceipt(id))
+        assertEquals(listOf(other),engine.snapshot().threads.map{it.id})
+        assertEquals(pending,engine.retry())
+        engine.back();assertTrue(engine.showArchive(true));assertTrue(engine.open(id))
+        assertFalse(engine.confirmArchiveReceipt(id))
+        assertEquals(pending,engine.retry())
+    }
     @Test fun ambiguousSendSurvivesBackAndRefresh(){ready();val p=engine.prepareSend("oi",uuid(70))!!
         engine.back();engine.open(id);assertEquals(p,engine.retry());engine.foreground();assertNull(engine.retry());engine.setTerms(true);assertEquals(p,engine.retry())
         engine.messageResult(engine.messagePage(false)!!,listOf(row(3).copy(request=p.request)));assertNull(engine.retry())}

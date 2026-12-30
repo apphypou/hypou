@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == 'f922d8c8cc515ba31f2a88de9259676e533a7a94' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '52e5ceac8085b9bf4d8f1a4815746f4dd2d00bf5' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = f922d8c8cc515ba31f2a88de9259676e533a7a94
+          test "$parent" = 52e5ceac8085b9bf4d8f1a4815746f4dd2d00bf5
           test "$GITHUB_RUN_ATTEMPT" = 1
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -36,8 +36,10 @@ jobs:
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           mkdir "$RUNNER_TEMP/hypou-proof"
           cd native-kmp
-          echo '38bfb0b99eb7b04ee5f0dabb00bb0d356a8947bc869138ce8661c544d49f1dd8  qa/android/expected-instrumentation.json' | sha256sum -c -
-          echo '620c703bbd35a027d17ed3afd0550eff8fbf2e60004b2f711f35298488ce4bae  qa/android/emulator-smoke.sh' | sha256sum -c -
+          echo '5ec7cb50e36a84dafae1600854e72088e5001da932a0604cea064a6f2bfeaa57  qa/android/expected-instrumentation.json' | sha256sum -c -
+          echo '8e378e88243a1a978f7799b439636a0b46969db445d69d07b2a71a4a86764990  qa/android/emulator-smoke.sh' | sha256sum -c -
+          echo '05ac3218c6e83b645c5ceb052b0053cc9dbc49afbc7e77c9301e31166b34c4de  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
+          echo '36a66ff67c7947a29a9675fe8c086a24e85d79f617d0c6b914748867be4dc6b1  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' | sha256sum -c -
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
       - name: Assemble offline debug APK and instrumentation
@@ -109,7 +111,7 @@ jobs:
               cases=[c for f in (pathlib.Path(module)/'build/test-results/jvmTest').glob('TEST-*.xml') for c in ET.parse(f).getroot().iter('testcase')]
               assert cases and all(all(c.find(t) is None for t in ('skipped','failure','error')) for c in cases),module
               counts[module]=len(cases)
-          assert counts=={'bridge':24,'shared':10,'feature-account':108,'feature-explore':108,'feature-market':169,'feature-comms':44}
+          assert counts=={'bridge':24,'shared':10,'feature-account':115,'feature-explore':108,'feature-market':169,'feature-comms':45}
           (pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof/jvm.json').write_text(json.dumps(counts))
           print(counts)
           PY
@@ -321,8 +323,8 @@ jobs:
           source=os.environ['GITHUB_SHA'];run=os.environ['GITHUB_RUN_ID'];attempt=os.environ['GITHUB_RUN_ATTEMPT']
           assert re.fullmatch('[0-9a-f]{40}',source) and re.fullmatch('[1-9][0-9]{0,20}',run) and attempt=='1'
           proof=pathlib.Path(os.environ['RUNNER_TEMP'])/'hypou-proof'
-          jvm={'bridge':24,'shared':10,'feature-account':108,'feature-explore':108,'feature-market':169,'feature-comms':44}
-          emu={'androidApp':31,'feature-account':28,'feature-comms':43,'feature-explore':48,'feature-market':75}
+          jvm={'bridge':24,'shared':10,'feature-account':115,'feature-explore':108,'feature-market':169,'feature-comms':45}
+          emu={'androidApp':32,'feature-account':31,'feature-comms':49,'feature-explore':48,'feature-market':75}
           MARKET = {
               'app.hypou.market.AndroidListingVideoVaultTest': ('vault-unit.json','android-variant-host-unit-synthetic-vault',['boundedStreamAcceptsLimitAndRejectsOversizeWithoutTruncation', 'cancellationInterruptsSyntheticBlockingSourceClosesAndRetiresTemp', 'cancellationRevokesReaderAndReleasesLockWithoutDeletingStage', 'emptyStalledAndUnverifiedFrameOrModifiedTempNeverCommit', 'foreignOrChangedStageNeverCallsSuspendConsumer', 'lockRemainsHeldAcrossSuspensionUntilConsumerAndFdFinish', 'partialOrInvalidConsumerNeverSealsAndStageCanBeReopened', 'reopenedVaultRehashesAndNeverReturnsTamperedStage', 'scopeIsolatedAcrossOriginOwnerAndItemAndExactDiscardOnly', 'stagesExactBytesDigestAndReopensWithoutOverwritingSameUuid', 'streamDigestRejectsSameLengthCorruptionAfterInitialRehash', 'suspendLeaseStreamsExactChunksAndRevokesReaderAfterEof']),
               'app.hypou.market.AndroidListingVideoByteProofTest': ('video-byte-unit.json','android-variant-host-unit-synthetic-byte-proof',['cancellationOfActualChunkSourcePropagates', 'exactMultiChunkDigestAndEofAreMeasuredWithoutWholeFileReads', 'repeatedEmptyAndOutOfContractReadsFailClosed', 'shortExtraOrChangedBytesNeverSealEvidence', 'withdrawalAfterActualReadCannotForwardChunkOrProduceReceipt']),
@@ -370,7 +372,7 @@ jobs:
               assert len(cases)==len(set(cases))==n
           inventory=pathlib.Path('qa/android/expected-instrumentation.json').read_bytes()
           inv_sha=hashlib.sha256(inventory).hexdigest()
-          assert inv_sha=='38bfb0b99eb7b04ee5f0dabb00bb0d356a8947bc869138ce8661c544d49f1dd8'
+          assert inv_sha=='5ec7cb50e36a84dafae1600854e72088e5001da932a0604cea064a6f2bfeaa57'
           expected=json.loads(inventory)
           assert {m:len(v) for m,v in expected.items()}==emu
           for module,keys in expected.items():
@@ -378,7 +380,7 @@ jobs:
               assert sorted(cases)==sorted(keys)
           instrument=load(proof/'instrumentation.json')
           assert instrument['valid'] is True and instrument['gradleExitCode']==0 and instrument['inventorySha256']==inv_sha
-          assert instrument['expected']==instrument['passed']==225 and all(instrument[k]==0 for k in ('failed','errored','skipped','notRun'))
+          assert instrument['expected']==instrument['passed']==235 and all(instrument[k]==0 for k in ('failed','errored','skipped','notRun'))
           for module,defs in [('feature-market',MARKET),('feature-comms',COMMS)]:
               actual=files(module,'build/test-results/testDebugUnitTest')
               assert {p.name for p in actual}=={'TEST-'+c+'.xml' for c in defs} and len(actual)==len(defs)
@@ -390,15 +392,15 @@ jobs:
                       'passed':len(names),'expected':names,'rawSha256':hashes[str(p)],'scope':scope,
                       'actualMediaDecoded':False,'emulator':False,'production':False,'provider':False}
           market=sum(len(d[2]) for d in MARKET.values());comms=sum(len(d[2]) for d in COMMS.values())
-          assert sum(jvm.values())==463 and sum(emu.values())==225 and market==83 and comms==40
+          assert sum(jvm.values())==471 and sum(emu.values())==235 and market==83 and comms==40
           off=load(proof/'ordinary-off.json')
           assert off['manifestVerified'] is True and all(off[k] is False for k in ('voiceSdkResolved','fcmSdkResolved','staging','providerConfig','appLaunchedByThisCheck'))
           assert hashlib.sha256((proof/'Hypou-offline-debug.apk').read_bytes()).hexdigest()==off['apkSha256']
           r={'source':source,'runId':run,'runAttempt':attempt,'inventorySha256':inv_sha,'apkSha256':off['apkSha256'],
-             'jvm':463,'emulator':225,'marketHost':83,'commsHost':40,'passed':811,'rawXmlSha256':hashes,
+             'jvm':471,'emulator':235,'marketHost':83,'commsHost':40,'passed':829,'rawXmlSha256':hashes,
              'staging':False,'provider':False,'physical':False}
           with (proof/'serial-evidence.json').open('x') as f:json.dump(r,f,sort_keys=True);f.write('\n')
-          print('Exact ordinary serial evidence: 811/811 passed')
+          print('Exact ordinary serial evidence: 829/829 passed')
           PY
       - name: Preserve test receipts
         if: always()

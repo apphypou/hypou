@@ -9,6 +9,8 @@ enum class AccountAction { RESTORE, BACK, REGISTER, RECOVER, EDIT, CHANGE_PASSWO
 class AccountFields(val email:String="", val password:String="", val confirm:String="", val code:String="", val accepted:Boolean=false,
                     val name:String="", val location:String="", val bio:String="", val interests:List<String> = emptyList(), val appleCode:String?=null)
 class AccountSnapshot(val page:AccountPage, val email:String, val profile:AccountProfile?, val status:String, val userId:String?, val needsApple:Boolean=false,val resendConfirmed:Boolean=false)
+internal class AndroidOnboardingPreparedResult(val snapshot:AccountSnapshot,val preparation:AndroidOnboardingPreparation?)
+internal class AndroidOnboardingFinishedResult(val snapshot:AccountSnapshot,val completion:AndroidOnboardingCompletion?)
 class AccountController(private val service:AccountService) {
     private val guard=Mutex()
     private var page=AccountPage.LOGIN
@@ -75,6 +77,54 @@ class AccountController(private val service:AccountService) {
           catch(_:Exception){return false}
         finally{guard.unlock()}
     }
+    /** Android-only split. INTERESTS remains the legacy controller page;
+     * the verified final choice is transient Android presentation state.
+     * Existing perform(SUBMIT) semantics, including iOS, are untouched. */
+    internal suspend fun prepareAndroidOnboarding(expected:String,categories:List<String>,stillCurrent:()->Boolean):AndroidOnboardingPreparedResult {
+        if(!guard.tryLock())return AndroidOnboardingPreparedResult(snapshot("Aguarde a operação em andamento."),null)
+        try{
+            fun current()=page==AccountPage.INTERESTS && owner?.userId==expected && profile?.userId==expected &&
+                profile?.onboarded==false && stillCurrent()
+            if(!current())return AndroidOnboardingPreparedResult(snapshot("A conta ou tela mudou."),null)
+            val prepared=service.prepareAndroidOnboardingFor(categories,expected,::current)
+            if(!current())return AndroidOnboardingPreparedResult(snapshot("A conta ou tela mudou."),null)
+            return AndroidOnboardingPreparedResult(snapshot(),prepared)
+        }catch(e:CancellationException){throw e}
+        catch(e:AccountProblem){
+            if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()!=owner?.userId)cleared()
+            val status=if(e.issue==AccountIssue.UNCONFIRMED_WRITE)
+                "Não foi possível confirmar os interesses. Confira a mesma seleção antes de alterar." else message(e)
+            return AndroidOnboardingPreparedResult(snapshot(status),null)
+        }catch(_:Exception){return AndroidOnboardingPreparedResult(snapshot("Não foi possível confirmar os interesses."),null)}
+        finally{guard.unlock()}
+    }
+    internal suspend fun discardAndroidOnboarding(prepared:AndroidOnboardingPreparation):AccountSnapshot{
+        if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
+        try{
+            return if(service.discardAndroidOnboarding(prepared))snapshot()
+                else snapshot("A conclusão ainda não foi confirmada. Confira a mesma escolha antes de voltar.")
+        }finally{guard.unlock()}
+    }
+    internal suspend fun finishAndroidOnboarding(prepared:AndroidOnboardingPreparation,choice:AndroidOnboardingChoice,
+        expected:String,stillCurrent:()->Boolean):AndroidOnboardingFinishedResult {
+        if(!guard.tryLock())return AndroidOnboardingFinishedResult(snapshot("Aguarde a operação em andamento."),null)
+        try{
+            fun current()=page==AccountPage.INTERESTS && owner?.userId==expected && profile?.userId==expected &&
+                profile?.onboarded==false && stillCurrent()
+            if(!current() || prepared.owner!=expected)return AndroidOnboardingFinishedResult(snapshot("A conta ou tela mudou."),null)
+            val confirmed=service.completeAndroidOnboardingFor(prepared,choice,expected,::current)
+            if(!current() || confirmed.userId!=expected || !confirmed.onboarded)
+                return AndroidOnboardingFinishedResult(snapshot("Não foi possível confirmar a conclusão."),null)
+            profile=confirmed;page=AccountPage.HOME
+            return AndroidOnboardingFinishedResult(snapshot(),AndroidOnboardingCompletion(expected,choice))
+        }catch(e:CancellationException){throw e}
+        catch(e:AccountProblem){
+            if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()!=owner?.userId)cleared()
+            return AndroidOnboardingFinishedResult(snapshot(message(e)),null)
+        }catch(_:Exception){return AndroidOnboardingFinishedResult(snapshot("Não foi possível confirmar a conclusão."),null)}
+        finally{guard.unlock()}
+    }
+
     suspend fun perform(action:AccountAction,fields:AccountFields):AccountSnapshot = performInternal(action,fields,null)
     /** Security settings actions are scoped to the account that opened the settings sheet. */
     suspend fun performSettings(action:AccountAction,expectedOwner:String):AccountSnapshot =

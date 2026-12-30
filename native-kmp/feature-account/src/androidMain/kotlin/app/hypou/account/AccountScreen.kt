@@ -32,7 +32,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 
 /** The no-arg screen is explicit offline smoke. Live wiring must inject a configured controller. */
-@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}, null, null) }
+@Composable fun AccountScreen() { AccountForm(null, {}, null, null, null, {}, null, AccountEntry.LOGIN, {}, {}, null, null,null,null) }
 /** Android-only home destinations. No Market repository is available in Account. */
 enum class ProfileCommerceDestination { CREATE, ITEMS, SAVED, WISHES }
 class AndroidSocialReceipt(val idToken:String,val nonce:String?,val accessToken:String?,val authorizationCode:String?)
@@ -41,12 +41,14 @@ interface AndroidSocialFlow {
     suspend fun authorize(provider:SocialProvider):AndroidSocialReceipt
 }
 @Composable fun AccountScreen(controller:AccountController,onIdentityChanged:(String?)->Unit={},social:AndroidSocialFlow?=null,settings:SettingsBridge?=null,callbackUrl:String?=null,onCallbackConsumed:()->Unit={},browser:AndroidBrowserSocialFlow?=null,initialEntry:AccountEntry=AccountEntry.LOGIN,onGuestAuthOwner:(String?)->Unit={},onGuestAuthCancelled:()->Unit={},profileStats:ProfileStatsReader?=null,
-    onOpenCommerce:((String,ProfileCommerceDestination)->Unit)?=null) {
-    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser, initialEntry, onGuestAuthOwner, onGuestAuthCancelled, profileStats,onOpenCommerce) }
+    onOpenCommerce:((String,ProfileCommerceDestination)->Unit)?=null,
+    onAndroidOnboardingCurrent:(()->Boolean)?=null,onAndroidOnboardingCompleted:((AndroidOnboardingCompletion)->Unit)?=null) {
+    key(controller) { AccountForm(controller, onIdentityChanged, social, settings, callbackUrl, onCallbackConsumed, browser, initialEntry, onGuestAuthOwner, onGuestAuthCancelled, profileStats,onOpenCommerce,onAndroidOnboardingCurrent,onAndroidOnboardingCompleted) }
 }
 
 @Composable private fun AccountForm(controller: AccountController?, onIdentityChanged:(String?)->Unit,
-    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?, initialEntry:AccountEntry, onGuestAuthOwner:(String?)->Unit, onGuestAuthCancelled:()->Unit, profileStats:ProfileStatsReader?,onOpenCommerce:((String,ProfileCommerceDestination)->Unit)?) {
+    social:AndroidSocialFlow?, settings:SettingsBridge?, callbackUrl:String?, onCallbackConsumed:()->Unit, browser:AndroidBrowserSocialFlow?, initialEntry:AccountEntry, onGuestAuthOwner:(String?)->Unit, onGuestAuthCancelled:()->Unit, profileStats:ProfileStatsReader?,onOpenCommerce:((String,ProfileCommerceDestination)->Unit)?,
+    onAndroidOnboardingCurrent:(()->Boolean)?,onAndroidOnboardingCompleted:((AndroidOnboardingCompletion)->Unit)?) {
     val preview = controller == null
     val notifyOwner by rememberUpdatedState(onIdentityChanged)
     val consumed by rememberUpdatedState(onCallbackConsumed)
@@ -66,14 +68,17 @@ interface AndroidSocialFlow {
             delay(250)
         }
     }
-    fun accept(result:AccountSnapshot, force:Boolean=false) {
+    val splitOnboarding=onAndroidOnboardingCurrent!=null && onAndroidOnboardingCompleted!=null
+    fun accept(result:AccountSnapshot, force:Boolean=false,completion:AndroidOnboardingCompletion?=null) {
         val previous=state.hostOwner()
         state=result
         if(result.resendConfirmed) resendUntil=SystemClock.elapsedRealtime()+60_000L
         // Raw owner is not an admitted member. Notify the transient continuation fence first,
         // then let the host perform its independent owner/profile verification.
         observeGuestOwner(result.userId)
-        if(force || result.hostOwner()!=previous) notifyOwner(result.hostOwner())
+        if(completion!=null){
+            if(result.hostOwner()==completion.owner)onAndroidOnboardingCompleted?.invoke(completion)
+        }else if(force || result.hostOwner()!=previous)notifyOwner(result.hostOwner())
     }
     var settingsOpen by remember(controller,state.userId){mutableStateOf(false)}
     if(settingsOpen && settings!=null && state.userId!=null){key(settings,state.userId) { AccountSettingsPanel(settings,state.userId!!){settingsOpen=false} };return}
@@ -100,7 +105,29 @@ interface AndroidSocialFlow {
     var code by remember(page,controller,state.userId){mutableStateOf("")};var accepted by remember(page,controller,state.userId){mutableStateOf(false)}
     var name by remember(page,controller,state.userId){mutableStateOf(state.profile?.name.orEmpty())};var location by remember(page,controller,state.userId){mutableStateOf(state.profile?.location.orEmpty())};var bio by remember(page,controller,state.userId){mutableStateOf(state.profile?.bio.orEmpty())}
     var interests by remember(page,controller,state.userId){mutableStateOf(listOf<String>())}
+    var prepared by remember(page,controller,state.userId){mutableStateOf<AndroidOnboardingPreparation?>(null)}
+    var finalChoice by remember(prepared){mutableStateOf<AndroidOnboardingChoice?>(null)}
     val scope=rememberCoroutineScope()
+    fun onboardingCurrent(expected:String)=splitOnboarding && state.page==AccountPage.INTERESTS &&
+        state.userId==expected && latestCallback==null && foreground() && onAndroidOnboardingCurrent?.invoke()==true
+    fun finishOnboarding(choice:AndroidOnboardingChoice){
+        val currentController=controller ?:return
+        val receipt=prepared ?:return
+        val expected=state.userId ?:return
+        if(!restored || busy || receipt.owner!=expected || !onboardingCurrent(expected) ||
+            finalChoice?.let{it!=choice}==true)return
+        finalChoice=choice;busy=true
+        scope.launch {
+            try{
+                fun current()=prepared===receipt && onboardingCurrent(expected)
+                val result=currentController.finishAndroidOnboarding(receipt,choice,expected,::current)
+                if(current())accept(result.snapshot,completion=result.completion)
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){if(onboardingCurrent(expected))state=AccountSnapshot(state.page,state.email,state.profile,
+                "Não foi possível confirmar a conclusão.",state.userId,state.needsApple)}
+            finally{busy=false}
+        }
+    }
     val fields=AccountFields(email,pw.text,confirm.text,code,accepted,name,location,bio,interests,null)
     val run:(AccountAction)->Unit={ action ->
         if(controller==null) {
@@ -116,6 +143,27 @@ interface AndroidSocialFlow {
             visibility.hide();shareRoute.retire();busy=true
             scope.launch { try {
                 val owner=state.userId
+                if(splitOnboarding && page==AccountPage.INTERESTS && owner!=null){
+                    if(action==AccountAction.BACK && prepared!=null){
+                        val receipt=checkNotNull(prepared)
+                        val result=controller.discardAndroidOnboarding(receipt)
+                        if(onboardingCurrent(owner)){
+                            if(result.status.isEmpty()){prepared=null;finalChoice=null}
+                            accept(result)
+                        }
+                        return@launch
+                    }
+                    if(action==AccountAction.SUBMIT){
+                        if(!onboardingCurrent(owner) || prepared!=null)return@launch
+                        val result=controller.prepareAndroidOnboarding(owner,interests){onboardingCurrent(owner)}
+                        if(onboardingCurrent(owner)){
+                            accept(result.snapshot)
+                            if(result.snapshot.page==AccountPage.INTERESTS && result.snapshot.userId==owner)
+                                prepared=result.preparation
+                        }
+                        return@launch
+                    }
+                }
                 val result=when {
                     action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM && owner!=null -> {
                         val appleCode=if(accepted && state.needsApple && social?.supports(SocialProvider.APPLE)==true)
@@ -147,7 +195,8 @@ interface AndroidSocialFlow {
     val active=restored && !busy && !preview
     AccountCanvas(page) {
         if(preview) Text("Prévia offline. Nenhuma credencial é coletada ou enviada.", modifier=Modifier.testTag("account.preview"))
-        Text(page.title(),style=MaterialTheme.typography.headlineMedium)
+        val finalOnboarding=page==AccountPage.INTERESTS && splitOnboarding && prepared!=null
+        Text(if(finalOnboarding)"Tudo pronto!" else page.title(),style=MaterialTheme.typography.headlineMedium)
         if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RECOVER)) OutlinedTextField(email,{email=it},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),modifier=Modifier.fillMaxWidth().testTag("account.email"),label={Text("E-mail")},singleLine=true)
         if(page in listOf(AccountPage.LOGIN,AccountPage.REGISTER,AccountPage.RESET_PASSWORD,AccountPage.CHANGE_PASSWORD))
             AccountPasswordField(pw,{pw=it},"Senha","senha","account.password",active,active && activityOwner!=null,
@@ -158,7 +207,7 @@ interface AndroidSocialFlow {
         if(page in listOf(AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE)){Text("Código enviado para "+state.email);OutlinedTextField(code,{code=normalizedOtp(it)},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword),modifier=Modifier.fillMaxWidth().testTag("account.otp"),label={Text("Código de seis dígitos")},singleLine=true)}
         if(page in listOf(AccountPage.REGISTER,AccountPage.DELETE_CONFIRM)){Row { Checkbox(accepted,{accepted=it},enabled=active); Text(if(page==AccountPage.REGISTER)"Aceito os Termos de Uso" else "Confirmo a exclusão permanente") }}
         if(page==AccountPage.EDIT_PROFILE){
-            if(state.profile?.onboarded!=true)Text("Etapa 1 de 2: Perfil")
+            if(state.profile?.onboarded!=true)Text(if(splitOnboarding)"Etapa 1 de 3: Perfil" else "Etapa 1 de 2: Perfil")
             OutlinedTextField(name,{name=it},modifier=Modifier.testTag("account.name"),label={Text("Nome")});OutlinedTextField(location,{location=it},label={Text("Localização")});OutlinedTextField(bio,{bio=it},label={Text("Bio")})
         }
         if(page==AccountPage.REGISTER){
@@ -181,8 +230,13 @@ interface AndroidSocialFlow {
                 finally {busy=false}
             }}},enabled=active){Text("Continuar com Apple")}
         }
-        if(page==AccountPage.INTERESTS) Text("Etapa 2 de 2: Interesses")
-        if(page==AccountPage.INTERESTS) AccountRules.interests.forEach { label -> Row { Checkbox(label in interests,{yes->interests=if(yes)interests+label else interests-label},enabled=active,modifier=Modifier.testTag("account.interest."+label));Text(label) } }
+        if(page==AccountPage.INTERESTS && !finalOnboarding) Text(if(splitOnboarding)"Etapa 2 de 3: Interesses" else "Etapa 2 de 2: Interesses")
+        if(page==AccountPage.INTERESTS && !finalOnboarding) AccountRules.interests.forEach { label -> Row { Checkbox(label in interests,{yes->interests=if(yes)interests+label else interests-label},enabled=active,modifier=Modifier.testTag("account.interest."+label));Text(label) } }
+        if(finalOnboarding){
+            Text("Etapa 3 de 3")
+            Text("Seu perfil está configurado. Agora é hora de descobrir trocas incríveis.")
+            AndroidOnboardingChoices(active,finalChoice,::finishOnboarding)
+        }
         if(page==AccountPage.HOME){
             Text(state.profile?.name.orEmpty(),style=MaterialTheme.typography.titleLarge)
             Text(state.email,style=MaterialTheme.typography.bodyMedium)
@@ -226,7 +280,7 @@ interface AndroidSocialFlow {
         }
         if(state.status.isNotEmpty())Text(state.status,Modifier.semantics { liveRegion=LiveRegionMode.Polite })
         if(busy)CircularProgressIndicator()
-        if(page!=AccountPage.HOME)Button({run(AccountAction.SUBMIT)},modifier=Modifier.fillMaxWidth().testTag("account.submit"),
+        if(page!=AccountPage.HOME && !finalOnboarding)Button({run(AccountAction.SUBMIT)},modifier=Modifier.fillMaxWidth().testTag("account.submit"),
             enabled=active && page.canSubmit(fields,social?.supports(SocialProvider.APPLE)==true,state.needsApple)){Text(page.submitLabel())}
         val links=when(page){
             AccountPage.LOGIN -> listOf("Criar conta" to AccountAction.REGISTER,"Esqueci a senha" to AccountAction.RECOVER)
@@ -291,4 +345,17 @@ private fun AccountPage.title()=when(this){
     }
     OutlinedButton(onClick={onOpen(ProfileCommerceDestination.SAVED)},enabled=enabled,
         modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("account.commerce.saved")){Text("Itens Salvos")}
+}
+
+/** Native final-step controls; no completion occurs until one explicit tap. */
+@Composable internal fun AndroidOnboardingChoices(enabled:Boolean,selected:AndroidOnboardingChoice?,
+    choose:(AndroidOnboardingChoice)->Unit){
+    Button(onClick={choose(AndroidOnboardingChoice.EXPLORE)},enabled=enabled && (selected==null || selected==AndroidOnboardingChoice.EXPLORE),
+        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("account.onboarding.explore")){
+        Text("Explorar trocas")
+    }
+    OutlinedButton(onClick={choose(AndroidOnboardingChoice.FIRST_LISTING)},enabled=enabled && (selected==null || selected==AndroidOnboardingChoice.FIRST_LISTING),
+        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("account.onboarding.firstListing")){
+        Text("Cadastrar meu primeiro item")
+    }
 }

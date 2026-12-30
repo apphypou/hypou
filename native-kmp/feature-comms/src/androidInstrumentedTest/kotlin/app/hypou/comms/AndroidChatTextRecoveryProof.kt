@@ -143,7 +143,11 @@ class AndroidChatTextRecoveryProof {
         ui.setContent{CommsScreen(g,conversation=thread,textCheckpoint=checkpoint())}
         ui.waitUntil(5_000){memory.get()==null &&
             ui.onAllNodesWithText("Sem acesso. Toque para tentar novamente.").fetchSemanticsNodes().isNotEmpty()}
+        assertTrue(calls.contains("GET /rest/v1/conversations"))
         assertTrue(calls.contains("GET /rest/v1/matches"))
+        // Authority is evaluated before committing the message page: no
+        // read receipt, message mutation, attachment or implicit replay.
+        assertFalse(calls.contains("PATCH /rest/v1/messages"))
         assertFalse(calls.any{it.contains("/rpc/send_message") || it.contains("/storage/")})
         ui.onNodeWithText(p.content).assertDoesNotExist()
         runBlocking{assertNull(checkpoint().load(thread){true})}

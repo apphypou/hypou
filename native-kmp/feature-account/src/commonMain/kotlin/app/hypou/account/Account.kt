@@ -77,10 +77,23 @@ private fun decode(raw: String): Session {
         j.str("expires_at")?.toLongOrNull() ?: fail(AccountIssue.UNCONFIRMED_WRITE), ids != null)
 }
 
+/** Final Android-only UI choice; legacy/iOS onboardFor remains unchanged. */
+enum class AndroidOnboardingChoice { EXPLORE, FIRST_LISTING }
+/** No credential or private profile data crosses the Android host route. */
+class AndroidOnboardingCompletion internal constructor(val owner:String,val choice:AndroidOnboardingChoice)
+internal class AndroidOnboardingPreparation internal constructor(val owner:String,val categories:List<String>)
+
 /** Serializes every identity operation, including slow network responses crossing logout or a change of account.
  * A recovery OTP is never exposed to other features before a password change returns an owner-matching receipt. */
 class AccountService(private val wire: AccountWire, private val vault: AccountVault, private val life: AccountLifecycle) : AccessTokenProvider {
     private val mutex = Mutex()
+    private class AndroidOnboardingPending(val receipt:AndroidOnboardingPreparation,val session:String,
+        var choice:AndroidOnboardingChoice?=null,var dispatched:Boolean=false)
+    private var androidOnboardingPending:AndroidOnboardingPending?=null
+    // A category replacement whose acknowledgement/readback is uncertain is
+    // held before any dispatch. No later tap may replay or change that request.
+    private class AndroidOnboardingCategoryAttempt(val owner:String,val session:String,val categories:List<String>)
+    private var androidOnboardingCategoryAttempt:AndroidOnboardingCategoryAttempt?=null
     // A distinct per-project Keychain slot, installed by the staging host before auth UI.
     private var pushVault: AccountVault? = null
     @Throws(Exception::class)
@@ -212,7 +225,8 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             removeAndroidPush(saved() ?: fail(AccountIssue.UNAUTHORIZED))
         }
         if (next == null || old != next.account.userId) { vault.store(null); whileCurrent(null){life.clearPrivateData(old)} }
-        vault.store(next?.wire); recovery = null;recoveryOwner=null;links?.forget()
+        vault.store(next?.wire); androidOnboardingPending=null;androidOnboardingCategoryAttempt=null
+        recovery = null;recoveryOwner=null;links?.forget()
     }
     private fun saved() = vault.load()?.let(::decode)
     private fun fresh(raw:String): Session = decode(raw).also { if (it.expires <= life.nowEpochSeconds()) fail(AccountIssue.UNCONFIRMED_WRITE) }
@@ -400,6 +414,168 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             s.access,mapOf("on_conflict" to "user_id"),"resolution=merge-duplicates,return=representation"),s.account.userId).singleOrNull()
         if(r==null || r.name != name.trim() || r.bio != bio || r.location != location) fail(AccountIssue.UNCONFIRMED_WRITE); r
     }
+    /** Only Android's explicit third step uses these separate operations.
+     * The receipt is process-local and object-identity-bound to the exact
+     * secure session snapshot; no token crosses the UI or survives a restart.
+     */
+    internal suspend fun prepareAndroidOnboardingFor(categories:List<String>,expected:String,
+        stillCurrent:()->Boolean):AndroidOnboardingPreparation=mutex.withLock {
+        if(expected!=expected.lowercase() || !userID.matches(expected))fail(AccountIssue.UNAUTHORIZED)
+        val c=categories.distinct().sorted()
+        if(c.isEmpty() || c.size!=categories.size || !AccountRules.interests.containsAll(c))
+            fail(AccountIssue.INVALID_INTERESTS)
+        if(!stillCurrent())fail(AccountIssue.UNAUTHORIZED)
+        // A possibly dispatched final completion can only be checked with its
+        // original receipt/choice. Do not replace it by starting over.
+        if(androidOnboardingPending?.dispatched==true)fail(AccountIssue.UNCONFIRMED_WRITE)
+        val attempted=androidOnboardingCategoryAttempt
+        if(attempted!=null && (attempted.owner!=expected || attempted.categories!=c))
+            fail(AccountIssue.UNCONFIRMED_WRITE)
+        // Retain the exact attempt session for a verification-only retry.
+        // Do not rotate credentials first and accidentally lose its fence.
+        val s=if(attempted!=null)decode(attempted.session) else active(expected)
+        val exact=attempted?.session ?:vault.load() ?:fail(AccountIssue.UNAUTHORIZED)
+        androidOnboardingCheck(exact,s,stillCurrent)
+        androidOnboardingPending=null
+        // Never modify an account which has already completed onboarding.
+        if(androidOnboardingProfileRead(exact,s,stillCurrent).onboarded)fail(AccountIssue.UNCONFIRMED_WRITE)
+        if(attempted==null){
+            val body=buildJsonObject {
+                put("p_user_id",s.account.userId)
+                put("p_categories",buildJsonArray{c.forEach{add(it)}})
+            }
+            androidOnboardingCheck(exact,s,stillCurrent)
+            val marker=AndroidOnboardingCategoryAttempt(expected,exact,c.toList())
+            androidOnboardingCategoryAttempt=marker
+            val reply=androidOnboardingMutation(exact,s,stillCurrent,AccountRequest(
+                "POST","rest/v1/rpc/replace_user_categories",emptyMap(),body.toString(),s.access))
+            if(reply.status in 200..299){if(reply.json.trim() !in setOf("","null"))fail(AccountIssue.UNCONFIRMED_WRITE)}
+            else if(reply.status!=0 && reply.status<500){
+                // A definite HTTP rejection is not an ambiguous mutation.
+                if(androidOnboardingCategoryAttempt===marker)androidOnboardingCategoryAttempt=null
+                androidOnboardingStatus(reply.status)
+            }
+        }
+        // A normal acknowledgement and an uncertain prior dispatch are
+        // reconciled by the same exact owner-scoped read; a later tap after an
+        // unconfirmed result is verify-only, never another replacement.
+        androidOnboardingCategories(exact,s,c,stillCurrent)
+        val receipt=AndroidOnboardingPreparation(expected,c.toList())
+        androidOnboardingCategoryAttempt=null
+        androidOnboardingPending=AndroidOnboardingPending(receipt,exact)
+        receipt
+    }
+    internal suspend fun discardAndroidOnboarding(receipt:AndroidOnboardingPreparation):Boolean=mutex.withLock{
+        val pending=androidOnboardingPending ?:return@withLock true
+        if(pending.receipt!==receipt || pending.dispatched)return@withLock false
+        androidOnboardingPending=null
+        true
+    }
+    internal suspend fun completeAndroidOnboardingFor(receipt:AndroidOnboardingPreparation,
+        choice:AndroidOnboardingChoice,expected:String,stillCurrent:()->Boolean):AccountProfile=mutex.withLock {
+        val pending=androidOnboardingPending?.takeIf{it.receipt===receipt && receipt.owner==expected}
+            ?:fail(AccountIssue.UNAUTHORIZED)
+        val s=decode(pending.session)
+        androidOnboardingCheck(pending.session,s,stillCurrent)
+        if(s.account.userId!=expected || pending.choice?.let{it!=choice}==true)fail(AccountIssue.UNAUTHORIZED)
+        pending.choice=choice
+        androidOnboardingCategories(pending.session,s,receipt.categories,stillCurrent)
+        val previous=androidOnboardingProfileRead(pending.session,s,stillCurrent)
+        // An earlier, uncertain PATCH may already have committed. A fresh
+        // explicit check of the same choice can prove completion without resend.
+        if(previous.onboarded){
+            androidOnboardingPending=null;return@withLock previous
+        }
+        if(pending.dispatched)fail(AccountIssue.UNCONFIRMED_WRITE)
+        val body=buildJsonObject{put("onboarding_completed",true)}
+        val request=AccountRequest("PATCH","rest/v1/profiles",
+            mapOf("user_id" to "eq."+expected,"onboarding_completed" to "eq.false",
+                "select" to "user_id,display_name,location,bio,onboarding_completed"),
+            body.toString(),s.access,"return=representation")
+        androidOnboardingCheck(pending.session,s,stillCurrent)
+        pending.dispatched=true
+        val reply=androidOnboardingMutation(pending.session,s,stillCurrent,request)
+        val confirmed=when {
+            reply.status in 200..299 -> androidOnboardingProfile(reply.json,expected)
+            reply.status==0 || reply.status>=500 -> androidOnboardingProfileRead(pending.session,s,stillCurrent)
+            else -> androidOnboardingStatus(reply.status)
+        }
+        if(!confirmed.onboarded)fail(AccountIssue.UNCONFIRMED_WRITE)
+        androidOnboardingCheck(pending.session,s,stillCurrent)
+        androidOnboardingPending=null
+        confirmed
+    }
+    private suspend fun androidOnboardingCheck(exact:String,s:Session,current:()->Boolean){
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if(vault.load()!=exact || decode(exact).access!=s.access || s.expires<=life.nowEpochSeconds()){
+            // A token refresh or an externally changed vault is not proof an
+            // uncertain request never committed. Only explicit install/logout
+            // retires held attempts; a non-dispatched preparation may expire.
+            if(androidOnboardingPending?.session==exact && androidOnboardingPending?.dispatched==false)
+                androidOnboardingPending=null
+            fail(AccountIssue.UNAUTHORIZED)
+        }
+        if(!current())fail(AccountIssue.UNAUTHORIZED)
+    }
+    private fun androidOnboardingStatus(status:Int):Nothing=fail(when(status){
+        401,403->AccountIssue.UNAUTHORIZED
+        429->AccountIssue.RATE_LIMIT
+        else->AccountIssue.UNAVAILABLE
+    })
+    private suspend fun androidOnboardingMutation(exact:String,s:Session,current:()->Boolean,
+        request:AccountRequest):AccountReply{
+        androidOnboardingCheck(exact,s,current)
+        val reply=try{whileCurrent(exact){wire.send(request)}}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:AccountProblem){throw e}
+        catch(_:Exception){AccountReply(0,"")}
+        androidOnboardingCheck(exact,s,current)
+        return reply
+    }
+    private suspend fun androidOnboardingRead(exact:String,s:Session,current:()->Boolean,
+        path:String,query:Map<String,String>):String {
+        androidOnboardingCheck(exact,s,current)
+        val reply=whileCurrent(exact){wire.send(AccountRequest("GET",path,query,null,s.access))}
+        androidOnboardingCheck(exact,s,current)
+        if(reply.status!=200)androidOnboardingStatus(reply.status)
+        return reply.json
+    }
+    private fun androidOnboardingRows(raw:String):List<JsonObject>{
+        return runCatching{StrictAndroidOnboardingRows(raw).decode()}.getOrElse{fail(AccountIssue.UNCONFIRMED_WRITE)}
+    }
+    private fun androidOnboardingProfile(raw:String,expected:String):AccountProfile {
+        val row=androidOnboardingRows(raw).singleOrNull() ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+        if(row.keys!=setOf("user_id","display_name","location","bio","onboarding_completed") ||
+            row["user_id"]!=JsonPrimitive(expected) ||
+            row["onboarding_completed"] !in setOf(JsonPrimitive(true),JsonPrimitive(false)))
+            fail(AccountIssue.UNCONFIRMED_WRITE)
+        val profile=profiles(raw,expected).singleOrNull() ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+        val name=row["display_name"] as? JsonPrimitive ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+        if(!name.isString || name.content.isBlank())fail(AccountIssue.UNCONFIRMED_WRITE)
+        for(key in listOf("location","bio")){
+            val value=row[key] as? JsonPrimitive ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+            if(value!==JsonNull && !value.isString)fail(AccountIssue.UNCONFIRMED_WRITE)
+        }
+        return profile
+    }
+    private suspend fun androidOnboardingProfileRead(exact:String,s:Session,current:()->Boolean):AccountProfile =
+        androidOnboardingProfile(androidOnboardingRead(exact,s,current,"rest/v1/profiles",
+            mapOf("select" to "user_id,display_name,location,bio,onboarding_completed",
+                "user_id" to "eq."+s.account.userId,"limit" to "2")),s.account.userId)
+    private suspend fun androidOnboardingCategories(exact:String,s:Session,expected:List<String>,current:()->Boolean){
+        val rows=androidOnboardingRows(androidOnboardingRead(exact,s,current,"rest/v1/user_categories",
+            mapOf("select" to "user_id,category","user_id" to "eq."+s.account.userId)))
+        val categories=rows.map{row->
+            if(row.keys!=setOf("user_id","category") || row["user_id"]!=JsonPrimitive(s.account.userId))
+                fail(AccountIssue.UNCONFIRMED_WRITE)
+            val value=row["category"] as? JsonPrimitive ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+            if(!value.isString)fail(AccountIssue.UNCONFIRMED_WRITE)
+            value.content
+        }
+        if(categories.size!=expected.size || categories.distinct().size!=categories.size ||
+            categories.toSet()!=expected.toSet())fail(AccountIssue.UNCONFIRMED_WRITE)
+    }
+
     suspend fun onboard(categories:List<String>) = onboardFor(categories,null)
     internal suspend fun onboardFor(categories:List<String>,expected:String?) = mutex.withLock {
         val c=categories.distinct()

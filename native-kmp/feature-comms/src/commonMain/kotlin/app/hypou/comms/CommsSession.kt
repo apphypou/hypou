@@ -59,6 +59,13 @@ class CommsSession(val account:String) {
         if(!active || !validId(id)) return false
         generation++; expected.clear(); selected=id.lowercase(); rows=emptyList(); messageOlder=null; return true
     }
+    /** Caller has the exact personal archive receipt; evict that inbox row only.
+     * Pending message attempts/history are not acknowledged or discarded. */
+    internal fun confirmArchiveReceipt(id:String):Boolean {
+        if(!active || archived || !validId(id) || selected!=id.lowercase())return false
+        inbox=inbox.filterNot{it.id.equals(id,true)}
+        return true
+    }
     fun back() { generation++; expected.clear(); selected=null; rows=emptyList(); messageOlder=null }
     fun foreground() { generation++; expected.clear(); terms=null; rows=emptyList(); messageOlder=null }
     fun logout() { back(); active=false; terms=null; inbox=emptyList(); inboxOlder=null; outbox.clear() }
