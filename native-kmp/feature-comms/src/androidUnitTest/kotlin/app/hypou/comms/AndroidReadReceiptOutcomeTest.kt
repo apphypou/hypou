@@ -171,24 +171,34 @@ class AndroidReadReceiptOutcomeTest {
         exact(12,0)
     }
     @Test fun routeOnlyFenceRetirementAfterIoBeforeCallerResumeCannotReturnAResult()=runBlocking{
-        for(status in listOf(403,503)){
+        for((index,status) in listOf(403,503).withIndex()){
             val queue=LinkedBlockingQueue<Runnable>()
             val dispatcher=object:CoroutineDispatcher(){
                 override fun dispatch(context:CoroutineContext,block:Runnable){check(queue.offer(block))}
             }
             val parent=SupervisorJob()
-            val g=gateway{status}
+            val entered=CountDownLatch(1)
+            val release=CountDownLatch(1)
+            val g=gateway{entered.countDown();check(release.await(8,TimeUnit.SECONDS));status}
             val pending=CoroutineScope(parent+dispatcher).async{g.readReceiptOutcome(thread,::current,null)}
             try{
-                // Run the caller until it suspends on IO. The next queued
-                // continuation can only follow withContext's completed IO.
+                // Force caller suspension before IO completes: otherwise a
+                // fast withContext result may return without a queued resume.
                 checkNotNull(queue.poll(6,TimeUnit.SECONDS)).run()
+                assertTrue(entered.await(6,TimeUnit.SECONDS))
+                assertFalse(pending.isCompleted)
+                assertEquals(index,disconnected.get())
+                assertTrue(queue.isEmpty())
+                release.countDown()
                 val resume=checkNotNull(queue.poll(6,TimeUnit.SECONDS))
+                assertEquals(index+1,disconnected.get())
+                assertFalse(pending.isCompleted)
                 route.set(false)
                 resume.run()
                 assertTrue(pending.isCompleted)
                 expectFailure<CancellationException>{pending.await()}
             }finally{
+                release.countDown()
                 route.set(true);parent.cancel()
                 while(true){val remaining=queue.poll() ?: break;remaining.run()}
             }

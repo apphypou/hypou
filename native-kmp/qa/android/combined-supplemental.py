@@ -3,7 +3,8 @@ import hashlib,json,os,re,runpy,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="083bb498f3f051d00db067a6e1f80ba7fba7123a"
+PARENT="897c774fc94f3de8b3930ffbe078a71f345df393"
+BASELINE="083bb498f3f051d00db067a6e1f80ba7fba7123a"
 BRANCH="refs/heads/kmp-native/android-combined-supplemental-diagnostic"
 SCOPE="optional-android-combined-integration-supplemental"
 TARGET_SHA="6f64a2b070c847822c71a5e9a53f3007c430a521340b8c5c4ef9ad684b7108f2"
@@ -44,7 +45,7 @@ def identity():
     s=os.environ.get("GITHUB_SHA","");r=os.environ.get("GITHUB_RUN_ID","")
     require(re.fullmatch("[0-9a-f]{40}",s) and s!=PARENT and re.fullmatch("[1-9][0-9]{0,20}",r) and os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and os.environ.get("GITHUB_REPOSITORY")=="apphypou/hypou" and os.environ.get("GITHUB_REF")==BRANCH)
     return {"schema":1,"source":s,"parent":PARENT,"runId":r,"runAttempt":"1","scope":SCOPE,"diagnosticOnly":True,"ordinaryGateValidated":False,"production":False,"provider":False,"staging":False,"physical":False,
-            "baselineSource":PARENT,"baselineRun":"53030229338","baselineZipSha256":"8e81ff079417ca78c94902fc760cbbe8f6ab68a51b8163893a888b969c0aaab7","baseline831Of860NativeLegacyHeld":True}
+            "baselineSource":BASELINE,"baselineRun":"53030229338","baselineZipSha256":"8e81ff079417ca78c94902fc760cbbe8f6ab68a51b8163893a888b969c0aaab7","baseline831Of860NativeLegacyHeld":True}
 def proof():
     p=Path(os.environ["RUNNER_TEMP"])/"hypou-combined-supplemental-proof"
     require(p.is_absolute() and p.is_dir() and not p.is_symlink());return p
@@ -236,7 +237,7 @@ def host_runs():
     groups += [(k,[k]) for k in sorted(tasks) if k.endswith(":testDebugUnitTest")]
     statuses={}
     for key,ks in groups:
-        if key=="jvm":args=[":"+k for k in ks]
+        if key=="jvm":args=["-PjvmOnly=true",*[":"+k for k in ks]]
         else:
             args=[":"+key]
             for c in sorted(set(x.split("#")[0] for x in tasks[key])):args.extend(["--tests",c])
