@@ -3,7 +3,7 @@ import hashlib, json, os, re, runpy, subprocess, sys, time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-PARENT="59a11807198a700455fb45f73951deaf7e29d9f4"
+PARENT="ba4be8379912f83bb0b243d4b7306ea7a299b0f1"
 BRANCH="refs/heads/kmp-native/android-account-region-diagnostic"
 FULL_SHA="251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8"
 TARGET_SHA="0e46b5e87859ba120617b05d2b59680cc1ad251606faa7bfc95a5b9b91518af0"

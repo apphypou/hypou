@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-account-region-diagnostic' && github.event.before == '59a11807198a700455fb45f73951deaf7e29d9f4' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-account-region-diagnostic' && github.event.before == 'ba4be8379912f83bb0b243d4b7306ea7a299b0f1' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 59a11807198a700455fb45f73951deaf7e29d9f4
+          test "$parent" = ba4be8379912f83bb0b243d4b7306ea7a299b0f1
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF" = refs/heads/kmp-native/android-account-region-diagnostic
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 52f1e7d3edf38ad6adc2258dab2362e843e26d8d
@@ -44,7 +44,7 @@ jobs:
           test "$(git rev-parse HEAD:native-kmp/feature-account/build.gradle.kts)" = 60246de4ad42f55bd7fe445f45be78d8f3ed887e
           test "$(git rev-parse HEAD:native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountTest.kt)" = 4b1c0594d69f53598b571c3f84ca0a1b37698408
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-listing-staged-host-unit.yml)" = 7ff2a20eafa7a557750becf82412112dca8ca2b8
-          expected=$({ printf 'A\t%s\n' '.github/workflows/hypou-android-account-region.yml' 'native-kmp/feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidTypedRegionUiProof.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AndroidRegionLocationField.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AndroidApproximateRegion.kt' 'native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AndroidTypedRegionProfileTest.kt' 'native-kmp/qa/android/account-region-ui-inventory.json' 'native-kmp/qa/android/account-region-ui.py' 'native-kmp/qa/android/account-region-unit.py' 'native-kmp/qa/android/emulator-account-region-ui.sh'; printf 'M\t%s\n' 'native-kmp/feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/NativeAccountFlowTest.kt' 'native-kmp/feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidOnboardingFinalChoiceTest.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/Account.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt'; } | sort)
+          expected=$({ printf 'M\t%s\n' '.github/workflows/hypou-android-account-region.yml' 'native-kmp/feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidTypedRegionUiProof.kt' 'native-kmp/qa/android/account-region-ui.py' 'native-kmp/qa/android/account-region-unit.py'; } | sort)
           actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$actual" = "$expected"
           test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/MainActivity.kt)" = ea1b28cd6b7959187b5e374b11c823ed638f67f4
@@ -76,14 +76,14 @@ jobs:
           echo '0251b5d9c9c46c9e56e5a14528204febcc0fa9e65c90967ab57310e33c073a8c  qa/android/account-logout-parity-ui-inventory.json' | sha256sum -c -
           echo '9fa1faee9b9e2c3c3b359de169fcb48b9f03824e9e9a032f7a74ea9eb34e96f1  qa/android/account-logout-parity-ui.py' | sha256sum -c -
           echo '6fbed4bdfc172aea664194ddd06963874fb02771fcb49a9f7e2784ab01ba66c0  qa/android/emulator-account-logout-parity-ui.sh' | sha256sum -c -
-          echo '96cf8644e2093177b0b3eb65c168a2394c89cdca75bb8a9e152697d228b3dd06  qa/android/account-region-unit.py' | sha256sum -c -
+          echo '77098814c2f1fd3b34704754022349ce73bf4b7368e99a89b93e21d65fdf133b  qa/android/account-region-unit.py' | sha256sum -c -
           echo '0e46b5e87859ba120617b05d2b59680cc1ad251606faa7bfc95a5b9b91518af0  qa/android/account-region-ui-inventory.json' | sha256sum -c -
-          echo '4db2f5e6acee9fc20393c37b73b17a365f86f6f3cd8ba012b10507a30248b565  qa/android/account-region-ui.py' | sha256sum -c -
+          echo 'bf9c14879e1418301a30a3561c47bd05a99a54ca99349c07b7ee24fbc9265d61  qa/android/account-region-ui.py' | sha256sum -c -
           echo 'e2cbb36b6634e8dc5c288d3a0f109be720863fb6dc453855e23eb452f00a3b6c  qa/android/emulator-account-region-ui.sh' | sha256sum -c -
           echo 'e6ccc845a07ededea6d81d613db67076d976a716f1b531fbce4ca433078f8726  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidApproximateRegion.kt' | sha256sum -c -
           echo '707ae3de19e857f7623b6e1d3ebc1d874622b933d51b93e77208fbe3e529efb7  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidRegionLocationField.kt' | sha256sum -c -
           echo 'cfaf59018e22147711ba4aadc79704bd4c2390b9fe901dafae2d1c8c195c18a6  feature-account/src/commonTest/kotlin/app/hypou/account/AndroidTypedRegionProfileTest.kt' | sha256sum -c -
-          echo '1353f815ff72e268a26649642289263f0ccab1e7a8f1a3b808c66d484a7b1310  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidTypedRegionUiProof.kt' | sha256sum -c -
+          echo '6a720a3fa75e4197a0df5d629c0ae0567b016918eea1bd11c292c092470d92ed  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidTypedRegionUiProof.kt' | sha256sum -c -
           echo '1208783189232abd600ec578fd1880dc10952cb8e51048e7ce72be914a467a39  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidLogoutReceipt.kt' | sha256sum -c -
           echo 'de1fc331b9531637dc65fce952c5d32fac39050f9e9042c893d0a5bebf959331  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidLogoutNetworkPolicy.kt' | sha256sum -c -
           echo '4fa7bd73558179031692f3a501a598f16aef2fad12d9817d04407ce5b3dc75ec  feature-account/src/androidUnitTest/kotlin/app/hypou/account/AndroidLogoutParityTest.kt' | sha256sum -c -

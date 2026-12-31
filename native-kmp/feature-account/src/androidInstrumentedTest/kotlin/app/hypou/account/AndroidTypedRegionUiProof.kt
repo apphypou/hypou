@@ -151,9 +151,12 @@ class AndroidTypedRegionUiProof {
         ui.waitForIdle();ui.onNodeWithText("Editar perfil").performScrollTo().performClick();ui.waitForIdle()
         try{
             type("Bairro");ui.onNodeWithTag("account.region.search").performScrollTo().performClick()
-            runBlocking{withTimeout(5000){old.started.await()}}
+            ui.waitUntil(5000){old.started.isCompleted}
             ui.runOnIdle{selectedPort.value=next}
-            runBlocking{withTimeout(5000){old.retired.await()}}
+            // Drive Compose's recomposition/frame until the exact old port
+            // cancellation witness arrives; blocking the test thread alone
+            // does not advance the Compose test clock.
+            ui.waitUntil(5000){old.retired.isCompleted}
             old.release.complete(Unit);InstrumentationRegistry.getInstrumentation().waitForIdleSync();ui.waitForIdle()
             ui.onNodeWithText(resultLabel).assertDoesNotExist()
             ui.onNodeWithTag("account.region.selected").assertDoesNotExist()
