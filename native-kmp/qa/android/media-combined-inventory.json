@@ -29,6 +29,19 @@
     "app.hypou.comms.ChatAttachmentSelectionUiProof#removedDraftAndConfirmedSendWipeTheirExactOwnedPayloads",
     "app.hypou.comms.ChatAttachmentSelectionUiProof#disposalRetiresSelectedDraftButCannotWipeReplacement",
     "app.hypou.comms.ChatAttachmentSelectionUiProof#disposalDuringHeldUploadDefersWipeButNeverPublishesOldReceipt",
-    "app.hypou.comms.ChatAttachmentSelectionUiProof#lateDeniedUploadFromDisposedFormDoesNotRefreshReplacement"
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#lateDeniedUploadFromDisposedFormDoesNotRefreshReplacement",
+    "app.hypou.comms.BoundVoiceCaptureUiProof#synchronousInterruptionCannotRestoreRecordingOrPublish",
+    "app.hypou.comms.BoundVoiceCaptureUiProof#stalePermissionCannotStartReplacementVoiceOrCompetingCamera",
+    "app.hypou.comms.BoundVoiceCaptureUiProof#heldCleanupAfterExplicitFinishWipesBufferAndBlocksGalleryCameraUntilRetry",
+    "app.hypou.comms.BoundVoiceCaptureUiProof#explicitFinishHandsOneExactLocalDraftAfterCleanupAndPermissionThrowRecovers",
+    "app.hypou.comms.AndroidChatWriteAuthorityProof#cameraIdentitySurvivesOnlyExpectedHeadRenewalAndNeverRefreshesCredentials",
+    "app.hypou.comms.AndroidChatWriteAuthorityProof#cameraIdentityRetirementInFlightCannotRearmOldFormOrIdentity",
+    "app.hypou.comms.AndroidChatWriteAuthorityProof#cameraWitnessRequiresOpenStatusExactLocalValidatorAndExplicitFormIdentity",
+    "app.hypou.comms.AndroidChatWriteAuthorityProof#cameraWitnessPreservesCancellationAndOptionalCallbackFailureDoesNotBroadenAuthority",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#configuredCameraStagesSameUidPhotoAfterExplicitGestureAndNewHead",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#configuredCameraAndGalleryClaimsExcludeEachOtherUntilExplicitCleanup",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#replacedConfiguredCameraFormRetiresExactOutputAndCannotAdoptLateResult",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#sharedConfiguredVoiceCameraGalleryUseOneExactAdmissionScope",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#configuredFormWithoutSyntheticGalleryOrWithReplacedPortNeverLaunchesThem"
   ]
 }

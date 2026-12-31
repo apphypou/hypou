@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HttpsURLConnection
 
 data class ChatIdentity(val accountId:String,val accessToken:String)
@@ -20,8 +21,41 @@ internal class ChatLocalAttachmentPermit(private val verify:suspend ()->Boolean)
     suspend fun valid():Boolean=verify()
 }
 internal class ChatAuthorityDecision(val authority:ChatWriteAuthority,val localAttachment:ChatLocalAttachmentPermit?,
-    val denied:Boolean=false) {
-    init {require(!denied || (authority==ChatWriteAuthority.UNKNOWN && localAttachment==null))}
+    val denied:Boolean=false,val captureWitness:ChatCameraCaptureWitness?=null) {
+    init {
+        require(!denied || (authority==ChatWriteAuthority.UNKNOWN && localAttachment==null && captureWitness==null))
+        require(captureWitness==null || (authority==ChatWriteAuthority.OPEN && localAttachment!=null))
+    }
+}
+
+/** Separate from a write/head permit: one captured, local-only camera identity
+ * may survive the expected external Activity stop. It cannot authorize a
+ * read, write, stream, launch or publication by itself. Its caller must bind
+ * the route to the exact attachment form/member generation (not the renewed
+ * foreground/head epoch). Any observed retirement is sticky. */
+internal fun exactCameraCaptureWitness(
+    route:()->Boolean, expectedIdentityCurrent:()->Boolean,
+    localCredentialCurrent:suspend ()->Boolean
+):ChatCameraCaptureWitness {
+    val alive=AtomicBoolean(true)
+    fun current():Boolean {
+        if(!alive.get())return false
+        val ok=try{route() && expectedIdentityCurrent() && route()}
+            catch(e:kotlinx.coroutines.CancellationException){alive.set(false);throw e}
+            catch(_:Exception){false}
+        if(!ok)alive.set(false)
+        return ok && alive.get()
+    }
+    suspend fun sameCredential():Boolean {
+        if(!current())return false
+        return try {
+            val ok=localCredentialCurrent() && current()
+            if(!ok)alive.set(false)
+            ok && alive.get()
+        }catch(e:kotlinx.coroutines.CancellationException){alive.set(false);throw e}
+        catch(_:Exception){alive.set(false);false}
+    }
+    return ChatCameraCaptureWitness(::current,::sameCredential)
 }
 /** Bearer tokens are read per request; redirect following is off. Observer supplied by
  * authenticated Supabase Realtime host, never replaced by an imaginary local receipt. */
@@ -164,7 +198,7 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         catch(_:Exception){ChatWriteAuthority.UNKNOWN}
     }
     internal suspend fun writeAuthority(thread:String,stillCurrent:(()->Boolean)?=null,
-        identityCurrent:((ChatIdentity)->Boolean)?=null):ChatAuthorityDecision {
+        identityCurrent:((ChatIdentity)->Boolean)?=null,captureRouteCurrent:(()->Boolean)?=null):ChatAuthorityDecision {
         var captured:ChatIdentity?=null
         val bound=authorityIdentity(stillCurrent,identityCurrent){captured=it}
         val status=try{readWriteAuthorityBound(thread,stillCurrent,bound)}
@@ -182,7 +216,14 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
             catch(e:kotlinx.coroutines.CancellationException){throw e}
             catch(_:Exception){false}
         }else null
-        return ChatAuthorityDecision(status,permit)
+        // Do not widen the original head-bound permit. The optional capture
+        // witness has no transport capability; the coordinator requires a fresh
+        // distinct head + local permit after an expected external stop.
+        val capture=if(permit!=null && local!=null && captureRouteCurrent!=null && bound(expected))
+            exactCameraCaptureWitness(captureRouteCurrent,{identityCurrent?.invoke(expected)!=false},{local(expected.accessToken)})
+                .takeIf{it.current()}
+            else null
+        return ChatAuthorityDecision(status,permit,captureWitness=capture)
     }
 
     private suspend fun requireWriteAuthority(thread:String,stillCurrent:(()->Boolean)?,bound:(ChatIdentity)->Boolean){

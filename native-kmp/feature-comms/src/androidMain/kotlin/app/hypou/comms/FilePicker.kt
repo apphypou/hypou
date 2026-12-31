@@ -119,7 +119,8 @@ internal interface ChatAttachmentSelectionFixture {
         if(service is AndroidCommsGateway)null else ChatLocalAttachmentPermit{true}
     },
     identityCurrent:((ChatIdentity)->Boolean)?=null,pickerCurrent:()->Boolean={true},
-    selectionFixture:ChatAttachmentSelectionFixture?=null,refresh:suspend ()->Unit) {
+    selectionFixture:ChatAttachmentSelectionFixture?=null,cameraUi:ChatCameraUiInput?=null,
+    boundVoiceFactory:(()->BoundVoicePort)?=null,refresh:suspend ()->Unit) {
     val picker=remember(account,thread){ChatAttachmentPickerGate<Uri>(pickerCurrent)}
     val formAlive=remember(picker){AtomicBoolean(true)}
     val scope=rememberCoroutineScope();var attempt by remember(picker){mutableStateOf<ChatMediaAttempt?>(null)}
@@ -132,9 +133,88 @@ internal interface ChatAttachmentSelectionFixture {
     val latestEnabled by rememberUpdatedState(enabled)
     val latestVisible by rememberUpdatedState(visible)
     val admittedFixture=remember(picker){selectionFixture}
+    // The configured path is injected only in isolated synthetic tests. Ordinary
+    // callers leave cameraUi null and retain existing picker/voice behavior.
+    val initialCamera=remember(picker){cameraUi}
+    val initialVoice=remember(picker){boundVoiceFactory}
+    var voiceOccupied by remember(picker){mutableStateOf(false)}
+    val latestCamera by rememberUpdatedState(cameraUi)
+    val captureArbiter=remember(picker){if(initialCamera!=null || initialVoice!=null)ChatConfiguredLocalCapture.arbiter else null}
+    val captureScope=remember(picker){captureArbiter?.newScope()}
+    val camera=remember(picker){initialCamera?.let{config->
+        ChatCameraDraftControl(context,config.port,checkNotNull(captureArbiter),checkNotNull(captureScope),::localFormCurrent,{latestVisible})
+    }}
+    var lifecycleReady by remember(picker){mutableStateOf(false)}
+    val cameraAttempt=camera?.attempt
+    val cameraPhase=cameraAttempt?.camera?.view?.collectAsState()?.value?.phase
+    var galleryClaim by remember(picker){mutableStateOf<ChatCaptureArbiter.Permit?>(null)}
+    val galleryWorking=remember(picker){AtomicBoolean(false)}
     var pickerView by remember(picker){mutableStateOf(picker.view)}
-    fun updatePicker(){pickerView=picker.view}
-    DisposableEffect(picker){onDispose{formAlive.set(false);picker.retire();retireDraft()}}
+    fun releaseGallery(){
+        val p=galleryClaim ?:return
+        val arbiter=checkNotNull(captureArbiter)
+        if(galleryWorking.get() || picker.view.request!=null || picker.view.selected)return
+        if(arbiter.finish(p) || !arbiter.retains(p))galleryClaim=null
+    }
+    fun updatePicker(){pickerView=picker.view;releaseGallery()}
+    fun retireForm(){
+        formAlive.set(false);picker.retire();retireDraft()
+        // For a disposed form with local I/O in flight, retirement holds the
+        // exact gallery claim until its coroutine releases the bytes.
+        if(captureArbiter!=null && captureScope!=null)captureArbiter.retire(captureScope)
+        camera?.cancel();releaseGallery()
+    }
+    DisposableEffect(picker){onDispose{retireForm()}}
+    if(camera!=null && initialCamera!=null){
+        // Direct lifecycle port (synthetic in this isolated path), not inferred
+        // from a delayed recomposition of the visible flag.
+        DisposableEffect(camera,initialCamera.lifecycle){
+            val dispose=try{
+                initialCamera.lifecycle.bind({camera.background()},{retireForm()}).also{lifecycleReady=true}
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){note="Ciclo de captura indisponível.";null}
+            onDispose{
+                lifecycleReady=false
+                try{camera.cancel()}
+                finally{
+                    try{dispose?.invoke()}
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){/* exact Activity adapter already marked old listener inert */}
+                }
+            }
+        }
+        LaunchedEffect(camera,latestCamera?.terminallyClosed,latestCamera?.port,latestCamera?.lifecycle){
+            if(latestCamera==null || latestCamera?.port!==initialCamera.port || latestCamera?.lifecycle!==initialCamera.lifecycle || latestCamera?.terminallyClosed==true)camera.cancel()
+        }
+        LaunchedEffect(cameraAttempt,cameraPhase){
+            camera.tick()
+            val remaining=camera.attempt?.camera?.millisUntilExpiry()
+            if(remaining!=null){delay(remaining);camera.tick()}
+        }
+        val head=latestCamera?.head
+        LaunchedEffect(cameraAttempt,cameraPhase,head,enabled,visible){
+            if(cameraPhase==ChatCameraSelectionPhase.RETURNED && head!=null && enabled && visible){
+                // Stable scope: a PREPARING phase update must not cancel its
+                // very own local transformation.
+                scope.launch(Dispatchers.Main,start=CoroutineStart.UNDISPATCHED){
+                    camera.prepare(head){content->
+                        if(!localFormCurrent() || !latestEnabled || !latestVisible ||
+                            latestCamera?.terminallyClosed!=false || latestCamera?.head!==head ||
+                            !head.current() || activeWriteLease()?.invoke()!=true ||
+                            busy || attempt!=null || payload!=null || picker.view.request!=null || picker.view.selected)
+                            false
+                        else{
+                            val file=ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),"image/jpeg",content.size.toLong())
+                            if(file==null)false else{
+                                val prepared=ChatMediaAttempt(file)
+                                payload=ChatDraftPayload(content);attempt=prepared;note="Foto selecionada. Nada foi enviado.";true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     pickerView.request?.let{request->key(picker,request){
         val deliver:(Uri?)->Unit={uri->
             picker.receive(request,uri?.takeIf{it.scheme=="content"});updatePicker()
@@ -163,12 +243,13 @@ internal interface ChatAttachmentSelectionFixture {
                 note="Sessão local não confirmada. Verifique a conversa."
                 return@LaunchedEffect
             }
-            val uri=picker.take(true);updatePicker()
+            if(captureArbiter!=null)galleryWorking.set(true)
+            val uri=picker.take(true);if(uri==null)galleryWorking.set(false);updatePicker()
             if(uri!=null){
                 busy=true
                 // Stable form scope; consuming the selection must not cancel
                 // preparation because the effect's own selected key changed.
-                scope.launch(Dispatchers.Main){
+                scope.launch(Dispatchers.Main,start=if(captureArbiter==null)CoroutineStart.DEFAULT else CoroutineStart.UNDISPATCHED){
                     var unpublished:ByteArray?=null
                     try {
                         val (mime,content)=if(admittedFixture==null)
@@ -182,31 +263,61 @@ internal interface ChatAttachmentSelectionFixture {
                         payload=ChatDraftPayload(content);unpublished=null;attempt=prepared;note="Arquivo selecionado. Nada foi enviado."
                     }catch(e:CancellationException){throw e}
                     catch(_:Exception){note="Não foi possível preparar o arquivo."}
-                    finally{unpublished?.fill(0);busy=false}
+                    finally{unpublished?.fill(0);busy=false;galleryWorking.set(false);releaseGallery()}
                 }
             }
         }
     }
     val a=attempt
     if(a==null){
-        TextButton(enabled=enabled && visible && !busy && !pickerView.retired && pickerView.request==null && !pickerView.selected,onClick={
-            picker.begin(latestEnabled && latestVisible && activeWriteLease()?.invoke()==true);updatePicker()
+        TextButton(enabled=enabled && visible && !busy && !voiceOccupied && camera?.occupied!=true && (captureArbiter==null || admittedFixture!=null) && !pickerView.retired && pickerView.request==null && !pickerView.selected,onClick={
+            if(camera?.occupied==true || voiceOccupied || busy || !localFormCurrent() || (captureArbiter!=null && admittedFixture==null))return@TextButton
+            val eligible=latestEnabled && latestVisible && activeWriteLease()?.invoke()==true
+            if(captureArbiter!=null && captureScope!=null && eligible){
+                galleryClaim=captureArbiter.claim(captureScope,ChatCaptureArbiter.Kind.GALLERY){
+                    !galleryWorking.get() && picker.view.request==null && !picker.view.selected
+                } ?: return@TextButton
+            }
+            picker.begin(eligible);updatePicker()
         }){Text("Anexar mídia")}
+        if(camera!=null){
+            val available=lifecycleReady && latestCamera?.witness!=null && latestCamera?.head!=null && latestCamera?.terminallyClosed==false &&
+                latestCamera?.port===initialCamera?.port && latestCamera?.lifecycle===initialCamera?.lifecycle
+            TextButton(enabled=enabled && visible && available && !voiceOccupied && !camera.occupied && !busy && galleryClaim==null &&
+                pickerView.request==null && !pickerView.selected,onClick={
+                val config=latestCamera ?: return@TextButton
+                val witness=config.witness ?: return@TextButton
+                val head=config.head ?: return@TextButton
+                if(!lifecycleReady || config.port!==initialCamera?.port || config.lifecycle!==initialCamera?.lifecycle || config.terminallyClosed || voiceOccupied || galleryClaim!=null || picker.view.request!=null || picker.view.selected ||
+                    busy || attempt!=null || payload!=null || activeWriteLease()?.invoke()!=true || !localFormCurrent())return@TextButton
+                scope.launch(Dispatchers.Main,start=CoroutineStart.UNDISPATCHED){camera.begin(true,witness,head)}
+            }){Text("Tirar foto")}
+            if(camera.occupied){
+                Text(if(cameraPhase==ChatCameraSelectionPhase.CLEANUP_HELD)"Limpeza da foto não confirmada." else "Captura de foto em andamento.")
+                TextButton(onClick={camera.cancel()}){Text("Cancelar captura")}
+            }
+        }
         if(pickerView.selected){
             Text("Arquivo escolhido. Verifique a conversa para preparar.")
             TextButton(enabled=!busy,onClick={picker.remove();updatePicker()}){Text("Remover seleção")}
         }
-        VoiceCaptureButton(context,visible,enabled&&!busy&&pickerView.request==null&&!pickerView.selected,voice,permission){recorded->
+        fun receiveVoice(recorded:ByteArray){
             var transferred=false
             try{
-                if(!localFormCurrent() || !latestEnabled || !latestVisible || activeWriteLease()?.invoke()!=true || busy || attempt!=null || payload!=null || picker.view.request!=null || picker.view.selected)return@VoiceCaptureButton
+                if(!localFormCurrent() || !latestEnabled || !latestVisible || activeWriteLease()?.invoke()!=true || busy || attempt!=null || payload!=null || galleryClaim!=null || camera?.occupied==true || picker.view.request!=null || picker.view.selected)return
                 val f=ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),"audio/mp4",recorded.size.toLong())
                 if(f!=null){
                     val prepared=ChatMediaAttempt(f)
                     payload=ChatDraftPayload(recorded);transferred=true;attempt=prepared;note="Áudio gravado. Toque em enviar para compartilhar."
                 }
             }finally{if(!transferred)recorded.fill(0)}
-        }}
+        }
+        if(initialVoice!=null && captureArbiter!=null && captureScope!=null){
+            BoundVoiceCaptureButton(captureArbiter,captureScope,visible,
+                enabled && !busy && galleryClaim==null && camera?.occupied!=true && pickerView.request==null && !pickerView.selected,
+                ::localFormCurrent,initialVoice,{voiceOccupied=it},::receiveVoice)
+        }else if(camera==null)VoiceCaptureButton(context,visible,enabled&&!busy&&pickerView.request==null&&!pickerView.selected,voice,permission,::receiveVoice)
+    }
     else{
         fun execute(action:ChatAttachmentAction){
             if(busy || !visible || (if(action==ChatAttachmentAction.VERIFY)!verifyEnabled else !enabled))return

@@ -1,6 +1,10 @@
 package app.hypou.comms
 
 import android.net.Uri
+import android.content.Context
+import android.graphics.Bitmap
+import android.provider.MediaStore
+import java.io.File
 import android.os.Looper
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
@@ -109,12 +113,13 @@ class ChatAttachmentSelectionUiProof {
             current()
         }
     }
-    private inner class Files(private val ambiguous:Boolean=false,private val holdUpload:Boolean=false,private val afterHeldUpload:()->Unit={}):AndroidChatFiles{
+    private inner class Files(private val ambiguous:Boolean=false,private val holdUpload:Boolean=false,private val afterHeldUpload:()->Unit={},private val actualCameraJpeg:Boolean=false):AndroidChatFiles{
         val uploadBorrow=AtomicReference<ByteArray?>();val uploadEntered=AtomicBoolean();val releaseUpload=CompletableDeferred<Unit>()
         val uploads=AtomicInteger();val posts=AtomicInteger();val reads=AtomicInteger();val refreshes=AtomicInteger()
         val attempted=AtomicReference<SelectedChatFile?>();val receipt=AtomicReference<CommsMessage?>()
         override suspend fun uploadMedia(f:SelectedChatFile,bytes:ByteArray){
-            check(bytes.contentEquals(if(f.mime=="image/jpeg")jpeg else raw))
+            if(actualCameraJpeg){check(f.mime=="image/jpeg" && bytes.size in 4..65536 && bytes[0]==0xff.toByte() && bytes[1]==0xd8.toByte())}
+            else check(bytes.contentEquals(if(f.mime=="image/jpeg")jpeg else raw))
             check(attempted.compareAndSet(null,f));uploads.incrementAndGet()
             if(holdUpload){
                 uploadBorrow.set(bytes);uploadEntered.set(true)
@@ -138,13 +143,75 @@ class ChatAttachmentSelectionUiProof {
         override suspend fun playback(m:CommsMessage):String=error("not used")
         override suspend fun deleteMine(m:CommsMessage)=error("not used")
     }
-    @Composable private fun Screen(route:Route,selection:Selection,files:Files){
+    private class CameraRig:ChatCameraLaunchPort,ChatCameraUiLifecycle {
+        private lateinit var app:Context
+        data class Result(val callback:(Boolean)->Unit,var uri:Uri?=null,var cancelled:Boolean=false)
+        private val results=mutableListOf<Result>()
+        private var onStop:(()->Unit)?=null
+        private var onDestroy:(()->Unit)?=null
+        val launches=AtomicInteger()
+        fun attach(context:Context){app=context.applicationContext}
+        override fun register(key:String,callback:(Boolean)->Unit):ChatCameraLaunchRegistration{
+            check(key.startsWith("hypou-camera-v1-"))
+            val entry=Result(callback);results+=entry
+            return object:ChatCameraLaunchRegistration{
+                override fun launch(uri:Uri){
+                    check(!entry.cancelled && entry.uri==null && ChatCameraPaths.validUri(app,uri))
+                    val intent=ChatPhotoTakePicture().createIntent(app,uri)
+                    check(intent.action==MediaStore.ACTION_IMAGE_CAPTURE && intent.clipData?.itemCount==1)
+                    entry.uri=uri;launches.incrementAndGet()
+                }
+                override fun unregister(){entry.cancelled=true}
+            }
+        }
+        override fun bind(onStop:()->Unit,onDestroy:()->Unit):()->Unit {
+            check(this.onStop==null && this.onDestroy==null)
+            this.onStop=onStop;this.onDestroy=onDestroy
+            return {if(this.onStop===onStop)this.onStop=null;if(this.onDestroy===onDestroy)this.onDestroy=null}
+        }
+        fun stop(){checkNotNull(onStop).invoke()}
+        fun result(index:Int,ok:Boolean,write:Boolean=ok){
+            val result=results[index]
+            if(write){
+                check(!result.cancelled)
+                val bitmap=Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
+                try{
+                    bitmap.eraseColor(0xff325588.toInt())
+                    checkNotNull(app.contentResolver.openOutputStream(checkNotNull(result.uri),"w")).use{
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,it))
+                    }
+                }finally{bitmap.recycle()}
+            }
+            // Retain old callback deliberately to model a queued stale result.
+            result.callback(ok)
+        }
+        fun removed(index:Int):Boolean {
+            val uri=checkNotNull(results[index].uri)
+            return !File(File(app.cacheDir,ChatCameraPaths.DIRECTORY),uri.pathSegments.last()).exists()
+        }
+    }
+
+    @Composable private fun Screen(route:Route,selection:Selection,files:Files,camera:CameraRig?=null,
+        boundVoice:(()->BoundVoicePort)?=null,useSyntheticGallery:Boolean=true){
         key(route){
+            val context=LocalContext.current
+            val headValue=route.head
+            val exactWrite=route.writeLease()
+            val witness=remember(route){ChatCameraCaptureWitness({route.current.get()}){route.credential.get()}}
+            val admission=remember(route,headValue){
+                if(headValue==null || exactWrite==null)null else
+                    ChatCameraHeadAdmission(headValue,exactWrite,ChatLocalAttachmentPermit{route.credential.get()})
+            }
+            val cameraConfig=camera?.let{
+                it.attach(context)
+                ChatCameraUiInput(it,it,witness,admission)
+            }
             Column{
-                FilePicker(LocalContext.current,fixture.thread,route.owner,files,route.enabled,route.visible,
+                FilePicker(context,fixture.thread,route.owner,files,route.enabled,route.visible,
                     writeLease=route::writeLease,readLease=route::readLease,authorityHead=route.head,
                     localPreparationLease={ChatLocalAttachmentPermit{route.credential.get()}},
-                    pickerCurrent={route.current.get()},selectionFixture=selection){files.refreshes.incrementAndGet()}
+                    pickerCurrent={route.current.get()},selectionFixture=selection.takeIf{useSyntheticGallery},cameraUi=cameraConfig,
+                    boundVoiceFactory=boundVoice){files.refreshes.incrementAndGet()}
             }
         }
     }
@@ -333,5 +400,109 @@ class ChatAttachmentSelectionUiProof {
         }
         ui.onNodeWithText("Enviar anexo").assertExists()
         ui.onNodeWithText("Anexo enviado.").assertDoesNotExist()
+    }
+
+    @Test fun configuredCameraStagesSameUidPhotoAfterExplicitGestureAndNewHead(){
+        val route=Route(firstOwner);val s=Selection();val files=Files(actualCameraJpeg=true);val camera=CameraRig()
+        ui.setContent{Screen(route,s,files,camera)}
+        ui.onNodeWithText("Tirar foto").assertIsDisplayed()
+        ui.onNodeWithText("Gravar áudio").assertDoesNotExist()
+        ui.runOnIdle{assertEquals(0,camera.launches.get());noWrites(files)}
+        ui.onNodeWithText("Tirar foto").performClick()
+        ui.waitUntil(5000){camera.launches.get()==1}
+        ui.onNodeWithText("Anexar mídia").assertIsNotEnabled()
+        ui.runOnIdle{
+            camera.stop()
+            route.visible=false;route.enabled=false;route.replaceHead(null)
+            camera.result(0,true)
+        }
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+        ui.runOnIdle{assertFalse(camera.removed(0));noWrites(files)}
+        ui.runOnIdle{route.replaceHead(2L);route.visible=true;route.enabled=true}
+        waitSend()
+        ui.onNodeWithText("Foto selecionada. Nada foi enviado.").assertExists()
+        ui.runOnIdle{assertTrue(camera.removed(0));noWrites(files);assertEquals(0,s.launches.get())}
+        ui.onNodeWithText("Enviar anexo").performClick()
+        ui.onNodeWithText("Anexo enviado.").assertExists()
+        ui.runOnIdle{assertEquals(1,files.uploads.get());assertEquals(1,files.posts.get());assertEquals(1,files.refreshes.get())}
+    }
+
+    @Test fun configuredCameraAndGalleryClaimsExcludeEachOtherUntilExplicitCleanup(){
+        val route=Route(firstOwner);val s=Selection();val files=Files();val camera=CameraRig()
+        ui.setContent{Screen(route,s,files,camera)}
+        choose(s)
+        ui.onNodeWithText("Tirar foto").assertIsNotEnabled()
+        ui.runOnIdle{s.respond(value=null)}
+        ui.onNodeWithText("Tirar foto").assertIsEnabled().performClick()
+        ui.waitUntil(5000){camera.launches.get()==1}
+        ui.onNodeWithText("Anexar mídia").assertIsNotEnabled()
+        ui.onNodeWithText("Cancelar captura").performClick()
+        ui.onNodeWithText("Anexar mídia").assertIsEnabled()
+        ui.runOnIdle{assertTrue(camera.removed(0));camera.result(0,false,false);noWrites(files)}
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+        ui.onNodeWithText("Tirar foto").assertIsEnabled()
+    }
+
+    @Test fun replacedConfiguredCameraFormRetiresExactOutputAndCannotAdoptLateResult(){
+        val old=Route(firstOwner);val fresh=Route(otherOwner);val a=Selection();val b=Selection();val f=Files();val g=Files()
+        val oldCamera=CameraRig();val freshCamera=CameraRig()
+        var showing by mutableStateOf(false)
+        ui.setContent{if(showing)Screen(fresh,b,g,freshCamera) else Screen(old,a,f,oldCamera)}
+        ui.onNodeWithText("Tirar foto").performClick()
+        ui.waitUntil(5000){oldCamera.launches.get()==1}
+        ui.runOnIdle{old.current.set(false);showing=true};ui.waitForIdle()
+        ui.onNodeWithText("Tirar foto").assertIsEnabled()
+        ui.runOnIdle{assertTrue(oldCamera.removed(0));oldCamera.result(0,true,false)}
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+        ui.onNodeWithText("Tirar foto").performClick()
+        ui.waitUntil(5000){freshCamera.launches.get()==1}
+        ui.runOnIdle{oldCamera.result(0,true,false);noWrites(f);noWrites(g)}
+        ui.onNodeWithText("Cancelar captura").performClick()
+        ui.runOnIdle{assertTrue(freshCamera.removed(0))}
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+    }
+
+    @Test fun sharedConfiguredVoiceCameraGalleryUseOneExactAdmissionScope(){
+        val route=Route(firstOwner);val s=Selection();val files=Files();val camera=CameraRig()
+        val starts=AtomicInteger();val cleaned=AtomicInteger()
+        val voice:()->BoundVoicePort={
+            object:BoundVoicePort{
+                override fun granted()=true
+                override fun request(result:(Boolean)->Unit)=error("No permission Activity")
+                override fun start(interrupted:()->Unit){starts.incrementAndGet()}
+                override fun finish():ByteArray=error("Only cancel in this test")
+                override fun cleanup():Boolean {cleaned.incrementAndGet();return true}
+            }
+        }
+        ui.setContent{Screen(route,s,files,camera,voice)}
+        ui.onNodeWithText("Gravar áudio").performClick()
+        ui.waitUntil(5000){starts.get()==1}
+        ui.onNodeWithText("Tirar foto").assertIsNotEnabled()
+        ui.onNodeWithText("Anexar mídia").assertIsNotEnabled()
+        ui.onNodeWithText("Cancelar gravação").performClick()
+        ui.onNodeWithText("Tirar foto").assertIsEnabled()
+        assertEquals(1,cleaned.get())
+        ui.onNodeWithText("Tirar foto").performClick()
+        ui.waitUntil(5000){camera.launches.get()==1}
+        ui.onNodeWithText("Gravar áudio").assertIsNotEnabled()
+        ui.onNodeWithText("Anexar mídia").assertIsNotEnabled()
+        ui.onNodeWithText("Cancelar captura").performClick()
+        ui.onNodeWithText("Gravar áudio").assertIsEnabled()
+        choose(s)
+        ui.onNodeWithText("Gravar áudio").assertIsNotEnabled()
+        ui.onNodeWithText("Tirar foto").assertIsNotEnabled()
+        ui.runOnIdle{s.respond(value=null);noWrites(files);assertTrue(camera.removed(0))}
+    }
+
+    @Test fun configuredFormWithoutSyntheticGalleryOrWithReplacedPortNeverLaunchesThem(){
+        val route=Route(firstOwner);val s=Selection();val files=Files()
+        val old=CameraRig();val replacement=CameraRig()
+        var switch by mutableStateOf(false)
+        ui.setContent{Screen(route,s,files,if(switch)replacement else old,useSyntheticGallery=false)}
+        ui.onNodeWithText("Anexar mídia").assertIsNotEnabled()
+        ui.onNodeWithText("Tirar foto").assertIsEnabled()
+        ui.runOnIdle{switch=true};ui.waitForIdle()
+        ui.onNodeWithText("Tirar foto").assertIsNotEnabled()
+        ui.runOnIdle{assertEquals(0,old.launches.get());assertEquals(0,replacement.launches.get());noWrites(files)}
     }
 }
