@@ -48,7 +48,7 @@ TARGETS=(
  ("recommended_items","uuid,integer","fb3a97b46c9499bb185f55452f74adecc38ea62022afde808e1d1f2abe5d6f71","f9c9208ce1319cfabd4c26ce460c8a0b214fcab7ca6d6fe47c1b8c989ceb7ed6"),
  ("conversation_page","text,integer,timestamptz,uuid","6f1d86adb13e0ba9fa22ee860c5cff649370dd23bd99f4f64b177dffd7e620ae","6f1d86adb13e0ba9fa22ee860c5cff649370dd23bd99f4f64b177dffd7e620ae"),
  ("my_unread_count","","2267196e106c003a8a00ad9ae826fc992ffcc5a7b9d88b9b73db0c324ba3d1c3","2267196e106c003a8a00ad9ae826fc992ffcc5a7b9d88b9b73db0c324ba3d1c3"),
- ("validate_item_media_url","","73fac8d475cd83c1bc7a47dcd6b4d31455380dff8927f20c7a8c7910cc314a88","4f73fdc5082cba441be66e2ea72861515d10aef8c4c777f10324cc4b5e78ed15")
+ ("validate_item_media_url","","d5ee36a06b0ee4d1683c070d371a711e5ca36029ed585e098d5ebf2c0f9aacae","4f73fdc5082cba441be66e2ea72861515d10aef8c4c777f10324cc4b5e78ed15")
 )
 TARGET_SQL=("WITH wanted(i,sig) AS (VALUES "+",".join("("+str(i)+","+shape.lit("public."+n+"("+a+")")+")"for i,(n,a,*_)in enumerate(TARGETS))+"), rows AS ("+
  "SELECT w.i,p.oid::bigint,p.prosecdef,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') body,"+
