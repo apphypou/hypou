@@ -268,7 +268,12 @@ val LocalAndroidCommsChildChrome=compositionLocalOf<(Boolean)->Unit>{{_ -> }}
                 if(!older){if(latest())tradeReady=true;sync()
                     // A rejected read-receipt write is not a confirmed read. It does not
                     // retroactively deny the earlier successful authenticated message read.
-                    try{if(durableText)checkNotNull(textGateway).readScoped(id,readFence,identityFence) else service.read(id)}catch(e:CancellationException){throw e}
+                    try{
+                        val confirmed=if(durableText)checkNotNull(textGateway).readReceiptOutcome(id,readFence,identityFence)==AndroidReadReceiptOutcome.CONFIRMED
+                            else if(service is AndroidCommsGateway)service.readReceiptOutcome(id,null,null)==AndroidReadReceiptOutcome.CONFIRMED
+                            else {service.read(id);true}
+                        if(!confirmed){if(latest()){if(pendingOpening==id)pendingOpening=null;accessDenied=false;notice="Não foi possível confirmar a leitura."};return}
+                    }catch(e:CancellationException){throw e}
                     catch(_:Exception){if(latest()){if(pendingOpening==id)pendingOpening=null;accessDenied=false;notice="Não foi possível confirmar a leitura."};return}
                     // Never mark from a mere inbox read, a stale route or an older message page.
                     val gateway=service as? AndroidCommsGateway
