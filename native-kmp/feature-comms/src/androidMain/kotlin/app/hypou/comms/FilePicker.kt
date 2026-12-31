@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Main-thread, composition-bound picker identity. Foreground/head renewal
  * after opaque DocumentsUI is not a new owner or form. The callback carries its
@@ -119,18 +120,21 @@ internal interface ChatAttachmentSelectionFixture {
     },
     identityCurrent:((ChatIdentity)->Boolean)?=null,pickerCurrent:()->Boolean={true},
     selectionFixture:ChatAttachmentSelectionFixture?=null,refresh:suspend ()->Unit) {
-    val scope=rememberCoroutineScope();var attempt by remember(thread){mutableStateOf<ChatMediaAttempt?>(null)}
-    var bytes by remember(thread){mutableStateOf<ByteArray?>(null)};var busy by remember(thread){mutableStateOf(false)}
-    var note by remember(thread){mutableStateOf("")}
+    val picker=remember(account,thread){ChatAttachmentPickerGate<Uri>(pickerCurrent)}
+    val formAlive=remember(picker){AtomicBoolean(true)}
+    val scope=rememberCoroutineScope();var attempt by remember(picker){mutableStateOf<ChatMediaAttempt?>(null)}
+    var payload by remember(picker){mutableStateOf<ChatDraftPayload?>(null)};var busy by remember(picker){mutableStateOf(false)}
+    var note by remember(picker){mutableStateOf("")}
+    fun localFormCurrent()=formAlive.get() && pickerCurrent()
+    fun retireDraft(){payload?.retire();payload=null;attempt=null}
     val activeWriteLease by rememberUpdatedState(writeLease)
     val activeLocalPreparation by rememberUpdatedState(localPreparationLease)
     val latestEnabled by rememberUpdatedState(enabled)
     val latestVisible by rememberUpdatedState(visible)
-    val picker=remember(account,thread){ChatAttachmentPickerGate<Uri>(pickerCurrent)}
     val admittedFixture=remember(picker){selectionFixture}
     var pickerView by remember(picker){mutableStateOf(picker.view)}
     fun updatePicker(){pickerView=picker.view}
-    DisposableEffect(picker){onDispose{picker.retire()}}
+    DisposableEffect(picker){onDispose{formAlive.set(false);picker.retire();retireDraft()}}
     pickerView.request?.let{request->key(picker,request){
         val deliver:(Uri?)->Unit={uri->
             picker.receive(request,uri?.takeIf{it.scheme=="content"});updatePicker()
@@ -155,7 +159,7 @@ internal interface ChatAttachmentSelectionFixture {
         val permit=activeWriteLease()
         if(pickerView.selected && enabled && visible && permit!=null && permit()){
             val local=activeLocalPreparation()
-            if(local==null || !local.valid() || !permit() || !pickerCurrent()){
+            if(local==null || !local.valid() || !permit() || !localFormCurrent()){
                 note="Sessão local não confirmada. Verifique a conversa."
                 return@LaunchedEffect
             }
@@ -168,13 +172,14 @@ internal interface ChatAttachmentSelectionFixture {
                     var unpublished:ByteArray?=null
                     try {
                         val (mime,content)=if(admittedFixture==null)
-                            prepareChatAttachmentFromUri(context,uri,{permit() && pickerCurrent()},local)
-                        else prepareChatAttachmentLocal(uri.scheme=="content",{permit() && pickerCurrent()},local::valid,
+                            prepareChatAttachmentFromUri(context,uri,{permit() && localFormCurrent()},local)
+                        else prepareChatAttachmentLocal(uri.scheme=="content",{permit() && localFormCurrent()},local::valid,
                             admittedFixture.input(uri),admittedFixture.transform(uri))
                         unpublished=content
-                        if(!permit() || !pickerCurrent() || !local.valid() || !permit() || !latestEnabled || !latestVisible)return@launch
+                        if(!permit() || !localFormCurrent() || !local.valid() || !permit() || !localFormCurrent() || !latestEnabled || !latestVisible || attempt!=null || payload!=null)return@launch
                         val f=requireNotNull(ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),mime,content.size.toLong()))
-                        attempt=ChatMediaAttempt(f);bytes=content;unpublished=null;note="Arquivo selecionado. Nada foi enviado."
+                        val prepared=ChatMediaAttempt(f)
+                        payload=ChatDraftPayload(content);unpublished=null;attempt=prepared;note="Arquivo selecionado. Nada foi enviado."
                     }catch(e:CancellationException){throw e}
                     catch(_:Exception){note="Não foi possível preparar o arquivo."}
                     finally{unpublished?.fill(0);busy=false}
@@ -192,34 +197,49 @@ internal interface ChatAttachmentSelectionFixture {
             TextButton(enabled=!busy,onClick={picker.remove();updatePicker()}){Text("Remover seleção")}
         }
         VoiceCaptureButton(context,visible,enabled&&!busy&&pickerView.request==null&&!pickerView.selected,voice,permission){recorded->
-            if(!pickerCurrent() || !latestEnabled || !latestVisible || activeWriteLease()?.invoke()!=true)return@VoiceCaptureButton
-            val f=ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),"audio/mp4",recorded.size.toLong())
-            if(f!=null){attempt=ChatMediaAttempt(f);bytes=recorded;note="Áudio gravado. Toque em enviar para compartilhar."}
+            var transferred=false
+            try{
+                if(!localFormCurrent() || !latestEnabled || !latestVisible || activeWriteLease()?.invoke()!=true || busy || attempt!=null || payload!=null || picker.view.request!=null || picker.view.selected)return@VoiceCaptureButton
+                val f=ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),"audio/mp4",recorded.size.toLong())
+                if(f!=null){
+                    val prepared=ChatMediaAttempt(f)
+                    payload=ChatDraftPayload(recorded);transferred=true;attempt=prepared;note="Áudio gravado. Toque em enviar para compartilhar."
+                }
+            }finally{if(!transferred)recorded.fill(0)}
         }}
     else{
         fun execute(action:ChatAttachmentAction){
             if(busy || !visible || (if(action==ChatAttachmentAction.VERIFY)!verifyEnabled else !enabled))return
             val lease=(if(action==ChatAttachmentAction.VERIFY)readLease() else activeWriteLease()) ?: return
-            val permit={lease() && pickerCurrent()}
+            val permit={lease() && localFormCurrent()}
             if(!permit())return
+            val owned=payload ?: return
             busy=true;scope.launch{
                 try{
-                    val result=performChatAttachmentAction(a,action,bytes,service,permit,identityCurrent)
-                    if(!permit())return@launch
+                    // The selected bytes remain exact while the structured transport can read them.
+                    // A retired form must not treat a denied loan as a remote send failure/retry.
+                    val receipt=owned.borrow { selected ->
+                        Pair(Unit,performChatAttachmentAction(a,action,selected,service,permit,identityCurrent))
+                    } ?: return@launch
+                    if(!permit() || payload!==owned || attempt!==a)return@launch
+                    val result=receipt.second
                     if(result!=null && a.confirm(result)){
-                        attempt=null;bytes=null;note="Anexo enviado."
+                        retireDraft();note="Anexo enviado."
                         try{refresh()}catch(e:CancellationException){throw e}catch(_:Exception){note="Anexo enviado. Não foi possível atualizar."}
                     }else note=if(action==ChatAttachmentAction.VERIFY)"Aguardando confirmação. Não foi reenviado." else "Envio não confirmado."
                 }catch(e:CancellationException){throw e}
                 catch(_:ChatReadDenied){
+                    if(!localFormCurrent() || payload!==owned || attempt!==a)return@launch
                     // Re-run existing authenticated route read/retirement logic;
                     // never retry the attachment mutation from an authorization failure.
                     note="Acesso não confirmado. Verifique a conversa."
                     try{refresh()}catch(e:CancellationException){throw e}catch(_:Exception){}
                 }catch(_:ChatWriteUnavailable){
+                    if(!localFormCurrent() || payload!==owned || attempt!==a)return@launch
                     note="Conversa indisponível para novos envios. Verifique a tentativa."
                     try{refresh()}catch(e:CancellationException){throw e}catch(_:Exception){}
                 }catch(_:Exception){
+                    if(!localFormCurrent() || payload!==owned || attempt!==a)return@launch
                     note=if(action==ChatAttachmentAction.VERIFY)"Não foi possível verificar o envio." else "Envio não confirmado."
                 }finally{busy=false}
             }
@@ -230,7 +250,7 @@ internal interface ChatAttachmentSelectionFixture {
         }
         if(awaiting && a.file.usesRpcRequestId && !a.discardRequested)
             TextButton(enabled=enabled && visible && !busy,onClick={execute(ChatAttachmentAction.RETRY_AUDIO)}){Text("Tentar reenviar áudio")}
-        if(a.stage==MediaStage.SELECTED)TextButton(enabled=!busy,onClick={attempt=null;bytes=null;note=""}){Text("Remover anexo")}
+        if(a.stage==MediaStage.SELECTED)TextButton(enabled=!busy,onClick={retireDraft();note=""}){Text("Remover anexo")}
     }
     if(note.isNotEmpty())Text(note,style=MaterialTheme.typography.labelSmall)
 }

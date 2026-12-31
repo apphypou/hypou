@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -107,12 +109,19 @@ class ChatAttachmentSelectionUiProof {
             current()
         }
     }
-    private inner class Files(private val ambiguous:Boolean=false):AndroidChatFiles{
+    private inner class Files(private val ambiguous:Boolean=false,private val holdUpload:Boolean=false,private val afterHeldUpload:()->Unit={}):AndroidChatFiles{
+        val uploadBorrow=AtomicReference<ByteArray?>();val uploadEntered=AtomicBoolean();val releaseUpload=CompletableDeferred<Unit>()
         val uploads=AtomicInteger();val posts=AtomicInteger();val reads=AtomicInteger();val refreshes=AtomicInteger()
         val attempted=AtomicReference<SelectedChatFile?>();val receipt=AtomicReference<CommsMessage?>()
         override suspend fun uploadMedia(f:SelectedChatFile,bytes:ByteArray){
             check(bytes.contentEquals(if(f.mime=="image/jpeg")jpeg else raw))
             check(attempted.compareAndSet(null,f));uploads.incrementAndGet()
+            if(holdUpload){
+                uploadBorrow.set(bytes);uploadEntered.set(true)
+                // In-flight blocking I/O may outlive coroutine cancellation until
+                // it relinquishes the borrowed bytes. No network or real file.
+                withContext(NonCancellable){releaseUpload.await();check(bytes.contentEquals(if(f.mime=="image/jpeg")jpeg else raw));afterHeldUpload()}
+            }
         }
         private fun ack(f:SelectedChatFile)=CommsMessage(
             "00000000-0000-4000-8000-000000000090",f.thread,f.owner,"2026-01-01T00:00:00Z",
@@ -241,5 +250,88 @@ class ChatAttachmentSelectionUiProof {
             assertEquals(1,files.refreshes.get());assertEquals("video/mp4",files.attempted.get()?.mime)
             assertEquals(1,s.opens.get());assertEquals(1,s.closes.get())
         }
+    }
+
+    @Test fun removedDraftAndConfirmedSendWipeTheirExactOwnedPayloads(){
+        val route=Route(firstOwner);val s=Selection();val files=Files()
+        mount(route,s,files);choose(s);ui.runOnIdle{s.respond()};waitSend()
+        val removed=checkNotNull(s.encoded.get())
+        assertArrayEquals(jpeg,removed)
+        ui.onNodeWithText("Remover anexo").performClick()
+        ui.runOnIdle{assertTrue(removed.all{it==0.toByte()});noWrites(files)}
+        choose(s,2);ui.runOnIdle{s.respond(1)};waitSend()
+        val sent=checkNotNull(s.encoded.get())
+        assertNotSame(removed,sent);assertArrayEquals(jpeg,sent)
+        ui.onNodeWithText("Enviar anexo").performClick()
+        ui.onNodeWithText("Anexo enviado.").assertExists()
+        ui.runOnIdle{
+            assertTrue(sent.all{it==0.toByte()})
+            assertEquals(1,files.uploads.get());assertEquals(1,files.posts.get());assertEquals(1,files.refreshes.get())
+        }
+    }
+
+    @Test fun disposalRetiresSelectedDraftButCannotWipeReplacement(){
+        val old=Route(firstOwner);val fresh=Route(otherOwner);val a=Selection();val b=Selection();val f=Files();val g=Files()
+        var showing by mutableStateOf(false)
+        ui.setContent{if(showing)Screen(fresh,b,g) else Screen(old,a,f)}
+        choose(a);ui.runOnIdle{a.respond()};waitSend()
+        val retired=checkNotNull(a.encoded.get())
+        assertArrayEquals(jpeg,retired)
+        ui.runOnIdle{old.current.set(false);showing=true};ui.waitForIdle()
+        assertTrue(retired.all{it==0.toByte()})
+        choose(b);ui.runOnIdle{b.respond()};waitSend()
+        val current=checkNotNull(b.encoded.get())
+        assertArrayEquals(jpeg,current)
+        ui.runOnIdle{assertTrue(retired.all{it==0.toByte()});noWrites(f);noWrites(g)}
+    }
+
+    @Test fun disposalDuringHeldUploadDefersWipeButNeverPublishesOldReceipt(){
+        val old=Route(firstOwner);val fresh=Route(otherOwner);val a=Selection();val b=Selection();val f=Files(holdUpload=true);val g=Files()
+        var showing by mutableStateOf(false)
+        ui.setContent{if(showing)Screen(fresh,b,g) else Screen(old,a,f)}
+        choose(a);ui.runOnIdle{a.respond()};waitSend()
+        val retired=checkNotNull(a.encoded.get())
+        ui.onNodeWithText("Enviar anexo").performClick()
+        ui.waitUntil(5000){f.uploadEntered.get()}
+        try{
+            assertSame(retired,f.uploadBorrow.get())
+            ui.runOnIdle{old.current.set(false);showing=true};ui.waitForIdle()
+            assertArrayEquals(jpeg,retired)
+            assertEquals(0,f.posts.get());assertEquals(0,f.refreshes.get())
+            choose(b);ui.runOnIdle{b.respond()};waitSend()
+            assertArrayEquals(jpeg,checkNotNull(b.encoded.get()))
+        }finally{f.releaseUpload.complete(Unit)}
+        ui.waitUntil(5000){retired.all{it==0.toByte()}}
+        ui.runOnIdle{
+            assertArrayEquals(jpeg,checkNotNull(b.encoded.get()))
+            assertEquals(0,f.posts.get());assertEquals(0,f.refreshes.get());noWrites(g)
+        }
+        ui.onNodeWithText("Enviar anexo").assertExists()
+        ui.onNodeWithText("Anexo enviado.").assertDoesNotExist()
+    }
+
+    @Test fun lateDeniedUploadFromDisposedFormDoesNotRefreshReplacement(){
+        val old=Route(firstOwner);val fresh=Route(otherOwner);val a=Selection();val b=Selection();val f=Files(holdUpload=true,afterHeldUpload={throw ChatReadDenied()});val g=Files()
+        var showing by mutableStateOf(false)
+        ui.setContent{if(showing)Screen(fresh,b,g) else Screen(old,a,f)}
+        choose(a);ui.runOnIdle{a.respond()};waitSend()
+        val retired=checkNotNull(a.encoded.get())
+        ui.onNodeWithText("Enviar anexo").performClick()
+        ui.waitUntil(5000){f.uploadEntered.get()}
+        try{
+            assertSame(retired,f.uploadBorrow.get())
+            ui.runOnIdle{old.current.set(false);showing=true};ui.waitForIdle()
+            assertArrayEquals(jpeg,retired)
+            assertEquals(0,f.posts.get());assertEquals(0,f.refreshes.get())
+            choose(b);ui.runOnIdle{b.respond()};waitSend()
+            assertArrayEquals(jpeg,checkNotNull(b.encoded.get()))
+        }finally{f.releaseUpload.complete(Unit)}
+        ui.waitUntil(5000){retired.all{it==0.toByte()}}
+        ui.runOnIdle{
+            assertArrayEquals(jpeg,checkNotNull(b.encoded.get()))
+            assertEquals(0,f.posts.get());assertEquals(0,f.refreshes.get());noWrites(g)
+        }
+        ui.onNodeWithText("Enviar anexo").assertExists()
+        ui.onNodeWithText("Anexo enviado.").assertDoesNotExist()
     }
 }

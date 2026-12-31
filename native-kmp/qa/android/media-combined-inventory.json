@@ -25,6 +25,10 @@
     "app.hypou.comms.ChatAttachmentNativeMetadataProof#silentAudioReadsOnceAndPreservesExactPayload",
     "app.hypou.comms.ChatAttachmentNativeMetadataProof#silentColorVideoReadsOnceAndPreservesExactPayload",
     "app.hypou.comms.ChatAttachmentNativeMetadataProof#audioDeclaredAsVideoIsNotPublished",
-    "app.hypou.comms.ChatAttachmentNativeMetadataProof#videoDeclaredAsAudioIsNotPublished"
+    "app.hypou.comms.ChatAttachmentNativeMetadataProof#videoDeclaredAsAudioIsNotPublished",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#removedDraftAndConfirmedSendWipeTheirExactOwnedPayloads",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#disposalRetiresSelectedDraftButCannotWipeReplacement",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#disposalDuringHeldUploadDefersWipeButNeverPublishesOldReceipt",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#lateDeniedUploadFromDisposedFormDoesNotRefreshReplacement"
   ]
 }

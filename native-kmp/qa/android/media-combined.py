@@ -3,15 +3,16 @@ import hashlib, json, os, re, runpy, subprocess, sys, time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-PARENT="9c11f51abd264a2379b3a9d81a5d85f95c417276"
-BRANCH="refs/heads/kmp-native/android-media-native-metadata"
+PARENT="236b7de8e6c20b014573f28ea1eeb96af7fffc0a"
+BRANCH="refs/heads/kmp-native/android-media-draft-ownership"
 FULL_SHA="251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8"
-TARGET_SHA="357a0ce9f55a9e408bfb5664364d3f3f9f04c422a59b0166eee7a33510103c52"
+TARGET_SHA="d76c4d3823cf1882ba8dfa7a6fb3d17a7017b12d78826b596772a43c713d93ee"
 FULL_COUNTS={"androidApp":33,"feature-account":32,"feature-comms":49,"feature-explore":55,"feature-market":78}
 ORDER=("feature-comms",)
-ADDED={"feature-comms":["app.hypou.comms.ChatCameraLocalCallerProof#explicitCaptureBuildsOneScopedIntentOnly","app.hypou.comms.ChatCameraLocalCallerProof#sameUidSyntheticResultPreparesOnlyAfterExplicitEligibilityAndDeletesBeforePublication","app.hypou.comms.ChatCameraLocalCallerProof#cancelledResultAndReplayedCallbackCannotTouchReplacement","app.hypou.comms.ChatCameraLocalCallerProof#retiredOwnerCannotReopenOrPublishLateResult","app.hypou.comms.ChatCameraLocalCallerProof#deadlineAndUnexpectedSecondBackgroundDiscardOutputs","app.hypou.comms.ChatCameraLocalCallerProof#providerRootAndContractRejectUnscopedUris","app.hypou.comms.ChatCameraLocalCallerProof#exactProcessRootFencePreventsSecondCallerAndReleasesAfterCleanup","app.hypou.comms.ChatAttachmentSelectionUiProof#deferredOpaqueSelectionWaitsForFreshForegroundHeadAndOnlyExplicitSendWrites","app.hypou.comms.ChatAttachmentSelectionUiProof#cancellationInvalidUriAndRemovedDeferredSelectionNeverOpenLocalInput","app.hypou.comms.ChatAttachmentSelectionUiProof#oldOwnerCallbackCannotReturnSelectionToReplacementForm","app.hypou.comms.ChatAttachmentSelectionUiProof#credentialRetirementDuringActualBoundedReadClosesAndCannotStageOrSend","app.hypou.comms.ChatAttachmentSelectionUiProof#ownerDisposalDuringHeldImageTransformWipesUnpublishedBytesAndNeverRestoresSelection","app.hypou.comms.ChatAttachmentSelectionUiProof#ambiguousSelectedVideoVerificationIsReadOnlyAndNeverPostsAgain","app.hypou.comms.ChatCameraSelectionCoordinatorProof#returnedCaptureRequiresNewHeadAndDistinctLocalPermitAfterDelegatedStop","app.hypou.comms.ChatCameraSelectionCoordinatorProof#refreshedHeadCannotAdoptCaptureFromRotatedCredential","app.hypou.comms.ChatCameraSelectionCoordinatorProof#staleAndroidXResultCannotAdoptReplacementAndImmediateResultIsNotOverwritten","app.hypou.comms.ChatCameraSelectionCoordinatorProof#suspendedStartAndBackgroundCannotCloseAReplacement","app.hypou.comms.ChatCameraSelectionCoordinatorProof#secondStopAndDeadlineRetireExactOutputBeforeLateResult","app.hypou.comms.ChatCameraSelectionCoordinatorProof#routeRetirementAfterActualPreparationWipesUnpublishedBytes","app.hypou.comms.ChatCameraSelectionCoordinatorProof#publicationRefusalWipesPreparedBytesAfterRawDeletion","app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationCleanupHoldCannotPrepareOrAcceptAnotherLaunch","app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationTimeUnexpectedResultNeverLaunchesOrPublishes","app.hypou.comms.ChatAttachmentNativeMetadataProof#silentAudioReadsOnceAndPreservesExactPayload","app.hypou.comms.ChatAttachmentNativeMetadataProof#silentColorVideoReadsOnceAndPreservesExactPayload","app.hypou.comms.ChatAttachmentNativeMetadataProof#audioDeclaredAsVideoIsNotPublished","app.hypou.comms.ChatAttachmentNativeMetadataProof#videoDeclaredAsAudioIsNotPublished"]}
+ADDED={"feature-comms":["app.hypou.comms.ChatCameraLocalCallerProof#explicitCaptureBuildsOneScopedIntentOnly","app.hypou.comms.ChatCameraLocalCallerProof#sameUidSyntheticResultPreparesOnlyAfterExplicitEligibilityAndDeletesBeforePublication","app.hypou.comms.ChatCameraLocalCallerProof#cancelledResultAndReplayedCallbackCannotTouchReplacement","app.hypou.comms.ChatCameraLocalCallerProof#retiredOwnerCannotReopenOrPublishLateResult","app.hypou.comms.ChatCameraLocalCallerProof#deadlineAndUnexpectedSecondBackgroundDiscardOutputs","app.hypou.comms.ChatCameraLocalCallerProof#providerRootAndContractRejectUnscopedUris","app.hypou.comms.ChatCameraLocalCallerProof#exactProcessRootFencePreventsSecondCallerAndReleasesAfterCleanup","app.hypou.comms.ChatAttachmentSelectionUiProof#deferredOpaqueSelectionWaitsForFreshForegroundHeadAndOnlyExplicitSendWrites","app.hypou.comms.ChatAttachmentSelectionUiProof#cancellationInvalidUriAndRemovedDeferredSelectionNeverOpenLocalInput","app.hypou.comms.ChatAttachmentSelectionUiProof#oldOwnerCallbackCannotReturnSelectionToReplacementForm","app.hypou.comms.ChatAttachmentSelectionUiProof#credentialRetirementDuringActualBoundedReadClosesAndCannotStageOrSend","app.hypou.comms.ChatAttachmentSelectionUiProof#ownerDisposalDuringHeldImageTransformWipesUnpublishedBytesAndNeverRestoresSelection","app.hypou.comms.ChatAttachmentSelectionUiProof#ambiguousSelectedVideoVerificationIsReadOnlyAndNeverPostsAgain","app.hypou.comms.ChatCameraSelectionCoordinatorProof#returnedCaptureRequiresNewHeadAndDistinctLocalPermitAfterDelegatedStop","app.hypou.comms.ChatCameraSelectionCoordinatorProof#refreshedHeadCannotAdoptCaptureFromRotatedCredential","app.hypou.comms.ChatCameraSelectionCoordinatorProof#staleAndroidXResultCannotAdoptReplacementAndImmediateResultIsNotOverwritten","app.hypou.comms.ChatCameraSelectionCoordinatorProof#suspendedStartAndBackgroundCannotCloseAReplacement","app.hypou.comms.ChatCameraSelectionCoordinatorProof#secondStopAndDeadlineRetireExactOutputBeforeLateResult","app.hypou.comms.ChatCameraSelectionCoordinatorProof#routeRetirementAfterActualPreparationWipesUnpublishedBytes","app.hypou.comms.ChatCameraSelectionCoordinatorProof#publicationRefusalWipesPreparedBytesAfterRawDeletion","app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationCleanupHoldCannotPrepareOrAcceptAnotherLaunch","app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationTimeUnexpectedResultNeverLaunchesOrPublishes","app.hypou.comms.ChatAttachmentNativeMetadataProof#silentAudioReadsOnceAndPreservesExactPayload","app.hypou.comms.ChatAttachmentNativeMetadataProof#silentColorVideoReadsOnceAndPreservesExactPayload","app.hypou.comms.ChatAttachmentNativeMetadataProof#audioDeclaredAsVideoIsNotPublished","app.hypou.comms.ChatAttachmentNativeMetadataProof#videoDeclaredAsAudioIsNotPublished","app.hypou.comms.ChatAttachmentSelectionUiProof#removedDraftAndConfirmedSendWipeTheirExactOwnedPayloads","app.hypou.comms.ChatAttachmentSelectionUiProof#disposalRetiresSelectedDraftButCannotWipeReplacement","app.hypou.comms.ChatAttachmentSelectionUiProof#disposalDuringHeldUploadDefersWipeButNeverPublishesOldReceipt","app.hypou.comms.ChatAttachmentSelectionUiProof#lateDeniedUploadFromDisposedFormDoesNotRefreshReplacement"]}
 CLASSES=["app.hypou.comms.ChatCameraLocalCallerProof","app.hypou.comms.ChatAttachmentSelectionUiProof","app.hypou.comms.ChatCameraSelectionCoordinatorProof","app.hypou.comms.ChatAttachmentNativeMetadataProof"]
 HOST_CASES={
+    "app.hypou.comms.ChatDraftPayloadTest":["retireWithoutLoanWipesAndDeniesEveryLaterBorrow","heldWriteKeepsExactBytesUntilLoanEndsThenWipes","normalBorrowKeepsOwnedPayloadForExplicitReceiptFlow","failedBorrowRetainsOnlyUntilExactFormRetires","cancellationAfterRetireWipesBeforeCoroutineCompletes","noSecondLoanCanBorrowCurrentOrReplacementPayload"],
     "app.hypou.comms.ChatAttachmentLocalReadTest": [
         "rawMimeCapsMatchExistingImageVideoAudioLimits",
         "exactCapsReturnOnlyCurrentOwnedBytesAndCloseStream",
@@ -64,8 +65,8 @@ HOST_CASES={
         "resourceWithoutExactActiveTokenCannotInvokeAnyRawOperation"
     ]
 }
-HOST_EXPECTED=43
-INSTRUMENTED_EXPECTED=26
+HOST_EXPECTED=49
+INSTRUMENTED_EXPECTED=30
 MAX_XML=1_000_000
 PATTERN=re.compile(r"[A-Za-z][A-Za-z0-9_.]*#[A-Za-z][A-Za-z0-9_]*")
 RUNNER="androidx.test.runner.AndroidJUnitRunner"
@@ -81,7 +82,7 @@ FLAGS=("-Phypou.enableStaging=false","-Phypou.stagingHost=","-Phypou.stagingPubl
     "-Phypou.androidFcmProjectId=","-Phypou.androidFcmExpectedProjectId=","-Phypou.androidFcmSenderId=",
     "-Phypou.androidFcmAppId=","-Phypou.androidFcmExpectedAppId=","-Phypou.androidFcmPublicClientKey=")
 ROOT=Path("qa/android")
-SCOPE="optional-android-media-native-metadata-qa"
+SCOPE="optional-android-media-draft-ownership-qa"
 
 def require(ok):
     if not ok:raise ValueError("feature subset gate held")
@@ -335,7 +336,7 @@ def host_observation(identity,proof,rc):
     # These host tests are actual Gradle XMLs from exactly the four
     # selected source classes; compile, APK identity and OFF are separate.
     checked_plan();check_apks(identity,proof)
-    require(sum(map(len,HOST_CASES.values()))==HOST_EXPECTED and len(HOST_CASES)==4)
+    require(sum(map(len,HOST_CASES.values()))==HOST_EXPECTED and len(HOST_CASES)==5)
     root=Path("feature-comms/build/test-results/testDebugUnitTest")
     require(not any(p.is_symlink() for p in (root,*root.parents)))
     files=sorted(root.glob("TEST-*.xml")) if root.is_dir() else []
@@ -369,7 +370,7 @@ def host_verified(identity,proof):
 def host_finish(identity,proof,rc):
     result=host_observation(identity,proof,rc)
     write(proof/"selection-host.json",result)
-    print("Combined media host fixed evidence:",result["counts"]["passed"],"/43",("PASS" if result["valid"] else "HOLD"))
+    print("Combined media host fixed evidence:",result["counts"]["passed"],"/49",("PASS" if result["valid"] else "HOLD"))
     return 0 if result["valid"] else 1
 
 def xml_paths(module):
@@ -475,10 +476,10 @@ def verify(identity,proof):
             "hostExpected":HOST_EXPECTED,"hostAllExact":host_ok,"hostReceiptSha256":sha(proof/"selection-host.json") if host_ok else None,
             "combinedExpected":HOST_EXPECTED+INSTRUMENTED_EXPECTED,"combinedObservedPassed":HOST_EXPECTED+groups["added"]["passed"] if host_ok else None,
             "combinedExactPassed":HOST_EXPECTED+INSTRUMENTED_EXPECTED if ok else None,
-            "noExistingOrdinaryCasesSelected":True,"cameraActivityLaunched":False,"externalGrantValidated":False,"cameraProductCallerActivated":False,"sameUidSyntheticLocalProviderOnly":True,"syntheticJpegPreparationValidated":bool(ok),"realPickerProviderValidated":False,"externalCameraActivityValidated":False,"voiceCaptureValidated":False,"privateRemoteMediaValidated":False,"realCameraCodecValidated":False,"nativeMetadataForSyntheticAVValidated":bool(ok),"audioPlaybackOrVideoFrameDecodeValidated":False,"added":groups["added"],"inherited":groups["inherited"],"selectedCasesPassed":groups["added"]["passed"]+groups["inherited"]["passed"],
+            "noExistingOrdinaryCasesSelected":True,"cameraActivityLaunched":False,"externalGrantValidated":False,"cameraProductCallerActivated":False,"sameUidSyntheticLocalProviderOnly":True,"syntheticJpegPreparationValidated":bool(ok),"realPickerProviderValidated":False,"externalCameraActivityValidated":False,"voiceCaptureValidated":False,"privateRemoteMediaValidated":False,"realCameraCodecValidated":False,"nativeMetadataForSyntheticAVValidated":bool(ok),"syntheticDraftOwnershipAndRetirementValidated":bool(ok),"audioPlaybackOrVideoFrameDecodeValidated":False,"added":groups["added"],"inherited":groups["inherited"],"selectedCasesPassed":groups["added"]["passed"]+groups["inherited"]["passed"],
             "apksBound":apks,"cleanupVerified":clean,"cleanupCategory":cleanup_category,"valid":bool(ok),"modules":modules,"rawXmlSha256":hashes}
     write(proof/"selection-observation.json",report)
-    print("Combined media fixed instrumented evidence:",report["selectedCasesPassed"],"/26; host43 exact:",str(host_ok),"; combined gate:",("PASS" if ok else "HOLD"),"; ordinary gate unchanged.")
+    print("Combined media fixed instrumented evidence:",report["selectedCasesPassed"],"/30; host49 exact:",str(host_ok),"; combined gate:",("PASS" if ok else "HOLD"),"; ordinary gate unchanged.")
     return 0 if ok else 1
 
 def main():
