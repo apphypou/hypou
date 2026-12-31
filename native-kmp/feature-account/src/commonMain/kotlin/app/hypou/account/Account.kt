@@ -280,10 +280,10 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
      * independently checked by the host before this method is called.
      *
      * Keep credentials private for this exact read. Release the account mutex
-     * during AccountWire I/O so logout/refresh is not blocked by metadata.
-     * AccountHttp has request timeouts, not a response allocation byte cap.
-     * The post-response length check only bounds publication, not transport.
-     * A real caller stays held until a separately verified bounded reader.
+     * during bounded metadata I/O so logout/refresh is not blocked.
+     * The dedicated transport has no generic request or refresh fallback.
+     * No real host caller is configured. The local post-response check adds a
+     * publication guard; the definitive byte cap is enforced by the transport.
      * Revalidate exact raw and epoch under mutex before returning. A GET
      * already admitted for dispatch is not reversible; a retired or rotated
      * credential must never publish a late observation.
@@ -294,6 +294,8 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     ):app.hypou.shared.ApiResponse? {
         if(!userID.matches(expectedOwner) || expectedOwner!=expectedOwner.lowercase() ||
             !userID.matches(item) || item!=item.lowercase())return null
+        // Deny before callbacks or private vault access when the exact port is absent.
+        val metadata=wire as? ListingVideoMetadataWire ?:return null
         fun routeCurrent() = try {
             credentialEpoch()===expectedEpoch && stillCurrent() && credentialEpoch()===expectedEpoch
         } catch(e:kotlinx.coroutines.CancellationException){throw e}
@@ -326,11 +328,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if(!routeCurrent() || !freshEnough(session) || !routeCurrent())return null
         val reply=try {
-            wire.send(AccountRequest("GET","rest/v1/items",mapOf(
-                "id" to "eq."+item, "user_id" to "eq."+expectedOwner,
-                "select" to "id,user_id,status,deleted_at,item_videos(id,user_id,item_id,video_url,thumbnail_url)",
-                "deleted_at" to "is.null", "status" to "neq.deleted"
-            ),null,session.access))
+            metadata.readOwnedListingVideoMetadata(expectedOwner,item,session.access)
         } catch(e:kotlinx.coroutines.CancellationException){throw e}
           catch(_:Exception){null}
         kotlinx.coroutines.currentCoroutineContext().ensureActive()

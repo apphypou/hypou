@@ -6,6 +6,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.*
+import io.ktor.client.engine.mock.*
+import io.ktor.http.*
+import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 
 class ListingVideoNonRefreshAccountReadTest {
     private companion object {
@@ -13,13 +18,10 @@ class ListingVideoNonRefreshAccountReadTest {
         const val item="00000000-0000-4000-8000-000000000002"
         const val foreign="00000000-0000-4000-8000-00000000000a"
         const val expectedBody="[]"
-        val query=mapOf("id" to "eq."+item,"user_id" to "eq."+owner,
-            "select" to "id,user_id,status,deleted_at,item_videos(id,user_id,item_id,video_url,thumbnail_url)",
-            "deleted_at" to "is.null","status" to "neq.deleted")
         fun session(user:String=owner,access:String="fixture-access",expiry:Long=8000L)=
             """{"access_token":"$access","refresh_token":"fixture-never-refresh","expires_at":$expiry,"user":{"id":"$user","identities":[{"provider":"email"}]}}"""
     }
-    private class Fixture:AccountWire,AccountVault,AccountLifecycle {
+    private class Fixture:ListingVideoMetadataWire,AccountWire,AccountVault,AccountLifecycle {
         var raw:String?=session()
         var epoch:Any?=Any()
         var route=true
@@ -31,7 +33,8 @@ class ListingVideoNonRefreshAccountReadTest {
         var failLoad=false
         var onLoad:(()->Unit)?=null
         var handler:suspend()->AccountReply={AccountReply(200,expectedBody)}
-        val calls=mutableListOf<AccountRequest>()
+        val calls=mutableListOf<Triple<String,String,String>>()
+        var genericCalls=0
         val service=AccountService(this,this,this)
         override fun load():String? {
             reads++
@@ -45,7 +48,11 @@ class ListingVideoNonRefreshAccountReadTest {
         override suspend fun devicePushToken():String?{device++;return null}
         override suspend fun forgetDevicePushToken(){device++}
         override suspend fun send(request:AccountRequest):AccountReply {
-            calls+=request
+            genericCalls++
+            error("unexpected generic transport")
+        }
+        override suspend fun readOwnedListingVideoMetadata(owner:String,item:String,bearer:String):AccountReply? {
+            calls+=Triple(owner,item,bearer)
             return handler()
         }
         suspend fun read(
@@ -54,15 +61,69 @@ class ListingVideoNonRefreshAccountReadTest {
         )=service.readOwnedListingVideoMetadataWithoutRefresh(who,listing,expected,{epoch},live)
         fun assertNoMutation(){assertEquals(0,writes);assertEquals(0,clears);assertEquals(0,device)}
         fun assertOnlyGet(count:Int=1){
-            assertEquals(count,calls.size)
+            assertEquals(0,genericCalls);assertEquals(count,calls.size)
             for(c in calls){
-                assertEquals("GET",c.method);assertEquals("rest/v1/items",c.path);assertEquals(query,c.query)
-                assertNull(c.payload);assertNull(c.prefer);assertEquals("fixture-access",c.bearer)
+                assertEquals(Triple(owner,item,"fixture-access"),c)
             }
             assertNoMutation()
         }
     }
 
+    @Test fun accountThroughBoundedMockEngineReadsOnceWithoutSessionMutation()=runTest {
+        val f=Fixture()
+        val engine=MockEngine(MockEngineConfig().apply {
+            dispatcher=StandardTestDispatcher(testScheduler)
+            addHandler { req ->
+                assertEquals(HttpMethod.Get,req.method);assertEquals("/rest/v1/items",req.url.encodedPath)
+                assertEquals("fixture.example.invalid",req.url.host)
+                assertEquals(listOf("eq."+owner),req.url.parameters.getAll("user_id"))
+                assertEquals(listOf("eq."+item),req.url.parameters.getAll("id"))
+                assertEquals(listOf("Bearer fixture-access"),req.headers.getAll(HttpHeaders.Authorization))
+                assertEquals(listOf("identity"),req.headers.getAll(HttpHeaders.AcceptEncoding))
+                respond(ByteReadChannel("[]".encodeToByteArray()),HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+            }
+        })
+        val http=AccountHttp(engine,"https://fixture.example.invalid","sb_publishable_fixture_only")
+        try {
+            val service=AccountService(http,f,f);val epoch=checkNotNull(f.epoch)
+            val reply=assertNotNull(service.readOwnedListingVideoMetadataWithoutRefresh(owner,item,epoch,{f.epoch},{f.route}))
+            assertEquals(200,reply.status);assertEquals("[]",reply.body)
+            assertEquals(1,engine.requestHistory.size);assertTrue(f.reads>0);f.assertOnlyGet(0)
+        } finally {http.close();engine.close()}
+    }
+    @Test fun realBoundedCapabilityDropsMockResponseAfterCredentialEpochRetires()=runTest {
+        val f=Fixture();val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+        var handlerCalls=0
+        val engine=MockEngine(MockEngineConfig().apply {
+            dispatcher=StandardTestDispatcher(testScheduler)
+            addHandler {
+                handlerCalls++;entered.complete(Unit);release.await()
+                respond(ByteReadChannel("[]".encodeToByteArray()),HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+            }
+        })
+        val http=AccountHttp(engine,"https://fixture.example.invalid","sb_publishable_fixture_only")
+        try {
+            val service=AccountService(http,f,f);val epoch=checkNotNull(f.epoch)
+            val outcome=async { service.readOwnedListingVideoMetadataWithoutRefresh(owner,item,epoch,{f.epoch},{f.route}) }
+            entered.await()
+            val sameRaw=f.raw
+            f.epoch=null;f.raw=null;f.raw=sameRaw;f.epoch=Any()
+            release.complete(Unit)
+            assertNull(outcome.await())
+            assertNull(service.readOwnedListingVideoMetadataWithoutRefresh(owner,item,epoch,{f.epoch},{f.route}))
+            assertEquals(1,handlerCalls);assertEquals(1,engine.requestHistory.size);f.assertOnlyGet(0)
+        } finally {release.complete(Unit);http.close();engine.close()}
+    }
+    @Test fun genericTransportCannotReadVaultOrDispatchWhenCapabilityAbsent()=runBlocking {
+        val f=Fixture();var generic=0;var callbacks=0
+        val genericOnly=object:AccountWire {
+            override suspend fun send(request:AccountRequest):AccountReply { generic++;error("unexpected generic request") }
+        }
+        val s=AccountService(genericOnly,f,f)
+        val epoch=checkNotNull(f.epoch)
+        assertNull(s.readOwnedListingVideoMetadataWithoutRefresh(owner,item,epoch,{callbacks++;epoch},{callbacks++;true}))
+        assertEquals(0,callbacks);assertEquals(0,generic);assertEquals(0,f.reads);f.assertOnlyGet(0)
+    }
     @Test fun freshExactLocalSessionMakesOneFixedMetadataGetOnly()=runBlocking {
         val f=Fixture();val original=f.raw
         val response=assertNotNull(f.read())
