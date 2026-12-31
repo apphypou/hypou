@@ -1,7 +1,7 @@
 name: Hypou J75 · verify sterile avatar and viewer metadata187
 on:
   push:
-    branches: [kmp-native/j75-187-sterile]
+    branches: [kmp-native/j75-187-column-revoke]
     paths: ['.github/workflows/hypou-disposable-backend.yml']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j75-187-sterile' && github.event.before == '1d995f02c7bfc6f2b71fb2008ac4a2aba3a7a788' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j75-187-column-revoke' && github.event.before == '93815acb3e5fb93322f9ed4e7fa3b75ef7beb0f3' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1611,7 +1611,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=1d995f02c7bfc6f2b71fb2008ac4a2aba3a7a788
+          BASE=93815acb3e5fb93322f9ed4e7fa3b75ef7beb0f3
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1620,20 +1620,17 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="1d995f02c7bfc6f2b71fb2008ac4a2aba3a7a788"
+          base="93815acb3e5fb93322f9ed4e7fa3b75ef7beb0f3"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          if p[-1]!=b"" or len(p)!=17: raise ValueError("unexpected diff")
-          if {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6,8,10,12,14)}!={
-              (b"M",".github/workflows/hypou-disposable-backend.yml"),
+          if p[-1]!=b"" or len(p)!=11: raise ValueError("unexpected diff")
+          if {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6,8)}!={
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"A",".github/hypou-j59/j75_bucket.py"),
-              (b"A",".github/hypou-j59/j75_capture.py"),
-              (b"A",".github/hypou-j59/j75_control.py"),
-              (b"A",".github/hypou-j59/j75_inherited.py"),
-              (b"A",".github/hypou-j59/j75_metadata.py"),
-              (b"A",".github/hypou-j59/j75_routines.py")}: raise ValueError("unexpected paths")
+              (b"M",".github/hypou-j59/j75_capture.py"),
+              (b"M",".github/hypou-j59/j75_inherited.py"),
+              (b"M",".github/hypou-j59/j75_routines.py"),
+              (b"M",".github/workflows/hypou-disposable-backend.yml")}: raise ValueError("unexpected paths")
           PY
-          echo 'c4b1cc9080beeff8b031845010fe8030a355966dc1fc3a39298a198e596770b5  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo 'd078b5532cf3bf666c11de9fb8bf955bb26e5137e44bd62e0ec0d754c0aa0806  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()

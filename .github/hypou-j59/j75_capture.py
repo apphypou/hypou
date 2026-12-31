@@ -129,7 +129,7 @@ def projection(s,f,md5,pair,media,cleanup,inv,prior166_sha,prior167_sha):
     s.write(h68.BUCKET_LEGACY_SQL);ck(s.line(72)==prev);s.write(old.RESTORE)
 def catalog_delta(b,a):
     add,drop,change=new.catalog_sets();add|=extra.catalog_additions()
-    ck(type(b)is dict and type(a)is dict and len(add)==20 and not drop and len(change)==13)
+    ck(type(b)is dict and type(a)is dict and len(add)==20 and not drop and len(change)==18)
     ck((set(a)-set(b),set(b)-set(a),{k for k in set(a)&set(b)if a[k]!=b[k]})==(add,drop,change));return True
 def policy_delta(b,a,br,ar,rr,md):
     keys=set(extra.AVATAR_KEYS+(extra.VIEW_KEY,new.SWIPE_KEY));ck(len(keys)==4 and set(a)-set(b)==keys and set(b)<=set(a)and all(a[k]==b[k]for k in b))
@@ -146,7 +146,12 @@ def body_delta(b,a,changed,index,rr):
         if n in changed:ck(x[0]==y[0]==rr.targets[n][0]and y[index]==rr.targets[n][3]==inc.changed_body(n))
     return True
 def old_acl_delta(b,a,rr):
-    ck(type(b)is tuple and type(a)is tuple and len(b)==len(a)==8 and b[:3]==a[:3]and b[4]==a[4]and b[6:]==a[6:])
+    ck(type(b)is tuple and type(a)is tuple and len(b)==len(a)==8 and b[:3]==a[:3]and b[6:]==a[6:])
+    ck(type(b[4])is dict and type(a[4])is dict and set(b[4])==set(a[4])and acl70.INSERT_COLS|{"read_at"}<=set(b[4]))
+    for n,x in b[4].items():
+        y=a[4][n];ck(type(x)is tuple and type(y)is tuple and len(x)==len(y)==3 and x[:2]==y[:2]and prior.digest(x[1]))
+        if n in acl70.INSERT_COLS:ck(x[2]==frozenset((acl70.grant("authenticated","INSERT"),))and y[2]==frozenset())
+        else:ck(x==y)
     ck(b[3]-a[3]=={acl70.grant("anon","INSERT")}and a[3]<=b[3])
     ck(set(b[5])==set(a[5])==set(acl70.FUNS))
     for n,x in b[5].items():

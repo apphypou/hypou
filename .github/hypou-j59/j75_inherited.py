@@ -97,7 +97,7 @@ def parse_acl187(raw,owner_oid):
     ck(type(x[5])is list and 1<=len(x[5])<=128);cols={}
     for i,row in enumerate(x[5],1):
         ck(type(row)is list and len(row)==6 and type(row[0])is int and row[0]==i and type(row[1])is str and len(row[1])>0 and row[2]is False and type(row[3])is bool and prior.digest(row[4]))
-        expected=col_rights(row[1],stage);ck(acl(row[5])==expected and row[3]is(not expected)and row[1]not in cols)
+        expected=new.message_col_rights(187,row[1]);ck(acl(row[5])==expected and row[3]is(not expected)and row[1]not in cols)
         cols[row[1]]=(i,row[4],expected)
     ck(INSERT_COLS|{"read_at"}<=set(cols))
     ck(type(x[6])is list and len(x[6])==3 and prior.oid(x[7])and type(x[8])is int and x[8]==0)
@@ -236,6 +236,17 @@ def capture69_187(s,root,stage,readonly,inv,inv71,emit):
     s.write(old.RESTORE)
     return (169,inherited,profile_oid,item_oid,match_oid,targets,triggers,indexes)
 
+def effective187():
+    old_checks=j70.effective(170)
+    obj="'public.messages'::regclass::oid"
+    old_insert="NOT EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid="+obj+" AND a.attnum>0 AND NOT a.attisdropped AND (has_column_privilege('authenticated'::name,"+obj+",a.attnum,'INSERT') IS DISTINCT FROM (a.attname IN ("+",".join(shape.lit(n)for n in sorted(acl70.INSERT_COLS))+")) OR has_column_privilege('authenticated'::name,"+obj+",a.attnum,'INSERT WITH GRANT OPTION') IS DISTINCT FROM false))"
+    ck(old_checks.count(old_insert)==1)
+    out=[]
+    for check in old_checks:
+        if check==old_insert:out.extend(new.effective_messages187())
+        else:out.append(check)
+    return tuple(out)
+
 def capture_prior187(s,root,stage,readonly,inv,emit):
     ck(type(stage)is int and stage==187)
     # Future stages retain exactly stage171 inventory/routine receipts.
@@ -243,11 +254,11 @@ def capture_prior187(s,root,stage,readonly,inv,emit):
     s.write(old.SCOPE);emit("j71_inventory_safety");old.scalar(s,prior.bool_sql(inventory.groups(171)))
     emit("j71_inventory_catalog");s.write(inventory.CAT_SQL);inv71=inventory.parse_catalog(s.line(inventory.CAT_CAP),171);s.write(old.RESTORE)
     inherited=capture69_187(s,root,stage,readonly,inv,inv71,emit)
-    # Byte-identical J70 post-stage gates and raw parser; no ACL delta171.
+    # Preserve the J70 gates except the exact five #187 column revocations.
     s.write(old.SCOPE);emit("j70_owner");old.scalar(s,prior.bool_sql(j70.OWNER_GATES));s.write(j70.OWNER_SQL);owner=r66.parse_event(s.line(16))
     emit("j70_default_acl");s.write(acl70.DEFAULT_SQL);defaults=acl70.parse_defaults(s.line(acl70.DEFAULT_CAP),owner)
     emit("j70_scope");s.write(acl70.SCOPE_SQL);acl=parse_acl187(s.line(acl70.CAP),owner)
-    emit("j70_effective");old.scalar(s,prior.bool_sql(j70.effective(170)))
+    emit("j70_effective");old.scalar(s,prior.bool_sql(effective187()))
     s.write(old.RESTORE)
     ck(owner==inv71.owner)
     s.write(old.SCOPE)

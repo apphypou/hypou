@@ -103,6 +103,20 @@ def rights_table(t,stage):
     if t=="swipes":return dict(owners,anon=shape.ALL_PRIVS,authenticated=shape.ALL_PRIVS)
     old=acl70.table_rights(170);rows=old if stage==186 else old-{acl70.grant("anon","INSERT")}
     return {role:tuple(sorted(p for r,_,p,_ in rows if r==role))for role in acl70.ROLE_ORDER}
+def message_col_rights(stage,name):
+    stage_ok(stage);ck(type(name)is str and bool(name))
+    before=acl70.col_rights(name,170)
+    if stage==187 and name in acl70.INSERT_COLS:
+        ck(before==frozenset((acl70.grant("authenticated","INSERT"),)))
+        return frozenset()
+    return before
+def effective_messages187():
+    # Table-level REVOKE INSERT removes corresponding column grants as well.
+    # Both direct identities and every role they can SET must now be denied.
+    return (
+        "NOT EXISTS(SELECT 1 FROM pg_attribute a CROSS JOIN (VALUES ('anon'::name),('authenticated'::name)) c(r) WHERE a.attrelid='public.messages'::regclass AND a.attnum>0 AND NOT a.attisdropped AND (has_column_privilege(c.r,a.attrelid,a.attnum,'INSERT') IS DISTINCT FROM false OR has_column_privilege(c.r,a.attrelid,a.attnum,'INSERT WITH GRANT OPTION') IS DISTINCT FROM false))",
+        "NOT EXISTS(SELECT 1 FROM pg_roles c CROSS JOIN pg_roles r CROSS JOIN pg_attribute a WHERE c.rolname IN ('anon','authenticated') AND pg_has_role(c.oid,r.oid,'SET') IS DISTINCT FROM false AND a.attrelid='public.messages'::regclass AND a.attnum>0 AND NOT a.attisdropped AND (has_column_privilege(r.oid,a.attrelid,a.attnum,'INSERT') IS DISTINCT FROM false OR has_column_privilege(r.oid,a.attrelid,a.attnum,'INSERT WITH GRANT OPTION') IS DISTINCT FROM false))",
+    )
 def table_gates(stage):
     out=[]
     for t in TABLES:
@@ -113,15 +127,13 @@ def table_gates(stage):
                 out.extend(("has_table_privilege("+actor+","+ref+","+shape.lit(priv)+") IS "+want,"has_table_privilege("+actor+","+ref+","+shape.lit(priv+" WITH GRANT OPTION")+") IS false"))
                 if role in ("anon","authenticated") and want=="false":
                     out.append("NOT EXISTS(SELECT 1 FROM pg_roles c CROSS JOIN pg_roles r WHERE c.rolname="+shape.lit(role)+" AND pg_has_role(c.oid,r.oid,'SET') IS DISTINCT FROM false AND (has_table_privilege(r.oid,"+ref+","+shape.lit(priv)+") IS DISTINCT FROM false OR has_table_privilege(r.oid,"+ref+","+shape.lit(priv+" WITH GRANT OPTION")+") IS DISTINCT FROM false))")
-    if stage==187:
-        out.extend(("NOT EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid='public.messages'::regclass AND a.attnum>0 AND NOT a.attisdropped AND (has_column_privilege('anon',a.attrelid,a.attnum,'INSERT') IS DISTINCT FROM false OR has_column_privilege('anon',a.attrelid,a.attnum,'INSERT WITH GRANT OPTION') IS DISTINCT FROM false))",
-        "NOT EXISTS(SELECT 1 FROM pg_roles c CROSS JOIN pg_roles r CROSS JOIN pg_attribute a WHERE c.rolname='anon' AND pg_has_role(c.oid,r.oid,'SET') IS DISTINCT FROM false AND a.attrelid='public.messages'::regclass AND a.attnum>0 AND NOT a.attisdropped AND (has_column_privilege(r.oid,a.attrelid,a.attnum,'INSERT') IS DISTINCT FROM false OR has_column_privilege(r.oid,a.attrelid,a.attnum,'INSERT WITH GRANT OPTION') IS DISTINCT FROM false))"))
+    if stage==187:out.extend(effective_messages187())
     return tuple(out)
 TABLE_CAP=65536
 TABLE_SQL=("WITH wanted(n) AS (VALUES "+",".join("("+shape.lit(t)+")"for t in TABLES)+"), rows AS (SELECT c.* FROM wanted w JOIN pg_class c ON c.relname=w.n JOIN pg_namespace n ON n.oid=c.relnamespace AND n.nspname='public') "
  "SELECT json_agg(json_build_array(r.relname::text,r.oid::bigint,r.relowner::bigint,r.relkind::text,r.relrowsecurity,r.relforcerowsecurity,encode(sha256(convert_to((to_jsonb(r)-'relacl')::text,'UTF8')),'hex'),r.relacl::text,"
  "(SELECT json_agg(json_build_array(a.n,a.g,a.privilege_type,a.is_grantable) ORDER BY a.n COLLATE \"C\",a.g COLLATE \"C\",a.privilege_type COLLATE \"C\",a.is_grantable) FROM (SELECT CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee)::text END n,pg_get_userbyid(x.grantor)::text g,x.privilege_type,x.is_grantable FROM aclexplode(r.relacl)x) a),"
- "(SELECT json_agg(json_build_array(a.attnum,a.attname::text,a.atttypid::bigint,a.atttypmod,a.attcollation::bigint,a.attisdropped,a.attacl::text,encode(sha256(convert_to(to_jsonb(a)::text,'UTF8')),'hex'),COALESCE((SELECT json_agg(json_build_array(z.n,z.g,z.privilege_type,z.is_grantable) ORDER BY z.n COLLATE \"C\",z.g COLLATE \"C\",z.privilege_type COLLATE \"C\",z.is_grantable) FROM (SELECT CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee)::text END n,pg_get_userbyid(x.grantor)::text g,x.privilege_type,x.is_grantable FROM aclexplode(a.attacl)x) z),'[]'::json)) ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid=r.oid AND a.attnum>0)) ORDER BY r.relname::text COLLATE \"C\")::text FROM rows r;\n").encode()
+ "(SELECT json_agg(json_build_array(a.attnum,a.attname::text,a.atttypid::bigint,a.atttypmod,a.attcollation::bigint,a.attisdropped,a.attacl::text,encode(sha256(convert_to(to_jsonb(a)::text,'UTF8')),'hex'),COALESCE((SELECT json_agg(json_build_array(z.n,z.g,z.privilege_type,z.is_grantable) ORDER BY z.n COLLATE \"C\",z.g COLLATE \"C\",z.privilege_type COLLATE \"C\",z.is_grantable) FROM (SELECT CASE WHEN x.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee)::text END n,pg_get_userbyid(x.grantor)::text g,x.privilege_type,x.is_grantable FROM aclexplode(a.attacl)x) z),'[]'::json),encode(sha256(convert_to((to_jsonb(a)-'attacl')::text,'UTF8')),'hex')) ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid=r.oid AND a.attnum>0)) ORDER BY r.relname::text COLLATE \"C\")::text FROM rows r;\n").encode()
 def parse_tables(frame,stage,owner):
     stage_ok(stage);ck(prior.oid(owner));rows=p.frame(frame,TABLE_CAP);ck(type(rows)is list and len(rows)==4);out={}
     for x,t in zip(rows,TABLES):
@@ -131,10 +143,10 @@ def parse_tables(frame,stage,owner):
         cols=[];names=set()
         ck(type(x[9])is list and 1<=len(x[9])<=128)
         for i,q in enumerate(x[9],1):
-            ck(type(q)is list and len(q)==9 and type(q[0])is int and q[0]==i and type(q[1])is str and bool(q[1])and q[1]not in names and prior.oid(q[2])and type(q[3])is int and type(q[4])is int and q[5]is False and prior.digest(q[7]))
-            expected=acl70.col_rights(q[1],170)if t=="messages"else frozenset()
+            ck(type(q)is list and len(q)==10 and prior.digest(q[9]) and type(q[0])is int and q[0]==i and type(q[1])is str and bool(q[1])and q[1]not in names and prior.oid(q[2])and type(q[3])is int and type(q[4])is int and q[5]is False and prior.digest(q[7]))
+            expected=message_col_rights(stage,q[1])if t=="messages"else frozenset()
             ck((q[6]is None)is(not expected)and acl70.acl(q[8])==expected)
-            names.add(q[1]);cols.append((*q[:8],tuple(tuple(z)for z in q[8])))
+            names.add(q[1]);cols.append((*q[:8],tuple(tuple(z)for z in q[8]),q[9]))
         if t=="messages":ck(acl70.INSERT_COLS|{"read_at"}<=names)
         if t=="swipes":ck(tuple(q[1:5]for q in cols)==(("id",2950,-1,0),("swiper_id",2950,-1,0),("item_id",2950,-1,0),("direction",25,-1,100),("created_at",1184,-1,0)))
         out[t]=(x[1],x[2],x[6],x[7],tuple(tuple(q)for q in x[8]),tuple(cols))
@@ -142,7 +154,18 @@ def parse_tables(frame,stage,owner):
 def table_delta(b,a):
     ck(type(b)is dict and type(a)is dict and set(b)==set(a)==set(TABLES))
     for n,x in b.items():
-        y=a[n];ck(type(x)is tuple and type(y)is tuple and len(x)==len(y)==6 and x[:3]==y[:3]and x[5:]==y[5:])
+        y=a[n];ck(type(x)is tuple and type(y)is tuple and len(x)==len(y)==6 and x[:3]==y[:3])
+        if n!="messages":ck(x[5]==y[5])
+        else:
+            bx,ay=x[5],y[5];ck(type(bx)is tuple and type(ay)is tuple and len(bx)==len(ay))
+            seen=set()
+            for u,v in zip(bx,ay):
+                ck(type(u)is tuple and type(v)is tuple and len(u)==len(v)==10 and u[:6]==v[:6]and u[9]==v[9]and prior.digest(u[9]))
+                if u[1] in acl70.INSERT_COLS:
+                    ck(u[1]not in seen and type(u[6])is str and bool(u[6])and v[6]is None and u[7]!=v[7]and prior.digest(u[7])and prior.digest(v[7]))
+                    ck(u[8]==(acl70.grant("authenticated","INSERT"),)and v[8]==());seen.add(u[1])
+                else:ck(u==v)
+            ck(seen==acl70.INSERT_COLS)
         changed=n!="swipes";ck((x[3]!=y[3])is changed and (x[4]!=y[4])is changed)
     return True
 
@@ -211,4 +234,5 @@ def catalog_sets():
     add={prior.fn(v[0],v[1],acl)for v in FUNS if v[0]in NEW_FUNS for acl in(False,True)}
     add|={("trigger","public",t,n)for t,n in TRIGGER_NAMES.items()}|{("policy",)+SWIPE_KEY}
     change={prior.fn(v[0],v[1])for v in FUNS if v[0]not in NEW_FUNS}|{("relation","public",t,"")for t in TABLES if t!="swipes"}
-    ck(len(add)==10 and len(change)==13);return add,set(),change
+    change|={("column","public","messages",name)for name in acl70.INSERT_COLS}
+    ck(len(add)==10 and len(change)==18);return add,set(),change
