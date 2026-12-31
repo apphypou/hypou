@@ -68,13 +68,31 @@ toybox(){ [[ "$1" == timeout ]] || return 99; printf '%s' "$AM_OUT"; return "$AM
         assert am==b"AM_HELD\n" and detail in S["AM_REJECTIONS"]
         seen.add(detail)
     assert {"AFTER_SENTINEL","AFTER_FINAL","OUTPUT_BOUND","STATUS_DUPLICATE","STATUS_FIELDS","UNEXPECTED_RECORD","FINAL_MISSING","PIPE"}<=seen
+    # Exact Android15 ActivityManager canceled instrumentation report, no native claim.
+    prefix=block(1,"\n"+cl+":")
+    failure=block(-2,".")
+    error=block(-1,".")
+    variants=[
+        (prefix+"INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n","UNEXPECTED_CRASH_CANCELED"),
+        (prefix+"INSTRUMENTATION_RESULT: shortMsg=Process crashed.\n","UNEXPECTED_CRASH_TEXT_ONLY"),
+        (prefix+"INSTRUMENTATION_CODE: 0\n","UNEXPECTED_CANCELED_ONLY"),
+        (prefix+failure,"UNEXPECTED_FAILURE_STATUS"),
+        (prefix+error,"UNEXPECTED_ERROR_STATUS"),
+        (prefix+"INSTRUMENTATION_STATUS: stack=PRIVATE_TEST_SENTINEL\n","UNEXPECTED_STACK_FIELD"),
+        (prefix+failure+"INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n","UNEXPECTED_CRASH_AND_STATUS"),
+        (prefix+"INSTRUMENTATION_RESULT: shortMsg=Process crashed. PRIVATE_TEST_SENTINEL\n","UNEXPECTED_RECORD")]
+    for out,wanted in variants:
+        assert run(old,out)==b"AM_HELD\n"
+        result=run(new,out)
+        assert b"PRIVATE_TEST_SENTINEL" not in result
+        assert S["normalize_am"]("TYPED",result)==(b"AM_HELD\n",wanted)
     for pidout,pidrc in [("1234\n",0),("",2),("\n",1)]:
         assert run(old,valid,pidout=pidout,pidrc=pidrc)==run(new,valid,pidout=pidout,pidrc=pidrc)==b"PRE_LIVE_OR_HELD\n"
     for raw in (b"AM_HELD_PRIVATE\n",b"AM_HELD_PIPE\nextra",b"AM_HELD\n",b"AM_HELD_PIPE\r\n"):
         assert S["normalize_am"]("TYPED",raw)==(b"","TRANSPORT_HELD")
     assert S["normalize_am"]("LEGACY",b"AM_HELD_PIPE\n")==S["normalize_am"]("OTHER",b"AM_EXACT_ONE_PASS\n")== (b"","TRANSPORT_HELD")
 def test_cleanup(S):
-    g=S["cleanup"].__globals__;F=g["F"];old=(g["owner"],g["Path"],F["host_binding"],F["fixed_command"],subprocess.run,os.kill,time.monotonic)
+    g=S["cleanup"].__globals__;F=g["F"];old=(g["owner"],g["Path"],F["host_binding"],F["fixed_command"],subprocess.run,os.kill,time.monotonic,time.sleep)
     state={};calls=[]
     class Proc:
         def __truediv__(self,v):return self
@@ -88,22 +106,120 @@ def test_cleanup(S):
     def devices(argv,**kwargs):
         assert argv==["/sdk/adb","devices"];calls.append("list");return state["devices"]
     def clock():
-        state["clock"]+=10;return state["clock"]
+        state["clock"]+=10 if state["present"] else .01;return state["clock"]
     try:
         g["owner"]=lambda a:state["owner"];g["Path"]=lambda p:Proc();F["host_binding"]=lambda p,q:state["generation"];F["fixed_command"]=devices
-        subprocess.run=fake_run;os.kill=fake_kill;time.monotonic=clock
+        subprocess.run=fake_run;os.kill=fake_kill;time.monotonic=clock;time.sleep=lambda seconds:None
         base=dict(owner=True,present=False,generation="456",signalError=False,signalGone=False,devices=b"List of devices attached\n\n",clock=0)
         for changes,rc,want in [
-            (dict(owner=False),2,[]),({},0,["emu","list"]),(dict(devices=b"List of devices attached\nemulator-5556\toffline\n\n"),6,["emu","list"]),(dict(devices=b""),6,["emu","list"]),
+            (dict(owner=False),2,[]),({},0,["emu","list"]),(dict(devices=b"List of devices attached\nemulator-5556\toffline\n\n"),6,["emu","list","list","list","list"]),(dict(devices=b""),6,["emu","list"]),
             (dict(present=True,generation="other"),3,["emu"]),(dict(present=True,signalError=True),4,["emu","signal"]),(dict(present=True),5,["emu","signal"]),
             (dict(present=True,signalGone=True),0,["emu","signal","list"])]:
             state.clear();state.update(base);state.update(changes);calls.clear()
             assert S["cleanup"](("/sdk/adb","emulator-5556",123,321,"456"))==rc and calls==want
     finally:
-        g["owner"],g["Path"],F["host_binding"],F["fixed_command"],subprocess.run,os.kill,time.monotonic=old
-def exercise(S,e,i,boot):
+        g["owner"],g["Path"],F["host_binding"],F["fixed_command"],subprocess.run,os.kill,time.monotonic,time.sleep=old
+def test_cleanup_poll(S):
+    g=S["confirm_empty_after_owned_exit"].__globals__;F=g["F"]
+    old=(F["fixed_command"],time.monotonic,time.sleep)
+    empty=b"List of devices attached\n\n"
+    offline=b"List of devices attached\nemulator-5556\toffline\n\n"
+    live=b"List of devices attached\nemulator-5556\tdevice\n\n"
+    foreign=b"List of devices attached\nforeign\tdevice\n\n"
+    multiple=b"List of devices attached\nemulator-5556\toffline\nforeign\tdevice\n\n"
+    state={};seen=[]
+    class Proc:
+        def exists(self):
+            return state["present"]
+    def clock():return state["clock"]
+    def sleep(seconds):
+        assert 0<seconds<=.2;state["clock"]+=seconds
+    def devices(argv,timeout,maximum):
+        assert argv==["/sdk/adb","devices"] and 0<timeout<=1.0 and maximum==128
+        seen.append("list");state["clock"]+=state["cost"]
+        if state["reappear"]==len(seen):state["present"]=True
+        return state["rows"].pop(0)
+    a=("/sdk/adb","emulator-5556",123,321,"456")
+    try:
+        F["fixed_command"]=devices;time.monotonic=clock;time.sleep=sleep
+        fixtures=[
+            ([empty],0,1,False,0,.05),
+            ([offline,empty],0,2,False,0,.05),
+            ([live,offline,live,empty],0,4,False,0,.05),
+            ([offline]*4,6,4,False,0,.05),
+            ([foreign],6,1,False,0,.05),
+            ([multiple],6,1,False,0,.05),
+            ([b""],6,1,False,0,.05),
+            ([b"List of devices attached\n"],6,1,False,0,.05),
+            ([b"List of devices attached\nemulator-5556\tunknown\n\n"],6,1,False,0,.05),
+            ([offline,foreign],6,2,False,0,.05),
+            ([empty],5,0,True,0,.05),
+            ([empty],5,1,False,1,.05),
+            ([offline,empty],5,2,False,2,.05),
+            ([offline]*3+[empty],6,4,False,0,1.0),
+            ([empty],6,1,False,0,4.1),
+        ]
+        for rows,rc,n,present,reappear,cost in fixtures:
+            state.clear();state.update(rows=list(rows),present=present,reappear=reappear,cost=cost,clock=0);seen.clear()
+            assert S["confirm_empty_after_owned_exit"](a,Proc())==rc
+            assert len(seen)==n
+    finally:F["fixed_command"],time.monotonic,time.sleep=old
+def test_pid_monitor(P,E,S):
+    old=E["GUEST"];new=P["patch_guest"](old)
+    assert old[old.index("get_date() {"):old.index("current=$(get_pid); rc=$?")] == new[new.index("get_date() {"):new.index("current=$(get_pid); rc=$?")]
+    assert E["NATIVE_AWK"] and new.count("__NATIVE_AWK__")==old.count("__NATIVE_AWK__")
+    tail=old[old.index("get_date() {"):].replace('*) emit HELD_PID_INITIAL_AMBIGUOUS;;','*) emit_pid_ambiguity HELD_PID_INITIAL_AMBIGUOUS "$current";;').replace('else emit HELD_PID_POLL_AMBIGUOUS','else emit_pid_ambiguity HELD_PID_POLL_AMBIGUOUS "$current"')
+    assert tail==new[new.index("get_date() {"):]
+    def get(s):
+        return s[s.index("get_pid() {"):s.index("get_date() {")]
+    stub=r"""
+export LC_ALL=C
+package=app.hypou.comms.kmp.test
+pidof(){ [[ "$*" == "$package" ]] || return 99; printf '%s' "$PID_OUT"; return "$PID_RC"; }
+"""
+    def run(s,out,rc):
+        script=stub+get(s)+'\nvalue=$(get_pid); rc=$?; printf "%s|%s\\n" "$value" "$rc"'
+        p=subprocess.run(["bash","-c",script],env=dict(os.environ,PID_OUT=out,PID_RC=str(rc)),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True)
+        return p.stdout
+    for value,rc,want in [("123\n",0,b"123|0\n"),("999999999\n",0,b"999999999|0\n"),("",1,b"|1\n")]:
+        assert run(old,value,rc)==run(new,value,rc)==want
+    cases=[("123 456\n",0,"MULTI_CANONICAL"),("123\n",1,"STATUS_MISMATCH"),("",0,"EMPTY_STATUS"),("",2,"EMPTY_STATUS"),("123",0,"MISSING_LF"),(" 123\n",0,"SCALAR_FORMAT"),("123\t456\n",0,"SCALAR_FORMAT"),("0\n",0,"SCALAR_FORMAT"),("123\n456\n",0,"LINE_SHAPE"),("123456789 "*4+"\n",0,"CAP"),("\n",1,"LINE_SHAPE")]
+    for out,rc,detail in cases:
+        assert run(old,out,rc)==b"|2\n"
+        assert run(new,out,rc)==(detail+"|2\n").encode("ascii")
+    for prefix in P["PREFIXES"]:
+        for detail in (*P["PID_REJECTIONS"],"PRIVATE"):
+            cmd='emit(){ printf "EXIT=%s\\n" "$1"; }\n'+get(new)+'\nemit_pid_ambiguity "$1" "$2"'
+            result=subprocess.run(["bash","-c",cmd,"fixture",prefix,detail],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True).stdout
+            expected=prefix if detail=="PRIVATE" else prefix+"_"+detail
+            assert result==("EXIT="+expected+"\n").encode("ascii")
+    g=E["classify_observations"].__globals__;oldvalues=g["VALUES"]
+    try:
+        g["VALUES"]=oldvalues|frozenset(p+"_"+d for p in P["PREFIXES"] for d in P["PID_REJECTIONS"])
+        for p in P["PREFIXES"]:
+            for d in P["PID_REJECTIONS"]:
+                reason=p+"_"+d
+                assert E["classify_observations"](("EXIT="+reason+"\n").encode())[0]==reason
+                receipt={"schema":1,"scope":"optional-ordinary-comms-guest-exit-reason","diagnosticOnly":True,"ordinaryGateValidated":False,"source":"a"*40,"runId":"1","runAttempt":"1","reason":reason}
+                assert S["F"]["exit_category"](receipt,"a"*40,"1")=="HELD"
+                assert S["pid_rejection"](receipt,"a"*40,"1")== (p,d)
+                assert S["exit_rejection"](receipt,"a"*40,"1")==p
+                assert S["pid_rejection"](receipt,"b"*40,"1")==("NONE","NONE")
+        for r in oldvalues:assert E["classify_observations"](("EXIT="+r+"\n").encode())[0]==r
+        for bad in ("HELD_PID_POLL_AMBIGUOUS_PRIVATE","HELD_PID_POLL_AMBIGUOUS_CAP\nprivate"):
+            assert E["classify_observations"](("EXIT="+bad+"\n").encode())[0]=="HELD_GUEST_OUTPUT"
+    finally:g["VALUES"]=oldvalues
+    wrapper=P["run"].__globals__;original=wrapper["runpy"].run_path
+    oldguest=g["GUEST"];module=dict(E);module["main"]=lambda:1
+    try:
+        wrapper["runpy"].run_path=lambda path:module
+        assert P["run"]()==1 and g["GUEST"]==new
+    finally:
+        wrapper["runpy"].run_path=original;g["GUEST"]=oldguest;g["VALUES"]=oldvalues
+def exercise(S,e,i,boot,P,E):
+    test_pid_monitor(P,E,S)
     test_am_rejections(S)
-    test_cleanup(S)
+    test_cleanup(S);test_cleanup_poll(S)
     test_boot_pid(boot)
     bad=boot.replace(' --observe "${args[@]}"', ' --observe "$adb_bin" "$ANDROID_SERIAL" "$pid" "$" "$generation"')
     assert bad!=boot
@@ -155,6 +271,10 @@ def exercise(S,e,i,boot):
     for k,v in [("am","HELD"),("exit","HELD"),("processGenerationProof","HELD")]:
         b=typed.copy();b[k]=v;assert S["final_result"](legacy,b)=="TYPED_NOT_COMPLETED"
     assert S["typed_phase_summary"](ph)==(21,"INBOX_LATE_FINAL_VISIBLE","NONE")
+    assert all(S["phase_presence"](ph).values())
+    missing=[x for x in ph if x!="INBOX_LATE_TYPED_DENIAL_RETURNED"]
+    assert not S["phase_presence"](missing)["typedDenialReturnedObserved"] and S["phase_presence"](missing)["secondReadDenialObserved"]
+    assert not any(S["phase_presence"](ph[:2]+["PRIVATE"]).values())
     assert S["typed_phase_summary"](ph[:-1])==(20,ph[-2],"PHASE_COUNT")
     assert S["typed_phase_summary"](ph[:2]+["PRIVATE_TEXT"])==(0,"NONE","PHASE_RECEIPT_UNBOUND")
     assert S["typed_phase_summary"]([])==(0,"NONE","PHASE_RECEIPT_UNBOUND")
@@ -212,4 +332,4 @@ if __name__=="__main__":
     s=runpy.run_path(str(p/"standalone.py"))
     e=json.loads((p/"historical-evidence.json").read_text(encoding="utf-8"))
     i=json.loads(Path("qa/android/expected-instrumentation.json").read_text(encoding="utf-8"))
-    print(exercise(s,e,i,(p/"boot.sh").read_text(encoding="utf-8")))
+    print(exercise(s,e,i,(p/"boot.sh").read_text(encoding="utf-8"),runpy.run_path(str(p/"pid-detail-monitor.py")),runpy.run_path(str(p.parent/"exit-monitor.py"))))

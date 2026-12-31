@@ -85,7 +85,9 @@ def ensure_apk(a,apk,sha):
         state=check()
     return state==b"APK_EXACT\n" and F["sha"](apk)==sha and exact_absent(a)
 AM_REJECTIONS=frozenset("""AFTER_SENTINEL OUTPUT_BOUND AFTER_FINAL STATUS_DUPLICATE STATUS_FIELDS
-UNEXPECTED_RECORD NO_END FINAL_MISSING PIPE FIXED_OUTPUT""".split())
+UNEXPECTED_RECORD UNEXPECTED_CRASH_CANCELED UNEXPECTED_CRASH_TEXT_ONLY UNEXPECTED_CANCELED_ONLY
+UNEXPECTED_FAILURE_STATUS UNEXPECTED_ERROR_STATUS UNEXPECTED_STACK_FIELD UNEXPECTED_CRASH_AND_STATUS
+NO_END FINAL_MISSING PIPE FIXED_OUTPUT""".split())
 def typed_am_script(s):
     # Identical pass grammar and bounds. Only the first rejection is labelled.
     replacements=(
@@ -95,9 +97,29 @@ def typed_am_script(s):
         ('if(final){fail();next}','if(final){fail("AFTER_FINAL");next}',1),
         ('!=1)fail();next}', '!=1)fail("STATUS_DUPLICATE");next}',6),
         ('if(c!=1 || t!=1 || n!=1 || u!=1 || id!=1 || s!=1)fail()','if(c!=1 || t!=1 || n!=1 || u!=1 || id!=1 || s!=1)fail("STATUS_FIELDS")',1),
-        ('     fail()\n','     fail("UNEXPECTED_RECORD")\n',1),
+        ('     fail()\n','''     if($0=="INSTRUMENTATION_RESULT: shortMsg=Process crashed.")crashText++
+     if($0=="INSTRUMENTATION_CODE: 0")cancelCode++
+     if(stage==1 && c==1 && t==1 && n==1 && u==1 && id==1 && $0=="INSTRUMENTATION_STATUS_CODE: -2")failureCode++
+     if(stage==1 && c==1 && t==1 && n==1 && u==1 && id==1 && $0=="INSTRUMENTATION_STATUS_CODE: -1")errorCode++
+     if(stage==1 && index($0,"INSTRUMENTATION_STATUS: stack=")==1)stackField++
+     fail("UNEXPECTED_RECORD")
+''',1),
         ('END{if(!bad && sentinel==1 && final==1 && stage==2)print "AM_EXACT_ONE_PASS";else print "AM_HELD"}',
-         'END{if(!bad && sentinel==1 && final==1 && stage==2)print "AM_EXACT_ONE_PASS";else if(bad)print "AM_HELD_" detail;else if(!sentinel)print "AM_HELD_NO_END";else print "AM_HELD_FINAL_MISSING"}',1),
+         '''END{
+      if(!bad && sentinel==1 && final==1 && stage==2)print "AM_EXACT_ONE_PASS"
+      else if(bad){
+          if(detail=="UNEXPECTED_RECORD"){
+              if(crashText==1 && cancelCode==1 && (failureCode==1 || errorCode==1))detail="UNEXPECTED_CRASH_AND_STATUS"
+              else if(crashText==1 && cancelCode==1)detail="UNEXPECTED_CRASH_CANCELED"
+              else if(crashText==1 && cancelCode==0)detail="UNEXPECTED_CRASH_TEXT_ONLY"
+              else if(crashText==0 && cancelCode==1)detail="UNEXPECTED_CANCELED_ONLY"
+              else if(failureCode==1 && !errorCode)detail="UNEXPECTED_FAILURE_STATUS"
+              else if(errorCode==1 && !failureCode)detail="UNEXPECTED_ERROR_STATUS"
+              else if(stackField==1)detail="UNEXPECTED_STACK_FIELD"
+          }
+          print "AM_HELD_" detail
+      }else if(!sentinel)print "AM_HELD_NO_END";else print "AM_HELD_FINAL_MISSING"
+   }''',1),
         (') || fixed=AM_HELD\n',') || fixed=AM_HELD_PIPE\n',1),
         ('case "$fixed" in AM_EXACT_ONE_PASS|AM_HELD) printf \'%s\\n\' "$fixed";; *) printf \'AM_HELD\\n\';; esac',
          'case "$fixed" in AM_EXACT_ONE_PASS|'+'|'.join("AM_HELD_"+x for x in sorted(AM_REJECTIONS))+') printf \'%s\\n\' "$fixed";; *) printf \'AM_HELD_FIXED_OUTPUT\\n\';; esac',1),
@@ -119,11 +141,28 @@ HELD_MATCH_REASON HELD_MULTIPLE HELD_CLOCK HELD_UNKNOWN_OUTPUT HELD_NO_MATCH HEL
 HELD_PID_INITIAL_ABSENT HELD_PID_INITIAL_AMBIGUOUS HELD_PID_POLL_AMBIGUOUS HELD_PID_CHANGED HELD_START
 HELD_START_CHANGED HELD_TIME HELD_TIMEOUT HELD_DUMP HELD_OVERSIZE HELD_RECHECK HELD_UNAVAILABLE
 HELD_WATCH_STOPPED HELD_GUEST_OUTPUT""".split())
+PID_REJECTIONS=frozenset("CAP MULTI_CANONICAL STATUS_MISMATCH EMPTY_STATUS MISSING_LF SCALAR_FORMAT LINE_SHAPE".split())
+PID_PREFIXES=("HELD_PID_INITIAL_AMBIGUOUS","HELD_PID_POLL_AMBIGUOUS")
+def pid_rejection(j,source,run):
+    if not F["bound"](j,source,run,"optional-ordinary-comms-guest-exit-reason"):return "NONE","NONE"
+    reason=j.get("reason")
+    for prefix in PID_PREFIXES:
+        for detail in PID_REJECTIONS:
+            if reason==prefix+"_"+detail:return prefix,detail
+    return "NONE","NONE"
 def exit_rejection(j,source,run):
     if not F["bound"](j,source,run,"optional-ordinary-comms-guest-exit-reason"):return "EXIT_RECEIPT_HELD"
     if F["exit_category"](j,source,run)!="HELD":return "NONE"
     reason=j.get("reason")
+    canonical,detail=pid_rejection(j,source,run)
+    if detail!="NONE":return canonical
     return reason if type(reason) is str and reason in EXIT_REJECTIONS else "EXIT_RECEIPT_HELD"
+PHASE_MILESTONES={"secondReadDenialObserved":"INBOX_LATE_SECOND_READ_DENIAL","typedDenialReturnedObserved":"INBOX_LATE_TYPED_DENIAL_RETURNED",
+    "cancelEnterObserved":"INBOX_LATE_FIRST_SUB_CANCEL_ENTER","cancelExitObserved":"INBOX_LATE_FIRST_SUB_CANCEL_EXIT",
+    "denialVisibleObserved":"INBOX_LATE_DENIAL_VISIBLE","subscriptionRetiredObserved":"INBOX_LATE_SUB_RETIRED"}
+def phase_presence(ph):
+    count,_,rejection=typed_phase_summary(ph)
+    return {k:count>0 and v in ph for k,v in PHASE_MILESTONES.items()}
 def typed_phase_summary(ph):
     if not ph or ph[:2]!=F["PHASE_PREFIX"][:2] or any(x not in F["TYPED_PHASES"] for x in ph) or len(ph)>21 or len(set(ph))!=len(ph):
         return 0,"NONE","PHASE_RECEIPT_UNBOUND"
@@ -158,14 +197,14 @@ def final_result(legacy,typed):
         return "COMPARATIVE_TYPED_COMPLETED" if can_compare(legacy) else "EXPLORATORY_TYPED_COMPLETED"
     return "TYPED_NOT_COMPLETED"
 def blank(mode,outcome="NOT_EXECUTED"):
-    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False,"amRejection":"NOT_OBSERVED","exitRejection":"NOT_OBSERVED","phaseCount":0,"lastPhase":"NONE","phaseRejection":"NOT_OBSERVED"}
+    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False,"amRejection":"NOT_OBSERVED","exitRejection":"NOT_OBSERVED","pidRejection":"NONE","phaseCount":0,"lastPhase":"NONE","phaseRejection":"NOT_OBSERVED","phasePresence":{k:False for k in PHASE_MILESTONES}}
 def run_case(a,apk,sha,mode,nonce,source,run,root):
     result=blank(mode,"HELD_PREFLIGHT")
     if not ensure_apk(a,apk,sha):return result
     p=q=None
     try:
         env=dict(os.environ,HYPOU_COMMS_DIAGNOSTIC_NONCE=nonce)
-        for name,script in [("phase","monitor.py"),("exit","exit-monitor.py")]:
+        for name,script in [("phase","monitor.py"),("exit","standalone/pid-detail-monitor.py")]:
             out=root/("comms-observations.json" if name=="phase" else "comms-exit-observations.json")
             v=subprocess.Popen([sys.executable,"-I","-B",str(ROOT/script),a[0],a[1],str(out)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env)
             if name=="phase":p=v
@@ -184,8 +223,11 @@ def run_case(a,apk,sha,mode,nonce,source,run,root):
         try:
             ex_receipt=F["load"](root/"comms-exit-observations.json")
             ex=F["exit_category"](ex_receipt,source,run);result["exitRejection"]=exit_rejection(ex_receipt,source,run)
+            result["pidRejection"]=pid_rejection(ex_receipt,source,run)[1]
         except (OSError,ValueError,AttributeError,TypeError):ex="HELD";result["exitRejection"]="EXIT_RECEIPT_HELD"
-        if mode=="TYPED":result["phaseCount"],result["lastPhase"],result["phaseRejection"]=typed_phase_summary(ph)
+        if mode=="TYPED":
+            result["phaseCount"],result["lastPhase"],result["phaseRejection"]=typed_phase_summary(ph)
+            result["phasePresence"]=phase_presence(ph)
         result["exit"]=ex;result["processGenerationProof"]="VERIFIED" if ex in ("NATIVE_CRASH","EXIT_SELF","OTHER_FIXED_EXIT") else "HELD"
         result["freshBound"]=ph[:2]==F["PHASE_PREFIX"][:2]
         result["ownerVerified"]=owner(a)
@@ -248,7 +290,28 @@ def cleanup(a):
         deadline=time.monotonic()+8
         while p.exists() and time.monotonic()<deadline:time.sleep(.2)
     if p.exists():return 5
-    return 0 if F["fixed_command"]([a[0],"devices"],maximum=128).replace(b"\r",b"")==b"List of devices attached\n\n" else 6
+    return confirm_empty_after_owned_exit(a,p)
+# Host ADB retires its transport asynchronously after the owned emulator exits.
+# Only the exact old singleton may still be retiring; no additional emulator
+# or device command, no new signal, and never accept a nonempty list.
+_EMPTY_DEVICES=b"List of devices attached\n\n"
+_RETIRING_OWNED_DEVICES=frozenset((b"List of devices attached\nemulator-5556\tdevice\n\n",
+                                    b"List of devices attached\nemulator-5556\toffline\n\n"))
+def confirm_empty_after_owned_exit(a,p):
+    deadline=time.monotonic()+4
+    for attempt in range(4):
+        if p.exists():return 5
+        remaining=deadline-time.monotonic()
+        if remaining<=0:return 6
+        devices=F["fixed_command"]([a[0],"devices"],timeout=min(1.0,remaining),maximum=128).replace(b"\r",b"")
+        if p.exists():return 5
+        if time.monotonic()>deadline:return 6
+        if devices==_EMPTY_DEVICES:return 0
+        if devices not in _RETIRING_OWNED_DEVICES or attempt==3:return 6
+        remaining=deadline-time.monotonic()
+        if remaining<=0:return 6
+        time.sleep(min(.2,remaining))
+    return 6
 CLEANUP_CATEGORIES={"0":"CLEANUP_VERIFIED","2":"CLEANUP_OWNER_HELD","3":"CLEANUP_GENERATION_HELD","4":"CLEANUP_SIGNAL_HELD","5":"CLEANUP_PROCESS_HELD","6":"CLEANUP_DEVICE_LIST_HELD","7":"CLEANUP_UNCLASSIFIED_HELD"}
 def finish(cleaned,rc):
     source,run=source_run()
