@@ -43,6 +43,8 @@ internal fun ListingStockQuantityField(value:String,policy:ListingStockPolicy,en
                 enabled=enabled && quantity!=null && quantity<9999,contentPadding=PaddingValues(0.dp),
                 modifier=Modifier.size(48.dp).semantics{contentDescription="Aumentar quantidade em estoque"}) { Text("+") }
         }
+        if(quantity==null) Text("Informe uma quantidade inteira entre ${policy.min} e 9999.",
+            color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         Text("Inclua as unidades reservadas no total. O valor informado é por unidade. O saldo diminui quando a troca é concluída.",
             style=MaterialTheme.typography.bodySmall)
         if(policy.editing) {
@@ -53,7 +55,5 @@ internal fun ListingStockQuantityField(value:String,policy:ListingStockPolicy,en
             Text("Anúncio sem estoque. Ao salvar uma nova quantidade, ele volta para análise.",style=MaterialTheme.typography.bodySmall)
             if(value=="0")TextButton(enabled=enabled,onClick={onChange(policy.min.toString())}){Text("Repor estoque")}
         }
-        if(quantity==null) Text("Informe uma quantidade inteira entre ${policy.min} e 9999.",
-            color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
     }
 }

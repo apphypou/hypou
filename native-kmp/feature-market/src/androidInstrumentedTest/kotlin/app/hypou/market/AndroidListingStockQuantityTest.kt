@@ -46,7 +46,39 @@ class AndroidListingStockQuantityTest {
         minus.assertIsNotEnabled();plus.assertIsEnabled().performClick();input.assertTextContains("3")
         minus.performClick();input.assertTextContains("2")
         input.performTextReplacement("1")
-        ui.onNodeWithText("Informe uma quantidade inteira entre 2 e 9999.").performScrollTo().assertIsDisplayed()
+        val error=ui.onNodeWithText("Informe uma quantidade inteira entre 2 e 9999.").performScrollTo()
+        try{error.assertIsDisplayed()}catch(failure:AssertionError){
+            // Fixed synthetic geometry categories only. Preserve the exact
+            // original visibility assertion and failure; no bounds or UI dump.
+            val geometry=runCatching{
+                val node=error.fetchSemanticsNode().boundsInRoot
+                val root=ui.onRoot().fetchSemanticsNode().boundsInRoot
+                when{
+                    !node.width.isFinite() || !node.height.isFinite() || !root.width.isFinite() || !root.height.isFinite()->"GEOMETRY_UNKNOWN"
+                    node.width<=0f || node.height<=0f->"ERROR_ZERO_CLIPPED"
+                    root.width<=0f || root.height<=0f->"ROOT_ZERO_CLIPPED"
+                    node.right<=root.left || node.left>=root.right || node.bottom<=root.top || node.top>=root.bottom->"OUTSIDE_ROOT_BOUNDS"
+                    else->"ROOT_BOUNDS_OVERLAP"
+                }
+            }.getOrDefault("GEOMETRY_UNKNOWN")
+            val window=runCatching{ui.runOnIdle{
+                val decor=ui.activity.window.decorView
+                val focus=if(decor.hasWindowFocus())"FOCUSED" else "NOT_FOCUSED"
+                val visible=if(decor.getGlobalVisibleRect(android.graphics.Rect()))"DECOR_VISIBLE" else "DECOR_NOT_VISIBLE"
+                val ime=if(android.os.Build.VERSION.SDK_INT>=30){
+                    when(decor.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())){
+                        true->"IME_VISIBLE";false->"IME_HIDDEN";null->"IME_UNKNOWN"
+                    }
+                }else "IME_UNKNOWN"
+                "$focus:$visible:$ime"
+            }}.getOrDefault("FOCUS_UNKNOWN:DECOR_UNKNOWN:IME_UNKNOWN")
+            runCatching{
+                val category="STOCK_ERROR_DISPLAY_HELD:$geometry:$window"
+                android.util.Log.i("HypouStockDisplayDiag",category)
+                failure.addSuppressed(AssertionError(category))
+            }
+            throw failure
+        }
         minus.assertIsNotEnabled();plus.assertIsNotEnabled()
         input.performScrollTo().performTextReplacement("9999");plus.assertIsNotEnabled();minus.assertIsEnabled()
     }

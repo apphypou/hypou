@@ -1,9 +1,10 @@
 """Exact full Android release-candidate integration gate; no production/provider activation."""
-import hashlib,json,os,re,runpy,secrets,subprocess,sys,time
+import hashlib,json,os,re,runpy,secrets,shutil,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="64b5dbe75b8d5f6ac54eb59a26b76a2f3e8e087c"
+PARENT="5e484af632bd89e242680302a2f3eb0f1107abaf"
+PRIOR_FIRST_FINAL_SOURCE="64b5dbe75b8d5f6ac54eb59a26b76a2f3e8e087c"
 SUPPLEMENTAL_SOURCE="e7c15a80bb08421b047174be0c1e65c53d40fa26"
 BASELINE="d1d3f3fef709bf5c699020f23be2654d06e93cc6"
 SUPPLEMENTAL_SHA="6f64a2b070c847822c71a5e9a53f3007c430a521340b8c5c4ef9ad684b7108f2"
@@ -50,7 +51,7 @@ def identity():
     s=os.environ.get("GITHUB_SHA","");r=os.environ.get("GITHUB_RUN_ID","")
     require(re.fullmatch("[0-9a-f]{40}",s) and s!=PARENT and re.fullmatch("[1-9][0-9]{0,20}",r) and os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and os.environ.get("GITHUB_REPOSITORY")=="apphypou/hypou" and os.environ.get("GITHUB_REF")==BRANCH)
     return {"schema":1,"source":s,"parent":PARENT,"runId":r,"runAttempt":"1","scope":SCOPE,"diagnosticOnly":True,"releaseCandidateValidation":True,"ordinaryGateValidated":False,"production":False,"provider":False,"staging":False,"physical":False,
-            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PARENT,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True}
+            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PRIOR_FIRST_FINAL_SOURCE,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True,"priorCoprocessSource":PARENT,"priorCoprocessRun":"53043760070","priorCoprocessZipSha256":"cabb181164d2344b1791a1d562390b7d2b29710c870a63ddb45b29e3f7c99bc3","priorCoprocess1115Of1213Held":True,"commsFreshCohorts":True}
 def proof():
     p=Path(os.environ["RUNNER_TEMP"])/"hypou-combined-final-proof"
     require(p.is_absolute() and p.is_dir() and not p.is_symlink());return p
@@ -278,8 +279,42 @@ def xml_paths(module):
         raw=p.read_bytes().upper();require(b"<!DOCTYPE" not in raw and b"<!ENTITY" not in raw)
     return paths
 
-def command(m,ids,nonce=None):
-    require(m in ORDER and ids==plan()["api"][m] and ids)
+# Deterministic, source-related whole-class cohorts. The original 49-case
+# mandatory set remains one process, byte-exact selector inventory; the
+# supplementary typed-read and native codec classes each get a fresh process.
+# No adaptive retries, method omissions, sorting by observed outcome or
+# per-test assertion changes; one owned AVD and original module order.
+COMMS_COHORT_CLASSES=(
+    ("typed_write_inbox",("AndroidChatWriteAuthorityProof","AndroidInboxEmptyDiscoveryTest","ChatMessageReadabilityUiTest")),
+    ("typed_head",("AndroidRealMessageOutcomeScreenProof",)),
+    ("voice_native",("AndroidPrivateVoiceReadinessProof",)),
+    ("voice_attachment_metadata",("BoundVoiceCaptureUiProof","ChatAttachmentNativeMetadataProof")),
+    ("attachment_selection",("ChatAttachmentSelectionUiProof",)),
+    ("camera",("ChatCameraLocalCallerProof","ChatCameraSelectionCoordinatorProof")),
+    ("gallery",("ChatGallerySelectionExchangeProof",)),
+    ("private_playback",("ChatPrivatePlaybackProof","ChatPrivatePlaybackUiProof")),
+)
+COMMS_COHORT_COUNTS=(49,10,8,10,8,18,16,10,10)
+def comms_cohorts(ids):
+    original=load(ROOT/"expected-instrumentation.json")["feature-comms"]
+    require(len(original)==49 and set(original)<=set(ids) and len(ids)==139 and len(set(ids))==139)
+    legacy=set(original);remaining=[x for x in ids if x not in legacy]
+    cohorts={"original49":original}
+    for label,classes in COMMS_COHORT_CLASSES:
+        fq={"app.hypou.comms."+k for k in classes}
+        selected=[x for x in remaining if x.split("#",1)[0] in fq]
+        require(selected and {x.split("#",1)[0] for x in selected}==fq)
+        cohorts[label]=selected
+    flat=[x for values in cohorts.values() for x in values]
+    require(tuple(map(len,cohorts.values()))==COMMS_COHORT_COUNTS and len(flat)==len(ids)==len(set(flat)) and set(flat)==set(ids))
+    return cohorts
+def cohort_plan_digest(ids):
+    return hashlib.sha256(json.dumps(ids,separators=(",",":"),ensure_ascii=True).encode("ascii")).hexdigest()
+def command(m,ids,nonce=None,cohort=None):
+    require(m in ORDER and ids)
+    if m=="feature-comms":
+        require(cohort in comms_cohorts(plan()["api"][m]) and ids==comms_cohorts(plan()["api"][m])[cohort])
+    else:require(cohort is None and ids==plan()["api"][m])
     diag=[]
     if nonce is not None:
         require(m=="feature-comms" and type(nonce) is str and re.fullmatch("[0-9a-f]{32}",nonce))
@@ -309,18 +344,19 @@ def end_observer(q):
     try:owner_lib()["stop"](q)
     except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):pass
 
-def observed_comms(ids,args):
+def observed_comms(ids,args,p,cohort):
     # The actual Gradle invocation and test outcome stay authoritative. Fixed
     # monitor receipts cannot make it pass or suppress/replace tests.
-    p=proof();adb,serial,_,_,_=owner_args(*args)
+    require(p.is_dir() and not p.is_symlink() and p.parent==proof()/"comms-cohorts")
+    adb,serial,_,_,_=owner_args(*args)
     names=("comms-observations.json","comms-exit-observations.json","comms-native-observations.json","comms-stock-observations.json")
     clean_paths=all(not (p/n).exists() and not (p/n).is_symlink() for n in names)
-    pre=clean_paths and comms_absent(args);started=False;procs=[];nonce=None
+    pre=clean_paths and wait_comms_absent(args);require(pre);started=False;procs=[];nonce=None
     try:
         if pre:
-            n=secrets.token_hex(16)
-            env={**os.environ,"HYPOU_COMMS_DIAGNOSTIC_NONCE":n}
             try:
+                n=secrets.token_hex(16)
+                env={**os.environ,"HYPOU_COMMS_DIAGNOSTIC_NONCE":n}
                 for script,name in (("final-comms-phase-monitor.py",names[0]),("final-comms-stock-exit-monitor.py",names[1])):
                     procs.append(subprocess.Popen([sys.executable,"-I","-B",str(ROOT/script),adb,serial,str(p/name)],
                         env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
@@ -330,7 +366,7 @@ def observed_comms(ids,args):
             if not started:
                 for q in procs:end_observer(q)
                 procs=[]
-        return subprocess.run(command("feature-comms",ids,nonce),stdin=subprocess.DEVNULL).returncode
+        return subprocess.run(command("feature-comms",ids,nonce,cohort),stdin=subprocess.DEVNULL).returncode
     finally:
         # Gradle already waited for the exact module. Allow the exit observer
         # a bounded record-drain interval; terminate only the local handles.
@@ -338,7 +374,7 @@ def observed_comms(ids,args):
             try:procs[1].wait(5)
             except (OSError,subprocess.SubprocessError):pass
         for q in procs:end_observer(q)
-        post=comms_absent(args)
+        post=wait_comms_absent(args)
         details={}
         scopes=dict(zip(names,("optional-full-integration-comms-phase-diagnostic",
             "optional-ordinary-comms-guest-exit-reason","optional-ordinary-comms-guest-native-category",
@@ -355,8 +391,128 @@ def observed_comms(ids,args):
             write(p/"final-comms-diagnostic-binding.json",{**identity(),"observerStarted":started,
                 "preProcessAbsent":pre,"postProcessAbsent":post,
                 "ownerBeforeAfterVerified":bool(pre and post),"fixedReceiptSha256":details if started and pre and post else {},
-                "diagnosticOnly":True,"affectsGate":False})
+                "diagnosticOnly":True,"affectsGate":False,"cohort":cohort,"selectedCount":len(ids),"cohortPlanSha256":cohort_plan_digest(ids)})
         except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):pass
+def wait_comms_absent(args):
+    # Read-only retirement polling; never choose an ambiguous PID or stop any
+    # guest process. A missing exact absence is a HOLD, not a retry.
+    for attempt in range(4):
+        if comms_absent(args):return True
+        if attempt<3:time.sleep(.5)
+    return False
+def safe_relative(p,base):
+    q=p.relative_to(base)
+    require(not q.is_absolute() and len(q.parts)>0 and all(z not in ("",".","..") for z in q.parts) and q.name.startswith("TEST-") and q.suffix==".xml")
+    return q
+def clean_new_dir(p):
+    require(not p.exists() and not p.is_symlink() and p.parent.is_dir() and not any(v.is_symlink() for v in (p.parent,*p.parent.parents)))
+    p.mkdir(mode=0o700)
+def copy_exact(src,dst,want):
+    require(regular_path(src) and sha(src)==want and not dst.exists() and not dst.is_symlink())
+    require(not any(z.is_symlink() for z in (dst.parent,*dst.parent.parents)))
+    dst.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    require(not any(z.is_symlink() for z in (dst.parent,*dst.parent.parents)))
+    with src.open("rb") as f,dst.open("xb") as g:shutil.copyfileobj(f,g)
+    require(sha(dst)==want and sha(src)==want)
+def capture_cohort(label,ids,folder):
+    # Exact Gradle XML bytes only. All observed files must be copied and
+    # digest-verified before removing any original generated result file.
+    base=Path("feature-comms/build/outputs/androidTest-results/connected")
+    files=xml_paths("feature-comms");collect=runpy.run_path(str(ROOT/"verify-instrumentation.py"),run_name="_cohort_verify")["collect"]
+    raw=collect(Path("."),{"feature-comms":ids})["modules"]["feature-comms"]
+    strict=independent_strict_xml({"feature-comms":ids})
+    saved=folder/"raw";clean_new_dir(saved)
+    results={}
+    for src in files:
+        rel=safe_relative(src,base);digest=sha(src)
+        require(str(rel) not in results);copy_exact(src,saved/rel,digest);results[str(rel)]=digest
+    require({str(safe_relative(src,base)):sha(src) for src in files}==results)
+    for src in files:
+        require(sha(src)==results[str(safe_relative(src,base))]);src.unlink()  # own generated XML copied and verified
+    require(not xml_paths("feature-comms"))
+    return {"rawXmlSha256":results,"expected":len(ids),"passed":raw["passed"],"failed":raw["failed"],"errored":raw["errored"],"skipped":raw["skipped"],"notRun":len(raw["missing"]),
+        "results":raw["results"],"exactXml":bool(strict and raw["exact"] and raw["passed"]==len(ids))}
+def merge_cohort_xml(root,receipts):
+    # Re-materialize the exact unmodified XML in cohort-labelled directories
+    # for the original strict verifier. Stash copies are deleted only after
+    # every merged digest independently checks; on failure they are retained.
+    base=Path("feature-comms/build/outputs/androidTest-results/connected")
+    require(not xml_paths("feature-comms") and not any(z.is_symlink() for z in (base,*base.parents)))
+    all_hashes={};sources=[]
+    for label,r in receipts.items():
+        for rel,digest in r.get("rawXmlSha256",{}).items():
+            src=root/label/"raw"/rel
+            require(safe_relative(src,root/label/"raw")==Path(rel))
+            dst=base/("cohort-"+label)/rel
+            require(str(dst) not in all_hashes);copy_exact(src,dst,digest);all_hashes[str(dst)]=digest;sources.append((src,digest))
+    require({str(p):sha(p) for p in xml_paths("feature-comms")}==all_hashes)
+    for src,digest in sources:require(sha(src)==digest);src.unlink()
+    return all_hashes
+def cohort_module_exit(held,merge_ok,valid):
+    require(all(type(v) is bool for v in (held,merge_ok,valid)))
+    if held or not merge_ok:return 125
+    return 0 if valid else 1
+
+def run_comms_cohorts(ids,args):
+    cohorts=comms_cohorts(ids);p=proof();root=p/"comms-cohorts";clean_new_dir(root)
+    receipts={label:{"state":"NOT_RUN_AFTER_HOLD","expected":len(cases),"planSha256":cohort_plan_digest(cases),"gradleExit":None,
+                      "preAbsent":False,"postAbsent":False,"ownerBeforeAfter":False,"rawXmlSha256":{},"exactXml":False}
+              for label,cases in cohorts.items()}
+    hold=False
+    for label,selected in cohorts.items():
+        if hold:continue
+        folder=root/label;clean_new_dir(folder);r=receipts[label]
+        try:
+            require(owner_checked(args));check_apks();require(not xml_paths("feature-comms"))
+            r["preAbsent"]=wait_comms_absent(args);require(r["preAbsent"])
+        except (ValueError,OSError,subprocess.SubprocessError,KeyError):
+            r["state"]="HELD_PRECHECK";hold=True;write(folder/"cohort-result.json",{**identity(),**r});continue
+        try:r["gradleExit"]=observed_comms(selected,args,folder,label)
+        except (ValueError,OSError,subprocess.SubprocessError,KeyError):r["state"]="HELD_TRANSPORT";hold=True
+        # Capture local raw evidence even on a transport/test failure; no
+        # subsequent instrumentation can run unless exact process absence holds.
+        try:r.update(capture_cohort(label,selected,folder))
+        except (ValueError,OSError,subprocess.SubprocessError,KeyError,ET.ParseError):
+            r["state"]="HELD_RAW";hold=True
+        try:
+            require(owner_checked(args));check_apks();r["postAbsent"]=wait_comms_absent(args);require(r["postAbsent"])
+            r["ownerBeforeAfter"]=True
+        except (ValueError,OSError,subprocess.SubprocessError,KeyError):
+            r["state"]="HELD_POSTCHECK";hold=True
+        rc=r["gradleExit"]
+        if not hold:
+            if type(rc) is not int or rc<0 or rc>=124:r["state"]="HELD_TIMEOUT_OR_TRANSPORT";hold=True
+            else:r["state"]="COMPLETED"
+        write(folder/"cohort-result.json",{**identity(),**r})
+    merged={};merge_ok=False
+    try:
+        merged=merge_cohort_xml(root,receipts);merge_ok=True
+    except (ValueError,OSError,KeyError,subprocess.SubprocessError):pass
+    valid=merge_ok and all(r["state"]=="COMPLETED" and r["gradleExit"]==0 and r["preAbsent"] and r["postAbsent"] and r["ownerBeforeAfter"] and r["exactXml"] for r in receipts.values())
+    write(p/"selection-comms-cohorts.json",{**identity(),"inventorySha256":TARGET_SHA,
+        "original49OneProcess":True,"cohortOrder":list(cohorts),"cohorts":receipts,
+        "mergedRawXmlSha256":merged,"mergeVerified":merge_ok,"transportHeld":bool(hold or not merge_ok),"valid":bool(valid)})
+    return cohort_module_exit(hold,merge_ok,bool(valid))
+def verify_comms_cohorts(ids):
+    p=proof();f=p/"selection-comms-cohorts.json"
+    if not regular_path(f):return False
+    j=load(f);cohorts=comms_cohorts(ids)
+    require(same(j) and j.get("inventorySha256")==TARGET_SHA and j.get("original49OneProcess") is True and j.get("cohortOrder")==list(cohorts) and set(j.get("cohorts",{}))==set(cohorts))
+    require(type(j.get("valid")) is bool and type(j.get("mergeVerified")) is bool and type(j.get("transportHeld")) is bool)
+    valid=j["mergeVerified"] is True and j["transportHeld"] is False
+    if j["mergeVerified"]:require(j["mergedRawXmlSha256"]=={str(z):sha(z) for z in xml_paths("feature-comms")})
+    for label,selected in cohorts.items():
+        r=j["cohorts"][label];require(r.get("expected")==len(selected) and r.get("planSha256")==cohort_plan_digest(selected))
+        if r.get("state")=="NOT_RUN_AFTER_HOLD":valid=False;continue
+        individual=load(p/"comms-cohorts"/label/"cohort-result.json");require(same(individual) and individual=={**identity(),**r})
+        expected_hashes={str(Path("feature-comms/build/outputs/androidTest-results/connected")/("cohort-"+label)/k):v for k,v in r.get("rawXmlSha256",{}).items()}
+        if j["mergeVerified"]:require(expected_hashes=={k:v for k,v in j["mergedRawXmlSha256"].items() if k.startswith("feature-comms/build/outputs/androidTest-results/connected/cohort-"+label+"/")})
+        exact=r.get("state")=="COMPLETED" and r.get("gradleExit")==0 and r.get("preAbsent") is True and r.get("postAbsent") is True and r.get("ownerBeforeAfter") is True and r.get("exactXml") is True and set(r.get("results",{}))==set(selected) and all(v=="passed" for v in r.get("results",{}).values())
+        if exact and j["mergeVerified"]:
+            require(strict_cases([Path(k) for k in expected_hashes],selected))
+        valid=valid and exact
+    expected_held=not j["mergeVerified"] or any(r.get("state")!="COMPLETED" for r in j["cohorts"].values())
+    require(j["transportHeld"]==expected_held and j["valid"]==valid);return valid
 def execute(args):
     target=plan()["api"];check_apks();require(host_verified());require(not any(xml_paths(m) for m in FULL_COUNTS))
     states={m:{"state":"NOT_RUN_AFTER_HOLD","gradleExit":None} for m in ORDER};stop=False
@@ -365,7 +521,7 @@ def execute(args):
         try:require(owner_checked(args));check_apks();require(not xml_paths(m))
         except (ValueError,OSError,subprocess.SubprocessError,KeyError):
             states[m]={"state":"HELD_PRECHECK","gradleExit":None};stop=True;continue
-        try:rc=observed_comms(target[m],args) if m=="feature-comms" else subprocess.run(command(m,target[m]),stdin=subprocess.DEVNULL).returncode
+        try:rc=run_comms_cohorts(target[m],args) if m=="feature-comms" else subprocess.run(command(m,target[m]),stdin=subprocess.DEVNULL).returncode
         except OSError:states[m]={"state":"HELD_TRANSPORT","gradleExit":None};stop=True;continue
         try:require(owner_checked(args));check_apks()
         except (ValueError,OSError,subprocess.SubprocessError,KeyError):
@@ -375,21 +531,21 @@ def execute(args):
         states[m]={"state":"COMPLETED","gradleExit":rc}
     write(proof()/"selection-module-runs.json",{**identity(),"inventorySha256":TARGET_SHA,"states":states})
     return 0 if all(v["state"]=="COMPLETED" and v["gradleExit"]==0 for v in states.values()) else 1
-def independent_strict_xml(target):
+def strict_cases(paths,ids):
     try:
-        for module,ids in target.items():
-            actual=[]
-            for p in xml_paths(module):
-                r=ET.fromstring(p.read_bytes());require(r.tag in ("testsuite","testsuites"))
-                require(all(next(r.iter(k),None) is None for k in ("failure","error","skipped","notRun","not-run","ignored","disabled")))
-                for s in r.iter():
-                    if s.tag not in ("testsuite","testsuites"):continue
-                    require("tests" not in s.attrib or s.get("tests")==str(sum(1 for _ in s.iter("testcase"))))
-                    require(all(k not in s.attrib or s.get(k)=="0" for k in ("failures","errors","skipped","notRun","notrun","not-run","ignored","disabled")))
-                actual.extend(c.attrib["classname"]+"#"+c.attrib["name"] for c in r.iter("testcase"))
-            require(sorted(actual)==sorted(ids) and len(actual)==len(set(actual)))
-        return True
+        actual=[]
+        for p in paths:
+            r=ET.fromstring(p.read_bytes());require(r.tag in ("testsuite","testsuites"))
+            require(all(next(r.iter(k),None) is None for k in ("failure","error","skipped","notRun","not-run","ignored","disabled")))
+            for s in r.iter():
+                if s.tag not in ("testsuite","testsuites"):continue
+                require("tests" not in s.attrib or s.get("tests")==str(sum(1 for _ in s.iter("testcase"))))
+                require(all(k not in s.attrib or s.get(k)=="0" for k in ("failures","errors","skipped","notRun","notrun","not-run","ignored","disabled")))
+            actual.extend(c.attrib["classname"]+"#"+c.attrib["name"] for c in r.iter("testcase"))
+        return sorted(actual)==sorted(ids) and len(actual)==len(set(actual))
     except (ValueError,OSError,KeyError,ET.ParseError):return False
+def independent_strict_xml(target):
+    return all(strict_cases(xml_paths(module),ids) for module,ids in target.items())
 def verify():
     p=proof();target=plan()["api"];runs=p/"selection-module-runs.json";clean=p/"selection-cleanup.json"
     states={m:{"state":"NOT_RUN_AFTER_HOLD","gradleExit":None} for m in ORDER}
@@ -420,8 +576,8 @@ def verify():
     cli=subprocess.run([sys.executable,"-I","-B",str(ROOT/"verify-instrumentation.py"),".",str(ROOT/"combined-final-api-inventory.json"),str(original_receipt),"--gradle-exit",str(aggregate_exit)],stdin=subprocess.DEVNULL,timeout=60)
     original=load(original_receipt);require(original=={**raw,"inventorySha256":API_SHA,"gradleExitCode":aggregate_exit,"valid":raw["valid"] and aggregate_exit==0})
     require(cli.returncode==(0 if original["valid"] else 1) and hashes=={str(p):sha(p) for m in target for p in xml_paths(m)})
-    strict=independent_strict_xml(target);ok=ok and strict and original["valid"]
-    report={**identity(),"inventorySha256":TARGET_SHA,"fullApiInventorySha256":API_SHA,"originalTestInventorySha256":FULL_SHA,"original247ApiRetained":247,"original613HostRetained":613,"originalStrictXmlExact":strict,"originalVerifierReceiptSha256":sha(original_receipt),"hostExpected":HOST_TOTAL,"hostAllExact":host_ok,"apiExpected":API_TOTAL,"apiPassed":sum(v["passed"] for v in modules.values()),"combinedExpected":HOST_TOTAL+API_TOTAL,"combinedExactPassed":HOST_TOTAL+API_TOTAL if ok else None,"apksBound":apks,"cleanupVerified":cleanup,"modules":modules,"rawXmlSha256":hashes,"valid":bool(ok),"voiceCaptureReal":False,"cameraActivityLaunched":False,"providerReadValidated":False,"actualAccountDeletion":False,"actualHostVideoProviderRead":False}
+    strict=independent_strict_xml(target);cohorts_ok=verify_comms_cohorts(target["feature-comms"]);ok=ok and strict and original["valid"] and cohorts_ok
+    report={**identity(),"inventorySha256":TARGET_SHA,"fullApiInventorySha256":API_SHA,"originalTestInventorySha256":FULL_SHA,"original247ApiRetained":247,"original613HostRetained":613,"originalStrictXmlExact":strict,"commsFreshCohortsVerified":cohorts_ok,"original49OneProcess":True,"commsCohortCounts":list(COMMS_COHORT_COUNTS),"originalVerifierReceiptSha256":sha(original_receipt),"hostExpected":HOST_TOTAL,"hostAllExact":host_ok,"apiExpected":API_TOTAL,"apiPassed":sum(v["passed"] for v in modules.values()),"combinedExpected":HOST_TOTAL+API_TOTAL,"combinedExactPassed":HOST_TOTAL+API_TOTAL if ok else None,"apksBound":apks,"cleanupVerified":cleanup,"modules":modules,"rawXmlSha256":hashes,"valid":bool(ok),"voiceCaptureReal":False,"cameraActivityLaunched":False,"providerReadValidated":False,"actualAccountDeletion":False,"actualHostVideoProviderRead":False}
     write(p/"selection-observation.json",report);print("Full integration release candidate:", "PASS" if ok else "HELD","API",report["apiPassed"],"/",API_TOTAL,"; provider and production OFF")
     return 0 if ok else 1
 def main(argv):
