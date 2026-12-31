@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "parent": "abafedf9583c47ba511d1d3a96a284ea0ef3f1d8",
+  "feature": "69bed06bf820bbbb50e72add1256af5921e0d84b",
+  "sourceInventorySHA256": "4067efdb0d71458baba9e9ef863c3f08487d42eb927bb8cc610d70aa9482305e",
+  "priorCohort": {
+    "source": "8d60ac699b10433e8da496c4a5aaaa4a2e31182d",
+    "run": "52921618108",
+    "artifact": "18311624133",
+    "zipSHA256": "16f40de8782cc3efb55951ed4616ca984d5de60ffe87746f0afdf73ab1eee5e6",
+    "receiptSHA256": "d51b459f19d31ce4ffca7a3bc2ef12837e83c7ddb2d673ad828e520336eb8380",
+    "observedPass": 23,
+    "observedFailure": "Q019_RUNTIME",
+    "startedPartial": "Q025",
+    "notObserved": 9
+  },
+  "priorFocused": {
+    "source": "abafedf9583c47ba511d1d3a96a284ea0ef3f1d8",
+    "run": "52923930320",
+    "artifact": "18313635742",
+    "zipSHA256": "aa46f8eaf9137baa7439dece9da6da9a97e455ae048f73ccf3b163e6562fe42a",
+    "receiptSHA256": "983eb1606c7eea1e440ce1071db22afa0b8228bcb9a17624da88569b92747792",
+    "bodyPass": 2,
+    "stageCounts": {
+      "Q019": 9,
+      "Q025": 19
+    },
+    "stockCompletionEvidence": "EXACT_TWO_PASS_FINISHED_INSTRUMENTATION",
+    "strictValid": false
+  },
+  "selected": 34,
+  "ids": {
+    "Q001": "app.hypou.comms.AndroidBulkArchiveProof#selectionExcludesNewHypesAndOnlyExplicitConfirmationDispatches",
+    "Q002": "app.hypou.comms.AndroidDetailArchiveProof#backDuringHeldArchivePrecheckCannotDispatchOrPublishLateReceipt",
+    "Q003": "app.hypou.comms.AndroidDetailArchiveProof#changedOrUnknownMembershipStatusBeforeConfirmationNeverWritesArchive",
+    "Q004": "app.hypou.comms.AndroidDetailArchiveProof#closedDetailArchivesOnlyAfterExplicitConfirmationAndExactReceipt",
+    "Q005": "app.hypou.comms.AndroidDetailArchiveProof#exactCurrentStatusDenialRetiresPrivateDetailWithoutArchiveWrite",
+    "Q006": "app.hypou.comms.AndroidDetailArchiveProof#replacementSessionForSameOwnerDropsLateArchiveAndKeepsCurrentDetail",
+    "Q007": "app.hypou.comms.AndroidDetailArchiveProof#unconfirmedArchiveStaysInDetailAndManualRecheckDoesNotDuplicateWrite",
+    "Q008": "app.hypou.comms.AndroidInboxEmptyDiscoveryTest#directThreadNeverExposesEmptyInboxDiscoveryUntilExplicitBack",
+    "Q009": "app.hypou.comms.AndroidInboxEmptyDiscoveryTest#explicitDiscoveryOnlyAfterFreshActiveEmptyAndNeverArchiveErrorOrDenial",
+    "Q010": "app.hypou.comms.AndroidInboxEmptyDiscoveryTest#obsoleteActiveEmptyReceiptCannotCreateDiscoveryInArchivedScope",
+    "Q011": "app.hypou.comms.AndroidInboxProof#consentRequiresCorrectOwnerAndValidTimestamp",
+    "Q012": "app.hypou.comms.AndroidInboxProof#privateInboxPreviewReadAndRevocation",
+    "Q013": "app.hypou.comms.AndroidMissedCallHistoryProof#inboxRouteShowsReadOnlyMissedCallAndReturnsToInbox",
+    "Q014": "app.hypou.comms.AndroidMissedCallHistoryProof#unavailableRetryAndInactiveRouteAreDistinctFromEmpty",
+    "Q015": "app.hypou.comms.AndroidNewHypeProof#atomicOpeningPermitStopsConnectionAndBodyDispatchWhenRouteRetiresOnIo",
+    "Q016": "app.hypou.comms.AndroidNewHypeProof#backDuringHeldMembershipCannotDispatchMarker",
+    "Q017": "app.hypou.comms.AndroidNewHypeProof#classifierRequiresExplicitNullsAndAcceptedStatus",
+    "Q018": "app.hypou.comms.AndroidNewHypeProof#directHostRouteDoesNotMarkOpeningWithoutKnownHypeTap",
+    "Q019": "app.hypou.comms.AndroidNewHypeProof#failedReadReceiptDoesNotMarkOrImplicitlyRetryOpening",
+    "Q020": "app.hypou.comms.AndroidNewHypeProof#membershipFreshAcceptedAndExactPersonalReceiptGateOneWrite",
+    "Q021": "app.hypou.comms.AndroidNewHypeProof#newHypeMovesToOrdinaryInboxOnlyAfterExplicitTapAndConfirmedOpening",
+    "Q022": "app.hypou.comms.AndroidNewHypeProof#replacementOwnerCannotWriteAfterPriorMembershipRead",
+    "Q023": "app.hypou.comms.AndroidNewHypeProof#retiredRouteCallbackAfterEitherFreshReadCannotDispatchWrite",
+    "Q024": "app.hypou.comms.ChatMessageReadabilityUiTest#onlyCanonicalOwnRowsShowSentOrValidReadAndInvalidClockIsNotInvented",
+    "Q025": "app.hypou.comms.ChatMessageReadabilityUiTest#realConversationUsesExistingOneItemPerMessageAndNoExtraRequestsFromPresentation",
+    "Q026": "app.hypou.comms.ChatMessageReadabilityUiTest#renderedBubblesDistinguishOwnPeerSystemDeletedAndExactReadStatus",
+    "Q027": "app.hypou.comms.ChatTimelineUiTest#olderPagePreservesPriorBoundaryAndNewConversationStartsAtOwnTail",
+    "Q028": "app.hypou.comms.ChatTimelineUiTest#opensLatestAndFollowsNewMessageOnlyAtTail",
+    "Q029": "app.hypou.comms.CommsUIProof#archiveAndModerationRequireUserActions",
+    "Q030": "app.hypou.comms.CommsUIProof#permissionCancelAndExplicitSendAreSeparate",
+    "Q031": "app.hypou.comms.CommsUIProof#signingOutDiscardsStagedAudioWithoutSendingItToEitherAccount",
+    "Q032": "app.hypou.comms.CommsUIProof#stalePermissionAfterBackgroundCannotStartCapture",
+    "Q033": "app.hypou.comms.CommsUIProof#uncertainAudioVerificationIsReadOnlyAndExplicitRetryReusesOriginalRequest",
+    "Q034": "app.hypou.comms.CommsUIProof#uncertainPhotoAndVideoVerificationNeverPostsAgain"
+  },
+  "selector": "app.hypou.comms.AndroidBulkArchiveProof#selectionExcludesNewHypesAndOnlyExplicitConfirmationDispatches,app.hypou.comms.AndroidDetailArchiveProof#backDuringHeldArchivePrecheckCannotDispatchOrPublishLateReceipt,app.hypou.comms.AndroidDetailArchiveProof#changedOrUnknownMembershipStatusBeforeConfirmationNeverWritesArchive,app.hypou.comms.AndroidDetailArchiveProof#closedDetailArchivesOnlyAfterExplicitConfirmationAndExactReceipt,app.hypou.comms.AndroidDetailArchiveProof#exactCurrentStatusDenialRetiresPrivateDetailWithoutArchiveWrite,app.hypou.comms.AndroidDetailArchiveProof#replacementSessionForSameOwnerDropsLateArchiveAndKeepsCurrentDetail,app.hypou.comms.AndroidDetailArchiveProof#unconfirmedArchiveStaysInDetailAndManualRecheckDoesNotDuplicateWrite,app.hypou.comms.AndroidInboxEmptyDiscoveryTest#directThreadNeverExposesEmptyInboxDiscoveryUntilExplicitBack,app.hypou.comms.AndroidInboxEmptyDiscoveryTest#explicitDiscoveryOnlyAfterFreshActiveEmptyAndNeverArchiveErrorOrDenial,app.hypou.comms.AndroidInboxEmptyDiscoveryTest#obsoleteActiveEmptyReceiptCannotCreateDiscoveryInArchivedScope,app.hypou.comms.AndroidInboxProof#consentRequiresCorrectOwnerAndValidTimestamp,app.hypou.comms.AndroidInboxProof#privateInboxPreviewReadAndRevocation,app.hypou.comms.AndroidMissedCallHistoryProof#inboxRouteShowsReadOnlyMissedCallAndReturnsToInbox,app.hypou.comms.AndroidMissedCallHistoryProof#unavailableRetryAndInactiveRouteAreDistinctFromEmpty,app.hypou.comms.AndroidNewHypeProof#atomicOpeningPermitStopsConnectionAndBodyDispatchWhenRouteRetiresOnIo,app.hypou.comms.AndroidNewHypeProof#backDuringHeldMembershipCannotDispatchMarker,app.hypou.comms.AndroidNewHypeProof#classifierRequiresExplicitNullsAndAcceptedStatus,app.hypou.comms.AndroidNewHypeProof#directHostRouteDoesNotMarkOpeningWithoutKnownHypeTap,app.hypou.comms.AndroidNewHypeProof#failedReadReceiptDoesNotMarkOrImplicitlyRetryOpening,app.hypou.comms.AndroidNewHypeProof#membershipFreshAcceptedAndExactPersonalReceiptGateOneWrite,app.hypou.comms.AndroidNewHypeProof#newHypeMovesToOrdinaryInboxOnlyAfterExplicitTapAndConfirmedOpening,app.hypou.comms.AndroidNewHypeProof#replacementOwnerCannotWriteAfterPriorMembershipRead,app.hypou.comms.AndroidNewHypeProof#retiredRouteCallbackAfterEitherFreshReadCannotDispatchWrite,app.hypou.comms.ChatMessageReadabilityUiTest#onlyCanonicalOwnRowsShowSentOrValidReadAndInvalidClockIsNotInvented,app.hypou.comms.ChatMessageReadabilityUiTest#realConversationUsesExistingOneItemPerMessageAndNoExtraRequestsFromPresentation,app.hypou.comms.ChatMessageReadabilityUiTest#renderedBubblesDistinguishOwnPeerSystemDeletedAndExactReadStatus,app.hypou.comms.ChatTimelineUiTest#olderPagePreservesPriorBoundaryAndNewConversationStartsAtOwnTail,app.hypou.comms.ChatTimelineUiTest#opensLatestAndFollowsNewMessageOnlyAtTail,app.hypou.comms.CommsUIProof#archiveAndModerationRequireUserActions,app.hypou.comms.CommsUIProof#permissionCancelAndExplicitSendAreSeparate,app.hypou.comms.CommsUIProof#signingOutDiscardsStagedAudioWithoutSendingItToEitherAccount,app.hypou.comms.CommsUIProof#stalePermissionAfterBackgroundCannotStartCapture,app.hypou.comms.CommsUIProof#uncertainAudioVerificationIsReadOnlyAndExplicitRetryReusesOriginalRequest,app.hypou.comms.CommsUIProof#uncertainPhotoAndVideoVerificationNeverPostsAgain",
+  "stages": {
+    "Q019": [
+      "NH_RIG_READY",
+      "NH_MOUNT_RETURNED",
+      "NH_HYPE_VISIBLE",
+      "NH_OPEN_TAP_RETURNED",
+      "NH_FAILED_NOTICE_VISIBLE",
+      "NH_RETRY_TAP_RETURNED",
+      "NH_SECOND_PATCH_OBSERVED",
+      "NH_IDLE",
+      "NH_FINAL_ASSERTED"
+    ],
+    "Q025": [
+      "RD_RIG_READY",
+      "RD_MOUNT_RETURNED",
+      "RD_READY_VISIBLE",
+      "RD_INITIAL_IDLE",
+      "RD_COUNTS_CAPTURED",
+      "RD_SCROLL_0",
+      "RD_BUBBLE_0",
+      "RD_SCROLL_1",
+      "RD_BUBBLE_1",
+      "RD_SCROLL_2",
+      "RD_BUBBLE_2",
+      "RD_SCROLL_3",
+      "RD_BUBBLE_3",
+      "RD_TARGET_SCROLL",
+      "RD_RECEIPT_ASSERTED",
+      "RD_DELETED_HIDDEN",
+      "RD_FINAL_IDLE",
+      "RD_COUNTS_ASSERTED",
+      "RD_NO_SEND_ASSERTED"
+    ]
+  },
+  "sourceFiles": [
+    {
+      "path": "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidBulkArchiveProof.kt",
+      "selected": [
+        "selectionExcludesNewHypesAndOnlyExplicitConfirmationDispatches"
+      ],
+      "sourceBlob": "3807e57454d7424216758166a867ddbc3a1a371b",
+      "sha256": "cf68dcab75600a15c7993ea163688f984c3e65daf74e18bd15b0076375830ded",
+      "bytes": 4829,
+      "stageProbeOnly": false
+    },
+    {
+      "path": "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidDetailArchiveProof.kt",
+      "selected": [
+        "backDuringHeldArchivePrecheckCannotDispatchOrPublishLateReceipt",
+        "changedOrUnknownMembershipStatusBeforeConfirmationNeverWritesArchive",
+        "closedDetailArchivesOnlyAfterExplicitConfirmationAndExactReceipt",
+        "exactCurrentStatusDenialRetiresPrivateDetailWithoutArchiveWrite",
+        "replacementSessionForSameOwnerDropsLateArchiveAndKeepsCurrentDetail",
+        "unconfirmedArchiveStaysInDetailAndManualRecheckDoesNotDuplicateWrite"
+      ],
+      "sourceBlob": "3909930cb0a6d99a7d4cb7fdf602241a162b06af",
+      "sha256": "21922ad0db907de9907c607459fba0a175ba003e9c58008aef90da381f484e5f",
+      "bytes": 17040,
+      "stageProbeOnly": false
+    },
+    {
+      "path": "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxEmptyDiscoveryTest.kt",
+      "selected": [
+        "directThreadNeverExposesEmptyInboxDiscoveryUntilExplicitBack",
+        "explicitDiscoveryOnlyAfterFreshActiveEmptyAndNeverArchiveErrorOrDenial",
+        "obsoleteActiveEmptyReceiptCannotCreateDiscoveryInArchivedScope"
+      ],
+      "sourceBlob": "b481bb471fea0e78bfb644751db017ce96c35da6",
+      "sha256": "7afdd4cab98bfaca9489f8a30d181bc8e817d754528ebbe75e70ace1f70f97e7",
+      "bytes": 7211,
+      "stageProbeOnly": false
+    },
+    {
+      "path": "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt",
+      "selected": [
+        "consentRequiresCorrectOwnerAndValidTimestamp",
+        "privateInboxPreviewReadAndRevocation"
+      ],
+      "sourceBlob": "88d1a6fcd26e90005e75fc3b824d16f2c5080a21",
+      "sha256": "1d0d738c4b8ab2917767b417f0e220102454710e6278d81e2395141fbc344dce",
+      "bytes": 13164,
+      "stageProbeOnly": false
+    },
+    {
+      "path": "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidMissedCallHistoryProof.kt",
+      "selected": [
+        "inboxRouteShowsReadOnlyMissedCallAndReturnsToInbox",
+        "unavailableRetryAndInactiveRouteAreDistinctFromEmpty"
+      ],
+      "sourceBlob": "f918059105414eca0abda46187287319fe66d73a",
+      "sha256": "87922bbdfc6c0663ae0f1621d0ae40c1c1675b2aa7c615bbb7db5506dd93a83c",
+      "bytes": 4551,
+      "stageProbeOnly": false
+    },
+    {
+      "path": "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidNewHypeProof.kt",
+      "selected": [
+        "atomicOpeningPermitStopsConnectionAndBodyDispatchWhenRouteRetiresOnIo",
+        "backDuringHeldMembershipCannotDispatchMarker",
+        "classifierRequiresExplicitNullsAndAcceptedStatus",
+        "directHostRouteDoesNotMarkOpeningWithoutKnownHypeTap",
+        "failedReadReceiptDoesNotMarkOrImplicitlyRetryOpening",
+        "membershipFreshAcceptedAndExactPersonalReceiptGateOneWrite",
+        "newHypeMovesToOrdinaryInboxOnlyAfterExplicitTapAndConfirmedOpening",
+        "replacementOwnerCannotWriteAfterPriorMembershipRead",
+        "retiredRouteCallbackAfterEitherFreshReadCannotDispatchWrite"
+      ],
+      "sourceBlob": "d39b74f1177655e7adba4f98df1f022aba161f46",
+      "sha256": "101e0d25cc12e6d02bac666b893f0a1c700a185210db965fbaba55b072c3ed82",
+      "bytes": 18073,
+      "stageProbeOnly": true
+    },
+    {
+      "path": "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatMessageReadabilityUiTest.kt",
+      "selected": [
+        "onlyCanonicalOwnRowsShowSentOrValidReadAndInvalidClockIsNotInvented",
+        "realConversationUsesExistingOneItemPerMessageAndNoExtraRequestsFromPresentation",
+        "renderedBubblesDistinguishOwnPeerSystemDeletedAndExactReadStatus"
+      ],
+      "sourceBlob": "eb431dd647e8a9844c3074d61be01f6f97fe9039",
+      "sha256": "418556cacb654573161cf134b651e89f99cd60abc88f61cacd170d370037765b",
+      "bytes": 7693,
+      "stageProbeOnly": true
+    },
+    {
+      "path": "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineUiTest.kt",
+      "selected": [
+        "olderPagePreservesPriorBoundaryAndNewConversationStartsAtOwnTail",
+        "opensLatestAndFollowsNewMessageOnlyAtTail"
+      ],
+      "sourceBlob": "103c84fd537d8f0f7d27d824251a592fec5fa9b2",
+      "sha256": "722714206f0bb45c22dd15ad5a6d8b1ba6b11eab63cc2276434c9c3f88b4f957",
+      "bytes": 4901,
+      "stageProbeOnly": false
+    },
+    {
+      "path": "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/CommsUIProof.kt",
+      "selected": [
+        "archiveAndModerationRequireUserActions",
+        "permissionCancelAndExplicitSendAreSeparate",
+        "signingOutDiscardsStagedAudioWithoutSendingItToEitherAccount",
+        "stalePermissionAfterBackgroundCannotStartCapture",
+        "uncertainAudioVerificationIsReadOnlyAndExplicitRetryReusesOriginalRequest",
+        "uncertainPhotoAndVideoVerificationNeverPostsAgain"
+      ],
+      "sourceBlob": "e89da0c64cba4c19e7141effb67ab6be1070cb3c",
+      "sha256": "6725d9d8e9f81d597ec64d173b21dcd2f6228d126092975ef20fcda2b3a52741",
+      "bytes": 12411,
+      "stageProbeOnly": false
+    }
+  ],
+  "excludedLegacy": "app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry",
+  "screen8Repeated": false,
+  "ordinaryGateValidated": false
+}
