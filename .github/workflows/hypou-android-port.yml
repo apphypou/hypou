@@ -38,13 +38,13 @@ jobs:
           cd native-kmp
           echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -
           echo 'ce69bc1f77d1cd1889e22493c920b45ef8a4753585232e8d71fb94b7a841095d  qa/android/emulator-smoke.sh' | sha256sum -c -
-          echo '3aa4095211ebcf7a9cf54564d224f253039cf5ddf82b2495796428bc6ce3c82f  qa/android/comms-diagnostic/fresh-process.py' | sha256sum -c -
-          echo '4b4f2190502c2120fdd50745187855b91d8f7a0dd911258d5d256862e9fca796  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
-          echo '291bfb0fed1b95c51a731df20f8714a10ba471848f044c672b3dcb4cd41de7ba  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
+          echo '12ba467e7272f58da8dafb74bb97a1e7ca24bbffbf1d014a8348b573541a26ac  qa/android/comms-diagnostic/fresh-process.py' | sha256sum -c -
+          echo 'cd11cad966b7fc877b447e1a5bc5de236ce065f42872c8619d35221565c2e24c  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
+          echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
           echo '0d7630bed679fb06e5b95ba4608ddb466f78823d54aea3835a6cfbb1c3bdf456  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
-          echo '6498ddf952bc3e19c1b268132265958cb08fe09ff4ba0487f9c0cdff2570d8d1  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
-          echo 'cdfa8327327428ef584daaa31d08da37f183b348eeb6297a279fa7d9b3bfed60  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
-          echo '9b81ff5aedb7ac9172d8e8a3de76f8d0b2d07be5e027b4c4193e5ba0894f0cdd  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
+          echo 'be96cffd6fc9b539efebfa1d4ebf8991a8ef9e5d0f43a149df585b8216eedc1e  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo '1d0d738c4b8ab2917767b417f0e220102454710e6278d81e2395141fbc344dce  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
+          echo '08362ac162e9adccdf5c947cc54d313721fac7eeedffaf1a012384129dfae530  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
           echo '194381eba88f230362d277aee81ca986d46e6632369f0f4f24846864edd6a63d  feature-comms/build.gradle.kts' | sha256sum -c -
           echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
           echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -

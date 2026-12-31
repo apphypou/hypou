@@ -146,7 +146,23 @@ class AndroidInboxProof {
                 }
             }
         }
-        ui.setContent { CommsScreen(svc,conversation=thread) }
+        if(HypouCommsCrashDiagnostic.typedDifferentialEnabled()){
+            val typed=object:CommsGateway by svc, CommsReadDenialDiagnostic by svc, AndroidDiagnosticMessageSource {
+                override suspend fun messagesOutcome(thread:String,before:ChatPageKey?):AndroidDiagnosticReadOutcome<List<CommsMessage>> {
+                    if(android.os.Looper.myLooper()!==android.os.Looper.getMainLooper())nonMainRead.set(true)
+                    val n=calls.incrementAndGet()
+                    if(n==2){
+                        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_SECOND_READ_DENIAL)
+                        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_TYPED_DENIAL_RETURNED)
+                        return AndroidDiagnosticReadOutcome.Denied
+                    }
+                    return AndroidDiagnosticReadOutcome.Allowed(listOf(CommsMessage(message,thread,peer,stamp,"Mensagem $n","text",false,null)))
+                }
+            }
+            ui.setContent { CommsScreen(typed,conversation=thread) }
+        }else{
+            ui.setContent { CommsScreen(svc,conversation=thread) }
+        }
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_MOUNTED)
         waitText("Mensagem 1")
         assertFalse(nonMainRead.get())

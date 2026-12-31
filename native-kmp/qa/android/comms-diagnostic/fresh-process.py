@@ -1,4 +1,4 @@
-"""Optional one-case fresh-process diagnostic after the exact failed ordinary API35 gate.
+"""Optional one-case typed-result differential after the exact failed ordinary API35 gate.
 No raw guest logs, instrumentation output, identifiers, or process data are emitted.
 Never used to change the mandatory Gradle/XML result or count.
 """
@@ -19,12 +19,12 @@ PHASE_PREFIX=["READY","INBOX_LATE_START","INBOX_LATE_MOUNTED","INBOX_LATE_INITIA
 PHASE_AFTER_CONSTRUCTION=PHASE_PREFIX+["INBOX_LATE_DENIAL_CONSTRUCTED"]
 PHASE_AFTER_CATCH=PHASE_AFTER_CONSTRUCTION+["INBOX_LATE_DENIAL_CAUGHT"]
 def exact_prior_denial_phase(values):
-    # The ordinary run has preceding tests. Require the exact existing
-    # current-test suffix up to the denial, construction or catch-entry marker, not a
-    # generic last tag or an arbitrary intermediate phase.
-    if not values or values[0]!="READY":return False
-    return any(len(values)>=len(wanted) and values[-len(wanted):]==wanted
-               for wanted in (PHASE_PREFIX[1:],PHASE_AFTER_CONSTRUCTION[1:],PHASE_AFTER_CATCH[1:]))
+    # Only the known original throwing regression ending after construction
+    # and before catch entry can activate this different experiment.
+    wanted=PHASE_AFTER_CONSTRUCTION[1:]
+    return (bool(values) and values[0]=="READY" and len(values)>=len(wanted)+1 and
+            values[-len(wanted):]==wanted and "INBOX_LATE_DENIAL_CAUGHT" not in values and
+            "INBOX_LATE_TYPED_DENIAL_RETURNED" not in values)
 ENV_NAMES=("ADB_SERVER_SOCKET","ANDROID_ADB_SERVER_ADDRESS","ANDROID_ADB_SERVER_PORT")
 def sha(path):
     with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
@@ -61,12 +61,12 @@ def phases(j,source,run):
     if not bound(j,source,run,"optional-ordinary-comms-crash-diagnostic") or j.get("errors")!=[]:
         return []
     events=j.get("events",[])
-    if not events or len(events)>43: return []
+    if not events or len(events)>44: return []
     values=[]
     for i,e in enumerate(events,1):
         if e.get("sequence")!=i or e.get("category")!="NONE" or type(e.get("phase")) is not str: return []
         values.append(e["phase"])
-    return values
+    return values if len(values)==len(set(values)) else []
 def exact_native(j,source,run):
     return bound(j,source,run,"optional-ordinary-comms-guest-exit-reason") and j.get("reason")=="CRASH_NATIVE"
 def manifest_ok(raw):
@@ -103,7 +103,7 @@ pid=$(pidof app.hypou.comms.kmp.test; rc=$?; printf '|%s' "$rc")
 [ "$pid" = '|1' ] || { printf 'PRE_LIVE_OR_HELD\n'; exit; }
 fixed=$(
  (
-   toybox timeout -k 1 120 am instrument --user 0 -w -r -e class 'app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry' -e hypouOwnedCommsDiagnostic '__NONCE__' -e hypouOwnedCommsExitDiagnostic 1 -e hypouOwnedFocusDiagnostic 1 app.hypou.comms.kmp.test/app.hypou.comms.HypouOwnedCommsTestRunner | head -c 65537
+   toybox timeout -k 1 120 am instrument --user 0 -w -r -e class 'app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry' -e hypouOwnedCommsDiagnostic '__NONCE__' -e hypouOwnedCommsTypedDiagnostic '__NONCE__' -e hypouOwnedCommsExitDiagnostic 1 -e hypouOwnedFocusDiagnostic 1 app.hypou.comms.kmp.test/app.hypou.comms.HypouOwnedCommsTestRunner | head -c 65537
    [ "$?" = 0 ] || exit 1
    printf '__END_HYPOU_ISOLATED__\n'
  ) | awk '
@@ -205,30 +205,59 @@ def stop(p):
         p.terminate()
         try:p.wait(4)
         except subprocess.TimeoutExpired:p.kill();p.wait(2)
-def classify(am, ph, native):
-    if not ph or ph[:2]!=PHASE_PREFIX[:2] or any(x!="READY" and not x.startswith("INBOX_LATE_") for x in ph):
+# Full body proof is a strict fixed DAG of 21 unique phases. Only the
+# synchronous invalidation callback return and subscription-dispose timing
+# may interleave with the typed-result branch, in the specified bounds.
+TYPED_CHAIN=("READY", "INBOX_LATE_START","INBOX_LATE_MOUNTED","INBOX_LATE_INITIAL_VISIBLE",
+    "INBOX_LATE_READ_PENDING","INBOX_LATE_OBSOLETE_SIGNAL","INBOX_LATE_OBSOLETE_CALL_ENTER",
+    "INBOX_LATE_SECOND_READ_DENIAL","INBOX_LATE_TYPED_DENIAL_RETURNED","INBOX_LATE_DENIAL_VISIBLE",
+    "INBOX_LATE_SUB_RETIRED","INBOX_LATE_RECEIPT_RELEASED","INBOX_LATE_RECEIPT_IGNORED",
+    "INBOX_LATE_MANUAL_RETRY","INBOX_LATE_REOPENED","INBOX_LATE_OBSOLETE_IGNORED",
+    "INBOX_LATE_CURRENT_SIGNAL","INBOX_LATE_FINAL_VISIBLE")
+TYPED_RETURN="INBOX_LATE_OBSOLETE_CALL_RETURNED"
+TYPED_CANCEL=("INBOX_LATE_FIRST_SUB_CANCEL_ENTER","INBOX_LATE_FIRST_SUB_CANCEL_EXIT")
+TYPED_PHASES=frozenset(TYPED_CHAIN+(TYPED_RETURN,)+TYPED_CANCEL)
+def typed_body(ph):
+    if len(ph)!=21 or set(ph)!=TYPED_PHASES:return False
+    index={v:i for i,v in enumerate(ph)}
+    def ordered(*v):return all(index[a]<index[b] for a,b in zip(v,v[1:]))
+    return (ordered(*TYPED_CHAIN) and
+            ordered("INBOX_LATE_OBSOLETE_CALL_ENTER",TYPED_RETURN,"INBOX_LATE_DENIAL_VISIBLE") and
+            ordered("INBOX_LATE_TYPED_DENIAL_RETURNED",*TYPED_CANCEL,"INBOX_LATE_SUB_RETIRED"))
+OTHER_EXIT=frozenset("""SIGNALED LOW_MEMORY CRASH ANR INITIALIZATION_FAILURE PERMISSION_CHANGE
+EXCESSIVE_RESOURCE_USAGE USER_REQUESTED USER_STOPPED DEPENDENCY_DIED OTHER FREEZER
+PACKAGE_STATE_CHANGE PACKAGE_UPDATED""".split())
+def exit_category(j,source,run):
+    if not bound(j,source,run,"optional-ordinary-comms-guest-exit-reason"):return "HELD"
+    reason=j.get("reason")
+    if reason=="CRASH_NATIVE":return "NATIVE_CRASH"
+    if reason=="EXIT_SELF":return "EXIT_SELF"
+    if type(reason) is str and reason in OTHER_EXIT:return "OTHER_FIXED_EXIT"
+    return "HELD"
+def classify(am, ph, exit_state):
+    if not ph or ph[:2]!=PHASE_PREFIX[:2] or any(x not in TYPED_PHASES for x in ph):
         return "HELD_UNBOUND_TEST"
-    if native and ph==PHASE_PREFIX:return "ISOLATED_NATIVE_SAME_PHASE"
-    if native and ph==PHASE_AFTER_CONSTRUCTION:return "ISOLATED_NATIVE_AFTER_DENIAL_CONSTRUCTION"
-    if native and ph==PHASE_AFTER_CATCH:return "ISOLATED_NATIVE_AFTER_DENIAL_CATCH_ENTRY"
-    if native:return "ISOLATED_NATIVE_OTHER_PHASE"
-    if am==b"AM_EXACT_ONE_PASS\n" and ph[-1]=="INBOX_LATE_FINAL_VISIBLE":
-        return "ISOLATED_EXACT_ONE_COMPLETED"
-    if ph[-1]=="INBOX_LATE_FINAL_VISIBLE":return "ISOLATED_BODY_COMPLETED_AM_HELD"
-    return "HELD_INCOMPLETE"
+    if exit_state=="NATIVE_CRASH":
+        if "INBOX_LATE_TYPED_DENIAL_RETURNED" in ph:return "TYPED_NATIVE_AFTER_RETURN"
+        return "TYPED_NATIVE_OTHER_PHASE"
+    if not typed_body(ph):return "HELD_INCOMPLETE"
+    if am!=b"AM_EXACT_ONE_PASS\n":return "TYPED_BODY_COMPLETE_AM_HELD"
+    if exit_state=="EXIT_SELF":return "TYPED_EXACT_ONE_COMPLETED"
+    if exit_state=="OTHER_FIXED_EXIT":return "TYPED_BODY_COMPLETE_OTHER_EXIT"
+    return "TYPED_BODY_COMPLETE_EXIT_HELD"
 def main():
     adb,serial,emulator_pid,shell_pid,generation,pre_sha,proof=sys.argv[1:]
     source=os.environ.get("GITHUB_SHA","");run=os.environ.get("GITHUB_RUN_ID","")
     if not re.fullmatch(r"[0-9a-f]{40}",source) or not re.fullmatch(r"[1-9][0-9]{0,20}",run) or os.environ.get("GITHUB_RUN_ATTEMPT")!="1":return
     if not Path(adb).is_absolute() or not re.fullmatch(r"[1-9][0-9]{0,8}",emulator_pid) or not re.fullmatch(r"[1-9][0-9]{0,8}",shell_pid) or not re.fullmatch(r"[0-9a-f]{64}",pre_sha):return
-    proof=Path(proof); receipt=proof/"instrumentation.json"; target=proof/"comms-fresh-process-observation.json"
+    proof=Path(proof); receipt=proof/"instrumentation.json"; target=proof/"comms-typed-result-observation.json"
     if target.exists() or target.is_symlink() or proof.is_symlink() or proof!=Path(os.environ["RUNNER_TEMP"])/"hypou-proof":return
     inventory_path=Path("qa/android/expected-instrumentation.json")
     if sha(inventory_path)!=INVENTORY or not exact_failure(load(receipt),load(inventory_path)):return
     if not exact_native(load(proof/"comms-exit-observations.json"),source,run):return
     old=phases(load(proof/"comms-observations.json"),source,run)
     if not exact_prior_denial_phase(old):return
-    receipt_sha=sha(receipt); result="HELD_PREFLIGHT"; absent=False; fresh=False; installed=False
+    receipt_sha=sha(receipt); result="HELD_PREFLIGHT"; absent=False; fresh=False; installed=False; exit_state="HELD"
     def current_owner():return owner(adb,serial,int(emulator_pid),int(shell_pid),generation)
     result=current_owner()
     if result=="OWNER_EXACT":
@@ -276,22 +305,22 @@ def main():
                                     stop(p);stop(q)
                                     try:ph=phases(load(root/"comms-observations.json"),source,run)
                                     except (OSError,ValueError):ph=[]
-                                    try:native=exact_native(load(root/"comms-exit-observations.json"),source,run)
-                                    except (OSError,ValueError):native=False
+                                    try:exit_state=exit_category(load(root/"comms-exit-observations.json"),source,run)
+                                    except (OSError,ValueError):exit_state="HELD"
                                     fresh=ph[:2]==PHASE_PREFIX[:2]
                                     result=current_owner()
-                                    if result=="OWNER_EXACT":result=classify(am,ph,native)
+                                    if result=="OWNER_EXACT":result=classify(am,ph,exit_state)
                                 else:result="HELD_PRELIVE_OR_TRANSPORT"
                             if result=="OWNER_EXACT":result="HELD_MONITOR_START"
                         except (OSError,subprocess.SubprocessError):result="HELD_MONITOR_START"
                         finally:stop(p);stop(q)
     if sha(receipt)!=receipt_sha:result="HELD_ORDINARY_RECEIPT_CHANGED"
     with target.open("x",encoding="utf-8") as f:
-        json.dump({"schema":1,"scope":"optional-ordinary-comms-fresh-process","source":source,"runId":run,
+        json.dump({"schema":1,"scope":"optional-ordinary-comms-typed-result","source":source,"runId":run,
                    "runAttempt":"1","diagnosticOnly":True,"ordinaryGateValidated":False,
                    "ordinaryReceiptSha256":receipt_sha,"testMethod":CASE,"preProcessAbsentObserved":absent,"freshProcessObserved":fresh,
                    "reinstalledExactTestApk":installed,"persistentStateExplicitlyCleared":False,
-                   "result":result},f,separators=(",",":"));f.write("\n")
+                   "testMode":"TYPED_RESULT","exitObservation":exit_state,"result":result},f,separators=(",",":"));f.write("\n")
 if __name__=="__main__":
     def terminate(signum, frame):raise InterruptedError("diagnostic stopped")
     signal.signal(signal.SIGTERM,terminate)

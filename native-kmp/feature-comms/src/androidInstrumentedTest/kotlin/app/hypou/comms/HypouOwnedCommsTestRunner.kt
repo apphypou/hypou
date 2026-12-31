@@ -27,13 +27,13 @@ internal object HypouCommsCrashDiagnostic {
         INBOX_LATE_MANUAL_RETRY, INBOX_LATE_REOPENED, INBOX_LATE_OBSOLETE_IGNORED,
         INBOX_LATE_CURRENT_SIGNAL, INBOX_LATE_FINAL_VISIBLE,
         INBOX_LATE_OBSOLETE_CALL_ENTER, INBOX_LATE_OBSOLETE_CALL_RETURNED,
-        INBOX_LATE_SECOND_READ_DENIAL, INBOX_LATE_DENIAL_CONSTRUCTED, INBOX_LATE_DENIAL_CAUGHT, INBOX_LATE_FIRST_SUB_CANCEL_ENTER, INBOX_LATE_FIRST_SUB_CANCEL_EXIT
+        INBOX_LATE_SECOND_READ_DENIAL, INBOX_LATE_DENIAL_CONSTRUCTED, INBOX_LATE_DENIAL_CAUGHT, INBOX_LATE_TYPED_DENIAL_RETURNED, INBOX_LATE_FIRST_SUB_CANCEL_ENTER, INBOX_LATE_FIRST_SUB_CANCEL_EXIT
     }
     private enum class Kind {
         CHAT_READ_DENIED, COMPOSE_TIMEOUT, CANCELLATION, ASSERTION, OUT_OF_MEMORY,
         ILLEGAL_STATE, ILLEGAL_ARGUMENT, NULL_POINTER, SECURITY, LINKAGE, RUNTIME, ERROR, OTHER
     }
-    private data class Gate(val nonce:String,val target:String)
+    private data class Gate(val nonce:String,val target:String,val typedDifferential:Boolean)
     @Volatile private var gate:Gate?=null
     private val exceptionCount=AtomicInteger()
     private const val TAG="HypouCommsCrashDiag"
@@ -48,7 +48,10 @@ internal object HypouCommsCrashDiagnostic {
                 Build.HARDWARE !in setOf("ranchu","goldfish") || instrumentation.context.packageName!=TEST_PACKAGE)return
             val target=instrumentation.targetContext.packageName
             if(target!=TEST_PACKAGE && target!=MAIN_PACKAGE)return
-            gate=Gate(nonce,target)
+            val typed=target==TEST_PACKAGE && args?.getString("hypouOwnedCommsTypedDiagnostic")==nonce &&
+                args?.getString("hypouOwnedCommsExitDiagnostic")=="1" &&
+                args?.getString("class")=="app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry"
+            gate=Gate(nonce,target,typed)
             emit("READY","NONE")
             if(args?.getString("hypouOwnedCommsExitDiagnostic")=="1")emitExitIdentity()
         }catch(_:Throwable){gate=null}
@@ -90,6 +93,7 @@ internal object HypouCommsCrashDiagnostic {
         try {Log.i(TAG,"v1:"+current.nonce+":"+current.target+":"+phase+":"+kind)}
         catch(_:Throwable){/* observation unavailable; stock test outcome unchanged */}
     }
+    fun typedDifferentialEnabled():Boolean=gate?.typedDifferential==true
     fun phase(phase:Phase){emit(phase.name,"NONE")}
     fun exception(error:Throwable?){
         if(gate==null || exceptionCount.incrementAndGet()>8)return

@@ -182,9 +182,10 @@ observe_native() {
     # Independent final egress grammar. Reject even one extra line/value.
     fixed=$(printf '%s\n' "$category" | awk '
         NR==1 && /^NATIVE=(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE)\|REJECTION=NONE$/ {a=$0}
-        NR==1 && /^NATIVE=HELD\|REJECTION=(CLOCK_HELD|OWNER_HELD|CAPTURE_HELD|INPUT_GATE_HELD|RECORD_LIMIT_HELD|RECORD_BOUNDARY_HELD|PREFIX_HELD|RECORD_IDENTITY_HELD|FRAME_SEQUENCE_HELD|UNSUPPORTED_HELD|INCOMPLETE_HELD|OUTPUT_HELD)$/ {a=$0}
+        NR==1 && /^NATIVE=HELD\|REJECTION=(CLOCK_HELD|OWNER_HELD|CAPTURE_HELD|INPUT_GATE_HELD|RECORD_LIMIT_HELD|RECORD_BOUNDARY_HELD|PREFIX_HELD|RECORD_IDENTITY_HELD|UNSUPPORTED_HELD|INCOMPLETE_HELD|OUTPUT_HELD)$/ {a=$0}
         NR==1 && /^NATIVE=HELD\|REJECTION=RECORD_TIME_HELD\|TIME=(TIME_WATCH_REVERSED|TIME_WATCH_SPAN|TIME_EXIT_WINDOW|TIME_HEADER_BEFORE_READY|TIME_HEADER_AFTER_END|TIME_LINE_ORDER|TIME_LINE_AFTER_END|TIME_STAMP_GRAMMAR|TIME_STAMP_BEFORE_READY|TIME_STAMP_AFTER_HEADER|TIME_STAMP_HEADER_SPAN|TIME_STAMP_AFTER_EXIT|TIME_STAMP_EXIT_SPAN|TIME_HEADER_AFTER_EXIT)$/ {a=$0}
         NR==1 && /^NATIVE=HELD\|REJECTION=RECORD_TIME_HELD\|TIME=TIME_SCALAR_GRAMMAR\|SCALAR=(START_FORMAT|START_YEAR|START_MONTH|START_CLOCK|START_DAY|END_FORMAT|END_YEAR|END_MONTH|END_CLOCK|END_DAY|EXIT_FORMAT|EXIT_YEAR|EXIT_MONTH|EXIT_CLOCK|EXIT_DAY)$/ {a=$0}
+        NR==1 && /^NATIVE=HELD\|REJECTION=FRAME_SEQUENCE_HELD\|FRAME=(FRAME_COUNT_STAGE|FRAME_COUNT_FORMAT|FRAME_COUNT_CAP|FRAME_BACKTRACE_STAGE|FRAME_ROW_STATE_OR_EXCESS|FRAME_ROW_FORMAT|FRAME_ROW_ORDINAL|FRAME_PC_WIDTH)$/ {a=$0}
         END {if(NR==1 && a!="") print a; else print "NATIVE=HELD|REJECTION=OUTPUT_HELD"}') || fixed='NATIVE=HELD|REJECTION=OUTPUT_HELD'
     printf '%s\n' "$fixed"
 }
@@ -284,7 +285,7 @@ HELD_START HELD_START_CHANGED HELD_TIME HELD_TIMEOUT HELD_DUMP HELD_OVERSIZE HEL
 
 NATIVE_AWK = r"""# Pure checker: consumes bounded, complete guest-local DEBUG:F capture on stdin only.
 # Inputs are fixed monitor-derived private scalars. Outputs never include input text.
-function fail(kind,detail){if(!bad){rejection=kind;time_detail=detail};bad=1}
+function fail(kind,detail){if(!bad){rejection=kind;if(kind=="FRAME_SEQUENCE_HELD") frame_detail=detail;else time_detail=detail};bad=1}
 function leap(y){return y%4==0 && (y%100!=0 || y%400==0)}
 function ms(s, y,m,d,h,n,c,k,i,t,z){
     ms_error=""
@@ -397,14 +398,17 @@ BEGIN{
         stage=3;next
     }
     if(msg ~ /^[0-9]+ total frames$/){
-        if(stage!=3 || msg !~ /^[1-9][0-9]{0,2} total frames$/){fail("FRAME_SEQUENCE_HELD");next}
-        total=msg+0;if(total>256){fail("FRAME_SEQUENCE_HELD");next};stage=4;next
+        if(stage!=3){fail("FRAME_SEQUENCE_HELD","FRAME_COUNT_STAGE");next}
+        if(msg !~ /^[1-9][0-9]{0,2} total frames$/){fail("FRAME_SEQUENCE_HELD","FRAME_COUNT_FORMAT");next}
+        total=msg+0;if(total>256){fail("FRAME_SEQUENCE_HELD","FRAME_COUNT_CAP");next};stage=4;next
     }
-    if(msg=="backtrace:"){if(stage!=4){fail("FRAME_SEQUENCE_HELD");next};stage=5;next}
+    if(msg=="backtrace:"){if(stage!=4){fail("FRAME_SEQUENCE_HELD","FRAME_BACKTRACE_STAGE");next};stage=5;next}
     if(msg ~ /^      #[0-9]+ pc /){
-        if(stage!=5 || frames>=total || msg !~ /^      #[0-9]{2,3} pc [0-9a-f]{8,16}  [^ ]+($| .*)/){fail("FRAME_SEQUENCE_HELD");next}
+        if(stage!=5 || frames>=total){fail("FRAME_SEQUENCE_HELD","FRAME_ROW_STATE_OR_EXCESS");next}
+        if(msg !~ /^      #[0-9]{2,3} pc [0-9a-f]{8,16}  [^ ]+($| .*)/){fail("FRAME_SEQUENCE_HELD","FRAME_ROW_FORMAT");next}
         n=split(msg,a," "); # Standard AWK strips leading whitespace with FS=" ".
-        if(a[1]!="#" sprintf("%02d",frames) || (length(a[3])!=8 && length(a[3])!=16)){fail("FRAME_SEQUENCE_HELD");next}
+        if(a[1]!="#" sprintf("%02d",frames)){fail("FRAME_SEQUENCE_HELD","FRAME_ROW_ORDINAL");next}
+        if(length(a[3])!=8 && length(a[3])!=16){fail("FRAME_SEQUENCE_HELD","FRAME_PC_WIDTH");next}
         frames++;if(frames<=3) f[frames]=cat(a[4])
         if(frames==total)stage=6
         next
@@ -424,6 +428,7 @@ END{
     if(bad){
         if(rejection=="RECORD_TIME_HELD" && time_detail=="TIME_SCALAR_GRAMMAR") print "NATIVE=HELD|REJECTION=RECORD_TIME_HELD|TIME=" time_detail "|SCALAR=" scalar_detail
         else if(rejection=="RECORD_TIME_HELD") print "NATIVE=HELD|REJECTION=RECORD_TIME_HELD|TIME=" time_detail
+        else if(rejection=="FRAME_SEQUENCE_HELD") print "NATIVE=HELD|REJECTION=FRAME_SEQUENCE_HELD|FRAME=" frame_detail
         else print "NATIVE=HELD|REJECTION=" rejection
     }
     else print "NATIVE=" sig ":" code ":" f[1] ":" f[2] ":" f[3] "|REJECTION=NONE"
@@ -458,35 +463,40 @@ TIME_REJECTIONS=frozenset("""TIME_SCALAR_GRAMMAR TIME_WATCH_REVERSED TIME_WATCH_
 
 SCALAR_REJECTIONS=frozenset("""START_FORMAT START_YEAR START_MONTH START_CLOCK START_DAY END_FORMAT END_YEAR END_MONTH END_CLOCK END_DAY EXIT_FORMAT EXIT_YEAR EXIT_MONTH EXIT_CLOCK EXIT_DAY""".split())
 
+FRAME_REJECTIONS=frozenset("""FRAME_COUNT_STAGE FRAME_COUNT_FORMAT FRAME_COUNT_CAP FRAME_BACKTRACE_STAGE FRAME_ROW_STATE_OR_EXCESS FRAME_ROW_FORMAT FRAME_ROW_ORDINAL FRAME_PC_WIDTH""".split())
+
 def classify_observations(payload):
-    # Preserve independent EXIT, native tuple, previous rejection and time
-    # subcategory. Only scalar-grammar HOLD may report one fixed scalar×check.
+    # Preserve independent EXIT, native tuple and existing rejection details.
+    # Only FRAME_SEQUENCE_HELD may carry one fixed frame-check subcategory.
     if type(payload) is not bytes or len(payload)>160:
-        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD", "NONE", "NONE"
+        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD", "NONE", "NONE", "NONE"
     lines=payload.splitlines(keepends=True)
     if len(lines)==1:
-        return classify(payload), HELD, "INCOMPLETE_HELD", "NONE", "NONE"
+        return classify(payload), HELD, "INCOMPLETE_HELD", "NONE", "NONE", "NONE"
     if len(lines)!=2 or classify(lines[0])!="CRASH_NATIVE":
-        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD", "NONE", "NONE"
-    m=re.fullmatch(rb"([A-Z_= :]+)\|REJECTION=([A-Z_]+)(?:\|TIME=([A-Z_]+))?(?:\|SCALAR=([A-Z_]+))?\r?\n",lines[1])
+        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD", "NONE", "NONE", "NONE"
+    m=re.fullmatch(rb"([A-Z_= :]+)\|REJECTION=([A-Z_]+)(?:\|TIME=([A-Z_]+))?(?:\|SCALAR=([A-Z_]+))?(?:\|FRAME=([A-Z_]+))?\r?\n",lines[1])
     if not m:
-        return "CRASH_NATIVE", HELD, "OUTPUT_HELD", "NONE", "NONE"
+        return "CRASH_NATIVE", HELD, "OUTPUT_HELD", "NONE", "NONE", "NONE"
     raw=m[1]+b"\n"
     rejection=m[2].decode("ascii")
     detail=m[3].decode("ascii") if m[3] else None
     scalar=m[4].decode("ascii") if m[4] else None
+    frame=m[5].decode("ascii") if m[5] else None
     native=classify_native(raw,"CRASH_NATIVE")
     if raw==b"NATIVE=HELD\n" and rejection in REJECTIONS:
-        if rejection=="RECORD_TIME_HELD" and detail in TIME_REJECTIONS:
+        if rejection=="RECORD_TIME_HELD" and detail in TIME_REJECTIONS and frame is None:
             if detail=="TIME_SCALAR_GRAMMAR" and scalar in SCALAR_REJECTIONS:
-                return "CRASH_NATIVE", HELD, rejection, detail, scalar
+                return "CRASH_NATIVE", HELD, rejection, detail, scalar, "NONE"
             if detail!="TIME_SCALAR_GRAMMAR" and scalar is None:
-                return "CRASH_NATIVE", HELD, rejection, detail, "NONE"
-        if rejection!="RECORD_TIME_HELD" and detail is None and scalar is None:
-            return "CRASH_NATIVE", HELD, rejection, "NONE", "NONE"
-    if native!=HELD and rejection=="NONE" and detail is None and scalar is None:
-        return "CRASH_NATIVE", native, "NONE", "NONE", "NONE"
-    return "CRASH_NATIVE", HELD, "OUTPUT_HELD", "NONE", "NONE"
+                return "CRASH_NATIVE", HELD, rejection, detail, "NONE", "NONE"
+        if rejection=="FRAME_SEQUENCE_HELD" and detail is None and scalar is None and frame in FRAME_REJECTIONS:
+            return "CRASH_NATIVE", HELD, rejection, "NONE", "NONE", frame
+        if rejection not in ("RECORD_TIME_HELD","FRAME_SEQUENCE_HELD") and detail is None and scalar is None and frame is None:
+            return "CRASH_NATIVE", HELD, rejection, "NONE", "NONE", "NONE"
+    if native!=HELD and rejection=="NONE" and detail is None and scalar is None and frame is None:
+        return "CRASH_NATIVE", native, "NONE", "NONE", "NONE", "NONE"
+    return "CRASH_NATIVE", HELD, "OUTPUT_HELD", "NONE", "NONE", "NONE"
 
 def main():
     adb, serial, out = sys.argv[1:]
@@ -515,6 +525,7 @@ def main():
     rejection="INCOMPLETE_HELD"
     time_rejection="NONE"
     scalar_rejection="NONE"
+    frame_rejection="NONE"
     try:
         with subprocess.Popen([adb,"-s",serial,"shell",script],stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as p:
@@ -525,7 +536,7 @@ def main():
                 if p.poll() is not None:
                     payload=p.stdout.read(161)
                     if p.returncode==0:
-                        reason,native,rejection,time_rejection,scalar_rejection=classify_observations(payload)
+                        reason,native,rejection,time_rejection,scalar_rejection,frame_rejection=classify_observations(payload)
                 else:
                     reason="HELD_WATCH_STOPPED" if stop else "HELD_TIMEOUT"
             finally:
@@ -555,7 +566,7 @@ def main():
                                "diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,
                                "runId":run,"runAttempt":attempt,"exitReason":reason,
                                "nativeCategory":native,"rejectionCategory":rejection,
-                               "timeRejectionCategory":time_rejection,"scalarRejectionCategory":scalar_rejection},f,separators=(",",":"));f.write("\n")
+                               "timeRejectionCategory":time_rejection,"scalarRejectionCategory":scalar_rejection,"frameRejectionCategory":frame_rejection},f,separators=(",",":"));f.write("\n")
             except OSError:
                 pass
     return 0 if reason in VALUES and not reason.startswith("HELD_") and reason!="NO_READY" else 1

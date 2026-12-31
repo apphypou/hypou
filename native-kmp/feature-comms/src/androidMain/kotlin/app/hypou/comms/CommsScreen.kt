@@ -33,6 +33,16 @@ import java.util.UUID
  * no chat data and must not throw or block the existing denial path. */
 internal fun interface CommsReadDenialDiagnostic { fun readDenialCaught() }
 
+/** Diagnostic-only Android read capability. No production gateway implements it.
+ * A denied read is not an empty successful page. */
+internal sealed interface AndroidDiagnosticReadOutcome<out T> {
+    data class Allowed<T>(val value:T):AndroidDiagnosticReadOutcome<T>
+    data object Denied:AndroidDiagnosticReadOutcome<Nothing>
+}
+internal fun interface AndroidDiagnosticMessageSource {
+    suspend fun messagesOutcome(thread:String,before:ChatPageKey?):AndroidDiagnosticReadOutcome<List<CommsMessage>>
+}
+
 @Composable fun CommsScreen() { val fixture=remember{CommsFixture()}; CommsScreen(fixture,fixture=true) }
 @Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null,
     tradeControls:(@Composable (String,()->Boolean)->Unit)?=null,textCheckpoint:AndroidChatTextCheckpoint?=null) {
@@ -191,7 +201,12 @@ internal fun interface CommsReadDenialDiagnostic { fun readDenialCaught() }
                 inboxReady=true
             } else {
                 val accepted=if(!older){if(durableText)checkNotNull(textGateway).acceptedTermsScoped(readFence,identityFence) else service.acceptedTerms()} else null
-                val messages=if(durableText)checkNotNull(textGateway).messagesScoped(id,p.cursor,readFence,identityFence) else service.messages(id,p.cursor)
+                val messages=if(!durableText && textGateway==null && service is AndroidDiagnosticMessageSource){
+                    when(val outcome=service.messagesOutcome(id,p.cursor)){
+                        is AndroidDiagnosticReadOutcome.Allowed->outcome.value
+                        AndroidDiagnosticReadOutcome.Denied->{denyCurrentRead();return}
+                    }
+                }else if(durableText)checkNotNull(textGateway).messagesScoped(id,p.cursor,readFence,identityFence) else service.messages(id,p.cursor)
                 // A genuine 401/403 on the exact status query has existing
                 // private-route denial semantics. Read authority before consuming
                 // this pending message-page request so denyRead(p) remains valid.
