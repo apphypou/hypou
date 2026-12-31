@@ -51,3 +51,9 @@ dependencies {
     add("debugImplementation",platform(libs.compose.bom))
     add("debugImplementation","androidx.compose.ui:ui-test-manifest")
 }
+
+// Host JVM tests of the existing Android social preflight. No provider runtime.
+kotlin.sourceSets.getByName("androidUnitTest").dependencies {
+    implementation("junit:junit:4.13.2")
+    implementation(libs.ktor.mock)
+}
