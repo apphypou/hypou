@@ -1,0 +1,242 @@
+"""Optional one-case fresh-process diagnostic after the exact failed ordinary API35 gate.
+No raw guest logs, instrumentation output, identifiers, or process data are emitted.
+Never used to change the mandatory Gradle/XML result or count.
+"""
+import hashlib, json, os, re, secrets, signal, subprocess, sys, tempfile, time
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+PACKAGE="app.hypou.comms.kmp.test"
+RUNNER="app.hypou.comms.HypouOwnedCommsTestRunner"
+CASE="app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry"
+CLASS, METHOD=CASE.split("#")
+INVENTORY="251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8"
+MISSING="e2f5174af08b77b776d183b61bfdfbaf9ee4dd0cbafaf4801e048d5707e4b66f"
+COUNTS={"androidApp":33,"feature-account":32,"feature-comms":49,"feature-explore":55,"feature-market":78}
+PHASE_PREFIX=["READY","INBOX_LATE_START","INBOX_LATE_MOUNTED","INBOX_LATE_INITIAL_VISIBLE",
+              "INBOX_LATE_READ_PENDING","INBOX_LATE_OBSOLETE_SIGNAL","INBOX_LATE_OBSOLETE_CALL_ENTER",
+              "INBOX_LATE_SECOND_READ_DENIAL"]
+ENV_NAMES=("ADB_SERVER_SOCKET","ANDROID_ADB_SERVER_ADDRESS","ANDROID_ADB_SERVER_PORT")
+def sha(path):
+    with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
+def load(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size>200000: raise ValueError("receipt unavailable")
+    return json.loads(path.read_text(encoding="utf-8"))
+def exact_failure(j, inventory):
+    if (j.get("scope")!="offline-compose-instrumentation" or j.get("deviceApi")!=35 or
+        j.get("inventorySha256")!=INVENTORY or j.get("valid") is not False or
+        any(j.get(k) is not False for k in ("physical","realProvider","staging")) or
+        type(j.get("gradleExitCode")) is not int or not 0<j["gradleExitCode"]<124 or
+        [j.get(k) for k in ("expected","passed","failed","errored","skipped","notRun")]!=[247,218,1,0,0,28] or
+        set(j.get("modules",{}))!=set(COUNTS) or set(inventory)!=set(COUNTS)): return False
+    for m,n in COUNTS.items():
+        t=j["modules"][m]; wanted=inventory[m]; states=t.get("results",{})
+        if type(wanted) is not list or len(wanted)!=n or len(set(wanted))!=n: return False
+        if any(t.get(k)!=[] for k in ("unexpected","duplicate","issues")): return False
+        if sorted(states)!=t.get("cases") or set(states)-set(wanted): return False
+        missing=sorted(set(wanted)-set(states))
+        if t.get("missing")!=missing: return False
+        if m=="feature-comms":
+            if (hashlib.sha256(json.dumps(missing,separators=(",",":")).encode()).hexdigest()!=MISSING or
+                len(missing)!=28 or states.get(CASE)!="failure" or
+                any(v!="passed" for k,v in states.items() if k!=CASE) or t.get("exact") is not False or
+                [t.get(k) for k in ("expected","passed","failed","errored","skipped")]!=[49,20,1,0,0]): return False
+        elif (missing or any(v!="passed" for v in states.values()) or t.get("exact") is not True or
+              [t.get(k) for k in ("expected","passed","failed","errored","skipped")]!=[n,n,0,0,0]): return False
+    return True
+def bound(j,source,run,scope):
+    return (j.get("schema")==1 and j.get("scope")==scope and j.get("diagnosticOnly") is True
+            and j.get("ordinaryGateValidated") is False and j.get("source")==source
+            and j.get("runId")==run and j.get("runAttempt")=="1")
+def phases(j,source,run):
+    if not bound(j,source,run,"optional-ordinary-comms-crash-diagnostic") or j.get("errors")!=[]:
+        return []
+    events=j.get("events",[])
+    if not events or len(events)>42: return []
+    values=[]
+    for i,e in enumerate(events,1):
+        if e.get("sequence")!=i or e.get("category")!="NONE" or type(e.get("phase")) is not str: return []
+        values.append(e["phase"])
+    return values
+def exact_native(j,source,run):
+    return bound(j,source,run,"optional-ordinary-comms-guest-exit-reason") and j.get("reason")=="CRASH_NATIVE"
+def manifest_ok(raw):
+    try:
+        m=ET.fromstring(raw); i=m.findall("instrumentation"); sdk=m.findall("uses-sdk")
+        a="{http://schemas.android.com/apk/res/android}"
+        return (m.tag=="manifest" and m.get("package")==PACKAGE and len(i)==1 and
+                i[0].get(a+"name")==RUNNER and i[0].get(a+"targetPackage")==PACKAGE and
+                len(sdk)==1 and sdk[0].get(a+"minSdkVersion")=="24")
+    except ET.ParseError: return False
+# Reads only the fixed existing test package. Raw path/hash stays in guest.
+APK_GUEST=r"""exec 2>/dev/null
+set -o pipefail || exit 1
+export LC_ALL=C
+raw=$(pm path --user 0 app.hypou.comms.kmp.test; rc=$?; printf '|%s' "$rc")
+if [ "$raw" = '|1' ]; then printf 'APK_ABSENT\n'; exit; fi
+[ "$(printf '%s' "$raw" | wc -c)" -le 512 ] || { printf 'APK_HELD\n'; exit; }
+path=$(printf '%s' "$raw" | awk '
+ NR==1 && /^package:\/data\/app\/[A-Za-z0-9_~.\/=-]+\/base\.apk$/ && $0 !~ /\/\.\.?(\/|$)/ {p=substr($0,9);next}
+ NR==2 && $0=="|0" {ok=1;next}
+ {bad=1}
+ END {if(bad || NR!=2 || !ok || p=="")exit 1;print p}') || { printf 'APK_HELD\n'; exit; }
+sum=$(toybox sha256sum "$path") || { printf 'APK_HELD\n'; exit; }
+[ "$sum" = "__APK_SHA__  $path" ] || { printf 'APK_HELD\n'; exit; }
+printf 'APK_EXACT\n'
+"""
+# Isolated instrumentation's stdout is intentionally never exported; the
+# strict parser accepts one exact START and one exact OK status, then one
+# successful session result. Unknown stream/stack/record shapes hold.
+TEST_GUEST=r"""exec 2>/dev/null
+set -o pipefail || exit 1
+export LC_ALL=C
+pid=$(pidof app.hypou.comms.kmp.test; rc=$?; printf '|%s' "$rc")
+[ "$pid" = '|1' ] || { printf 'PRE_LIVE_OR_HELD\n'; exit; }
+fixed=$(
+ (
+   toybox timeout -k 1 120 am instrument --user 0 -w -r -e class 'app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry' -e hypouOwnedCommsDiagnostic '__NONCE__' -e hypouOwnedCommsExitDiagnostic 1 -e hypouOwnedFocusDiagnostic 1 app.hypou.comms.kmp.test/app.hypou.comms.HypouOwnedCommsTestRunner | head -c 65537
+   [ "$?" = 0 ] || exit 1
+   printf '__END_HYPOU_ISOLATED__\n'
+ ) | awk '
+   BEGIN{cl="app.hypou.comms.AndroidInboxProof"; te="lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry"}
+   function fail(){bad=1}
+   function reset(){c=0;t=0;n=0;u=0;id=0;s=0}
+   {
+     if(sentinel){fail();next}
+     if($0=="__END_HYPOU_ISOLATED__"){sentinel=1;next}
+     bytes+=length($0)+1;if(bytes>65536 || length($0)>4096 || NR>2048 || $0 ~ /[[:cntrl:]]/){fail();next}
+     if(final){fail();next}
+     if($0=="INSTRUMENTATION_STATUS: class=" cl && stage<2){if(++c!=1)fail();next}
+     if($0=="INSTRUMENTATION_STATUS: test=" te && stage<2){if(++t!=1)fail();next}
+     if($0=="INSTRUMENTATION_STATUS: numtests=1" && stage<2){if(++n!=1)fail();next}
+     if($0=="INSTRUMENTATION_STATUS: current=1" && stage<2){if(++u!=1)fail();next}
+     if($0=="INSTRUMENTATION_STATUS: id=AndroidJUnitRunner" && stage<2){if(++id!=1)fail();next}
+     if(($0=="INSTRUMENTATION_STATUS: stream=" || $0=="INSTRUMENTATION_STATUS: stream=.") && stage<2){if(++s!=1)fail();next}
+     if(stage==0 && s==1 && $0==cl ":")next
+     if($0=="" && !final)next
+     if(($0=="INSTRUMENTATION_STATUS_CODE: 1" && stage==0) || ($0=="INSTRUMENTATION_STATUS_CODE: 0" && stage==1)){
+       if(c!=1 || t!=1 || n!=1 || u!=1 || id!=1 || s!=1)fail()
+       stage++;reset();next
+     }
+     if(stage==2 && $0=="INSTRUMENTATION_RESULT: stream=" && ++stream==1)next
+     if(stage==2 && stream==1 && $0 ~ /^Time: [0-9]+(\.[0-9]+)?$/ && ++total==1)next
+     if(stage==2 && stream==1 && total==1 && $0=="OK (1 test)" && ++ok==1)next
+     if(stage==2 && stream==1 && total==1 && ok==1 && $0=="INSTRUMENTATION_CODE: -1"){final=1;next}
+     fail()
+   }
+   END{if(!bad && sentinel==1 && final==1 && stage==2)print "AM_EXACT_ONE_PASS";else print "AM_HELD"}'
+) || fixed=AM_HELD
+case "$fixed" in AM_EXACT_ONE_PASS|AM_HELD) printf '%s\n' "$fixed";; *) printf 'AM_HELD\n';; esac
+"""
+def fixed_command(argv,timeout=10,maximum=65536):
+    # These callers either inspect the owned daemon/device identity or accept
+    # fixed guest enums; do not print payload/error text.
+    try:
+        p=subprocess.run(argv,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=timeout)
+        if p.returncode or len(p.stdout)>maximum:return b""
+        return p.stdout
+    except (OSError,subprocess.SubprocessError): return b""
+def owner(adb, serial, emulator_pid, shell_pid):
+    if serial!="emulator-5556" or os.environ.get("ANDROID_SERIAL")!=serial or any(os.environ.get(k) for k in ENV_NAMES): return False
+    try:
+        os.kill(emulator_pid,0)
+        # Exact parent shell owns the emulator PID from $!; reject a reused PID.
+        proc=Path("/proc")/str(emulator_pid)
+        stat=(proc/"stat").read_text(encoding="ascii")
+        fields=stat[stat.rfind(") ")+2:].split()
+        if len(fields)<20 or int(fields[1])!=shell_pid:return False
+        exe=(proc/"exe").resolve(strict=True)
+        root=Path(os.environ["ANDROID_HOME"]).resolve(strict=True)/"emulator"
+        if exe not in (root/"emulator",root/"qemu/linux-x86_64/qemu-system-x86_64"):return False
+    except (OSError,ValueError,KeyError):return False
+    devices=fixed_command([adb,"devices"],maximum=128).replace(b"\r",b"")
+    if devices!=b"List of devices attached\nemulator-5556\tdevice\n\n": return False
+    def get(*args): return fixed_command([adb,"-s",serial,"shell",*args],maximum=64).replace(b"\r",b"")
+    if get("getprop","ro.build.version.sdk")!=b"35\n" or get("getprop","sys.boot_completed")!=b"1\n" or get("settings","get","global","airplane_mode_on")!=b"1\n" or get("am","get-current-user")!=b"0\n":return False
+    avd=[get("getprop",k) for k in ("ro.boot.qemu.avd_name","ro.kernel.qemu.avd_name")]
+    qemu=[get("getprop",k) for k in ("ro.boot.qemu","ro.kernel.qemu")]
+    return all(x in (b"\n",b"hypou_native_qa\n") for x in avd) and b"hypou_native_qa\n" in avd and all(x in (b"\n",b"1\n") for x in qemu) and b"1\n" in qemu
+def stop(p):
+    if p is None:return
+    if p.poll() is None:
+        p.terminate()
+        try:p.wait(4)
+        except subprocess.TimeoutExpired:p.kill();p.wait(2)
+def classify(am, ph, native):
+    if not ph or ph[:2]!=PHASE_PREFIX[:2] or any(x!="READY" and not x.startswith("INBOX_LATE_") for x in ph):
+        return "HELD_UNBOUND_TEST"
+    if native and ph==PHASE_PREFIX:return "ISOLATED_NATIVE_SAME_PHASE"
+    if native:return "ISOLATED_NATIVE_OTHER_PHASE"
+    if am==b"AM_EXACT_ONE_PASS\n" and ph[-1]=="INBOX_LATE_FINAL_VISIBLE":
+        return "ISOLATED_EXACT_ONE_COMPLETED"
+    if ph[-1]=="INBOX_LATE_FINAL_VISIBLE":return "ISOLATED_BODY_COMPLETED_AM_HELD"
+    return "HELD_INCOMPLETE"
+def main():
+    adb,serial,emulator_pid,shell_pid,pre_sha,proof=sys.argv[1:]
+    source=os.environ.get("GITHUB_SHA","");run=os.environ.get("GITHUB_RUN_ID","")
+    if not re.fullmatch(r"[0-9a-f]{40}",source) or not re.fullmatch(r"[1-9][0-9]{0,20}",run) or os.environ.get("GITHUB_RUN_ATTEMPT")!="1":return
+    if not Path(adb).is_absolute() or not re.fullmatch(r"[1-9][0-9]{0,8}",emulator_pid) or not re.fullmatch(r"[1-9][0-9]{0,8}",shell_pid) or not re.fullmatch(r"[0-9a-f]{64}",pre_sha):return
+    proof=Path(proof); receipt=proof/"instrumentation.json"; target=proof/"comms-fresh-process-observation.json"
+    if target.exists() or target.is_symlink() or proof.is_symlink() or proof!=Path(os.environ["RUNNER_TEMP"])/"hypou-proof":return
+    inventory_path=Path("qa/android/expected-instrumentation.json")
+    if sha(inventory_path)!=INVENTORY or not exact_failure(load(receipt),load(inventory_path)):return
+    if not exact_native(load(proof/"comms-exit-observations.json"),source,run):return
+    old=phases(load(proof/"comms-observations.json"),source,run)
+    if not old or old[-1]!="INBOX_LATE_SECOND_READ_DENIAL":return
+    receipt_sha=sha(receipt); result="HELD_PREFLIGHT"; absent=False; fresh=False; installed=False
+    if owner(adb,serial,int(emulator_pid),int(shell_pid)):
+        paths=list(Path("feature-comms/build/outputs/apk/androidTest/debug").glob("*.apk"))
+        if len(paths)==1 and not paths[0].is_symlink() and paths[0].is_file() and sha(paths[0])==pre_sha:
+            apk=paths[0]; analyzer=Path(os.environ["ANDROID_HOME"])/"cmdline-tools/latest/bin/apkanalyzer"
+            if manifest_ok(fixed_command([str(analyzer),"manifest","print",str(apk)])):
+                check=lambda:fixed_command([adb,"-s",serial,"shell",APK_GUEST.replace("__APK_SHA__",pre_sha)],timeout=20,maximum=32)
+                state=check()
+                if state==b"APK_ABSENT\n" and owner(adb,serial,int(emulator_pid),int(shell_pid)):
+                    # Existing APK only, installed into the same owned synthetic AVD.
+                    try:
+                        p=subprocess.run([adb,"-s",serial,"install","-t","--user","0",str(apk)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=45)
+                        if p.returncode==0:installed=True;state=check()
+                        else:state=b""
+                    except (OSError,subprocess.SubprocessError):state=b""
+                if state==b"APK_EXACT\n" and owner(adb,serial,int(emulator_pid),int(shell_pid)):
+                    nonce=secrets.token_hex(16); env=dict(os.environ,HYPOU_COMMS_DIAGNOSTIC_NONCE=nonce)
+                    with tempfile.TemporaryDirectory(prefix="hypou-comms-isolated-",dir=os.environ["RUNNER_TEMP"]) as temp:
+                        root=Path(temp); p=q=None
+                        try:
+                            for name,script in [("phase","monitor.py"),("exit","exit-monitor.py")]:
+                                dst=root/("comms-observations.json" if name=="phase" else "comms-exit-observations.json")
+                                v=subprocess.Popen([sys.executable,"-I","-B","qa/android/comms-diagnostic/"+script,adb,serial,str(dst)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env)
+                                if name=="phase":p=v
+                                else:q=v
+                            time.sleep(1)
+                            if p.poll() is None and q.poll() is None and owner(adb,serial,int(emulator_pid),int(shell_pid)):
+                                am=fixed_command([adb,"-s",serial,"shell",TEST_GUEST.replace("__NONCE__",nonce)],timeout=130,maximum=64)
+                                # Any output other than pre-live hold was generated only after exact absence.
+                                absent=am in (b"AM_EXACT_ONE_PASS\n",b"AM_HELD\n")
+                                if absent:
+                                    deadline=time.monotonic()+8
+                                    while q.poll() is None and time.monotonic()<deadline:time.sleep(.2)
+                                    stop(p);stop(q)
+                                    try:ph=phases(load(root/"comms-observations.json"),source,run)
+                                    except (OSError,ValueError):ph=[]
+                                    try:native=exact_native(load(root/"comms-exit-observations.json"),source,run)
+                                    except (OSError,ValueError):native=False
+                                    fresh=ph[:2]==PHASE_PREFIX[:2]
+                                    if owner(adb,serial,int(emulator_pid),int(shell_pid)):
+                                        result=classify(am,ph,native)
+                                    else:result="HELD_AVD_IDENTITY_CHANGED"
+                                else:result="HELD_PRELIVE_OR_TRANSPORT"
+                        finally:stop(p);stop(q)
+    if sha(receipt)!=receipt_sha:result="HELD_ORDINARY_RECEIPT_CHANGED"
+    with target.open("x",encoding="utf-8") as f:
+        json.dump({"schema":1,"scope":"optional-ordinary-comms-fresh-process","source":source,"runId":run,
+                   "runAttempt":"1","diagnosticOnly":True,"ordinaryGateValidated":False,
+                   "ordinaryReceiptSha256":receipt_sha,"testMethod":CASE,"preProcessAbsentObserved":absent,"freshProcessObserved":fresh,
+                   "reinstalledExactTestApk":installed,"persistentStateExplicitlyCleared":False,
+                   "result":result},f,separators=(",",":"));f.write("\n")
+if __name__=="__main__":
+    def terminate(signum, frame):raise InterruptedError("diagnostic stopped")
+    signal.signal(signal.SIGTERM,terminate)
+    signal.signal(signal.SIGINT,terminate)
+    try:main()
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):pass

@@ -320,6 +320,15 @@ while read -r module; do
   tasks+=(":${module}:connectedDebugAndroidTest")
 done <<< "$modules"
 (( ${#tasks[@]} == 5 ))
+# Optional fresh-process experiment binds the already assembled test APK before
+# Gradle. If the exact same bytes cannot be proved after the full gate, hold.
+comms_isolation_sha=''
+comms_isolation_apks=(feature-comms/build/outputs/apk/androidTest/debug/*.apk)
+if [[ "${#comms_isolation_apks[@]}" == 1 && -f "${comms_isolation_apks[0]}" && ! -L "${comms_isolation_apks[0]}" ]]; then
+  if comms_isolation_sum="$(sha256sum -- "${comms_isolation_apks[0]}")"; then
+    comms_isolation_sha="${comms_isolation_sum%% *}"
+  fi
+fi
 # Continue independent module tasks after test failures, but retain both fail-closed results.
 gradle_status=0
 bash gradlew --continue --console=plain -Phypou.enableStaging=false -Phypou.stagingHost= -Phypou.stagingPublicKey= \
@@ -331,5 +340,10 @@ stop_comms_monitor
 stop_focus_monitor
 receipt_status=0
 python3 qa/android/verify-instrumentation.py "$PWD" qa/android/expected-instrumentation.json "$RUNNER_TEMP/hypou-proof/instrumentation.json" --gradle-exit "$gradle_status" || receipt_status=$?
+# One diagnostic only, after the ordinary XML receipt is finalized. No second
+# Gradle invocation, no mutation of original exit/receipt, no new runner.
+if (( gradle_status != 0 && receipt_status != 0 && SECONDS < 900 )) && [[ "$owned_device" == true && "$comms_isolation_sha" =~ ^[0-9a-f]{64}$ ]]; then
+  timeout --kill-after=5s 180s python3 -I -B qa/android/comms-diagnostic/fresh-process.py "$adb_bin" "$ANDROID_SERIAL" "$pid" "$$" "$comms_isolation_sha" "$RUNNER_TEMP/hypou-proof" >/dev/null 2>&1 || true
+fi
 if (( gradle_status != 0 )); then exit "$gradle_status"; fi
 exit "$receipt_status"

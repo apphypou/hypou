@@ -142,8 +142,8 @@ confirm_gone || emit HELD_RECHECK
 # No raw capture is retained, sent over ADB, or written anywhere: the bounded
 # logcat stream is consumed by guest awk; only a fixed enum reaches stdout.
 observe_native() {
-    [ "$native_zone" = "+0000" ] && [ "$(date '+%z')" = "+0000" ] || { printf 'NATIVE=HELD\n'; return; }
-    confirm_gone || { printf 'NATIVE=HELD\n'; return; }
+    [ "$native_zone" = "+0000" ] && [ "$(date '+%z')" = "+0000" ] || { printf 'NATIVE=HELD|REJECTION=CLOCK_HELD\n'; return; }
+    confirm_gone || { printf 'NATIVE=HELD|REJECTION=OWNER_HELD\n'; return; }
     # Pipefail + timeout + cap + final sentinel: truncated, incomplete,
     # unsupported or nonzero captures never produce evidence.
     category=$(
@@ -156,12 +156,23 @@ observe_native() {
         ) | awk -v reason=CRASH_NATIVE -v complete=1 -v zone="$native_zone" \
             -v owner="$package" -v victim="$pid" -v start="$start.999" \
             -v end="$end.999" -v exitstamp="$native_stamp" __NATIVE_AWK__
-    ) || category=NATIVE=HELD
-    confirm_gone && [ "$(date '+%z')" = "+0000" ] || category=NATIVE=HELD
+    ) || category='NATIVE=HELD|REJECTION=CAPTURE_HELD'
+    # Sticky prior denial; subsequent checks cannot promote or erase it.
+    post=''
+    if ! confirm_gone; then post=OWNER_HELD
+    elif [ "$(date '+%z')" != "+0000" ]; then post=CLOCK_HELD
+    fi
+    if [ -n "$post" ]; then
+        case "$category" in
+          'NATIVE=HELD|REJECTION='*) ;;
+          *) category="NATIVE=HELD|REJECTION=$post";;
+        esac
+    fi
     # Independent final egress grammar. Reject even one extra line/value.
     fixed=$(printf '%s\n' "$category" | awk '
-        NR==1 && /^NATIVE=(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE)$/ {a=$0}
-        END {if(NR==1 && a!="") print a; else print "NATIVE=HELD"}') || fixed=NATIVE=HELD
+        NR==1 && /^NATIVE=(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE)\|REJECTION=NONE$/ {a=$0}
+        NR==1 && /^NATIVE=HELD\|REJECTION=(CLOCK_HELD|OWNER_HELD|CAPTURE_HELD|INPUT_GATE_HELD|RECORD_LIMIT_HELD|RECORD_BOUNDARY_HELD|PREFIX_HELD|RECORD_TIME_HELD|RECORD_IDENTITY_HELD|FRAME_SEQUENCE_HELD|UNSUPPORTED_HELD|INCOMPLETE_HELD|OUTPUT_HELD)$/ {a=$0}
+        END {if(NR==1 && a!="") print a; else print "NATIVE=HELD|REJECTION=OUTPUT_HELD"}') || fixed='NATIVE=HELD|REJECTION=OUTPUT_HELD'
     printf '%s\n' "$fixed"
 }
 for retry in 1 2 3; do
@@ -257,7 +268,7 @@ HELD_START HELD_START_CHANGED HELD_TIME HELD_TIMEOUT HELD_DUMP HELD_OVERSIZE HEL
 
 NATIVE_AWK = r"""# Pure checker: consumes bounded, complete guest-local DEBUG:F capture on stdin only.
 # Inputs are fixed monitor-derived private scalars. Outputs never include input text.
-function fail(){bad=1}
+function fail(kind){if(!bad) rejection=kind;bad=1}
 function leap(y){return y%4==0 && (y%100!=0 || y%400==0)}
 function ms(s, y,m,d,h,n,c,k,i,t,z){
     if(s !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$/) return -1
@@ -283,51 +294,54 @@ BEGIN{
     month[7]=31;month[8]=31;month[9]=30;month[10]=31;month[11]=30;month[12]=31
     if(reason!="CRASH_NATIVE" || complete!="1" || zone!="+0000" ||
        (owner!="app.hypou.comms.kmp" && owner!="app.hypou.comms.kmp.test") ||
-       victim !~ /^[1-9][0-9]{0,8}$/) fail()
+       victim !~ /^[1-9][0-9]{0,8}$/) fail("INPUT_GATE_HELD")
     startms=ms(start);endms=ms(end);exitms=ms(exitstamp)
-    if(startms<0 || endms<startms || endms-startms>181000 || exitms<=startms || exitms>endms) fail()
+    if(startms<0 || endms<startms || endms-startms>181000 || exitms<=startms || exitms>endms) fail("RECORD_TIME_HELD")
     delim="*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***"
     f[1]="NONE";f[2]="NONE";f[3]="NONE"
 }
 {
-    if($0=="__END_NATIVE_CAPTURE_V1__"){if(++sentinel!=1) fail();next}
-    if(sentinel){fail();next}
+    if($0=="__END_NATIVE_CAPTURE_V1__"){if(++sentinel!=1) fail("RECORD_BOUNDARY_HELD");next}
+    if(sentinel){fail("RECORD_BOUNDARY_HELD");next}
     bytes+=length($0)+1
-    if(bytes>131072 || length($0)>4096 || NR>8192 || $0 ~ /[[:cntrl:]]/){fail();next}
+    if(bytes>131072 || length($0)>4096 || NR>8192 || $0 ~ /[[:cntrl:]]/){fail("RECORD_LIMIT_HELD");next}
     if(bad) next
-    if(!header && $0=="--------- beginning of crash"){if(++begins>1) fail();next}
-    if(NF<6 || $3 !~ /^[1-9][0-9]{0,8}$/ || $4 !~ /^[1-9][0-9]{0,8}$/ || $5!="F"){fail();next}
-    tm=ms($1 " " $2);if(tm<0){fail();next}
+    if($0=="--------- beginning of crash"){if(header || ++begins>1) fail("RECORD_BOUNDARY_HELD");next}
+    if(NF<6 || $3 !~ /^[1-9][0-9]{0,8}$/ || $4 !~ /^[1-9][0-9]{0,8}$/ || $5!="F"){fail("PREFIX_HELD");next}
+    tm=ms($1 " " $2);if(tm<0){fail("PREFIX_HELD");next}
     msg=$0
     # Preserve exact debuggerd message leading whitespace after the normal log formatter's ": ".
-    if(!sub(/^[0-9-]+ [0-9:.]+ +[0-9]+ +[0-9]+ F DEBUG(   )?: /,"",msg)){fail();next}
+    if(!sub(/^[0-9-]+ [0-9:.]+ +[0-9]+ +[0-9]+ F DEBUG(   )?: /,"",msg)){fail("PREFIX_HELD");next}
     if(msg==delim){
-        if(++header!=1 || tm<=startms || tm>endms){fail();next}
+        if(++header!=1){fail("RECORD_BOUNDARY_HELD");next}
+        if(tm<=startms || tm>endms){fail("RECORD_TIME_HELD");next}
         dumper=$3 ":" $4;first=tm;last=tm;next
     }
-    if(header!=1 || $3 ":" $4 != dumper || tm<last || tm>endms){fail();next}
+    if(header!=1){fail("RECORD_BOUNDARY_HELD");next}
+    if($3 ":" $4 != dumper){fail("RECORD_IDENTITY_HELD");next}
+    if(tm<last || tm>endms){fail("RECORD_TIME_HELD");next}
     last=tm
     if(msg ~ /^Timestamp: /){
-        if(++timestamps!=1 || stage!=0){fail();next}
+        if(++timestamps!=1 || stage!=0){fail("RECORD_BOUNDARY_HELD");next}
         stamp=substr(msg,12)
-        if(stamp !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}\+0000$/){fail();next}
+        if(stamp !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}\+0000$/){fail("RECORD_TIME_HELD");next}
         crashms=ms(substr(stamp,1,23))
-        if(crashms<=startms || crashms>first || first-crashms>15000 || crashms>exitms || exitms-crashms>15000){fail();next}
+        if(crashms<=startms || crashms>first || first-crashms>15000 || crashms>exitms || exitms-crashms>15000){fail("RECORD_TIME_HELD");next}
         next
     }
     if(msg ~ /^Cmdline: /){
-        if(timestamps!=1 || stage!=0 || msg!="Cmdline: " owner){fail();next}
+        if(timestamps!=1 || stage!=0 || msg!="Cmdline: " owner){fail("RECORD_IDENTITY_HELD");next}
         stage=1;next
     }
     if(msg ~ /^pid: /){
         if(stage!=1 || msg !~ /^pid: [1-9][0-9]{0,8}, tid: [1-9][0-9]{0,8}, name: .{1,64}  >>> [a-z.]+ <<<$/ ||
             index(msg,"pid: " victim ", tid: ")!=1 || substr(msg,length(msg)-length(owner)-9)!="  >>> " owner " <<<"){
-            fail();next
+            fail("RECORD_IDENTITY_HELD");next
         }
         stage=2;next
     }
     if(msg ~ /^signal /){
-        if(stage!=2){fail();next}
+        if(stage!=2){fail("RECORD_BOUNDARY_HELD");next}
         n=split(msg,a," ")
         # Numeric/name pair allowlist. Unknown valid signals produce no-detail.
         if(a[2]=="6" && a[3]=="(SIGABRT),") sig="ABRT"
@@ -335,8 +349,8 @@ BEGIN{
         else if(a[2]=="11" && a[3]=="(SIGSEGV),") sig="SEGV"
         else if(a[2]=="4" && a[3]=="(SIGILL),") sig="ILL"
         else if(a[2]=="8" && a[3]=="(SIGFPE),") sig="FPE"
-        else {fail();next}
-        if(msg !~ /^signal [0-9]+ \([A-Z0-9_]+\), code -?[0-9]+ \([A-Z0-9_]+\), fault addr (0x[0-9a-f]+|--------)$/){fail();next}
+        else {fail("UNSUPPORTED_HELD");next}
+        if(msg !~ /^signal [0-9]+ \([A-Z0-9_]+\), code -?[0-9]+ \([A-Z0-9_]+\), fault addr (0x[0-9a-f]+|--------)$/){fail("UNSUPPORTED_HELD");next}
         # Do not expose sender, arbitrary code labels or fault address.
         code="OTHER"
         if(sig=="SEGV" && a[5]=="1" && a[6]=="(SEGV_MAPERR),") code="MAPERR"
@@ -344,14 +358,14 @@ BEGIN{
         stage=3;next
     }
     if(msg ~ /^[0-9]+ total frames$/){
-        if(stage!=3 || msg !~ /^[1-9][0-9]{0,2} total frames$/){fail();next}
-        total=msg+0;if(total>256){fail();next};stage=4;next
+        if(stage!=3 || msg !~ /^[1-9][0-9]{0,2} total frames$/){fail("FRAME_SEQUENCE_HELD");next}
+        total=msg+0;if(total>256){fail("FRAME_SEQUENCE_HELD");next};stage=4;next
     }
-    if(msg=="backtrace:"){if(stage!=4){fail();next};stage=5;next}
+    if(msg=="backtrace:"){if(stage!=4){fail("FRAME_SEQUENCE_HELD");next};stage=5;next}
     if(msg ~ /^      #[0-9]+ pc /){
-        if(stage!=5 || frames>=total || msg !~ /^      #[0-9]{2,3} pc [0-9a-f]{8,16}  [^ ]+($| .*)/){fail();next}
+        if(stage!=5 || frames>=total || msg !~ /^      #[0-9]{2,3} pc [0-9a-f]{8,16}  [^ ]+($| .*)/){fail("FRAME_SEQUENCE_HELD");next}
         n=split(msg,a," "); # Standard AWK strips leading whitespace with FS=" ".
-        if(a[1]!="#" sprintf("%02d",frames) || (length(a[3])!=8 && length(a[3])!=16)){fail();next}
+        if(a[1]!="#" sprintf("%02d",frames) || (length(a[3])!=8 && length(a[3])!=16)){fail("FRAME_SEQUENCE_HELD");next}
         frames++;if(frames<=3) f[frames]=cat(a[4])
         if(frames==total)stage=6
         next
@@ -362,12 +376,14 @@ BEGIN{
     if(stage==2 && msg ~ /^uid: [0-9]+$/) next
     if(stage==3 && msg ~ /^    [a-z][a-z0-9]* +[0-9a-f]+( +[a-z][a-z0-9]* +[0-9a-f]+)*$/) next
     if(msg=="" && (stage==3 || stage==6)) next
-    fail()
+    fail("UNSUPPORTED_HELD")
 }
 END{
-    if(bad || sentinel!=1 || header!=1 || timestamps!=1 || stage!=6 || frames!=total ||
-       first>exitms || !sig || !code) print "NATIVE=HELD"
-    else print "NATIVE=" sig ":" code ":" f[1] ":" f[2] ":" f[3]
+    if(!bad && sentinel!=1) fail("RECORD_BOUNDARY_HELD")
+    if(!bad && (header!=1 || timestamps!=1 || stage!=6 || frames!=total || !sig || !code)) fail("INCOMPLETE_HELD")
+    if(!bad && first>exitms) fail("RECORD_TIME_HELD")
+    if(bad) print "NATIVE=HELD|REJECTION=" rejection
+    else print "NATIVE=" sig ":" code ":" f[1] ":" f[2] ":" f[3] "|REJECTION=NONE"
 }
 """
 
@@ -391,17 +407,31 @@ def classify(payload):
     value = match[1].decode("ascii") if match else ""
     return value if value in VALUES else "HELD_GUEST_OUTPUT"
 
+REJECTIONS=frozenset("""CLOCK_HELD OWNER_HELD CAPTURE_HELD INPUT_GATE_HELD RECORD_LIMIT_HELD
+RECORD_BOUNDARY_HELD PREFIX_HELD RECORD_TIME_HELD RECORD_IDENTITY_HELD FRAME_SEQUENCE_HELD
+UNSUPPORTED_HELD INCOMPLETE_HELD OUTPUT_HELD""".split())
+
 def classify_observations(payload):
-    # Preserve original single-line classifier. Only an exact native EXIT
-    # may have one second line. Any malformed extra native line is held.
+    # Preserve the original independent EXIT. Only a native EXIT may have a
+    # second line, and only fixed native status plus one fixed rejection export.
     if type(payload) is not bytes or len(payload)>160:
-        return "HELD_GUEST_OUTPUT", HELD
+        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD"
     lines=payload.splitlines(keepends=True)
     if len(lines)==1:
-        return classify(payload), HELD
+        return classify(payload), HELD, "INCOMPLETE_HELD"
     if len(lines)!=2 or classify(lines[0])!="CRASH_NATIVE":
-        return "HELD_GUEST_OUTPUT", HELD
-    return "CRASH_NATIVE", classify_native(lines[1],"CRASH_NATIVE")
+        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD"
+    m=re.fullmatch(rb"([A-Z_= :]+)\|REJECTION=([A-Z_]+)\r?\n",lines[1])
+    if not m:
+        return "CRASH_NATIVE", HELD, "OUTPUT_HELD"
+    raw=m[1]+b"\n"
+    rejection=m[2].decode("ascii")
+    native=classify_native(raw,"CRASH_NATIVE")
+    if raw==b"NATIVE=HELD\n" and rejection in REJECTIONS:
+        return "CRASH_NATIVE", HELD, rejection
+    if native!=HELD and rejection=="NONE":
+        return "CRASH_NATIVE", native, "NONE"
+    return "CRASH_NATIVE", HELD, "OUTPUT_HELD"
 
 def main():
     adb, serial, out = sys.argv[1:]
@@ -427,6 +457,7 @@ def main():
     signal.signal(signal.SIGINT,halt)
     reason="HELD_UNAVAILABLE"
     native=HELD
+    rejection="INCOMPLETE_HELD"
     try:
         with subprocess.Popen([adb,"-s",serial,"shell",script],stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as p:
@@ -437,7 +468,7 @@ def main():
                 if p.poll() is not None:
                     payload=p.stdout.read(161)
                     if p.returncode==0:
-                        reason,native=classify_observations(payload)
+                        reason,native,rejection=classify_observations(payload)
                 else:
                     reason="HELD_WATCH_STOPPED" if stop else "HELD_TIMEOUT"
             finally:
@@ -466,7 +497,7 @@ def main():
                     json.dump({"schema":1,"scope":"optional-ordinary-comms-guest-native-category",
                                "diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,
                                "runId":run,"runAttempt":attempt,"exitReason":reason,
-                               "nativeCategory":native},f,separators=(",",":"));f.write("\n")
+                               "nativeCategory":native,"rejectionCategory":rejection},f,separators=(",",":"));f.write("\n")
             except OSError:
                 pass
     return 0 if reason in VALUES and not reason.startswith("HELD_") and reason!="NO_READY" else 1
