@@ -57,14 +57,17 @@ toybox(){ [[ "$1" == timeout ]] || return 99; printf '%s' "$AM_OUT"; return "$AM
 """
     old=F["TEST_GUEST"].replace("__NONCE__","a"*32)
     new=S["test_script"]("TYPED","a"*32)
+    legacy=S["test_script"]("LEGACY","a"*32)
+    assert all(len(("AM_HELD_"+k+"\n").encode("ascii"))<=64 for k in S["AM_REJECTIONS"])
     def run(s,out,rc=0,pidout="",pidrc=1):
         p=subprocess.run(["bash","-c",stub+s],env=dict(os.environ,AM_OUT=out,AM_RC=str(rc),PID_OUT=pidout,PID_RC=str(pidrc)),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True)
         return p.stdout
-    assert run(old,valid)==run(new,valid)==b"AM_EXACT_ONE_PASS\n"
+    assert run(old,valid)==run(new,valid)==run(legacy,valid)==b"AM_EXACT_ONE_PASS\n"
     seen=set()
     for out,rc in [(x,0) for x in (valid[:-1],valid.replace(cl,"foreign"),valid.replace(te,"foreign"),valid.replace("numtests=1","numtests=2"),valid.replace("INSTRUMENTATION_STATUS_CODE: 0","INSTRUMENTATION_STATUS_CODE: -2"),valid+valid,valid+"private\n",valid.replace("OK (1 test)","OK (2 tests)"),valid.replace("INSTRUMENTATION_CODE: -1","INSTRUMENTATION_CODE: 0"),valid.replace("current=1","current=2"),valid+"__END_HYPOU_ISOLATED__\n",valid.replace("INSTRUMENTATION_STATUS: current=1\n","INSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: current=1\n",1),valid.replace("INSTRUMENTATION_STATUS: current=1\n","",1),block(1,"\n"+cl+":")+block(0,"."),valid+"x"*5000+"\n")]+[(valid,124)]:
         assert run(old,out,rc)==b"AM_HELD\n"
         am,detail=S["normalize_am"]("TYPED",run(new,out,rc))
+        assert S["normalize_am"]("LEGACY",run(legacy,out,rc))==(am,detail)
         assert am==b"AM_HELD\n" and detail in S["AM_REJECTIONS"]
         seen.add(detail)
     assert {"AFTER_SENTINEL","AFTER_FINAL","OUTPUT_BOUND","STATUS_DUPLICATE","STATUS_FIELDS","UNEXPECTED_RECORD","FINAL_MISSING","PIPE"}<=seen
@@ -85,12 +88,56 @@ toybox(){ [[ "$1" == timeout ]] || return 99; printf '%s' "$AM_OUT"; return "$AM
         assert run(old,out)==b"AM_HELD\n"
         result=run(new,out)
         assert b"PRIVATE_TEST_SENTINEL" not in result
-        assert S["normalize_am"]("TYPED",result)==(b"AM_HELD\n",wanted)
+        assert S["normalize_am"]("TYPED",result)==S["normalize_am"]("LEGACY",run(legacy,out))==(b"AM_HELD\n",wanted)
+    # Only a unique exact first stack class on a single already bound
+    # JUnit failure status. Stack text and tab-indented frames stay held.
+    stack_classes={
+        "java.lang.AssertionError":"ASSERTION",
+        "org.junit.ComparisonFailure":"COMPARISON",
+        "java.lang.IllegalStateException":"ILLEGAL_STATE",
+        "androidx.compose.ui.test.ComposeTimeoutException":"COMPOSE_TIMEOUT",
+        "androidx.compose.ui.test.junit4.android.ComposeNotIdleException":"COMPOSE_NOT_IDLE",
+        "androidx.test.espresso.AppNotIdleException":"APP_NOT_IDLE"}
+    def with_stack(name, suffix=": PRIVATE_TEST_SENTINEL", code=-2):
+        return block(code,".").replace(f"INSTRUMENTATION_STATUS_CODE: {code}\n",
+            "INSTRUMENTATION_STATUS: stack="+name+suffix+"\n\tat a.b.c(Private.java:1)\n"+f"INSTRUMENTATION_STATUS_CODE: {code}\n")
+    for clazz,category in stack_classes.items():
+        for suffix in ("",": PRIVATE_TEST_SENTINEL"):
+            out=prefix+with_stack(clazz,suffix)
+            expected=(b"AM_HELD\n","UNEXPECTED_FAILURE_STACK_"+category)
+            assert run(old,out)==b"AM_HELD\n"
+            for mode,script in (("TYPED",new),("LEGACY",legacy)):
+                observed=run(script,out);assert b"PRIVATE_TEST_SENTINEL" not in observed and b"Private.java" not in observed
+                assert S["normalize_am"](mode,observed)==expected
+    exact=prefix+with_stack("java.lang.AssertionError")
+    rejected=[
+        prefix+with_stack("private.Unknown"),
+        prefix+with_stack("java.lang.AssertionErrorSuffix"),
+        prefix+with_stack("java.lang.AssertionError",":missing-space"),
+        prefix+with_stack("java.lang.AssertionError",code=-1),
+        exact.replace("INSTRUMENTATION_STATUS: stack=", "INSTRUMENTATION_STATUS: stack=java.lang.AssertionError\nINSTRUMENTATION_STATUS: stack=",1),
+        exact.replace("INSTRUMENTATION_STATUS: current=1\n","INSTRUMENTATION_STATUS: current=2\n",1),
+        exact.replace("INSTRUMENTATION_STATUS: current=1\n","INSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: current=1\n",1),
+        exact.replace("INSTRUMENTATION_STATUS: stream=.\n","",1),
+        exact.replace(f"INSTRUMENTATION_STATUS: test={te}\n","INSTRUMENTATION_STATUS: test=foreign\n",1),
+        exact.replace("INSTRUMENTATION_STATUS_CODE: -2\n","INSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_STATUS_CODE: -2\n"),
+        exact+"INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n",
+        exact[:-1],
+        exact+"x"*5000+"\n",
+        prefix+failure+"INSTRUMENTATION_STATUS: stack=java.lang.AssertionError\n",
+    ]
+    for out in rejected:
+        assert run(old,out)==b"AM_HELD\n"
+        for mode,script in (("TYPED",new),("LEGACY",legacy)):
+            observed=run(script,out);assert b"PRIVATE_TEST_SENTINEL" not in observed
+            am,detail=S["normalize_am"](mode,observed)
+            assert am==b"AM_HELD\n" and not detail.startswith("UNEXPECTED_FAILURE_STACK_")
     for pidout,pidrc in [("1234\n",0),("",2),("\n",1)]:
         assert run(old,valid,pidout=pidout,pidrc=pidrc)==run(new,valid,pidout=pidout,pidrc=pidrc)==b"PRE_LIVE_OR_HELD\n"
     for raw in (b"AM_HELD_PRIVATE\n",b"AM_HELD_PIPE\nextra",b"AM_HELD\n",b"AM_HELD_PIPE\r\n"):
         assert S["normalize_am"]("TYPED",raw)==(b"","TRANSPORT_HELD")
-    assert S["normalize_am"]("LEGACY",b"AM_HELD_PIPE\n")==S["normalize_am"]("OTHER",b"AM_EXACT_ONE_PASS\n")== (b"","TRANSPORT_HELD")
+    assert S["normalize_am"]("LEGACY",b"AM_HELD_PIPE\n")== (b"AM_HELD\n","PIPE")
+    assert S["normalize_am"]("OTHER",b"AM_EXACT_ONE_PASS\n")== (b"","TRANSPORT_HELD")
 def test_cleanup(S):
     g=S["cleanup"].__globals__;F=g["F"];old=(g["owner"],g["Path"],F["host_binding"],F["fixed_command"],subprocess.run,os.kill,time.monotonic,time.sleep)
     state={};calls=[]
@@ -275,7 +322,20 @@ def test_probe_source(S,screen,inbox,runner,monitor):
     assert screen.count("service as? AndroidDiagnosticDenialProbe")==1
     assert 'probe?.denialPhase(AndroidDiagnosticDenialStage.CALLER_ENTRY)\n                            denyCurrentRead(probe);return' in screen
     assert 'requireOffMain' in inbox[:a] and 'throw denial' in inbox[:a]
+def test_manifest35(S):
+    raw=b'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.hypou.comms.kmp.test"><uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/><instrumentation android:name="app.hypou.comms.HypouOwnedCommsTestRunner" android:targetPackage="app.hypou.comms.kmp.test"/></manifest>'
+    assert S["manifest35_ok"](raw)
+    for bad in (raw.replace(b'targetSdkVersion="35"',b'targetSdkVersion="24"'),raw.replace(b'targetSdkVersion="35"',b'targetSdkVersion="36"'),
+        raw.replace(b' android:targetSdkVersion="35"',b''),raw.replace(b'minSdkVersion="24"',b'minSdkVersion="25"'),
+        raw.replace(b'package="app.hypou.comms.kmp.test"',b'package="foreign"'),
+        raw.replace(b'targetPackage="app.hypou.comms.kmp.test"',b'targetPackage="foreign"'),
+        raw.replace(b'HypouOwnedCommsTestRunner',b'ForeignRunner'),
+        raw.replace(b'<instrumentation',b'<uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/><instrumentation'),
+        raw[:-1],b"",None):
+        assert not S["manifest35_ok"](bad)
+    assert S["F"]["manifest_ok"](raw.replace(b'targetSdkVersion="35"',b'targetSdkVersion="24"'))
 def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
+    test_manifest35(S)
     test_probe_source(S,screen,inbox,runner,monitor)
     test_pid_monitor(P,E,S)
     test_am_rejections(S)
@@ -302,7 +362,7 @@ def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
     assert "-e hypouOwnedCommsTypedDiagnostic" not in l
     assert t.count("-e hypouOwnedCommsTypedDiagnostic '"+("b"*32)+"'")==1
     assert l.count("-e hypouOwnedCommsDiagnostic '"+("a"*32)+"'")==1
-    assert l==S["F"]["TEST_GUEST"].replace(" -e hypouOwnedCommsTypedDiagnostic '__NONCE__'","").replace("__NONCE__","a"*32)
+    assert l==S["typed_am_script"](S["F"]["TEST_GUEST"].replace(" -e hypouOwnedCommsTypedDiagnostic '__NONCE__'","")).replace("__NONCE__","a"*32)
     assert t==S["typed_am_script"](S["F"]["TEST_GUEST"]).replace("__NONCE__","b"*32)
     for m,n in [("legacy","a"*32),("TYPED","a"*31),("TYPED","A"*32),("OTHER","a"*32)]:
         try:S["test_script"](m,n)
@@ -341,6 +401,13 @@ def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
     assert not S["phase_presence"](missing)["typedDenialReturnedObserved"] and S["phase_presence"](missing)["secondReadDenialObserved"]
     assert not any(S["phase_presence"](ph[:2]+["PRIVATE"]).values())
     assert S["typed_phase_summary"](ph[:-1])==(32,ph[-2],"PHASE_COUNT")
+    assert S["typed_phase_summary"](ph[:2])==(2,"INBOX_LATE_START","PHASE_PRE_MOUNT")
+    assert S["legacy_phase_summary"](ph[:2])==(2,"INBOX_LATE_START","PHASE_PRE_MOUNT")
+    assert S["legacy_phase_summary"](before)==(len(before),"INBOX_LATE_DENIAL_CONSTRUCTED","PHASE_LEGACY_OBSERVED")
+    assert S["legacy_phase_summary"](ph)==(0,"NONE","PHASE_RECEIPT_UNBOUND")
+    assert S["legacy_phase_summary"]([])==(0,"NONE","PHASE_RECEIPT_UNBOUND")
+    assert C("LEGACY",b"AM_HELD\n",ph[:2],"OTHER_FIXED_EXIT")=="LEGACY_NOT_EXACT_OR_HELD"
+    assert C("TYPED",b"AM_HELD\n",ph[:2],"OTHER_FIXED_EXIT")=="HELD_INCOMPLETE"
     assert S["typed_phase_summary"](ph[:2]+["PRIVATE_TEXT"])==(0,"NONE","PHASE_RECEIPT_UNBOUND")
     assert S["typed_phase_summary"]([])==(0,"NONE","PHASE_RECEIPT_UNBOUND")
     malformed=ph.copy();malformed[2],malformed[3]=malformed[3],malformed[2]
@@ -357,6 +424,10 @@ def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
     assert S["typed_phase_summary"](malformed)[2]=="PHASE_PROBE_CANCEL_ORDER"
     x=json.loads(e["raw"][3]);assert S["exit_rejection"](x,e["current"]["source"],e["current"]["run"])=="HELD_PID_POLL_AMBIGUOUS"
     x["reason"]="PRIVATE";assert S["exit_rejection"](x,e["current"]["source"],e["current"]["run"])=="EXIT_RECEIPT_HELD"
+    x["reason"]="USER_REQUESTED";assert F["exit_category"](x,e["current"]["source"],e["current"]["run"])=="OTHER_FIXED_EXIT"
+    assert S["observed_exit_reason"](x,e["current"]["source"],e["current"]["run"])=="USER_REQUESTED"
+    assert S["observed_exit_reason"](x,"wrong",e["current"]["run"])=="NONE"
+    x["reason"]="PRIVATE";assert S["observed_exit_reason"](x,e["current"]["source"],e["current"]["run"])=="NONE"
     for k in ("preAbsent","freshBound","postAbsent","ownerVerified"):
         b=legacy.copy();b[k]=False;assert not S["can_try_typed"](b) and S["final_result"](b,typed)=="HELD_TYPED_NOT_EXECUTED"
         b=typed.copy();b[k]=False;assert S["final_result"](legacy,b)=="TYPED_NOT_COMPLETED"

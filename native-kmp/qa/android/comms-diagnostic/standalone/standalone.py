@@ -1,6 +1,7 @@
 """Standalone synthetic diagnostic; never an ordinary test or production gate."""
 import hashlib, json, os, re, runpy, secrets, signal, subprocess, sys, tempfile, time
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 ROOT=Path("qa/android/comms-diagnostic")
 F=runpy.run_path(str(ROOT/"fresh-process.py"))
@@ -64,12 +65,18 @@ raw=$(pidof app.hypou.comms.kmp.test; rc=$?; printf '|%s' "$rc")
 """
 def exact_absent(a):
     return owner(a) and adb_fixed(a,ABSENCE,maximum=32)==b"ABSENT_EXACT\n" and owner(a)
+def manifest35_ok(raw):
+    try:
+        if not F["manifest_ok"](raw):return False
+        m=ET.fromstring(raw);sdk=m.findall("uses-sdk")
+        return len(sdk)==1 and sdk[0].get("{http://schemas.android.com/apk/res/android}targetSdkVersion")=="35"
+    except (ET.ParseError,TypeError,ValueError):return False
 def local_apk():
     paths=list(Path("feature-comms/build/outputs/apk/androidTest/debug").glob("*.apk"))
     if len(paths)!=1 or paths[0].is_symlink() or not paths[0].is_file():raise ValueError("apk")
     apk=paths[0]
     p=Path(os.environ["ANDROID_HOME"])/"cmdline-tools/latest/bin/apkanalyzer"
-    if not F["manifest_ok"](F["fixed_command"]([str(p),"manifest","print",str(apk)])):raise ValueError("manifest")
+    if not manifest35_ok(F["fixed_command"]([str(p),"manifest","print",str(apk)])):raise ValueError("manifest")
     return apk,F["sha"](apk)
 def ensure_apk(a,apk,sha):
     # Same exact owned package, no data clear, force-stop or foreign process cleanup.
@@ -87,21 +94,45 @@ def ensure_apk(a,apk,sha):
 AM_REJECTIONS=frozenset("""AFTER_SENTINEL OUTPUT_BOUND AFTER_FINAL STATUS_DUPLICATE STATUS_FIELDS
 UNEXPECTED_RECORD UNEXPECTED_CRASH_CANCELED UNEXPECTED_CRASH_TEXT_ONLY UNEXPECTED_CANCELED_ONLY
 UNEXPECTED_FAILURE_STATUS UNEXPECTED_ERROR_STATUS UNEXPECTED_STACK_FIELD UNEXPECTED_CRASH_AND_STATUS
+UNEXPECTED_FAILURE_STACK_ASSERTION UNEXPECTED_FAILURE_STACK_COMPARISON UNEXPECTED_FAILURE_STACK_ILLEGAL_STATE
+UNEXPECTED_FAILURE_STACK_COMPOSE_TIMEOUT UNEXPECTED_FAILURE_STACK_COMPOSE_NOT_IDLE UNEXPECTED_FAILURE_STACK_APP_NOT_IDLE
 NO_END FINAL_MISSING PIPE FIXED_OUTPUT""".split())
 def typed_am_script(s):
-    # Identical pass grammar and bounds. Only the first rejection is labelled.
+    # Both standalone invocations: identical pass grammar and bounds.
+    # An exact bound JUnit failure may use a fixed first-stack-class category,
+    # never stack text; all previously rejected inputs remain rejected.
     replacements=(
-        ('function fail(){bad=1}','function fail(kind){if(!bad)detail=kind;bad=1}',1),
+        ('function fail(){bad=1}', '''function fail(kind){if(!bad)detail=kind;bad=1;if(kind!="UNEXPECTED_RECORD" && kind!="OUTPUT_BOUND")classUnsafe=1}
+   function stack_is(line,name, prefix){prefix="INSTRUMENTATION_STATUS: stack=" name;return line==prefix || index(line,prefix ": ")==1}
+   function stack_class(line){
+     if(stack_is(line,"java.lang.AssertionError"))return "ASSERTION"
+     if(stack_is(line,"org.junit.ComparisonFailure"))return "COMPARISON"
+     if(stack_is(line,"java.lang.IllegalStateException"))return "ILLEGAL_STATE"
+     if(stack_is(line,"androidx.compose.ui.test.ComposeTimeoutException"))return "COMPOSE_TIMEOUT"
+     if(stack_is(line,"androidx.compose.ui.test.junit4.android.ComposeNotIdleException"))return "COMPOSE_NOT_IDLE"
+     if(stack_is(line,"androidx.test.espresso.AppNotIdleException"))return "APP_NOT_IDLE"
+     return ""
+   }''',1),
         ('if(sentinel){fail();next}','if(sentinel){fail("AFTER_SENTINEL");next}',1),
-        ('|| $0 ~ /[[:cntrl:]]/){fail();next}','|| $0 ~ /[[:cntrl:]]/){fail("OUTPUT_BOUND");next}',1),
+        ('|| $0 ~ /[[:cntrl:]]/){fail();next}',
+         '|| $0 ~ /[[:cntrl:]]/){if(bytes>65536 || length($0)>4096 || NR>2048 || stage!=1 || stackTotal!=1 || substr($0,1,1)!="\\t")classUnsafe=1;fail("OUTPUT_BOUND");next}',1),
         ('if(final){fail();next}','if(final){fail("AFTER_FINAL");next}',1),
         ('!=1)fail();next}', '!=1)fail("STATUS_DUPLICATE");next}',6),
         ('if(c!=1 || t!=1 || n!=1 || u!=1 || id!=1 || s!=1)fail()','if(c!=1 || t!=1 || n!=1 || u!=1 || id!=1 || s!=1)fail("STATUS_FIELDS")',1),
         ('     fail()\n','''     if($0=="INSTRUMENTATION_RESULT: shortMsg=Process crashed.")crashText++
      if($0=="INSTRUMENTATION_CODE: 0")cancelCode++
-     if(stage==1 && c==1 && t==1 && n==1 && u==1 && id==1 && $0=="INSTRUMENTATION_STATUS_CODE: -2")failureCode++
+     if(stage==1 && c==1 && t==1 && n==1 && u==1 && id==1 && $0=="INSTRUMENTATION_STATUS_CODE: -2"){
+         failureCode++
+         if(s==1 && stackTotal==1 && stackField==1 && savedStackClass!="")boundStackFailure++
+         else classUnsafe=1
+     }else if(index($0,"INSTRUMENTATION_STATUS_CODE:")==1)classUnsafe=1
      if(stage==1 && c==1 && t==1 && n==1 && u==1 && id==1 && $0=="INSTRUMENTATION_STATUS_CODE: -1")errorCode++
-     if(stage==1 && index($0,"INSTRUMENTATION_STATUS: stack=")==1)stackField++
+     if(index($0,"INSTRUMENTATION_STATUS: stack=")==1){
+         stackTotal++
+         if(stage==1)stackField++
+         if(stage==1 && stackTotal==1)savedStackClass=stack_class($0)
+         else classUnsafe=1
+     }else if(index($0,"INSTRUMENTATION_STATUS:")==1)classUnsafe=1
      fail("UNEXPECTED_RECORD")
 ''',1),
         ('END{if(!bad && sentinel==1 && final==1 && stage==2)print "AM_EXACT_ONE_PASS";else print "AM_HELD"}',
@@ -113,7 +144,10 @@ def typed_am_script(s):
               else if(crashText==1 && cancelCode==1)detail="UNEXPECTED_CRASH_CANCELED"
               else if(crashText==1 && cancelCode==0)detail="UNEXPECTED_CRASH_TEXT_ONLY"
               else if(crashText==0 && cancelCode==1)detail="UNEXPECTED_CANCELED_ONLY"
-              else if(failureCode==1 && !errorCode)detail="UNEXPECTED_FAILURE_STATUS"
+              else if(failureCode==1 && !errorCode){
+                  if(!classUnsafe && sentinel==1 && stackTotal==1 && stackField==1 && boundStackFailure==1 && !crashText && !cancelCode && savedStackClass!="")detail="UNEXPECTED_FAILURE_STACK_" savedStackClass
+                  else detail="UNEXPECTED_FAILURE_STATUS"
+              }
               else if(errorCode==1 && !failureCode)detail="UNEXPECTED_ERROR_STATUS"
               else if(stackField==1)detail="UNEXPECTED_STACK_FIELD"
           }
@@ -132,9 +166,8 @@ def normalize_am(mode,raw):
     if mode not in ("LEGACY","TYPED"):return b"","TRANSPORT_HELD"
     if raw==b"AM_EXACT_ONE_PASS\n":return raw,"NONE"
     if mode=="LEGACY" and raw==b"AM_HELD\n":return raw,"NOT_CLASSIFIED"
-    if mode=="TYPED":
-        for detail in AM_REJECTIONS:
-            if raw==("AM_HELD_"+detail+"\n").encode("ascii"):return b"AM_HELD\n",detail
+    for detail in AM_REJECTIONS:
+        if raw==("AM_HELD_"+detail+"\n").encode("ascii"):return b"AM_HELD\n",detail
     return b"","TRANSPORT_HELD"
 EXIT_REJECTIONS=frozenset("""HELD_UNKNOWN HELD_HEADER HELD_PACKAGE HELD_RECORD HELD_TIMESTAMP HELD_PROCESS
 HELD_MATCH_REASON HELD_MULTIPLE HELD_CLOCK HELD_UNKNOWN_OUTPUT HELD_NO_MATCH HELD_READY NO_READY
@@ -181,6 +214,8 @@ def phase_presence(ph):
 def typed_phase_summary(ph):
     if not ph or ph[:2]!=F["PHASE_PREFIX"][:2] or any(x not in TYPED_PROBE_PHASES for x in ph) or len(ph)>TYPED_PROBE_COUNT or len(set(ph))!=len(ph):
         return 0,"NONE","PHASE_RECEIPT_UNBOUND"
+    # Only the accepted pre-mount marker prefix is observed; not a failure-site claim.
+    if ph==F["PHASE_PREFIX"][:2]:return len(ph),ph[-1],"PHASE_PRE_MOUNT"
     if len(ph)!=TYPED_PROBE_COUNT:return len(ph),ph[-1],"PHASE_COUNT"
     if set(ph)!=TYPED_PROBE_PHASES:return len(ph),ph[-1],"PHASE_SET"
     index={v:i for i,v in enumerate(ph)}
@@ -191,12 +226,22 @@ def typed_phase_summary(ph):
     if not ordered("INBOX_LATE_TYPED_DENIAL_RETURNED",*PROBE_CHAIN,"INBOX_LATE_DENIAL_VISIBLE"):return len(ph),ph[-1],"PHASE_DENY_PROBE_ORDER"
     if not ordered("INBOX_LATE_DENY_EPOCH_ADVANCED","INBOX_LATE_FIRST_SUB_CANCEL_ENTER"):return len(ph),ph[-1],"PHASE_PROBE_CANCEL_ORDER"
     return len(ph),ph[-1],"NONE"
+LEGACY_PHASES=(F["TYPED_PHASES"]-{"INBOX_LATE_TYPED_DENIAL_RETURNED"})|{"INBOX_LATE_DENIAL_CONSTRUCTED","INBOX_LATE_DENIAL_CAUGHT"}
+def legacy_phase_summary(ph):
+    if not ph or ph[:2]!=F["PHASE_PREFIX"][:2] or any(x not in LEGACY_PHASES for x in ph) or len(ph)>len(LEGACY_PHASES) or len(set(ph))!=len(ph):return 0,"NONE","PHASE_RECEIPT_UNBOUND"
+    # Only the accepted pre-mount marker prefix is observed; not a failure-site claim.
+    if ph==F["PHASE_PREFIX"][:2]:return len(ph),ph[-1],"PHASE_PRE_MOUNT"
+    return len(ph),ph[-1],"PHASE_LEGACY_OBSERVED"
+def observed_exit_reason(j,source,run):
+    if not F["bound"](j,source,run,"optional-ordinary-comms-guest-exit-reason"):return "NONE"
+    r=j.get("reason")
+    return r if type(r) is str and r in (F["OTHER_EXIT"] | {"EXIT_SELF","CRASH_NATIVE"}) else "NONE"
 def test_script(mode,nonce):
     if mode not in ("LEGACY","TYPED") or not re.fullmatch(r"[0-9a-f]{32}",nonce):raise ValueError("mode")
     s=F["TEST_GUEST"]; anchor=" -e hypouOwnedCommsTypedDiagnostic '__NONCE__'"
     if s.count(anchor)!=1:raise ValueError("anchor")
     if mode=="LEGACY":s=s.replace(anchor,"")
-    else:s=typed_am_script(s)
+    s=typed_am_script(s)
     return s.replace("__NONCE__",nonce)
 AM={b"AM_EXACT_ONE_PASS\n":"EXACT_ONE_PASS",b"AM_HELD\n":"HELD"}
 def case_outcome(mode,am,ph,ex):
@@ -220,7 +265,7 @@ def final_result(legacy,typed):
         return "COMPARATIVE_TYPED_COMPLETED" if can_compare(legacy) else "EXPLORATORY_TYPED_COMPLETED"
     return "TYPED_NOT_COMPLETED"
 def blank(mode,outcome="NOT_EXECUTED"):
-    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False,"amRejection":"NOT_OBSERVED","exitRejection":"NOT_OBSERVED","pidRejection":"NONE","phaseCount":0,"lastPhase":"NONE","phaseRejection":"NOT_OBSERVED","phasePresence":{k:False for k in PHASE_MILESTONES}}
+    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False,"amRejection":"NOT_OBSERVED","exitRejection":"NOT_OBSERVED","exitObservedReason":"NONE","pidRejection":"NONE","phaseCount":0,"lastPhase":"NONE","phaseRejection":"NOT_OBSERVED","phasePresence":{k:False for k in PHASE_MILESTONES}}
 def run_case(a,apk,sha,mode,nonce,source,run,root):
     result=blank(mode,"HELD_PREFLIGHT")
     if not ensure_apk(a,apk,sha):return result
@@ -246,11 +291,12 @@ def run_case(a,apk,sha,mode,nonce,source,run,root):
         try:
             ex_receipt=F["load"](root/"comms-exit-observations.json")
             ex=F["exit_category"](ex_receipt,source,run);result["exitRejection"]=exit_rejection(ex_receipt,source,run)
-            result["pidRejection"]=pid_rejection(ex_receipt,source,run)[1]
+            result["pidRejection"]=pid_rejection(ex_receipt,source,run)[1];result["exitObservedReason"]=observed_exit_reason(ex_receipt,source,run)
         except (OSError,ValueError,AttributeError,TypeError):ex="HELD";result["exitRejection"]="EXIT_RECEIPT_HELD"
         if mode=="TYPED":
             result["phaseCount"],result["lastPhase"],result["phaseRejection"]=typed_phase_summary(ph)
             result["phasePresence"]=phase_presence(ph)
+        else:result["phaseCount"],result["lastPhase"],result["phaseRejection"]=legacy_phase_summary(ph)
         result["exit"]=ex;result["processGenerationProof"]="VERIFIED" if ex in ("NATIVE_CRASH","EXIT_SELF","OTHER_FIXED_EXIT") else "HELD"
         result["freshBound"]=ph[:2]==F["PHASE_PREFIX"][:2]
         result["ownerVerified"]=owner(a)
@@ -293,7 +339,7 @@ def observe(a):
     report={"schema":1,"scope":"optional-standalone-comms-typed-result","source":source,"runId":run,"runAttempt":"1","diagnosticOnly":True,"ordinaryGateValidated":False,
         "production":False,"provider":False,"physical":False,"trancheBAllowed":False,"persistentStateExplicitlyCleared":False,
         "historicalSource":PARENT,"priorNativeEvidenceSha256":PRIOR["zipSha256"],"latestMandatoryEvidenceSha256":CURRENT["zipSha256"],"historicalInstrumentationSha256":REA,
-        "testMethod":F["CASE"],"apkSha256":sha,"distinctNonceInvocationsVerified":distinct and legacy["preAbsent"] and typed["preAbsent"],
+        "testMethod":F["CASE"],"apkSha256":sha,"instrumentationTargetSdk":35,"instrumentationManifestVerified":True,"distinctNonceInvocationsVerified":distinct and legacy["preAbsent"] and typed["preAbsent"],
         "sameOwnedAvdVerified":legacy["ownerVerified"] and typed["ownerVerified"] and owner(a),"legacy":legacy,"typed":typed,"result":result}
     if not report["sameOwnedAvdVerified"] and report["result"]=="COMPARATIVE_TYPED_COMPLETED":report["result"]="HELD_FINAL_OWNER"
     write(private_dir()/"observation.json",report)
@@ -355,6 +401,8 @@ def finish(cleaned,rc):
     return 0 if rc=="0" and cleaned=="0" and r["result"]=="COMPARATIVE_TYPED_COMPLETED" and r.get("sameOwnedAvdVerified") is True and r.get("distinctNonceInvocationsVerified") is True else 2
 def main(argv):
     if argv==["--history"]:return 0 if verify_history() else 2
+    if argv==["--manifest35"]:
+        source_run();local_apk();print("COMMS_TEST_APK_TARGET35_VERIFIED");return 0
     if len(argv)==6 and argv[0] in ("--observe","--cleanup"):
         a=owner_args(argv[1:])
         return observe(a) if argv[0]=="--observe" else cleanup(a)
