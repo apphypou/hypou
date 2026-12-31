@@ -31,6 +31,10 @@ def trace_plan():
     return tuple(rows+["J64:157:done"])
 TRACE=frozenset(trace_plan())|frozenset("J64:package_"+category+"_hold"for category in ext.PACKAGE_HOLDS)
 TRACE=TRACE|frozenset("J64:hook_"+v+"_hold" for v in ext.HOOK_HOLDS)
+TARGET_TRANSPORT_CATEGORIES=('startup_nonzero','startup_exit127','read_eof','frame_invalid','deadline','pipe_closed')
+TARGET_TRANSPORT_HOLDS=tuple("transport_"+phase+"_"+v for phase in ("write","read") for v in TARGET_TRANSPORT_CATEGORIES)
+TARGET_HOLDS=meta.TARGET_HOLDS+TARGET_TRANSPORT_HOLDS
+TRACE=TRACE|frozenset("J64:target_"+v+"_hold" for v in TARGET_HOLDS)
 def note(label):
     check(label in TRACE)
     b=(label+"\n").encode("ascii");check(os.write(3,b)==len(b))
@@ -109,6 +113,19 @@ def hook_scalar(s,sql):
         matches=[v for v in ext.HOOK_HOLDS if d==(v+"\n").encode("ascii")]
         if len(matches)==1:note("J64:hook_"+matches[0]+"_hold")
     check(False)
+def target_snapshot(s,completed):
+    try:s.write(meta.TARGET_SQL)
+    except j59.TransportFault as exc:
+        if exc.category in TARGET_TRANSPORT_CATEGORIES:note("J64:target_transport_write_"+exc.category+"_hold")
+        raise
+    try:raw=s.line(meta.TARGET_CAP)
+    except j59.TransportFault as exc:
+        if exc.category in TARGET_TRANSPORT_CATEGORIES:note("J64:target_transport_read_"+exc.category+"_hold")
+        raise
+    try:return meta.parse_targets(raw,completed)
+    except meta.TargetHold as exc:
+        if exc.category in meta.TARGET_HOLDS:note("J64:target_"+exc.category+"_hold")
+        raise
 def capture(s,root,completed,readonly,inv,emit):
     data,newinv=capture_after(s,root,completed,readonly,inv,emit)
     s.write(old.SCOPE)
@@ -119,7 +136,7 @@ def capture(s,root,completed,readonly,inv,emit):
     emit("extension_snapshot");s.write(ext.SNAP_SQL);es=ext.parse_snap(s.line(ext.CAP),completed)
     for label,items in meta.groups(completed):
         emit(label);old.scalar(s,previous.bool_sql(items))
-    emit("target_snapshot");s.write(meta.TARGET_SQL);targets=meta.parse_targets(s.line(meta.TARGET_CAP),completed)
+    emit("target_snapshot");targets=target_snapshot(s,completed)
     emit("settings_identity");sid=settings_identity(s,completed)
     s.write(old.RESTORE)
     return (data,es,targets,sid),newinv

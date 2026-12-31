@@ -56,20 +56,38 @@ TARGET_SQL=("WITH wanted(i,sig) AS (VALUES "+",".join("("+str(i)+","+shape.lit("
  "pg_get_expr(p.proargdefaults,0,true) defaults FROM wanted w JOIN pg_proc p ON p.oid=to_regprocedure(w.sig)) "+
  "SELECT json_agg(json_build_array(i,oid,prosecdef,body,other,defaults) ORDER BY i)::text FROM rows;\n").encode()
 TARGET_CAP=4096
+TARGET_ROW_HOLDS=("shape","order","oid","flag","digest_body","digest_other","body","defaults")
+TARGET_HOLDS=("frame","json","rows","duplicate_oid")+tuple("row%d_"%i+v for i in range(4) for v in TARGET_ROW_HOLDS)
+class TargetHold(ValueError):
+    def __init__(self,category):
+        ck(category in TARGET_HOLDS)
+        self.category=category
+        super().__init__("J64 target HOLD")
+def target_ck(v,category):
+    if not v:raise TargetHold(category)
 def parse_targets(raw,completed):
-    ck(completed in (155,156,157)and type(raw)is bytes and 1<len(raw)<TARGET_CAP and raw.endswith(b"\n") and raw.count(b"\n")==1)
-    rows=json.loads(raw);ck(type(rows)is list and len(rows)==4)
+    target_ck(completed in (155,156,157)and type(raw)is bytes and 1<len(raw)<TARGET_CAP and raw.endswith(b"\n") and raw.count(b"\n")==1,"frame")
+    try:rows=json.loads(raw)
+    except (ValueError,UnicodeError):raise TargetHold("json")from None
+    target_ck(type(rows)is list and len(rows)==4,"rows")
     out=[]
     for i,row in enumerate(rows):
-        ck(type(row)is list and len(row)==6 and type(row[0])is int and row[0]==i and prior.oid(row[1])and type(row[2])is bool and prior.digest(row[3])and prior.digest(row[4]))
+        k="row%d_"%i
+        target_ck(type(row)is list and len(row)==6,k+"shape")
+        target_ck(type(row[0])is int and row[0]==i,k+"order")
+        target_ck(prior.oid(row[1]),k+"oid")
+        target_ck(type(row[2])is bool,k+"flag")
+        target_ck(prior.digest(row[3]),k+"digest_body")
+        target_ck(prior.digest(row[4]),k+"digest_other")
         flag=True if i in (0,3)or completed>=156 else False
         expected=TARGETS[i][3] if (i==0 and completed>=156)or(i==3 and completed>=157)else TARGETS[i][2]
-        ck(row[2] is flag and row[3]==expected)
+        target_ck(row[2] is flag,k+"flag")
+        target_ck(row[3]==expected,k+"body")
         # Exact prior values, canonical readback. No default normalization.
         defaults=("50","'main'::text, 30, NULL::timestamp with time zone, NULL::uuid",None,None)
-        ck(row[5]==defaults[i])
+        target_ck(row[5]==defaults[i],k+"defaults")
         out.append(tuple(row))
-    ck(len({r[1]for r in out})==4)
+    target_ck(len({r[1]for r in out})==4,"duplicate_oid")
     return tuple(out)
 def target_delta(b,a):
     ck(len(b)==len(a)==4 and all((x[0],x[1],x[4],x[5])==(y[0],y[1],y[4],y[5])for x,y in zip(b,a)))
