@@ -175,18 +175,35 @@ def test_pid_monitor(P,E,S):
     stub=r"""
 export LC_ALL=C
 package=app.hypou.comms.kmp.test
+pid=${BOUND_PID:-}
 pidof(){ [[ "$*" == "$package" ]] || return 99; printf '%s' "$PID_OUT"; return "$PID_RC"; }
 """
-    def run(s,out,rc):
+    def run(s,out,rc,emitter=""):
         script=stub+get(s)+'\nvalue=$(get_pid); rc=$?; printf "%s|%s\\n" "$value" "$rc"'
-        p=subprocess.run(["bash","-c",script],env=dict(os.environ,PID_OUT=out,PID_RC=str(rc)),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True)
+        p=subprocess.run(["bash","-c",script],env=dict(os.environ,PID_OUT=out,PID_RC=str(rc),BOUND_PID=emitter),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True)
         return p.stdout
     for value,rc,want in [("123\n",0,b"123|0\n"),("999999999\n",0,b"999999999|0\n"),("",1,b"|1\n")]:
         assert run(old,value,rc)==run(new,value,rc)==want
+        assert run(old,value,rc,"123")==run(new,value,rc,"123")==want
     cases=[("123 456\n",0,"MULTI_CANONICAL"),("123\n",1,"STATUS_MISMATCH"),("",0,"EMPTY_STATUS"),("",2,"EMPTY_STATUS"),("123",0,"MISSING_LF"),(" 123\n",0,"SCALAR_FORMAT"),("123\t456\n",0,"SCALAR_FORMAT"),("0\n",0,"SCALAR_FORMAT"),("123\n456\n",0,"LINE_SHAPE"),("123456789 "*4+"\n",0,"CAP"),("\n",1,"LINE_SHAPE")]
     for out,rc,detail in cases:
         assert run(old,out,rc)==b"|2\n"
         assert run(new,out,rc)==(detail+"|2\n").encode("ascii")
+    # Exact original READY emitter membership only; all remain old rc2 HOLD.
+    members=[
+        ("123 456\n",0,"123","MULTI_EMITTER_PRESENT"),
+        ("123 456\n",0,"456","MULTI_EMITTER_PRESENT"),
+        ("123 456\n",0,"45","MULTI_EMITTER_ABSENT"),
+        ("123 456\n",0,"1234","MULTI_EMITTER_ABSENT"),
+        ("123 123\n",0,"123","MULTI_EMITTER_AMBIGUOUS"),
+        ("123 456 456\n",0,"123","MULTI_EMITTER_AMBIGUOUS"),
+        ("123 456\n",0,"0123","MULTI_CANONICAL"),
+        ("123 456\n",0,"","MULTI_CANONICAL"),
+        ("123 456\n",1,"123","LINE_SHAPE"),
+        ("123 456 789\n",0,"789","MULTI_EMITTER_PRESENT")]
+    for out,rc,emitter,detail in members:
+        assert run(old,out,rc,emitter)==b"|2\n"
+        assert run(new,out,rc,emitter)==(detail+"|2\n").encode("ascii")
     for prefix in P["PREFIXES"]:
         for detail in (*P["PID_REJECTIONS"],"PRIVATE"):
             cmd='emit(){ printf "EXIT=%s\\n" "$1"; }\n'+get(new)+'\nemit_pid_ambiguity "$1" "$2"'
@@ -216,7 +233,50 @@ pidof(){ [[ "$*" == "$package" ]] || return 99; printf '%s' "$PID_OUT"; return "
         assert P["run"]()==1 and g["GUEST"]==new
     finally:
         wrapper["runpy"].run_path=original;g["GUEST"]=oldguest;g["VALUES"]=oldvalues
-def exercise(S,e,i,boot,P,E):
+def test_probe_budget(S,Monitor,ph):
+    F=S["F"];nonce=b"a"*32;target=b"app.hypou.comms.kmp.test"
+    assert len(S["PROBE_CHAIN"])==len(set(S["PROBE_CHAIN"]))==12
+    assert len(S["TYPED_PROBE_PHASES"])==S["TYPED_PROBE_COUNT"]==33 and len(F["TYPED_PHASES"])==21
+    observer=Monitor["Observer"](nonce)
+    def row(v,kind=b"NONE"):return b"v1:"+nonce+b":"+target+b":"+v.encode("ascii")+b":"+kind
+    # Existing capture buffer and host phase cap are not enlarged.
+    assert sum(len(row(v))+1 for v in ph)<16384
+    for v in ph:assert observer.accept(row(v))
+    assert len(observer.events)==33 and observer.errors==[]
+    j={"schema":1,"scope":"optional-ordinary-comms-crash-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,
+        "source":"a"*40,"runId":"1","runAttempt":"1","events":observer.events,"errors":[]}
+    assert F["phases"](j,"a"*40,"1")==ph
+    assert F["phases"](j,"b"*40,"1")==[]
+    j["events"]=observer.events+[dict(observer.events[0],sequence=n) for n in range(34,46)]
+    assert F["phases"](j,"a"*40,"1")==[]
+    assert not observer.accept(row(S["PROBE_CHAIN"][0])) and observer.errors==["DUPLICATE_PHASE"]
+    other=Monitor["Observer"](nonce);assert other.accept(row("READY"))
+    assert other.accept(b"v1:"+b"b"*32+b":"+target+b":PRIVATE:NONE") and len(other.events)==1
+    assert not other.accept(row("INBOX_LATE_DENY_PRIVATE")) and other.errors==["INVALID_ENUM"]
+    exceptions=Monitor["Observer"](nonce);assert exceptions.accept(row("READY"))
+    for _ in range(8):assert exceptions.accept(row("EXCEPTION",b"OTHER"))
+    assert not exceptions.accept(row("EXCEPTION",b"OTHER")) and exceptions.errors==["EXCESS_EXCEPTION"]
+def test_probe_source(S,screen,inbox,runner,monitor):
+    import hashlib
+    def sha(x):return hashlib.sha256(x.encode("utf-8")).hexdigest()
+    a=inbox.index("        if(HypouCommsCrashDiagnostic.typedDifferentialEnabled()){")
+    b=inbox.index("        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_MOUNTED)",a)
+    assert sha(inbox[:a])=="62c1de1cb596df9c95383e04f7bf8c37fb31931d802fea09c44f21f4fdc9c9f7"
+    assert sha(inbox[b:])=="3a01ade1ddd90c635b99feff10b5c3d20b029104090ae89df6452e611e5224e8"
+    assert inbox.count("AndroidDiagnosticDenialProbe")==1 and "override fun denialPhase(stage:AndroidDiagnosticDenialStage)" in inbox[a:b]
+    for marker in S["PROBE_CHAIN"]:
+        stage=marker.removeprefix("INBOX_LATE_DENY_")
+        assert inbox[a:b].count("AndroidDiagnosticDenialStage."+stage+"->HypouCommsCrashDiagnostic.Phase."+marker)==1
+        assert runner.count(marker)==1 and monitor.count('b"'+marker+'"')==1
+        assert screen.count("probe?.denialPhase(AndroidDiagnosticDenialStage."+stage+")")==1
+    assert 'if(!durableText && textGateway==null && service is AndroidDiagnosticMessageSource)' in screen
+    assert 'forgetPrivateUi(probe:AndroidDiagnosticDenialProbe?=null)' in screen and 'denyCurrentRead(probe:AndroidDiagnosticDenialProbe?=null)' in screen
+    assert '(service as? CommsReadDenialDiagnostic)?.readDenialCaught()\n            denyCurrentRead()' in screen
+    assert screen.count("service as? AndroidDiagnosticDenialProbe")==1
+    assert 'probe?.denialPhase(AndroidDiagnosticDenialStage.CALLER_ENTRY)\n                            denyCurrentRead(probe);return' in screen
+    assert 'requireOffMain' in inbox[:a] and 'throw denial' in inbox[:a]
+def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
+    test_probe_source(S,screen,inbox,runner,monitor)
     test_pid_monitor(P,E,S)
     test_am_rejections(S)
     test_cleanup(S);test_cleanup_poll(S)
@@ -256,6 +316,11 @@ def exercise(S,e,i,boot,P,E):
     ph=list(F["TYPED_CHAIN"]);ph.insert(ph.index("INBOX_LATE_SECOND_READ_DENIAL"),F["TYPED_RETURN"])
     at=ph.index("INBOX_LATE_SUB_RETIRED");ph[at:at]=F["TYPED_CANCEL"]
     assert F["typed_body"](ph)
+    prior_ph=ph.copy()
+    assert C("TYPED",b"AM_EXACT_ONE_PASS\n",prior_ph,"EXIT_SELF")=="HELD_INCOMPLETE"
+    at=ph.index("INBOX_LATE_TYPED_DENIAL_RETURNED")+1;ph[at:at]=S["PROBE_CHAIN"]
+    assert len(ph)==33 and F["typed_body"]([x for x in ph if x in F["TYPED_PHASES"]])
+    test_probe_budget(S,Monitor,ph)
     assert C("TYPED",b"AM_EXACT_ONE_PASS\n",ph,"EXIT_SELF")=="TYPED_EXACT_ONE_COMPLETED"
     for am,ex in [(b"AM_HELD\n","EXIT_SELF"),(b"AM_EXACT_ONE_PASS\n","HELD"),(b"AM_EXACT_ONE_PASS\n","NATIVE_CRASH"),(b"AM_EXACT_ONE_PASS\n","OTHER_FIXED_EXIT")]:
         assert C("TYPED",am,ph,ex)!="TYPED_EXACT_ONE_COMPLETED"
@@ -270,12 +335,12 @@ def exercise(S,e,i,boot,P,E):
         b=legacy.copy();b[k]=v;assert not S["can_compare"](b) and S["final_result"](b,typed)=="HELD_TYPED_NOT_EXECUTED"
     for k,v in [("am","HELD"),("exit","HELD"),("processGenerationProof","HELD")]:
         b=typed.copy();b[k]=v;assert S["final_result"](legacy,b)=="TYPED_NOT_COMPLETED"
-    assert S["typed_phase_summary"](ph)==(21,"INBOX_LATE_FINAL_VISIBLE","NONE")
+    assert S["typed_phase_summary"](ph)==(33,"INBOX_LATE_FINAL_VISIBLE","NONE")
     assert all(S["phase_presence"](ph).values())
     missing=[x for x in ph if x!="INBOX_LATE_TYPED_DENIAL_RETURNED"]
     assert not S["phase_presence"](missing)["typedDenialReturnedObserved"] and S["phase_presence"](missing)["secondReadDenialObserved"]
     assert not any(S["phase_presence"](ph[:2]+["PRIVATE"]).values())
-    assert S["typed_phase_summary"](ph[:-1])==(20,ph[-2],"PHASE_COUNT")
+    assert S["typed_phase_summary"](ph[:-1])==(32,ph[-2],"PHASE_COUNT")
     assert S["typed_phase_summary"](ph[:2]+["PRIVATE_TEXT"])==(0,"NONE","PHASE_RECEIPT_UNBOUND")
     assert S["typed_phase_summary"]([])==(0,"NONE","PHASE_RECEIPT_UNBOUND")
     malformed=ph.copy();malformed[2],malformed[3]=malformed[3],malformed[2]
@@ -284,6 +349,12 @@ def exercise(S,e,i,boot,P,E):
     assert S["typed_phase_summary"](malformed)[2]=="PHASE_CALLBACK_ORDER"
     malformed=ph.copy();q,r=map(malformed.index,F["TYPED_CANCEL"]);malformed[q],malformed[r]=malformed[r],malformed[q]
     assert S["typed_phase_summary"](malformed)[2]=="PHASE_CANCEL_ORDER"
+    malformed=ph.copy();q,r=map(malformed.index,S["PROBE_CHAIN"][:2]);malformed[q],malformed[r]=malformed[r],malformed[q]
+    assert S["typed_phase_summary"](malformed)[2]=="PHASE_DENY_PROBE_ORDER"
+    malformed=ph.copy()
+    for x in F["TYPED_CANCEL"]:malformed.remove(x)
+    k=malformed.index("INBOX_LATE_DENY_EPOCH_ADVANCED");malformed[k:k]=F["TYPED_CANCEL"]
+    assert S["typed_phase_summary"](malformed)[2]=="PHASE_PROBE_CANCEL_ORDER"
     x=json.loads(e["raw"][3]);assert S["exit_rejection"](x,e["current"]["source"],e["current"]["run"])=="HELD_PID_POLL_AMBIGUOUS"
     x["reason"]="PRIVATE";assert S["exit_rejection"](x,e["current"]["source"],e["current"]["run"])=="EXIT_RECEIPT_HELD"
     for k in ("preAbsent","freshBound","postAbsent","ownerVerified"):
@@ -332,4 +403,9 @@ if __name__=="__main__":
     s=runpy.run_path(str(p/"standalone.py"))
     e=json.loads((p/"historical-evidence.json").read_text(encoding="utf-8"))
     i=json.loads(Path("qa/android/expected-instrumentation.json").read_text(encoding="utf-8"))
-    print(exercise(s,e,i,(p/"boot.sh").read_text(encoding="utf-8"),runpy.run_path(str(p/"pid-detail-monitor.py")),runpy.run_path(str(p.parent/"exit-monitor.py"))))
+    feature=Path("feature-comms/src")
+    kt=feature/"androidMain/kotlin/app/hypou/comms/CommsScreen.kt"
+    it=feature/"androidInstrumentedTest/kotlin/app/hypou/comms"
+    m=p.parent/"monitor.py"
+    print(exercise(s,e,i,(p/"boot.sh").read_text(encoding="utf-8"),runpy.run_path(str(p/"pid-detail-monitor.py")),runpy.run_path(str(p.parent/"exit-monitor.py")),runpy.run_path(str(m)),
+                   kt.read_text(encoding="utf-8"),(it/"AndroidInboxProof.kt").read_text(encoding="utf-8"),(it/"HypouOwnedCommsTestRunner.kt").read_text(encoding="utf-8"),m.read_text(encoding="utf-8")))

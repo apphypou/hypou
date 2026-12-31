@@ -147,7 +147,23 @@ class AndroidInboxProof {
             }
         }
         if(HypouCommsCrashDiagnostic.typedDifferentialEnabled()){
-            val typed=object:CommsGateway by svc, CommsReadDenialDiagnostic by svc, AndroidDiagnosticMessageSource {
+            val typed=object:CommsGateway by svc, CommsReadDenialDiagnostic by svc, AndroidDiagnosticMessageSource, AndroidDiagnosticDenialProbe {
+                override fun denialPhase(stage:AndroidDiagnosticDenialStage){
+                    HypouCommsCrashDiagnostic.phase(when(stage){
+                        AndroidDiagnosticDenialStage.CALLER_ENTRY->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_CALLER_ENTRY
+                        AndroidDiagnosticDenialStage.REDUCER_ENTRY->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_REDUCER_ENTRY
+                        AndroidDiagnosticDenialStage.REDUCER_RETIRED->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_REDUCER_RETIRED
+                        AndroidDiagnosticDenialStage.UI_ENTRY->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_UI_ENTRY
+                        AndroidDiagnosticDenialStage.UI_CLEARED->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_UI_CLEARED
+                        AndroidDiagnosticDenialStage.ATTACHMENT_RETIRED->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_ATTACHMENT_RETIRED
+                        AndroidDiagnosticDenialStage.GUARD_INVALIDATED->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_GUARD_INVALIDATED
+                        AndroidDiagnosticDenialStage.EPOCH_ADVANCED->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_EPOCH_ADVANCED
+                        AndroidDiagnosticDenialStage.SYNC_ENTRY->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_SYNC_ENTRY
+                        AndroidDiagnosticDenialStage.SYNC_RETURN->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_SYNC_RETURN
+                        AndroidDiagnosticDenialStage.NOTICE_SET->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_NOTICE_SET
+                        AndroidDiagnosticDenialStage.RETURN->HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENY_RETURN
+                    })
+                }
                 override suspend fun messagesOutcome(thread:String,before:ChatPageKey?):AndroidDiagnosticReadOutcome<List<CommsMessage>> {
                     if(android.os.Looper.myLooper()!==android.os.Looper.getMainLooper())nonMainRead.set(true)
                     val n=calls.incrementAndGet()

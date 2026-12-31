@@ -42,6 +42,13 @@ internal sealed interface AndroidDiagnosticReadOutcome<out T> {
 internal fun interface AndroidDiagnosticMessageSource {
     suspend fun messagesOutcome(thread:String,before:ChatPageKey?):AndroidDiagnosticReadOutcome<List<CommsMessage>>
 }
+internal enum class AndroidDiagnosticDenialStage {
+    CALLER_ENTRY, REDUCER_ENTRY, REDUCER_RETIRED, UI_ENTRY, UI_CLEARED, ATTACHMENT_RETIRED, GUARD_INVALIDATED, EPOCH_ADVANCED, SYNC_ENTRY, SYNC_RETURN, NOTICE_SET, RETURN
+}
+/** Optional synthetic typed-denial observation only; no production service implements. */
+internal fun interface AndroidDiagnosticDenialProbe {
+    fun denialPhase(stage:AndroidDiagnosticDenialStage)
+}
 
 @Composable fun CommsScreen() { val fixture=remember{CommsFixture()}; CommsScreen(fixture,fixture=true) }
 @Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null,
@@ -105,9 +112,13 @@ internal fun interface AndroidDiagnosticMessageSource {
     fun invalidate(){guard.invalidate();authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null
         busy=false;adminBusy=false;checkpointReady=!durableText;discardText=false;detailArchiveReview=null;clearSelection()}
     val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
-    fun forgetPrivateUi(){
+    fun forgetPrivateUi(probe:AndroidDiagnosticDenialProbe?=null){
         historyOpen=false;previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;tradeReady=false;text="";play=null;confirmDelete=null;showTerms=false
-        showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;detailArchivedNotice=false;retireAttachment();invalidate();privateEpoch++
+        showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;detailArchivedNotice=false
+        probe?.denialPhase(AndroidDiagnosticDenialStage.UI_CLEARED)
+        retireAttachment();probe?.denialPhase(AndroidDiagnosticDenialStage.ATTACHMENT_RETIRED)
+        invalidate();probe?.denialPhase(AndroidDiagnosticDenialStage.GUARD_INVALIDATED)
+        privateEpoch++;probe?.denialPhase(AndroidDiagnosticDenialStage.EPOCH_ADVANCED)
     }
     fun sync(older:Boolean=false){
         val previous=s
@@ -169,18 +180,26 @@ internal fun interface AndroidDiagnosticMessageSource {
         val head=if(older)null else guard.beginHead()
         if(!older && id!=null && textGateway!=null){authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null}
         fun latest()=current() && (head==null || guard.currentHead(stamp,head))
-        suspend fun denyCurrentRead(){
+        suspend fun denyCurrentRead(probe:AndroidDiagnosticDenialProbe?=null){
+            probe?.denialPhase(AndroidDiagnosticDenialStage.REDUCER_ENTRY)
             if(!latest())return
             val denied=engine.denyRead(p)
+            if(denied)probe?.denialPhase(AndroidDiagnosticDenialStage.REDUCER_RETIRED)
             if(denied || durableText && id!=null){
                 val erased=try{textCheckpoint?.retire() ?: true}
                     catch(e:CancellationException){throw e}
                     catch(_:Exception){false}
                 if(latest()){
-                    if(!denied)engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync()
+                    if(!denied)engine.retirePrivate()
+                    probe?.denialPhase(AndroidDiagnosticDenialStage.UI_ENTRY)
+                    forgetPrivateUi(probe);accessDenied=true
+                    probe?.denialPhase(AndroidDiagnosticDenialStage.SYNC_ENTRY)
+                    sync();probe?.denialPhase(AndroidDiagnosticDenialStage.SYNC_RETURN)
                     notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."
+                    probe?.denialPhase(AndroidDiagnosticDenialStage.NOTICE_SET)
                 }
             }
+            probe?.denialPhase(AndroidDiagnosticDenialStage.RETURN)
         }
         val identityFence:((ChatIdentity)->Boolean)?=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
         val readFence:(()->Boolean)?=if(durableText)({guard.currentRoute(stamp) && (head==null || guard.currentHead(stamp,head))}) else null
@@ -204,7 +223,11 @@ internal fun interface AndroidDiagnosticMessageSource {
                 val messages=if(!durableText && textGateway==null && service is AndroidDiagnosticMessageSource){
                     when(val outcome=service.messagesOutcome(id,p.cursor)){
                         is AndroidDiagnosticReadOutcome.Allowed->outcome.value
-                        AndroidDiagnosticReadOutcome.Denied->{denyCurrentRead();return}
+                        AndroidDiagnosticReadOutcome.Denied->{
+                            val probe=service as? AndroidDiagnosticDenialProbe
+                            probe?.denialPhase(AndroidDiagnosticDenialStage.CALLER_ENTRY)
+                            denyCurrentRead(probe);return
+                        }
                     }
                 }else if(durableText)checkNotNull(textGateway).messagesScoped(id,p.cursor,readFence,identityFence) else service.messages(id,p.cursor)
                 // A genuine 401/403 on the exact status query has existing

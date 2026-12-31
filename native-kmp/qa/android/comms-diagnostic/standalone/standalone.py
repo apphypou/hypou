@@ -141,7 +141,7 @@ HELD_MATCH_REASON HELD_MULTIPLE HELD_CLOCK HELD_UNKNOWN_OUTPUT HELD_NO_MATCH HEL
 HELD_PID_INITIAL_ABSENT HELD_PID_INITIAL_AMBIGUOUS HELD_PID_POLL_AMBIGUOUS HELD_PID_CHANGED HELD_START
 HELD_START_CHANGED HELD_TIME HELD_TIMEOUT HELD_DUMP HELD_OVERSIZE HELD_RECHECK HELD_UNAVAILABLE
 HELD_WATCH_STOPPED HELD_GUEST_OUTPUT""".split())
-PID_REJECTIONS=frozenset("CAP MULTI_CANONICAL STATUS_MISMATCH EMPTY_STATUS MISSING_LF SCALAR_FORMAT LINE_SHAPE".split())
+PID_REJECTIONS=frozenset("CAP MULTI_CANONICAL MULTI_EMITTER_PRESENT MULTI_EMITTER_ABSENT MULTI_EMITTER_AMBIGUOUS STATUS_MISMATCH EMPTY_STATUS MISSING_LF SCALAR_FORMAT LINE_SHAPE".split())
 PID_PREFIXES=("HELD_PID_INITIAL_AMBIGUOUS","HELD_PID_POLL_AMBIGUOUS")
 def pid_rejection(j,source,run):
     if not F["bound"](j,source,run,"optional-ordinary-comms-guest-exit-reason"):return "NONE","NONE"
@@ -157,22 +157,39 @@ def exit_rejection(j,source,run):
     canonical,detail=pid_rejection(j,source,run)
     if detail!="NONE":return canonical
     return reason if type(reason) is str and reason in EXIT_REJECTIONS else "EXIT_RECEIPT_HELD"
+PROBE_CHAIN=("INBOX_LATE_DENY_CALLER_ENTRY","INBOX_LATE_DENY_REDUCER_ENTRY","INBOX_LATE_DENY_REDUCER_RETIRED","INBOX_LATE_DENY_UI_ENTRY","INBOX_LATE_DENY_UI_CLEARED","INBOX_LATE_DENY_ATTACHMENT_RETIRED","INBOX_LATE_DENY_GUARD_INVALIDATED","INBOX_LATE_DENY_EPOCH_ADVANCED","INBOX_LATE_DENY_SYNC_ENTRY","INBOX_LATE_DENY_SYNC_RETURN","INBOX_LATE_DENY_NOTICE_SET","INBOX_LATE_DENY_RETURN")
+TYPED_PROBE_PHASES=F["TYPED_PHASES"] | frozenset(PROBE_CHAIN)
+TYPED_PROBE_COUNT=33
 PHASE_MILESTONES={"secondReadDenialObserved":"INBOX_LATE_SECOND_READ_DENIAL","typedDenialReturnedObserved":"INBOX_LATE_TYPED_DENIAL_RETURNED",
     "cancelEnterObserved":"INBOX_LATE_FIRST_SUB_CANCEL_ENTER","cancelExitObserved":"INBOX_LATE_FIRST_SUB_CANCEL_EXIT",
-    "denialVisibleObserved":"INBOX_LATE_DENIAL_VISIBLE","subscriptionRetiredObserved":"INBOX_LATE_SUB_RETIRED"}
+    "denialVisibleObserved":"INBOX_LATE_DENIAL_VISIBLE","subscriptionRetiredObserved":"INBOX_LATE_SUB_RETIRED",
+    "denyCallerEntryObserved":"INBOX_LATE_DENY_CALLER_ENTRY",
+    "denyReducerEntryObserved":"INBOX_LATE_DENY_REDUCER_ENTRY",
+    "denyReducerRetiredObserved":"INBOX_LATE_DENY_REDUCER_RETIRED",
+    "denyUiEntryObserved":"INBOX_LATE_DENY_UI_ENTRY",
+    "denyUiClearedObserved":"INBOX_LATE_DENY_UI_CLEARED",
+    "denyAttachmentRetiredObserved":"INBOX_LATE_DENY_ATTACHMENT_RETIRED",
+    "denyGuardInvalidatedObserved":"INBOX_LATE_DENY_GUARD_INVALIDATED",
+    "denyEpochAdvancedObserved":"INBOX_LATE_DENY_EPOCH_ADVANCED",
+    "denySyncEntryObserved":"INBOX_LATE_DENY_SYNC_ENTRY",
+    "denySyncReturnObserved":"INBOX_LATE_DENY_SYNC_RETURN",
+    "denyNoticeSetObserved":"INBOX_LATE_DENY_NOTICE_SET",
+    "denyReturnObserved":"INBOX_LATE_DENY_RETURN"}
 def phase_presence(ph):
     count,_,rejection=typed_phase_summary(ph)
     return {k:count>0 and v in ph for k,v in PHASE_MILESTONES.items()}
 def typed_phase_summary(ph):
-    if not ph or ph[:2]!=F["PHASE_PREFIX"][:2] or any(x not in F["TYPED_PHASES"] for x in ph) or len(ph)>21 or len(set(ph))!=len(ph):
+    if not ph or ph[:2]!=F["PHASE_PREFIX"][:2] or any(x not in TYPED_PROBE_PHASES for x in ph) or len(ph)>TYPED_PROBE_COUNT or len(set(ph))!=len(ph):
         return 0,"NONE","PHASE_RECEIPT_UNBOUND"
-    if len(ph)!=21:return len(ph),ph[-1],"PHASE_COUNT"
-    if set(ph)!=F["TYPED_PHASES"]:return len(ph),ph[-1],"PHASE_SET"
+    if len(ph)!=TYPED_PROBE_COUNT:return len(ph),ph[-1],"PHASE_COUNT"
+    if set(ph)!=TYPED_PROBE_PHASES:return len(ph),ph[-1],"PHASE_SET"
     index={v:i for i,v in enumerate(ph)}
     def ordered(*v):return all(index[a]<index[b] for a,b in zip(v,v[1:]))
     if not ordered(*F["TYPED_CHAIN"]):return len(ph),ph[-1],"PHASE_CHAIN_ORDER"
     if not ordered("INBOX_LATE_OBSOLETE_CALL_ENTER",F["TYPED_RETURN"],"INBOX_LATE_DENIAL_VISIBLE"):return len(ph),ph[-1],"PHASE_CALLBACK_ORDER"
     if not ordered("INBOX_LATE_TYPED_DENIAL_RETURNED",*F["TYPED_CANCEL"],"INBOX_LATE_SUB_RETIRED"):return len(ph),ph[-1],"PHASE_CANCEL_ORDER"
+    if not ordered("INBOX_LATE_TYPED_DENIAL_RETURNED",*PROBE_CHAIN,"INBOX_LATE_DENIAL_VISIBLE"):return len(ph),ph[-1],"PHASE_DENY_PROBE_ORDER"
+    if not ordered("INBOX_LATE_DENY_EPOCH_ADVANCED","INBOX_LATE_FIRST_SUB_CANCEL_ENTER"):return len(ph),ph[-1],"PHASE_PROBE_CANCEL_ORDER"
     return len(ph),ph[-1],"NONE"
 def test_script(mode,nonce):
     if mode not in ("LEGACY","TYPED") or not re.fullmatch(r"[0-9a-f]{32}",nonce):raise ValueError("mode")
@@ -183,7 +200,13 @@ def test_script(mode,nonce):
     return s.replace("__NONCE__",nonce)
 AM={b"AM_EXACT_ONE_PASS\n":"EXACT_ONE_PASS",b"AM_HELD\n":"HELD"}
 def case_outcome(mode,am,ph,ex):
-    if mode=="TYPED":return F["classify"](am,ph,ex)
+    if mode=="TYPED":
+        count,_,rejection=typed_phase_summary(ph)
+        if count==0:return "HELD_UNBOUND_TEST"
+        projected=[v for v in ph if v in F["TYPED_PHASES"]]
+        if ex=="NATIVE_CRASH":return F["classify"](am,projected,ex)
+        if rejection!="NONE":return "HELD_INCOMPLETE"
+        return F["classify"](am,projected,ex)
     if am==b"AM_HELD\n" and ph==F["PHASE_AFTER_CONSTRUCTION"] and ex=="NATIVE_CRASH":return "LEGACY_NATIVE_EXACT"
     if ph[:2]==F["PHASE_PREFIX"][:2] and am in AM:return "LEGACY_NOT_EXACT_OR_HELD"
     return "HELD_UNBOUND_TEST"

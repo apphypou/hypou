@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   diagnostic:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-comms-typed-diagnostic' && github.event.before == '4a023c65546abcd4a92c2fdefeb3440274358969' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-comms-typed-diagnostic' && github.event.before == 'bb9ebc83fdbc3e8db4d5115af045767d1638ba6a' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 4a023c65546abcd4a92c2fdefeb3440274358969
+          test "$parent" = bb9ebc83fdbc3e8db4d5115af045767d1638ba6a
           test "$GITHUB_RUN_ATTEMPT" = 1
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -39,12 +39,12 @@ jobs:
           echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -
           echo 'ce69bc1f77d1cd1889e22493c920b45ef8a4753585232e8d71fb94b7a841095d  qa/android/emulator-smoke.sh' | sha256sum -c -
           echo '12ba467e7272f58da8dafb74bb97a1e7ca24bbffbf1d014a8348b573541a26ac  qa/android/comms-diagnostic/fresh-process.py' | sha256sum -c -
-          echo 'cd11cad966b7fc877b447e1a5bc5de236ce065f42872c8619d35221565c2e24c  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
+          echo 'e1444f598c0e3479ab2a31e761e12a6f10791941a781f83395671e9ed3831bad  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
           echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
           echo '0d7630bed679fb06e5b95ba4608ddb466f78823d54aea3835a6cfbb1c3bdf456  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
-          echo 'be96cffd6fc9b539efebfa1d4ebf8991a8ef9e5d0f43a149df585b8216eedc1e  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
-          echo '1d0d738c4b8ab2917767b417f0e220102454710e6278d81e2395141fbc344dce  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
-          echo '08362ac162e9adccdf5c947cc54d313721fac7eeedffaf1a012384129dfae530  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
+          echo 'bca750c464082d6a0ba69132307a64f88975788ea8ada243b8a5cedbd133565e  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo 'ac5e924ddc7ebb214bed4773887fa10cf1452f3bd95461f0eb5a808134c10968  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
+          echo '74b4818e6854ce987c61e2c43236ce3b09cd3a5cb33f5a0794845e6f0c4a26db  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
           echo '194381eba88f230362d277aee81ca986d46e6632369f0f4f24846864edd6a63d  feature-comms/build.gradle.kts' | sha256sum -c -
           echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
           echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
@@ -68,11 +68,11 @@ jobs:
           echo 'b832646f315296d6653daf185a7cc3df4c4cae59e99a501a6a2a362898a565ba  feature-explore/src/commonTest/kotlin/app/hypou/explore/OwnProfileAvatarReaderTest.kt' | sha256sum -c -
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
-          echo '985cf4bc60a29f9e82a5943564c55d9af4794f715a01ffb1a0034f09916229b6  qa/android/comms-diagnostic/standalone/standalone.py' | sha256sum -c -
+          echo '2c32044778797414d1fd63ca749d7766b95efa4690ff4156ca5d4d5a81137fbf  qa/android/comms-diagnostic/standalone/standalone.py' | sha256sum -c -
           echo '5058e9399c5c0f435183ac396ee34af025177fc078d52ab33c44475c75c989b7  qa/android/comms-diagnostic/standalone/boot.sh' | sha256sum -c -
           echo '12b28afa5d19518391c178a4fa1578e28534bc00320a4728b082490e5fe330cb  qa/android/comms-diagnostic/standalone/historical-evidence.json' | sha256sum -c -
-          echo '609c5010aa55cced29ba1449723aee74d2bec9efa3ee710c8fc26fe1c746f935  qa/android/comms-diagnostic/standalone/test-standalone.py' | sha256sum -c -
-          echo '0e11943896e8292f81cf661be866ec3aba9cf2a6f766ca164377c51be1175316  qa/android/comms-diagnostic/standalone/pid-detail-monitor.py' | sha256sum -c -
+          echo '5e3de1b6e0f3667e8b549fa02d388b33530179518e916eb112bb284d94cdfae4  qa/android/comms-diagnostic/standalone/test-standalone.py' | sha256sum -c -
+          echo '01c9c56aac750d6e130755ee03fee245ad108ec7e27b467b72ba52d949f7a022  qa/android/comms-diagnostic/standalone/pid-detail-monitor.py' | sha256sum -c -
           python3 -I -B qa/android/comms-diagnostic/standalone/test-standalone.py
           python3 -I -B qa/android/comms-diagnostic/standalone/standalone.py --history
       - name: Assemble offline debug APK and instrumentation
