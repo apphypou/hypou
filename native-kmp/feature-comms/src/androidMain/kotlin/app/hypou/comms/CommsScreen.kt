@@ -25,6 +25,7 @@ import android.os.Bundle
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -206,6 +207,24 @@ internal fun interface AndroidDiagnosticMessageSource {
                         is AndroidDiagnosticReadOutcome.Allowed->outcome.value
                         AndroidDiagnosticReadOutcome.Denied->{denyCurrentRead();return}
                     }
+                }else if(durableText && !older){
+                    // Only a real gateway with the captured durable identity
+                    // and exact current head lease may consume the HTTP outcome.
+                    val outcome=try{
+                        checkNotNull(textGateway).messagesScopedOutcome(id,p.cursor,
+                            checkNotNull(readFence),checkNotNull(identityFence))
+                    }catch(_:ChatReadDenied){
+                        // A throwing adapter/provider error is not the typed
+                        // confirmed HTTP denial. Retain the exact old transient
+                        // failure behavior, including the active head fence.
+                        engine.fail(p)
+                        if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}
+                        return
+                    }
+                    when(outcome){
+                        is AndroidMessageReadOutcome.Allowed->outcome.messages
+                        AndroidMessageReadOutcome.ConfirmedHttpDenied->{denyCurrentRead();return}
+                    }
                 }else if(durableText)checkNotNull(textGateway).messagesScoped(id,p.cursor,readFence,identityFence) else service.messages(id,p.cursor)
                 // A genuine 401/403 on the exact status query has existing
                 // private-route denial semantics. Read authority before consuming
@@ -295,7 +314,7 @@ internal fun interface AndroidDiagnosticMessageSource {
         onDispose{own?.application?.unregisterActivityLifecycleCallbacks(observer)}
     }
     DisposableEffect(engine,s.thread,visible,privateEpoch,accessDenied){
-        val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch{if(current() && visible && engine.snapshot().thread==id)refresh()}} else null
+        val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch(Dispatchers.Main){if(current() && visible && engine.snapshot().thread==id)refresh()}} else null
         onDispose{sub?.cancel()}
     }
     if(showBlock && admin!=null)AlertDialog(onDismissRequest={if(!adminBusy)showBlock=false},title={Text("Bloquear este usuário?")},text={Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")},
