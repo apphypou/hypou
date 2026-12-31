@@ -411,8 +411,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                             }
                         })
                 }
-                Tab.CHAT -> CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
-                    onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)
+                Tab.CHAT -> AndroidChatCaptureHost(owner=current.userID,enabled=false){
+                    CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
+                        onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)
+                }
                 Tab.PROFILE -> {
                     val editRoute=journey.routeGeneration
                     val avatarRoute=remember(current,editRoute){avatarJourney.capture(current,editRoute)}

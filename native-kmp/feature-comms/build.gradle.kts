@@ -39,6 +39,7 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
     if(voiceSdk)sourceSets.getByName("main").manifest.srcFile("src/voiceAndroid/AndroidManifest.xml")
+    sourceSets.getByName("androidTest").manifest.srcFile("src/androidInstrumentedTest/AndroidManifest.xml")
 }
 
 android { defaultConfig { testInstrumentationRunner="app.hypou.comms.HypouOwnedCommsTestRunner" } }

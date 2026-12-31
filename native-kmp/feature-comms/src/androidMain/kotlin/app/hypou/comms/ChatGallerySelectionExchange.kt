@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.activity.result.ActivityResultCallback
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContract
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
@@ -18,9 +19,10 @@ internal interface ChatGalleryLaunchRegistration {
 internal fun interface ChatGalleryLaunchPort {
     fun register(key:String,callback:(Uri?)->Unit):ChatGalleryLaunchRegistration
 }
-internal class AndroidChatGalleryRegistryPort(private val registry:ActivityResultRegistry):ChatGalleryLaunchPort {
+internal class AndroidChatGalleryRegistryPort(private val registry:ActivityResultRegistry,
+    private val contract:ActivityResultContract<Array<String>,Uri?> = ActivityResultContracts.OpenDocument()):ChatGalleryLaunchPort {
     override fun register(key:String,callback:(Uri?)->Unit):ChatGalleryLaunchRegistration {
-        val launcher=registry.register(key,ActivityResultContracts.OpenDocument(),ActivityResultCallback<Uri?>{callback(it)})
+        val launcher=registry.register(key,contract,ActivityResultCallback<Uri?>{callback(it)})
         return object:ChatGalleryLaunchRegistration {
             override fun launch(mimeTypes:Array<String>)=launcher.launch(mimeTypes)
             override fun unregister()=launcher.unregister()

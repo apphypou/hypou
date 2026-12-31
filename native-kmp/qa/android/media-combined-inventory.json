@@ -87,6 +87,10 @@
     "app.hypou.comms.AndroidChatWriteAuthorityProof#configuredHostClosedStatusRetiresPendingCameraAndLateResultIsInert",
     "app.hypou.comms.AndroidChatWriteAuthorityProof#configuredHostReplacementRetiresOldCaptureAndCannotUseOldVoiceFactory",
     "app.hypou.comms.AndroidPrivatePlaybackHostProof#typedHostTapSignsExactObjectOnceAndShowsOwnedLocalImageNotRemoteViewer",
-    "app.hypou.comms.AndroidPrivatePlaybackHostProof#routeRetiredDuringBoundedLocalDownloadWipesScratchAndCannotOpenOldViewer"
+    "app.hypou.comms.AndroidPrivatePlaybackHostProof#routeRetiredDuringBoundedLocalDownloadWipesScratchAndCannotOpenOldViewer",
+    "app.hypou.comms.AndroidChatCrossActivityLifecycleProof#defaultOffCompositionNeverSuppliesNativeActivityCaptureHost",
+    "app.hypou.comms.AndroidChatCrossActivityLifecycleProof#realActivityStopAndCameraRegistryReturnRequireFreshHeadBeforeGeneratedJpegCanPublish",
+    "app.hypou.comms.AndroidChatCrossActivityLifecycleProof#realGalleryResultDeliveredAcrossActivityStopThenFreshHeadAdmitsOnlyGeneratedSilentAudio",
+    "app.hypou.comms.AndroidChatCrossActivityLifecycleProof#retiredRealGalleryResultOnlyCompletesExactOldRegistrationWithoutReadingAudio"
   ]
 }
