@@ -14,6 +14,16 @@ import javax.net.ssl.HttpsURLConnection
 data class ChatIdentity(val accountId:String,val accessToken:String)
 internal enum class ChatWriteAuthority { OPEN, CLOSED, UNKNOWN }
 internal class ChatWriteUnavailable:IllegalStateException("Conversa indisponível para novos envios.")
+/** A real, exact-current HTTP message read. An authenticated denial is not a
+ * successful empty page; other transport/parse/cancellation errors still throw. */
+internal sealed interface AndroidMessageReadOutcome {
+    data class Allowed(val messages:List<CommsMessage>):AndroidMessageReadOutcome
+    data object ConfirmedHttpDenied:AndroidMessageReadOutcome
+}
+private sealed interface ChatHttpOutcome {
+    data class Payload(val value:String):ChatHttpOutcome
+    data object ConfirmedHttpDenied:ChatHttpOutcome
+}
 /** No bearer is exposed by this capability. It only re-checks an already
  * admitted, current local attachment authority. */
 internal class ChatLocalAttachmentPermit(private val verify:suspend ()->Boolean){
@@ -54,7 +64,16 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
     }
     private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null,prefer:String?=null,
                                 stillCurrent:(()->Boolean)?=null,responseLimit:Int?=null, boundedStatus:Int=200,identityCurrent:((ChatIdentity)->Boolean)?=null,
-                                beforeBodyDispatch:(()->Unit)?=null):String {
+                                beforeBodyDispatch:(()->Unit)?=null):String =
+        when(val outcome=requestOutcome(path,method,q,body,prefer,stillCurrent,responseLimit,boundedStatus,identityCurrent,beforeBodyDispatch)){
+            is ChatHttpOutcome.Payload->outcome.value
+            ChatHttpOutcome.ConfirmedHttpDenied->throw ChatReadDenied()
+        }
+    /** Only the exact HTTP status branch yields ConfirmedHttpDenied; injected
+     * exceptions and cancellation remain exceptional for compatibility. */
+    private suspend fun requestOutcome(path:String,method:String,q:Map<String,String>,body:JSONObject?,prefer:String?,
+        stillCurrent:(()->Boolean)?,responseLimit:Int?,boundedStatus:Int,identityCurrent:((ChatIdentity)->Boolean)?,
+        beforeBodyDispatch:(()->Unit)?):ChatHttpOutcome {
         // Optional atomic route + session-generation lease. Check the exact credential at
         // every boundary before an operation can acquire the body stream, write, or dispatch.
         // A request already dispatched cannot be undone; its stale result is never authoritative.
@@ -116,10 +135,10 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
             // Keep injected/legacy gateway denials consistent with the exact fence.
             confirmedDenial();throw e
         }
-        if(result==null){confirmedDenial();throw ChatReadDenied()}
+        if(result==null){confirmedDenial();return ChatHttpOutcome.ConfirmedHttpDenied}
         val after=credential() // Drop a late response after account replacement, including private media URLs.
         currentIdentity(after);currentIdentity(current)
-        return result
+        return ChatHttpOutcome.Payload(result)
     }
     /** Exact bearer for the whole fresh authority/dispatch sequence. */
     private suspend fun authorityIdentity(stillCurrent:(()->Boolean)?,identityCurrent:((ChatIdentity)->Boolean)?,
@@ -224,10 +243,29 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
     }
     override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage> = messagesScoped(thread,before)
     internal suspend fun messagesScoped(thread:String,before:ChatPageKey?,stillCurrent:(()->Boolean)?=null,
-        identityCurrent:((ChatIdentity)->Boolean)?=null):List<CommsMessage>{
+        identityCurrent:((ChatIdentity)->Boolean)?=null):List<CommsMessage> =
+        messageRows(request("/rest/v1/messages",q=messageQuery(thread,before),stillCurrent=stillCurrent,identityCurrent=identityCurrent))
+    /** Deliberately requires both fences. Unbound public/legacy callers retain
+     * their original throwing API; the screen must capture a durable identity
+     * and exact route/head lease before using this result-style message read. */
+    internal suspend fun messagesScopedOutcome(thread:String,before:ChatPageKey?,stillCurrent:()->Boolean,
+        identityCurrent:(ChatIdentity)->Boolean):AndroidMessageReadOutcome {
+        // The durable caller fence is session-scoped; an old bearer from the
+        // same session must not make a later credential's 401 authoritative.
+        val bound=authorityIdentity(stillCurrent,identityCurrent)
+        return when(val outcome=requestOutcome("/rest/v1/messages","GET",messageQuery(thread,before),null,null,
+            stillCurrent,null,200,bound,null)){
+            is ChatHttpOutcome.Payload->AndroidMessageReadOutcome.Allowed(messageRows(outcome.value))
+            ChatHttpOutcome.ConfirmedHttpDenied->AndroidMessageReadOutcome.ConfirmedHttpDenied
+        }
+    }
+    private fun messageRows(raw:String):List<CommsMessage>{
+        val a=JSONArray(raw);return List(a.length()){row(a.getJSONObject(it))}
+    }
+    private fun messageQuery(thread:String,before:ChatPageKey?):Map<String,String>{
         val q=mutableMapOf("conversation_id" to "eq.$thread","order" to "created_at.desc,id.desc","limit" to "50","select" to "id,conversation_id,sender_id,created_at,content,message_type,deleted_at,request_id,media_url,read_at")
         if(before!=null){require(before.stamp.matches(Regex("[0-9T.Z:+-]{20,40}")) && before.id.matches(Regex("[0-9a-fA-F-]{36}")));val t=JSONObject.quote(before.stamp);q["or"]="(created_at.lt.$t,and(created_at.eq.$t,id.lt.${before.id}))"}
-        val a=JSONArray(request("/rest/v1/messages",q=q,stillCurrent=stillCurrent,identityCurrent=identityCurrent));return List(a.length()){row(a.getJSONObject(it))}
+        return q
     }
     override suspend fun acceptedTerms():Boolean = acceptedTermsScoped()
     internal suspend fun acceptedTermsScoped(stillCurrent:(()->Boolean)?=null,identityCurrent:((ChatIdentity)->Boolean)?=null):Boolean {
