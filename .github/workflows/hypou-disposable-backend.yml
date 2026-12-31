@@ -1,7 +1,7 @@
-name: Hypou J75 · verify sterile avatar and viewer metadata187
+name: Hypou J76 · verify dormant media cleanup and push eligibility metadata188
 on:
   push:
-    branches: [kmp-native/j75-187-column-revoke]
+    branches: [kmp-native/j76-188-sterile]
     paths: ['.github/workflows/hypou-disposable-backend.yml']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j75-187-column-revoke' && github.event.before == '93815acb3e5fb93322f9ed4e7fa3b75ef7beb0f3' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j76-188-sterile' && github.event.before == '3e4e2269add04d3b3af1c987c34760ac508ecb9b' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1606,12 +1606,150 @@ jobs:
             /.github/hypou-j59/j75_metadata.py
             /.github/hypou-j59/j75_routines.py
             /supabase/migrations/20261022190000_local_qa_business_guards.sql
+      - name: Check out pinned J76 dormant media-cleanup and push-eligibility metadata check
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: next76
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/hypou-j59/array_deparse.py
+            /.github/hypou-j59/bucket_runtime.py
+            /.github/hypou-j59/control.py
+            /.github/hypou-j59/correlated_deparse.py
+            /.github/hypou-j59/exact_deparse.py
+            /.github/hypou-j59/j51_exact_deparse.py
+            /.github/hypou-j59/j53_exact_deparse.py
+            /.github/hypou-j59/j54_exact_deparse.py
+            /.github/hypou-j59/j55_exact_deparse.py
+            /.github/hypou-j59/j56_exact_deparse.py
+            /.github/hypou-j59/j58_exact_deparse.py
+            /.github/hypou-j59/j59-metadata-draft.json
+            /.github/hypou-j59/j59-observed-adapter.py
+            /.github/hypou-j59/j59_exact_deparse.py
+            /.github/hypou-j59/j60_batch.py
+            /.github/hypou-j59/j60_catalog.py
+            /.github/hypou-j59/j60_control.py
+            /.github/hypou-j59/j60_pins.json
+            /.github/hypou-j59/j60_shape.py
+            /.github/hypou-j59/j61_batch.py
+            /.github/hypou-j59/j61_catalog.py
+            /.github/hypou-j59/j61_control.py
+            /.github/hypou-j59/j61_pins.json
+            /.github/hypou-j59/j61_shape.py
+            /.github/hypou-j59/j62_control.py
+            /.github/hypou-j59/j62_policy.py
+            /.github/hypou-j59/j62_rte_evolution.py
+            /.github/hypou-j59/j63_control.py
+            /.github/hypou-j59/j63_meta.py
+            /.github/hypou-j59/j64_control.py
+            /.github/hypou-j59/j64_ext.py
+            /.github/hypou-j59/j64_meta.py
+            /.github/hypou-j59/j65_capture.py
+            /.github/hypou-j59/j65_control.py
+            /.github/hypou-j59/j65_meta.py
+            /.github/hypou-j59/j65_receipts.py
+            /.github/hypou-j59/j66_capture.py
+            /.github/hypou-j59/j66_control.py
+            /.github/hypou-j59/j66_meta.py
+            /.github/hypou-j59/j66_receipts.py
+            /.github/hypou-j59/j67_control.py
+            /.github/hypou-j59/j68_control.py
+            /.github/hypou-j59/j68_meta.py
+            /.github/hypou-j59/j68_predicates.py
+            /.github/hypou-j59/j68_raw.py
+            /.github/hypou-j59/j69_acl.py
+            /.github/hypou-j59/j69_control.py
+            /.github/hypou-j59/j69_meta.py
+            /.github/hypou-j59/j70_control.py
+            /.github/hypou-j59/j71_capture.py
+            /.github/hypou-j59/j71_control.py
+            /.github/hypou-j59/j71_inventory_meta.py
+            /.github/hypou-j59/j71_routines.py
+            /.github/hypou-j59/j72_capture.py
+            /.github/hypou-j59/j72_control.py
+            /.github/hypou-j59/j72_meta.py
+            /.github/hypou-j59/j73_capture.py
+            /.github/hypou-j59/j73_control.py
+            /.github/hypou-j59/j73_meta.py
+            /.github/hypou-j59/j74_capture.py
+            /.github/hypou-j59/j74_control.py
+            /.github/hypou-j59/j74_meta.py
+            /.github/hypou-j59/j75_bucket.py
+            /.github/hypou-j59/j75_capture.py
+            /.github/hypou-j59/j75_control.py
+            /.github/hypou-j59/j75_inherited.py
+            /.github/hypou-j59/j75_metadata.py
+            /.github/hypou-j59/j75_routines.py
+            /.github/hypou-j59/j76_capture.py
+            /.github/hypou-j59/j76_control.py
+            /.github/hypou-j59/j76_inherited.py
+            /.github/hypou-j59/j76_meta.py
+            /.github/hypou-j59/launch.py
+            /.github/hypou-j59/logical.py
+            /.github/hypou-j59/physical.py
+            /.github/hypou-j59/stock.py
+            /.github/hypou-j59/stock_origin.sql
+            /supabase/migrations/20260905120000_security_hardening.sql
+            /supabase/migrations/20260905130000_fix_send_message_media_validation.sql
+            /supabase/migrations/20260906120000_remove_staff_mfa_requirement.sql
+            /supabase/migrations/20260921120000_add_wishlist_items.sql
+            /supabase/migrations/20260922120000_add_item_moderation.sql
+            /supabase/migrations/20260922150000_cash_only_proposals.sql
+            /supabase/migrations/20260925120000_keep_deleted_items_deleted.sql
+            /supabase/migrations/20260925130000_resolve_audit_findings.sql
+            /supabase/migrations/20260926140000_fix_media_validation_and_interests.sql
+            /supabase/migrations/20260927120000_close_proposal_write_bypass.sql
+            /supabase/migrations/20260927121000_paginate_conversations.sql
+            /supabase/migrations/20260927122000_ai_consent.sql
+            /supabase/migrations/20260927123000_background_jobs.sql
+            /supabase/migrations/20260927124000_scope_message_events.sql
+            /supabase/migrations/20260927125000_restore_staff_mfa.sql
+            /supabase/migrations/20260927125100_queue_wishlist.sql
+            /supabase/migrations/20260927125200_background_worker_schedule.sql
+            /supabase/migrations/20260927125300_rls_statement_identity.sql
+            /supabase/migrations/20260927125400_push_outbox.sql
+            /supabase/migrations/20260927130000_queue_account_deletion.sql
+            /supabase/migrations/20260927131000_bound_feed_work.sql
+            /supabase/migrations/20260927132000_environment_media_origin.sql
+            /supabase/migrations/20260927133000_atomic_staff_roles.sql
+            /supabase/migrations/20260927134000_indexed_recommendation_candidates.sql
+            /supabase/migrations/20260927135000_bound_background_concurrency.sql
+            /supabase/migrations/20260927135100_seal_legacy_chat_uploads.sql
+            /supabase/migrations/20260928120000_cache_staff_read_authorization.sql
+            /supabase/migrations/20261003190000_profile_wishlist.sql
+            /supabase/migrations/20261003210000_adaptive_swap.sql
+            /supabase/migrations/20261003210100_feed_metrics.sql
+            /supabase/migrations/20261003210200_fix_feed_pool_type.sql
+            /supabase/migrations/20261005120000_private_item_media.sql
+            /supabase/migrations/20261005121000_approximate_coordinates.sql
+            /supabase/migrations/20261005122000_match_pagination.sql
+            /supabase/migrations/20261006120000_security_remediation.sql
+            /supabase/migrations/20261019120000_item_inventory.sql
+            /supabase/migrations/20261021230000_deleted_chat_media_cleanup.sql
+            /supabase/migrations/20261021233000_unreferenced_item_upload_cleanup.sql
+            /supabase/migrations/20261022050000_release_deleted_trade_inventory.sql
+            /supabase/migrations/20261022060000_unreferenced_video_upload_cleanup.sql
+            /supabase/migrations/20261022080000_restrict_call_expiry_rpc.sql
+            /supabase/migrations/20261022090000_restrict_public_status_helpers.sql
+            /supabase/migrations/20261022100000_restrict_legacy_waitlist_position.sql
+            /supabase/migrations/20261022110000_filter_hidden_items_from_public_ratings.sql
+            /supabase/migrations/20261022120000_restrict_legacy_nearby_items_rpc.sql
+            /supabase/migrations/20261022130000_scope_item_media_metadata_select.sql
+            /supabase/migrations/20261022140000_serialize_video_like_toggles.sql
+            /supabase/migrations/20261022150000_private_video_likes.sql
+            /supabase/migrations/20261022160000_escape_wishlist_like_wildcards.sql
+            /supabase/migrations/20261022170000_restrict_video_view_counter.sql
+            /supabase/migrations/20261022180000_restrict_authenticated_rpc_surface.sql
+            /supabase/migrations/20261022190000_local_qa_business_guards.sql
+            /supabase/migrations/20261022200000_media_cleanup_and_push_eligibility.sql
       - name: Verify isolated platform and exact sterile app schema tranche
         working-directory: legacy
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=93815acb3e5fb93322f9ed4e7fa3b75ef7beb0f3
+          BASE=3e4e2269add04d3b3af1c987c34760ac508ecb9b
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1620,17 +1758,18 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="93815acb3e5fb93322f9ed4e7fa3b75ef7beb0f3"
+          base="3e4e2269add04d3b3af1c987c34760ac508ecb9b"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          if p[-1]!=b"" or len(p)!=11: raise ValueError("unexpected diff")
-          if {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6,8)}!={
+          if p[-1]!=b"" or len(p)!=13: raise ValueError("unexpected diff")
+          if {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6,8,10)}!={
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"M",".github/hypou-j59/j75_capture.py"),
-              (b"M",".github/hypou-j59/j75_inherited.py"),
-              (b"M",".github/hypou-j59/j75_routines.py"),
+              (b"A",".github/hypou-j59/j76_capture.py"),
+              (b"A",".github/hypou-j59/j76_control.py"),
+              (b"A",".github/hypou-j59/j76_inherited.py"),
+              (b"A",".github/hypou-j59/j76_meta.py"),
               (b"M",".github/workflows/hypou-disposable-backend.yml")}: raise ValueError("unexpected paths")
           PY
-          echo 'd078b5532cf3bf666c11de9fb8bf955bb26e5137e44bd62e0ec0d754c0aa0806  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo 'cdfbd387035d4b036117cf6bd4323cd2840a95ef2853b31c2ccf3541fddff646  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -1916,12 +2055,27 @@ jobs:
            raw75=next(v for v in categories if raw==(v+'\n').encode('ascii'))
           except Exception:pass
           print('Hypou J75 fixed trace: '+j75+' rawContextCall='+raw75+' cleanup='+clean+' original157SqlSent=false omission152SqlSent=false original167SqlSent=false original168SqlSent=false original170SqlSent=false original173SqlSent=false original176SqlSent=false original177SqlSent=false original178SqlSent=false original187SqlSent=false ordinal188SqlSent=false')
+          j76='no_verified_marker'
+          try:
+           raw=read('j76-fixed-trace',32768);tr=raw.decode('ascii').splitlines()
+           if raw!=('\n'.join(tr)+'\n').encode('ascii'):raise ValueError()
+           expected=["J76:187:package_before","J76:187:base_seed","J76:187:base_bucket_seed","J76:187:base:j71_inventory_safety","J76:187:base:j71_inventory_catalog","J76:187:base:sterile","J76:187:base:catalog","J76:187:base:stock","J76:187:base:bucket","J76:187:base:routine151","J76:187:base:shape155","J76:187:base:absence152","J76:187:base:extensions","J76:187:base:shape147","J76:187:base:policy","J76:187:base:columns","J76:187:base:invariant","J76:187:base:keyset","J76:187:base:roles","J76:187:base:hooks","J76:187:base:absence","J76:187:base:jobs_shape","J76:187:base:jobs_acl","J76:187:base:notify_acl","J76:187:base:claim_acl","J76:187:base:finish_acl","J76:187:base:wishlist_acl","J76:187:base:deletion_acl","J76:187:base:notify_body","J76:187:base:receipts","J76:187:base:overloads","J76:187:base:deletion_body","J76:187:base:identity155","J76:187:base:extension_schema","J76:187:base:extension_hooks","J76:187:base:extension_installed","J76:187:base:extension_members","J76:187:base:extension_functions","J76:187:base:extension_operators","J76:187:base:extension_type","J76:187:base:extension_families","J76:187:base:extension_snapshot","J76:187:base:targets","J76:187:base:indexes","J76:187:base:settings","J76:187:base:settings_identity","J76:187:base:storage_delegation","J76:187:base:suspension","J76:187:base:staff","J76:187:base:index_shape","J76:187:base:worker_shape","J76:187:base:context","J76:187:base:raw_stock","J76:187:base:stage_targets","J76:187:base:binding","J76:187:base:bucket_safety","J76:187:base:new_indexes","J76:187:base:new_functions","J76:187:base:reservations","J76:187:base:events","J76:187:base:j66_context","J76:187:base:j66_buckets","J76:187:base:j66_columns","J76:187:base:j66_targets","J76:187:base:j66_event","J76:187:base:j66_coordinates","J76:187:base:j66_binding","J76:187:base:j68_safety","J76:187:base:j68_functions","J76:187:base:j68_raw_context","J76:187:base:j68_policies","J76:187:base:j68_targets","J76:187:base:j68_triggers","J76:187:base:j68_buckets","J76:187:base:j69_coordinate_safety","J76:187:base:j69_default_acl","J76:187:base:j69_new_functions","J76:187:base:j69_coordinate_triggers","J76:187:base:j69_match_indexes","J76:187:base:j69_targets","J76:187:base:j69_trigger_rows","J76:187:base:j69_index_rows","J76:187:base:j70_owner","J76:187:base:j70_default_acl","J76:187:base:j70_scope","J76:187:base:j70_effective","J76:187:base:j71_routine_gates","J76:187:base:j71_trigger_gates","J76:187:base:j71_target_rows","J76:187:base:j71_trigger_rows","J76:187:base:j72_sterile_scope","J76:187:base:j72_jobs_gate","J76:187:base:j72_jobs_raw","J76:187:base:j72_function_gates","J76:187:base:j72_targets","J76:187:base:j72_policies","J76:187:base:j72_trigger","J76:187:base:j73_scope","J76:187:base:j73_functions","J76:187:base:j73_targets","J76:187:base:j74_scope","J76:187:base:j74_relations","J76:187:base:j74_function_gates","J76:187:base:j74_function_rows","J76:187:base:j74_table_acl","J76:187:base:j74_policy_trees","J76:187:base:j75_physical_directory","J76:187:base:j75_routine_scope","J76:187:base:j75_routine_gates","J76:187:base:j75_routine_rows","J76:187:base:j75_table_acl_gates","J76:187:base:j75_table_acl_rows","J76:187:base:j75_validation_relations","J76:187:base:j75_validation_triggers","J76:187:base:j75_swipe_policy","J76:187:base:j75_policy_context","J76:187:base:j75_viewer_safety","J76:187:base:j75_avatar_policy_trees","J76:187:base:j75_viewer_catalog","J76:187:base:j75_viewer_acl","J76:187:base:j75_viewer_fk_triggers","J76:187:base:j75_avatar_safety","J76:187:base:j75_avatar_buckets","J76:187:base:j75_avatar_schema","J76:187:base:j75_avatar_fk","J76:187:base:j75_avatar_triggers","J76:187:base:j76_sterile","J76:187:base:j76_jobs_gate","J76:187:base:j76_jobs_raw","J76:187:base:j76_function_gates","J76:187:base:j76_targets","J76:187:base:j76_trigger_relations","J76:187:base:j76_trigger_rows","J76:187:base_projection","J76:187:base_verified","J76:188:package_pre","J76:188:pre:j71_inventory_safety","J76:188:pre:j71_inventory_catalog","J76:188:pre:sterile","J76:188:pre:catalog","J76:188:pre:stock","J76:188:pre:bucket","J76:188:pre:routine151","J76:188:pre:shape155","J76:188:pre:absence152","J76:188:pre:extensions","J76:188:pre:shape147","J76:188:pre:policy","J76:188:pre:columns","J76:188:pre:invariant","J76:188:pre:keyset","J76:188:pre:roles","J76:188:pre:hooks","J76:188:pre:absence","J76:188:pre:jobs_shape","J76:188:pre:jobs_acl","J76:188:pre:notify_acl","J76:188:pre:claim_acl","J76:188:pre:finish_acl","J76:188:pre:wishlist_acl","J76:188:pre:deletion_acl","J76:188:pre:notify_body","J76:188:pre:receipts","J76:188:pre:overloads","J76:188:pre:deletion_body","J76:188:pre:identity155","J76:188:pre:extension_schema","J76:188:pre:extension_hooks","J76:188:pre:extension_installed","J76:188:pre:extension_members","J76:188:pre:extension_functions","J76:188:pre:extension_operators","J76:188:pre:extension_type","J76:188:pre:extension_families","J76:188:pre:extension_snapshot","J76:188:pre:targets","J76:188:pre:indexes","J76:188:pre:settings","J76:188:pre:settings_identity","J76:188:pre:storage_delegation","J76:188:pre:suspension","J76:188:pre:staff","J76:188:pre:index_shape","J76:188:pre:worker_shape","J76:188:pre:context","J76:188:pre:raw_stock","J76:188:pre:stage_targets","J76:188:pre:binding","J76:188:pre:bucket_safety","J76:188:pre:new_indexes","J76:188:pre:new_functions","J76:188:pre:reservations","J76:188:pre:events","J76:188:pre:j66_context","J76:188:pre:j66_buckets","J76:188:pre:j66_columns","J76:188:pre:j66_targets","J76:188:pre:j66_event","J76:188:pre:j66_coordinates","J76:188:pre:j66_binding","J76:188:pre:j68_safety","J76:188:pre:j68_functions","J76:188:pre:j68_raw_context","J76:188:pre:j68_policies","J76:188:pre:j68_targets","J76:188:pre:j68_triggers","J76:188:pre:j68_buckets","J76:188:pre:j69_coordinate_safety","J76:188:pre:j69_default_acl","J76:188:pre:j69_new_functions","J76:188:pre:j69_coordinate_triggers","J76:188:pre:j69_match_indexes","J76:188:pre:j69_targets","J76:188:pre:j69_trigger_rows","J76:188:pre:j69_index_rows","J76:188:pre:j70_owner","J76:188:pre:j70_default_acl","J76:188:pre:j70_scope","J76:188:pre:j70_effective","J76:188:pre:j71_routine_gates","J76:188:pre:j71_trigger_gates","J76:188:pre:j71_target_rows","J76:188:pre:j71_trigger_rows","J76:188:pre:j72_sterile_scope","J76:188:pre:j72_jobs_gate","J76:188:pre:j72_jobs_raw","J76:188:pre:j72_function_gates","J76:188:pre:j72_targets","J76:188:pre:j72_policies","J76:188:pre:j72_trigger","J76:188:pre:j73_scope","J76:188:pre:j73_functions","J76:188:pre:j73_targets","J76:188:pre:j74_scope","J76:188:pre:j74_relations","J76:188:pre:j74_function_gates","J76:188:pre:j74_function_rows","J76:188:pre:j74_table_acl","J76:188:pre:j74_policy_trees","J76:188:pre:j75_physical_directory","J76:188:pre:j75_routine_scope","J76:188:pre:j75_routine_gates","J76:188:pre:j75_routine_rows","J76:188:pre:j75_table_acl_gates","J76:188:pre:j75_table_acl_rows","J76:188:pre:j75_validation_relations","J76:188:pre:j75_validation_triggers","J76:188:pre:j75_swipe_policy","J76:188:pre:j75_policy_context","J76:188:pre:j75_viewer_safety","J76:188:pre:j75_avatar_policy_trees","J76:188:pre:j75_viewer_catalog","J76:188:pre:j75_viewer_acl","J76:188:pre:j75_viewer_fk_triggers","J76:188:pre:j75_avatar_safety","J76:188:pre:j75_avatar_buckets","J76:188:pre:j75_avatar_schema","J76:188:pre:j75_avatar_fk","J76:188:pre:j75_avatar_triggers","J76:188:pre:j76_sterile","J76:188:pre:j76_jobs_gate","J76:188:pre:j76_jobs_raw","J76:188:pre:j76_function_gates","J76:188:pre:j76_targets","J76:188:pre:j76_trigger_relations","J76:188:pre:j76_trigger_rows","J76:188:pre_equal","J76:188:pre_projection","J76:188:source_possible","J76:188:source_ack","J76:188:post:j71_inventory_safety","J76:188:post:j71_inventory_catalog","J76:188:post:sterile","J76:188:post:catalog","J76:188:post:stock","J76:188:post:bucket","J76:188:post:routine151","J76:188:post:shape155","J76:188:post:absence152","J76:188:post:extensions","J76:188:post:shape147","J76:188:post:policy","J76:188:post:columns","J76:188:post:invariant","J76:188:post:keyset","J76:188:post:roles","J76:188:post:hooks","J76:188:post:absence","J76:188:post:jobs_shape","J76:188:post:jobs_acl","J76:188:post:notify_acl","J76:188:post:claim_acl","J76:188:post:finish_acl","J76:188:post:wishlist_acl","J76:188:post:deletion_acl","J76:188:post:notify_body","J76:188:post:receipts","J76:188:post:overloads","J76:188:post:deletion_body","J76:188:post:identity155","J76:188:post:extension_schema","J76:188:post:extension_hooks","J76:188:post:extension_installed","J76:188:post:extension_members","J76:188:post:extension_functions","J76:188:post:extension_operators","J76:188:post:extension_type","J76:188:post:extension_families","J76:188:post:extension_snapshot","J76:188:post:targets","J76:188:post:indexes","J76:188:post:settings","J76:188:post:settings_identity","J76:188:post:storage_delegation","J76:188:post:suspension","J76:188:post:staff","J76:188:post:index_shape","J76:188:post:worker_shape","J76:188:post:context","J76:188:post:raw_stock","J76:188:post:stage_targets","J76:188:post:binding","J76:188:post:bucket_safety","J76:188:post:new_indexes","J76:188:post:new_functions","J76:188:post:reservations","J76:188:post:events","J76:188:post:j66_context","J76:188:post:j66_buckets","J76:188:post:j66_columns","J76:188:post:j66_targets","J76:188:post:j66_event","J76:188:post:j66_coordinates","J76:188:post:j66_binding","J76:188:post:j68_safety","J76:188:post:j68_functions","J76:188:post:j68_raw_context","J76:188:post:j68_policies","J76:188:post:j68_targets","J76:188:post:j68_triggers","J76:188:post:j68_buckets","J76:188:post:j69_coordinate_safety","J76:188:post:j69_default_acl","J76:188:post:j69_new_functions","J76:188:post:j69_coordinate_triggers","J76:188:post:j69_match_indexes","J76:188:post:j69_targets","J76:188:post:j69_trigger_rows","J76:188:post:j69_index_rows","J76:188:post:j70_owner","J76:188:post:j70_default_acl","J76:188:post:j70_scope","J76:188:post:j70_effective","J76:188:post:j71_routine_gates","J76:188:post:j71_trigger_gates","J76:188:post:j71_target_rows","J76:188:post:j71_trigger_rows","J76:188:post:j72_sterile_scope","J76:188:post:j72_jobs_gate","J76:188:post:j72_jobs_raw","J76:188:post:j72_function_gates","J76:188:post:j72_targets","J76:188:post:j72_policies","J76:188:post:j72_trigger","J76:188:post:j73_scope","J76:188:post:j73_functions","J76:188:post:j73_targets","J76:188:post:j74_scope","J76:188:post:j74_relations","J76:188:post:j74_function_gates","J76:188:post:j74_function_rows","J76:188:post:j74_table_acl","J76:188:post:j74_policy_trees","J76:188:post:j75_physical_directory","J76:188:post:j75_routine_scope","J76:188:post:j75_routine_gates","J76:188:post:j75_routine_rows","J76:188:post:j75_table_acl_gates","J76:188:post:j75_table_acl_rows","J76:188:post:j75_validation_relations","J76:188:post:j75_validation_triggers","J76:188:post:j75_swipe_policy","J76:188:post:j75_policy_context","J76:188:post:j75_viewer_safety","J76:188:post:j75_avatar_policy_trees","J76:188:post:j75_viewer_catalog","J76:188:post:j75_viewer_acl","J76:188:post:j75_viewer_fk_triggers","J76:188:post:j75_avatar_safety","J76:188:post:j75_avatar_buckets","J76:188:post:j75_avatar_schema","J76:188:post:j75_avatar_fk","J76:188:post:j75_avatar_triggers","J76:188:post:j76_sterile","J76:188:post:j76_jobs_gate","J76:188:post:j76_jobs_raw","J76:188:post:j76_function_gates","J76:188:post:j76_targets","J76:188:post:j76_trigger_relations","J76:188:post:j76_trigger_rows","J76:188:catalog_delta","J76:188:exact_dormant_metadata_delta","J76:188:all_physical_identity_delta","J76:188:prior_jobs_delta","J76:188:prior_raw_trigger_delta","J76:188:all_prior_metadata_equal","J76:188:post_projection","J76:188:package_checked","J76:188:post_verified","J76:188:commit_possible","J76:188:commit_ack","J76:188:package_post","J76:188:readback:j71_inventory_safety","J76:188:readback:j71_inventory_catalog","J76:188:readback:sterile","J76:188:readback:catalog","J76:188:readback:stock","J76:188:readback:bucket","J76:188:readback:routine151","J76:188:readback:shape155","J76:188:readback:absence152","J76:188:readback:extensions","J76:188:readback:shape147","J76:188:readback:policy","J76:188:readback:columns","J76:188:readback:invariant","J76:188:readback:keyset","J76:188:readback:roles","J76:188:readback:hooks","J76:188:readback:absence","J76:188:readback:jobs_shape","J76:188:readback:jobs_acl","J76:188:readback:notify_acl","J76:188:readback:claim_acl","J76:188:readback:finish_acl","J76:188:readback:wishlist_acl","J76:188:readback:deletion_acl","J76:188:readback:notify_body","J76:188:readback:receipts","J76:188:readback:overloads","J76:188:readback:deletion_body","J76:188:readback:identity155","J76:188:readback:extension_schema","J76:188:readback:extension_hooks","J76:188:readback:extension_installed","J76:188:readback:extension_members","J76:188:readback:extension_functions","J76:188:readback:extension_operators","J76:188:readback:extension_type","J76:188:readback:extension_families","J76:188:readback:extension_snapshot","J76:188:readback:targets","J76:188:readback:indexes","J76:188:readback:settings","J76:188:readback:settings_identity","J76:188:readback:storage_delegation","J76:188:readback:suspension","J76:188:readback:staff","J76:188:readback:index_shape","J76:188:readback:worker_shape","J76:188:readback:context","J76:188:readback:raw_stock","J76:188:readback:stage_targets","J76:188:readback:binding","J76:188:readback:bucket_safety","J76:188:readback:new_indexes","J76:188:readback:new_functions","J76:188:readback:reservations","J76:188:readback:events","J76:188:readback:j66_context","J76:188:readback:j66_buckets","J76:188:readback:j66_columns","J76:188:readback:j66_targets","J76:188:readback:j66_event","J76:188:readback:j66_coordinates","J76:188:readback:j66_binding","J76:188:readback:j68_safety","J76:188:readback:j68_functions","J76:188:readback:j68_raw_context","J76:188:readback:j68_policies","J76:188:readback:j68_targets","J76:188:readback:j68_triggers","J76:188:readback:j68_buckets","J76:188:readback:j69_coordinate_safety","J76:188:readback:j69_default_acl","J76:188:readback:j69_new_functions","J76:188:readback:j69_coordinate_triggers","J76:188:readback:j69_match_indexes","J76:188:readback:j69_targets","J76:188:readback:j69_trigger_rows","J76:188:readback:j69_index_rows","J76:188:readback:j70_owner","J76:188:readback:j70_default_acl","J76:188:readback:j70_scope","J76:188:readback:j70_effective","J76:188:readback:j71_routine_gates","J76:188:readback:j71_trigger_gates","J76:188:readback:j71_target_rows","J76:188:readback:j71_trigger_rows","J76:188:readback:j72_sterile_scope","J76:188:readback:j72_jobs_gate","J76:188:readback:j72_jobs_raw","J76:188:readback:j72_function_gates","J76:188:readback:j72_targets","J76:188:readback:j72_policies","J76:188:readback:j72_trigger","J76:188:readback:j73_scope","J76:188:readback:j73_functions","J76:188:readback:j73_targets","J76:188:readback:j74_scope","J76:188:readback:j74_relations","J76:188:readback:j74_function_gates","J76:188:readback:j74_function_rows","J76:188:readback:j74_table_acl","J76:188:readback:j74_policy_trees","J76:188:readback:j75_physical_directory","J76:188:readback:j75_routine_scope","J76:188:readback:j75_routine_gates","J76:188:readback:j75_routine_rows","J76:188:readback:j75_table_acl_gates","J76:188:readback:j75_table_acl_rows","J76:188:readback:j75_validation_relations","J76:188:readback:j75_validation_triggers","J76:188:readback:j75_swipe_policy","J76:188:readback:j75_policy_context","J76:188:readback:j75_viewer_safety","J76:188:readback:j75_avatar_policy_trees","J76:188:readback:j75_viewer_catalog","J76:188:readback:j75_viewer_acl","J76:188:readback:j75_viewer_fk_triggers","J76:188:readback:j75_avatar_safety","J76:188:readback:j75_avatar_buckets","J76:188:readback:j75_avatar_schema","J76:188:readback:j75_avatar_fk","J76:188:readback:j75_avatar_triggers","J76:188:readback:j76_sterile","J76:188:readback:j76_jobs_gate","J76:188:readback:j76_jobs_raw","J76:188:readback:j76_function_gates","J76:188:readback:j76_targets","J76:188:readback:j76_trigger_relations","J76:188:readback:j76_trigger_rows","J76:188:readback_projection","J76:188:fresh_verified","J76:188:done"]
+           if j75!='J75:187:done' or not tr or tr!=expected[:len(tr)]:raise ValueError()
+           j76=tr[-1]
+          except Exception:pass
+          raw76='none'
+          try:
+           raw=read('j76-raw-context',64)
+           if j76 not in ["J76:187:base:j68_raw_context","J76:188:pre:j68_raw_context","J76:188:post:j68_raw_context","J76:188:readback:j68_raw_context"]:raise ValueError()
+           raw76=next(v for v in categories if raw==(v+'\n').encode('ascii'))
+          except Exception:pass
+          print('Hypou J76 fixed trace: '+j76+' rawContextCall='+raw76+' cleanup='+clean+' original157SqlSent=false omission152SqlSent=false original167SqlSent=false original168SqlSent=false original170SqlSent=false original173SqlSent=false original176SqlSent=false original177SqlSent=false original178SqlSent=false original187SqlSent=false original188SqlSent=false ordinal189SqlSent=false')
           PYDIAG
       - name: Upload verified migration receipt after cleanup
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-schema-187-anchored-ledger
+          name: hypou-schema-188-anchored-ledger
           path: |
             ${{ runner.temp }}/hypou-j58-receipt/schema-155-anchored-ledger.json
             ${{ runner.temp }}/hypou-j58-receipt/schema-157-anchored-ledger.json
@@ -1936,5 +2090,6 @@ jobs:
             ${{ runner.temp }}/hypou-j58-receipt/schema-180-anchored-ledger.json
             ${{ runner.temp }}/hypou-j58-receipt/schema-186-anchored-ledger.json
             ${{ runner.temp }}/hypou-j58-receipt/schema-187-anchored-ledger.json
+            ${{ runner.temp }}/hypou-j58-receipt/schema-188-anchored-ledger.json
           retention-days: 2
           if-no-files-found: error
