@@ -18,6 +18,7 @@ android {
         // All provider integration is an explicit debug + staging opt-in. No provider config is embedded by default.
         buildConfigField("boolean","HYPOU_ANDROID_GOOGLE_ENABLED",(providers.gradleProperty("hypou.androidGoogleEnabled").orNull=="true").toString())
         buildConfigField("String","HYPOU_ANDROID_GOOGLE_WEB_CLIENT_ID",configString(providers.gradleProperty("hypou.androidGoogleWebClientId").orNull.orEmpty()))
+        buildConfigField("boolean","HYPOU_ANDROID_LISTING_VIDEO_STATUS",(providers.gradleProperty("hypou.androidListingVideoStatus").orNull=="true").toString())
         buildConfigField("boolean","HYPOU_ANDROID_PREVIEW_LINKS",(providers.gradleProperty("hypou.androidPreviewLinks").orNull=="true").toString())
         // Optional foreground staging audio; SDK and operator flags are independently required.
         buildConfigField("boolean","HYPOU_ANDROID_VOICE_SDK",(providers.gradleProperty("hypou.enableVoiceSdk").orNull=="true").toString())
@@ -44,6 +45,7 @@ dependencies {
 android { defaultConfig { testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner" } }
 dependencies {
     androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.ktor.mock)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")

@@ -120,6 +120,20 @@ interface AndroidSocialFlow {
     }
     fun foreground()=activityOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true
     var code by remember(page,controller,state.userId){mutableStateOf("")};var accepted by remember(page,controller,state.userId){mutableStateOf(false)}
+    // A deletion consent belongs to one foreground confirmation. Once that
+    // route loses foreground, require a new explicit confirmation; a sent
+    // request may have reached the server, even if its receipt was lost.
+    val deletionForm=remember(activityOwner,page,controller,state.userId){AndroidDeletionFormLease()}
+    DisposableEffect(activityOwner,deletionForm){
+        val observer=LifecycleEventObserver{_,event->
+            if(page==AccountPage.DELETE_CONFIRM && event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
+                if(event==Lifecycle.Event.ON_DESTROY)deletionForm.retire() else deletionForm.advance()
+                accepted=false
+            }
+        }
+        activityOwner?.lifecycle?.addObserver(observer)
+        onDispose{activityOwner?.lifecycle?.removeObserver(observer);deletionForm.retire()}
+    }
     var name by remember(page,controller,state.userId){mutableStateOf(state.profile?.name.orEmpty())};var location by remember(page,controller,state.userId){mutableStateOf(state.profile?.location.orEmpty())};var bio by remember(page,controller,state.userId){mutableStateOf(state.profile?.bio.orEmpty())}
     var interests by remember(page,controller,state.userId){mutableStateOf(listOf<String>())}
     var prepared by remember(page,controller,state.userId){mutableStateOf<AndroidOnboardingPreparation?>(null)}
@@ -161,6 +175,9 @@ interface AndroidSocialFlow {
             // The tap owns this exact origin route callback; never consult a newer
             // same-owner composition's callback after the write has suspended.
             val editOrigin=onAndroidProfileEditCurrent
+            val deletionTicket=if(action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM)deletionForm.capture() else null
+            val deletionOwner=state.userId
+            val deletionConsent=accepted
             visibility.hide();shareRoute.retire();busy=true
             scope.launch { try {
                 val owner=state.userId
@@ -197,9 +214,15 @@ interface AndroidSocialFlow {
                 }
                 val result=when {
                     action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM && owner!=null -> {
-                        val appleCode=if(accepted && state.needsApple && social?.supports(SocialProvider.APPLE)==true)
-                            social.authorize(SocialProvider.APPLE).authorizationCode else null
-                        controller.confirmDeletion(owner,accepted,appleCode)
+                        // The Android endpoint explicitly supports scheduled deletion
+                        // without an Apple revocation token. Do not attempt provider auth.
+                        fun current()=deletionForm.current(deletionTicket) && state.page==AccountPage.DELETE_CONFIRM &&
+                            state.userId==owner && owner==deletionOwner && deletionConsent && accepted &&
+                            restored && foreground() && !settingsOpen && latestCallback==null
+                        if(!current())return@launch
+                        val scheduled=controller.confirmAndroidDeletion(owner,deletionConsent,::current)
+                        if(current())accept(scheduled)
+                        return@launch
                     }
                     page==AccountPage.HOME && owner!=null &&
                         action in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.REQUEST_DELETE,AccountAction.LOGOUT) ->
@@ -237,7 +260,14 @@ interface AndroidSocialFlow {
             AccountPasswordField(confirm,{confirm=it},"Confirme a senha","confirmação de senha","account.confirm",active,active && activityOwner!=null,
                 active && visibility.confirmation){if(active && foreground())visibility.confirmation=!visibility.confirmation}
         if(page in listOf(AccountPage.SIGNUP_CODE,AccountPage.RECOVERY_CODE)){Text("Código enviado para "+state.email);OutlinedTextField(code,{code=normalizedOtp(it)},enabled=active,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword),modifier=Modifier.fillMaxWidth().testTag("account.otp"),label={Text("Código de seis dígitos")},singleLine=true)}
-        if(page in listOf(AccountPage.REGISTER,AccountPage.DELETE_CONFIRM)){Row { Checkbox(accepted,{accepted=it},enabled=active); Text(if(page==AccountPage.REGISTER)"Aceito os Termos de Uso" else "Confirmo a exclusão permanente") }}
+        if(page in listOf(AccountPage.REGISTER,AccountPage.DELETE_CONFIRM)){Row { Checkbox(accepted,{accepted=it},enabled=active); Text(if(page==AccountPage.REGISTER)"Aceito os Termos de Uso" else "Confirmo o pedido de exclusão permanente") }}
+        if(page==AccountPage.DELETE_CONFIRM){
+            Text("A exclusão será processada após a solicitação. Esta ação não pode ser desfeita.")
+            if(state.needsApple){
+                Text(ANDROID_APPLE_DELETION_GUIDANCE)
+                TextButton({uri.openUri("https://support.apple.com/pt-br/102571")}){Text("Como remover o acesso da Apple")}
+            }
+        }
         if(page==AccountPage.EDIT_PROFILE){
             if(state.profile?.onboarded!=true)Text(if(splitOnboarding)"Etapa 1 de 3: Perfil" else "Etapa 1 de 2: Perfil")
             OutlinedTextField(name,{name=it},modifier=Modifier.testTag("account.name"),label={Text("Nome")});OutlinedTextField(location,{location=it},label={Text("Localização")});OutlinedTextField(bio,{bio=it},label={Text("Bio")})
@@ -326,9 +356,10 @@ interface AndroidSocialFlow {
             if(settings!=null)TextButton({retireAvatar();shareRoute.retire();settingsOpen=true}){Text("Preferências e bloqueios")}
         }
         if(state.status.isNotEmpty())Text(state.status,Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+        if(state.status==ANDROID_APPLE_DELETION_SCHEDULED)TextButton({uri.openUri("https://support.apple.com/pt-br/102571")}){Text("Como remover o acesso da Apple")}
         if(busy)CircularProgressIndicator()
         if(page!=AccountPage.HOME && !finalOnboarding)Button({run(AccountAction.SUBMIT)},modifier=Modifier.fillMaxWidth().testTag("account.submit"),
-            enabled=active && page.canSubmit(fields,social?.supports(SocialProvider.APPLE)==true,state.needsApple)){Text(page.submitLabel())}
+            enabled=active && page.canSubmit(fields)){Text(page.submitLabel())}
         val links=when(page){
             AccountPage.LOGIN -> listOf("Criar conta" to AccountAction.REGISTER,"Esqueci a senha" to AccountAction.RECOVER)
             AccountPage.HOME -> listOf("Editar perfil" to AccountAction.EDIT,"Alterar senha" to AccountAction.CHANGE_PASSWORD,"Sair" to AccountAction.LOGOUT,"Excluir conta" to AccountAction.REQUEST_DELETE)

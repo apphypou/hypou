@@ -4,6 +4,7 @@ import app.hypou.account.*
 import app.hypou.market.*
 import app.hypou.comms.ChatTextRecoveryJournal
 import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -11,7 +12,8 @@ import kotlin.time.ExperimentalTime
  * Explicitly created with the native secure vault and the validated operator-provided public key.
  * Notifications are not registered by this preview; do not claim a device push token exists.
  */
-class InstalledHost internal constructor(val graph:HostGraph,private val engine:HttpClientEngine,val chatTextRecovery:ChatTextRecoveryJournal?=null) {
+class InstalledHost internal constructor(val graph:HostGraph,private val engine:HttpClientEngine,val chatTextRecovery:ChatTextRecoveryJournal?=null,
+    val androidListingVideoCredentialRevision:StateFlow<Any?>?=null) {
     fun market(member:HostMember):MarketConnectionFactory {
         require(graph.config === member.config) { "Ambiente incompatível" }
         return MarketConnectionFactory { journal,vault ->
@@ -27,7 +29,8 @@ class InstalledHost internal constructor(val graph:HostGraph,private val engine:
             createConfigured(config,engine,vault,null,false)
         @OptIn(ExperimentalTime::class)
         internal fun createConfigured(config:StagingConfig,engine:HttpClientEngine,vault:AccountVault,
-                                      androidPushJournal:AccountVault?,allowAndroidRegistration:Boolean,chatTextRecovery:ChatTextRecoveryJournal?=null):InstalledHost {
+                                      androidPushJournal:AccountVault?,allowAndroidRegistration:Boolean,chatTextRecovery:ChatTextRecoveryJournal?=null,
+                                      androidListingVideoCredentialRevision:StateFlow<Any?>?=null):InstalledHost {
             val lifecycle=object:AccountLifecycle {
                 override fun nowEpochSeconds()=Clock.System.now().epochSeconds
                 override suspend fun clearPrivateData(previousUserId:String?) { chatTextRecovery?.retireAll() } // graph retires the member before clearing local data
@@ -36,7 +39,7 @@ class InstalledHost internal constructor(val graph:HostGraph,private val engine:
             }
             return try { InstalledHost(HostGraph.createConfigured(config,engine,vault,lifecycle,androidPushJournal,allowAndroidRegistration) { svc ->
                 CredentialSource { owner -> svc.tokenFor(owner) }
-            },engine,chatTextRecovery) } catch(e:Exception) { engine.close(); throw e }
+            },engine,chatTextRecovery,androidListingVideoCredentialRevision) } catch(e:Exception) { engine.close(); throw e }
         }
     }
 }

@@ -268,6 +268,77 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(_:Exception){false}
     }
+    /**
+     * Explicit staged Android owner-metadata read only; no other caller yet.
+     * Never acquire or refresh a credential, mutate the vault, expose a bearer,
+     * call a provider, sign media, or accept an arbitrary method/path/query.
+     *
+     * The caller's immutable process-local epoch must retire synchronously
+     * before an observed vault store/clear and never be reused. Both callbacks
+     * are local, non-suspending and must not acquire this service's mutex or
+     * recurse into it. Route/owner/foreground/form/installation admission is
+     * independently checked by the host before this method is called.
+     *
+     * Keep credentials private for this exact read. Release the account mutex
+     * during bounded metadata I/O so logout/refresh is not blocked.
+     * The dedicated transport has no generic request or refresh fallback.
+     * No real host caller is configured. The local post-response check adds a
+     * publication guard; the definitive byte cap is enforced by the transport.
+     * Revalidate exact raw and epoch under mutex before returning. A GET
+     * already admitted for dispatch is not reversible; a retired or rotated
+     * credential must never publish a late observation.
+     */
+    suspend fun readOwnedListingVideoMetadataWithoutRefresh(
+        expectedOwner:String, item:String, expectedEpoch:Any,
+        credentialEpoch:()->Any?, stillCurrent:()->Boolean
+    ):app.hypou.shared.ApiResponse? {
+        if(!userID.matches(expectedOwner) || expectedOwner!=expectedOwner.lowercase() ||
+            !userID.matches(item) || item!=item.lowercase())return null
+        // Deny before callbacks or private vault access when the exact port is absent.
+        val metadata=wire as? ListingVideoMetadataWire ?:return null
+        fun routeCurrent() = try {
+            credentialEpoch()===expectedEpoch && stillCurrent() && credentialEpoch()===expectedEpoch
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+          catch(_:Exception){false}
+        fun freshEnough(session:Session):Boolean = try {
+            val now=life.nowEpochSeconds()
+            now>=0L && now<=Long.MAX_VALUE-60L && session.expires>now+60L
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+          catch(_:Exception){false}
+        fun localCurrent(snapshot:String,session:Session):Boolean = try {
+            routeCurrent() && session.account.userId==expectedOwner &&
+                session.access.isNotBlank() && session.access.none { it.isWhitespace() || it.isISOControl() } &&
+                freshEnough(session) && vault.load()==snapshot && routeCurrent()
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+          catch(_:Exception){false}
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val exact=mutex.withLock {
+            if(!routeCurrent())return@withLock null
+            try {
+                val snapshot=vault.load() ?:return@withLock null
+                val local=decode(snapshot)
+                if(!localCurrent(snapshot,local))return@withLock null
+                snapshot to local
+            } catch(e:kotlinx.coroutines.CancellationException){throw e}
+              catch(_:Exception){null}
+        } ?:return null
+        val (snapshot,session)=exact
+        // The shared-vault epoch is required in addition to raw equality:
+        // replacing and restoring the same bytes must never rearm this read.
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if(!routeCurrent() || !freshEnough(session) || !routeCurrent())return null
+        val reply=try {
+            metadata.readOwnedListingVideoMetadata(expectedOwner,item,session.access)
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+          catch(_:Exception){null}
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val valid=mutex.withLock { localCurrent(snapshot,session) }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if(!valid || !routeCurrent() || !freshEnough(session) || !routeCurrent() ||
+            reply?.status!=200 || reply.json.length !in 1..65536 || reply.json.isBlank())return null
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        return app.hypou.shared.ApiResponse(reply.status,reply.json)
+    }
     // Device settings never authorize a remote operation or return a token.
     internal suspend fun <T> localSetting(expected:String, work:()->T):T = mutex.withLock {
         val session=saved() ?: fail(AccountIssue.UNAUTHORIZED)
@@ -372,6 +443,56 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         val b=if(s.account.appleLinked) obj("apple_authorization_code" to appleCode.orEmpty()) else obj()
         if (parsed(call("POST","functions/v1/delete-account",b,s.access))["success"] != JsonPrimitive(true)) fail(AccountIssue.UNCONFIRMED_WRITE)
         guardedRequest(s.access){if(checkedPushRecord()?.first==s.account.userId)pushVault?.store(null);if(checkedAndroidPushRecord()?.first==s.account.userId)androidPushVault?.store(null);life.forgetDevicePushToken()}; install(s.account.userId,null)
+    }
+    /**
+     * Explicit Android/Web parity lane. The server schedules deletion; Android
+     * does not have an Apple revocation token. Never weaken the existing iOS
+     * deleteAccount method or synthesize/send an Apple code. The authenticated
+     * endpoint owns caller identity; the body is exactly {} and has no user ID.
+     */
+    internal suspend fun scheduleAndroidAccountDeletion(
+        expectedUserId:String,accepted:Boolean,stillCurrent:()->Boolean
+    ):AndroidDeletionReceipt = mutex.withLock {
+        fun admitted(){
+            if(!accepted || !userID.matches(expectedUserId) || expectedUserId!=expectedUserId.lowercase() ||
+                !stillCurrent())fail(AccountIssue.UNAUTHORIZED)
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        admitted()
+        if(saved()?.account?.userId!=expectedUserId)fail(AccountIssue.UNAUTHORIZED)
+        val session=active(expectedUserId)
+        if(!session.knownIdentities)fail(AccountIssue.UNCONFIRMED_WRITE)
+        val exact=vault.load() ?:fail(AccountIssue.UNAUTHORIZED)
+        val current=decode(exact)
+        if(current.account.userId!=expectedUserId || current.access!=session.access ||
+            current.account.appleLinked!=session.account.appleLinked || !current.knownIdentities)fail(AccountIssue.UNAUTHORIZED)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        admitted()
+        // A sent deletion request cannot be recalled; accept its receipt only
+        // while the exact authorized local session and UI admission remain
+        // current. Retirement cannot reverse a sent request, but must not
+        // allow a late receipt to clear or publish into a rebound session.
+        val receipt=whileCurrent(exact){
+            wire.send(AccountRequest("POST","functions/v1/delete-account",emptyMap(),"{}",session.access))
+        }
+        if(receipt.status!=200)fail(when(receipt.status){
+            401,403->AccountIssue.UNAUTHORIZED
+            429->AccountIssue.RATE_LIMIT
+            else->AccountIssue.UNAVAILABLE
+        })
+        val scheduled=parseAndroidDeletionReceipt(receipt.json,session.account.appleLinked)
+            ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        admitted()
+        whileCurrent(exact){
+            if(checkedPushRecord()?.first==expectedUserId)pushVault?.store(null)
+            if(checkedAndroidPushRecord()?.first==expectedUserId)androidPushVault?.store(null)
+            life.forgetDevicePushToken()
+        }
+        if(vault.load()!=exact)fail(AccountIssue.UNAUTHORIZED)
+        admitted()
+        install(expectedUserId,null)
+        scheduled
     }
     private fun profiles(raw:String,id:String):List<AccountProfile> {
         val rows=runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrElse { fail(AccountIssue.UNCONFIRMED_WRITE) }

@@ -296,4 +296,103 @@ class AndroidChatWriteAuthorityProof {
         ui.onNodeWithText("Enviar").assertIsEnabled()
         assertFalse(calls.any{it.contains("/rpc/send_message") || it.contains("/storage/")})
     }
+
+    @Test fun cameraIdentitySurvivesOnlyExpectedHeadRenewalAndNeverRefreshesCredentials()=runBlocking {
+        val head=AtomicBoolean(true)
+        val form=AtomicBoolean(true)
+        val token=AtomicReference("fixture")
+        val localBearer=AtomicReference("fixture")
+        val calls=CopyOnWriteArrayList<String>()
+        val reads=java.util.concurrent.atomic.AtomicInteger()
+        val localReads=java.util.concurrent.atomic.AtomicInteger()
+        val g=gateway(token=token,credentialRead={reads.incrementAndGet()},
+            localCredentialCurrent={held->localReads.incrementAndGet();held==localBearer.get()}){c->
+            calls+=c.requestMethod+" "+c.url.path
+            authorityQuery(c)
+            if(c.url.path=="/rest/v1/conversations")200 to conv() else 200 to matched("accepted")
+        }
+        val initial=g.writeAuthority(thread,{head.get()},captureRouteCurrent={form.get()})
+        val oldPermit=checkNotNull(initial.localAttachment)
+        val camera=checkNotNull(initial.captureWitness)
+        assertTrue(camera.current());assertTrue(camera.sameCredential());assertTrue(oldPermit.valid())
+        val oldRequestCount=calls.size;val oldIdentityReads=reads.get()
+        head.set(false)
+        assertFalse(oldPermit.valid())
+        assertTrue(camera.current());assertTrue(camera.sameCredential())
+        assertEquals(oldRequestCount,calls.size);assertEquals(oldIdentityReads,reads.get())
+        val renewedHead=AtomicBoolean(true)
+        val fresh=g.writeAuthority(thread,{renewedHead.get()},captureRouteCurrent={form.get()})
+        val freshPermit=checkNotNull(fresh.localAttachment)
+        assertNotSame(oldPermit,freshPermit);assertTrue(freshPermit.valid())
+        assertTrue(camera.sameCredential())
+        val prior=calls.size;val auth=reads.get()
+        localBearer.set("replacement")
+        assertFalse(camera.sameCredential());assertFalse(camera.current())
+        localBearer.set("fixture")
+        assertFalse(camera.sameCredential());assertFalse(camera.current())
+        assertEquals(prior,calls.size);assertEquals(auth,reads.get())
+        assertTrue(localReads.get()>0)
+    }
+
+    @Test fun cameraIdentityRetirementInFlightCannotRearmOldFormOrIdentity()=runBlocking {
+        val form=AtomicBoolean(true)
+        val identityCurrent=AtomicBoolean(true)
+        val localReads=java.util.concurrent.atomic.AtomicInteger()
+        var duringLocal:()->Unit={}
+        val g=gateway(localCredentialCurrent={held->
+            localReads.incrementAndGet();duringLocal();held=="fixture"
+        }){c->authorityQuery(c);if(c.url.path=="/rest/v1/conversations")200 to conv() else 200 to matched("accepted")}
+        val decision=g.writeAuthority(thread,{true},{identityCurrent.get()},{form.get()})
+        val old=checkNotNull(decision.captureWitness)
+        duringLocal={form.set(false)}
+        assertFalse(old.sameCredential())
+        val calls=localReads.get()
+        form.set(true);duringLocal={}
+        assertFalse(old.sameCredential());assertEquals(calls,localReads.get())
+        val next=checkNotNull(g.writeAuthority(thread,{true},{identityCurrent.get()},{form.get()}).captureWitness)
+        assertTrue(next.sameCredential())
+        identityCurrent.set(false)
+        assertFalse(next.current());identityCurrent.set(true)
+        val prior=localReads.get()
+        assertFalse(next.sameCredential());assertEquals(prior,localReads.get())
+    }
+
+    @Test fun cameraWitnessRequiresOpenStatusExactLocalValidatorAndExplicitFormIdentity()=runBlocking {
+        fun wire(status:String,local:suspend (String)->Boolean = {true})=gateway(localCredentialCurrent=local){c->
+            authorityQuery(c);if(c.url.path=="/rest/v1/conversations")200 to conv() else 200 to matched(status)
+        }
+        val closed=wire("cancelled").writeAuthority(thread,{true},captureRouteCurrent={true})
+        assertEquals(ChatWriteAuthority.CLOSED,closed.authority);assertNull(closed.captureWitness)
+        val noForm=wire("accepted").writeAuthority(thread,{true})
+        assertNotNull(noForm.localAttachment);assertNull(noForm.captureWitness)
+        val noLocal=gateway{c->
+            authorityQuery(c);if(c.url.path=="/rest/v1/conversations")200 to conv() else 200 to matched("accepted")
+        }.writeAuthority(thread,{true},captureRouteCurrent={true})
+        assertEquals(ChatWriteAuthority.OPEN,noLocal.authority);assertNull(noLocal.localAttachment);assertNull(noLocal.captureWitness)
+        val staleForm=wire("accepted").writeAuthority(thread,{true},captureRouteCurrent={false})
+        assertNotNull(staleForm.localAttachment);assertNull(staleForm.captureWitness)
+        val denied=gateway(localCredentialCurrent={true}){c->authorityQuery(c);403 to "{}"}
+            .writeAuthority(thread,{true},captureRouteCurrent={true})
+        assertTrue(denied.denied);assertNull(denied.captureWitness)
+    }
+
+    @Test fun cameraWitnessPreservesCancellationAndOptionalCallbackFailureDoesNotBroadenAuthority()=runBlocking {
+        var failRoute=true
+        val cancelled=kotlinx.coroutines.CancellationException("synthetic cancelled camera route")
+        val witness=exactCameraCaptureWitness(
+            route={if(failRoute)throw cancelled else true},
+            expectedIdentityCurrent={true},localCredentialCurrent={error("retired must not read local credential")})
+        try{witness.current();fail("camera cancellation swallowed")}
+        catch(e:kotlinx.coroutines.CancellationException){assertSame(cancelled,e)}
+        failRoute=false
+        assertFalse(witness.current());assertFalse(witness.sameCredential())
+        val g=gateway(localCredentialCurrent={true}){c->
+            authorityQuery(c);if(c.url.path=="/rest/v1/conversations")200 to conv() else 200 to matched("accepted")
+        }
+        val ordinary=g.writeAuthority(thread,{true},captureRouteCurrent={error("synthetic optional route failure")})
+        assertEquals(ChatWriteAuthority.OPEN,ordinary.authority)
+        assertTrue(checkNotNull(ordinary.localAttachment).valid());assertNull(ordinary.captureWitness)
+        try{g.writeAuthority(thread,{true},captureRouteCurrent={throw cancelled});fail("gateway cancellation swallowed")}
+        catch(e:kotlinx.coroutines.CancellationException){assertSame(cancelled,e)}
+    }
 }
