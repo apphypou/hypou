@@ -1,6 +1,6 @@
 """J65 source-bound pure target and policy receipts; no DB dispatch."""
 from hashlib import md5
-import json
+import json,re
 import j65_meta as m
 
 ORDINALS=(158,159,160)
@@ -40,6 +40,15 @@ def target_rows(stage,rows):
 # their canonical byte strings are supplied verbatim by future readback.
 # Do not re-encode with Python JSON: PostgreSQL JSONB key ordering and
 # spacing need not match. Recover the old jsonb_agg text with raw members.
+# PostgreSQL 17.12 json_categorize_type routes OIDOID to OTHER; jsonb
+# encodes oidout's unsigned decimal text as a JSON string, including oid[]
+# elements. Decode only that exact representation for comparison; the raw
+# jsonb member bytes themselves remain untouched for the aggregate MD5.
+def raw_oid(value,allow_public=False):
+    ck(type(value)is str and re.fullmatch(r"0|[1-9][0-9]{0,9}",value)is not None)
+    n=int(value)
+    ck(m.prior.oid(n)or(allow_public and n==0))
+    return n
 def parse_raw_stock(rows,pol,rel):
     ck(type(rows)is tuple and len(rows)<=512 and m.prior.oid(rel))
     result={}
@@ -53,13 +62,16 @@ def parse_raw_stock(rows,pol,rel):
         d=json.loads(raw,object_pairs_hook=pairs)
         ck(type(d)is dict and set(d)=={'oid','polname','polrelid','polcmd','polpermissive','polroles','polqual','polwithcheck'})
         name=d['polname'];ck(type(name)is str and name in names and name not in result)
-        p=names[name];ck(type(d['oid'])is int and d['oid']>last and d['oid']==p[0] and d['polrelid']==p[1]==rel)
-        ck(d['polcmd']==p[2] and type(d['polpermissive'])is bool and d['polpermissive'] is p[3] and d['polroles']==p[4])
+        p=names[name];oid=raw_oid(d['oid']);row_rel=raw_oid(d['polrelid'])
+        ck(oid>last and oid==p[0] and row_rel==p[1]==rel)
+        ck(type(d['polroles'])is list)
+        roles=[raw_oid(v,allow_public=True)for v in d['polroles']]
+        ck(d['polcmd']==p[2] and type(d['polpermissive'])is bool and d['polpermissive'] is p[3] and roles==p[4])
         for key,index in (('polqual',7),('polwithcheck',8)):
             ck((d[key] is None)==(p[index] is None))
             if d[key] is not None:ck(type(d[key])is str and m.policy.parse_node(d[key])==p[index])
-        result[name]=(d['oid'],raw)
-        last=d['oid']
+        result[name]=(oid,raw)
+        last=oid
     return result
 
 def projected_stock(stage,raw_by_name,accepted,legacy_excludes):
