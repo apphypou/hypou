@@ -323,11 +323,18 @@ def test_probe_source(S,screen,inbox,runner,monitor):
         assert runner.count(marker)==1 and monitor.count('b"'+marker+'"')==1
         assert screen.count("probe?.denialPhase(AndroidDiagnosticDenialStage."+stage+")")==1
     assert 'if(!durableText && textGateway==null && service is AndroidDiagnosticMessageSource)' in screen
-    assert 'forgetPrivateUi(probe:AndroidDiagnosticDenialProbe?=null)' in screen and 'denyCurrentRead(probe:AndroidDiagnosticDenialProbe?=null)' in screen
-    assert '(service as? CommsReadDenialDiagnostic)?.readDenialCaught()\n            denyCurrentRead()' in screen
+    assert 'forgetPrivateUi(probe:AndroidDiagnosticDenialProbe?)' in screen and 'denyCurrentRead(probe:AndroidDiagnosticDenialProbe?)' in screen
+    assert '(service as? CommsReadDenialDiagnostic)?.readDenialCaught()\n            denyCurrentRead(null)' in screen
     assert screen.count("service as? AndroidDiagnosticDenialProbe")==1
     assert 'probe?.denialPhase(AndroidDiagnosticDenialStage.CALLER_ENTRY)\n                            denyCurrentRead(probe);return' in screen
     assert 'requireOffMain' in inbox[:a] and 'throw denial' in inbox[:a]
+    # Exact inverse of V9's only codegen differential: two local defaults
+    # removed, four legacy callsites made explicit null; typed probe untouched.
+    assert screen.count("forgetPrivateUi(null)")==2 and screen.count("denyCurrentRead(null)")==2
+    assert screen.count("forgetPrivateUi(probe);accessDenied=true")==1 and screen.count("denyCurrentRead(probe);return")==1
+    assert "forgetPrivateUi()" not in screen and "denyCurrentRead()" not in screen
+    restored=screen.replace("fun forgetPrivateUi(probe:AndroidDiagnosticDenialProbe?)","fun forgetPrivateUi(probe:AndroidDiagnosticDenialProbe?=null)").replace("suspend fun denyCurrentRead(probe:AndroidDiagnosticDenialProbe?)","suspend fun denyCurrentRead(probe:AndroidDiagnosticDenialProbe?=null)").replace("forgetPrivateUi(null)","forgetPrivateUi()").replace("denyCurrentRead(null)","denyCurrentRead()")
+    assert sha(restored)=="bca750c464082d6a0ba69132307a64f88975788ea8ada243b8a5cedbd133565e"
 def test_manifest35(S):
     raw=b'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.hypou.comms.kmp.test"><uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/><instrumentation android:name="app.hypou.comms.HypouOwnedCommsTestRunner" android:targetPackage="app.hypou.comms.kmp.test"/></manifest>'
     assert S["manifest35_ok"](raw)

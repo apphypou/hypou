@@ -112,7 +112,7 @@ internal fun interface AndroidDiagnosticDenialProbe {
     fun invalidate(){guard.invalidate();authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null
         busy=false;adminBusy=false;checkpointReady=!durableText;discardText=false;detailArchiveReview=null;clearSelection()}
     val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
-    fun forgetPrivateUi(probe:AndroidDiagnosticDenialProbe?=null){
+    fun forgetPrivateUi(probe:AndroidDiagnosticDenialProbe?){
         historyOpen=false;previews=emptyMap();hypeTitles=emptyMap();confirmedOpenings=emptySet();pendingOpening=null;tradeReady=false;text="";play=null;confirmDelete=null;showTerms=false
         showBlock=false;showReport=false;detail="";reason="Golpe";notice="";inboxReady=false;detailArchivedNotice=false
         probe?.denialPhase(AndroidDiagnosticDenialStage.UI_CLEARED)
@@ -180,7 +180,7 @@ internal fun interface AndroidDiagnosticDenialProbe {
         val head=if(older)null else guard.beginHead()
         if(!older && id!=null && textGateway!=null){authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null}
         fun latest()=current() && (head==null || guard.currentHead(stamp,head))
-        suspend fun denyCurrentRead(probe:AndroidDiagnosticDenialProbe?=null){
+        suspend fun denyCurrentRead(probe:AndroidDiagnosticDenialProbe?){
             probe?.denialPhase(AndroidDiagnosticDenialStage.REDUCER_ENTRY)
             if(!latest())return
             val denied=engine.denyRead(p)
@@ -243,7 +243,7 @@ internal fun interface AndroidDiagnosticDenialProbe {
                 if(status?.denied==true){
                     // Exact authenticated 401/403 is a normal, explicit
                     // denial result here, not a missing/closed authority.
-                    denyCurrentRead();return
+                    denyCurrentRead(null);return
                 }
                 if(!current() || !engine.messageResult(p,messages))return
                 if(accepted!=null)engine.setTerms(accepted)
@@ -272,7 +272,7 @@ internal fun interface AndroidDiagnosticDenialProbe {
         } catch(e:CancellationException){engine.fail(p);if(durableText && latest()){checkpointReady=false;checkpointFailed=true};throw e}
         catch(_:ChatReadDenied){
             (service as? CommsReadDenialDiagnostic)?.readDenialCaught()
-            denyCurrentRead()
+            denyCurrentRead(null)
         }
         catch(_:Exception){engine.fail(p);if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}}
     }
@@ -290,7 +290,7 @@ internal fun interface AndroidDiagnosticDenialProbe {
         if(!current())return
         val erased=try{textCheckpoint?.retire() ?: true}catch(_:Exception){false}
         if(current()){
-            engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync()
+            engine.retirePrivate();forgetPrivateUi(null);accessDenied=true;sync()
             notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."
         }
     }
@@ -588,7 +588,7 @@ internal fun interface AndroidDiagnosticDenialProbe {
                     catch(_:ChatReadDenied){
                         if(current() && durableText){
                             val erased=try{textCheckpoint?.retire() ?: true}catch(_:Exception){false}
-                            if(current()){engine.retirePrivate();forgetPrivateUi();accessDenied=true;sync();notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."}
+                            if(current()){engine.retirePrivate();forgetPrivateUi(null);accessDenied=true;sync();notice=if(erased)"Sem acesso. Toque para tentar novamente." else "Sem acesso. Limpeza local não confirmada."}
                         }else if(current())notice="Envio não confirmado. Tente novamente."
                     }
                     catch(_:Exception){if(current())notice=if(savedForDispatch)"Envio não confirmado. Tente novamente." else "Tentativa local não guardada. Nenhum novo envio foi iniciado."}finally{if(current()){busy=false;sync()}}
