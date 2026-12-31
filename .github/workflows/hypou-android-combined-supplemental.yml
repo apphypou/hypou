@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-combined-supplemental-diagnostic' && github.event.before == '897c774fc94f3de8b3930ffbe078a71f345df393' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-combined-supplemental-diagnostic' && github.event.before == 'e7bc4e5f2aa414f6caa9848e7b594ccdf89b5141' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     steps:
@@ -18,7 +18,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
           sparse-checkout: |
             native-kmp
       - name: Verify exact source union and unchanged ordinary test inventory
@@ -26,12 +26,18 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 897c774fc94f3de8b3930ffbe078a71f345df393
-          test "$(git rev-parse "$parent^{tree}")" = 5977e86a9fed581150ea2b09fc4c98a5e4a43d4f
-          baseline=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = e7bc4e5f2aa414f6caa9848e7b594ccdf89b5141
+          test "$(git rev-parse "$parent^{tree}")" = 48852dca1cda0acfd363b9e474c050c17e1c1bda
+          previous_retry_parent=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$previous_retry_parent" = 897c774fc94f3de8b3930ffbe078a71f345df393
+          test "$(git rev-parse "$previous_retry_parent^{tree}")" = 5977e86a9fed581150ea2b09fc4c98a5e4a43d4f
+          previous_expected=$(printf 'M\t%s\n' 'native-kmp/qa/android/combined-supplemental.py' '.github/workflows/hypou-android-combined-supplemental.yml' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/AndroidReadReceiptOutcomeTest.kt' | sort)
+          previous_actual=$(git diff --no-renames --name-status "$previous_retry_parent" "$parent" | sort)
+          test "$previous_actual" = "$previous_expected"
+          baseline=$(git cat-file -p "$previous_retry_parent" | awk 'NF==0{exit} /^parent /{print $2}')
           test "$baseline" = 083bb498f3f051d00db067a6e1f80ba7fba7123a
           test "$(git rev-parse "$baseline^{tree}")" = ef535b9baefd7f78f313e3e37827e364d886bec2
-          retry_expected=$(printf 'M\t%s\n' 'native-kmp/qa/android/combined-supplemental.py' '.github/workflows/hypou-android-combined-supplemental.yml' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/AndroidReadReceiptOutcomeTest.kt' | sort)
+          retry_expected=$(printf 'M\t%s\n' 'native-kmp/qa/android/combined-supplemental.py' '.github/workflows/hypou-android-combined-supplemental.yml' 'native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoHostRouteTicketProof.kt' | sort)
           retry_actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$retry_actual" = "$retry_expected"
           test "$GITHUB_RUN_ATTEMPT" = 1
@@ -71,7 +77,7 @@ jobs:
           echo '0cfa7175967c5193f807d46611b223c8a392dcdc21dd7001d9805564e2fa8387  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatDraftPayloadTest.kt' | sha256sum -c -
           echo '750343aeafbb5854e6f5250d854841d3adfc6999064dd99903c979418542d764  feature-comms/src/voiceAndroid/AndroidManifest.xml' | sha256sum -c -
           echo '6894557cc8ce1cee81da54843c7d0660a48e8fd192b3d9869bbbfd263b26df57  androidApp/build.gradle.kts' | sha256sum -c -
-          echo '365243c18a7fa37b46e94a7e2bee1423de5fdad3e0d25de1cf6f9c95a0fe5c8b  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoHostRouteTicketProof.kt' | sha256sum -c -
+          echo 'dd831db971184ff116f51e2b9fc8fd49b45b86cc04a9e9e0ebc869bf90561dec  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoHostRouteTicketProof.kt' | sha256sum -c -
           echo '2dde46c2bd05ea6225dc5b786128972677f41fa9a898ad41040935dbaf8ae235  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoTypedHostUiProof.kt' | sha256sum -c -
           echo '39fb97db1fcbe243ac303bba8ce3c7017de5f6626e5be646f60e57bcadf507a6  androidApp/src/androidTest/java/app/hypou/nativepreview/SyntheticListingVideoHost.java' | sha256sum -c -
           echo '022cb35eb5fcadad0e008a8255c68bb46c4eccf53760b1a368d0d871ed2e0f51  androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' | sha256sum -c -
@@ -134,7 +140,7 @@ jobs:
           echo 'fcf728268d2dc2f4df929722bdc3b43e81c96d0d65cad8928a7292c7fd8e07f8  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/BoundVoicePermissionReceiptTest.kt' | sha256sum -c -
           echo 'd9cd1609b23c34f0359d507d9d3305299cce9cddf318e7435be9c2fbfeca60ad  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatCaptureArbiterTest.kt' | sha256sum -c -
           echo '10e464aae0cb45aab53700d000c37501684b625d2f222649b7ab4038d3fd0093  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/VoiceButtonAttemptTest.kt' | sha256sum -c -
-          echo '30b88d2d3ad58ec2afa740053bb6452b2cfe8c247cf5f269b39caac61e5b445e  qa/android/combined-supplemental.py' | sha256sum -c -
+          echo '08510fcf0c06802a78ccb496f826df4b62378241558de374ebd939670d4c4e0b  qa/android/combined-supplemental.py' | sha256sum -c -
           echo '888e620c6968d823fb47121a2ccc6d2edb82b67bb39993a8b78088eb4424da16  qa/android/emulator-combined-supplemental.sh' | sha256sum -c -
           echo '6f64a2b070c847822c71a5e9a53f3007c430a521340b8c5c4ef9ad684b7108f2  qa/android/combined-supplemental-inventory.json' | sha256sum -c -
           echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -

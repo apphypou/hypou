@@ -30,7 +30,7 @@ class ListingVideoHostRouteTicketProof {
     }
     private fun graph(memory:Memory):HostGraph{
         val account=AccountService(memory,memory,memory)
-        return HostGraph.injected(StagingConfig("https://fixture.example.invalid","sb_publishable_fixture"),account,
+        return HostGraph.injected(StagingConfig("https://fixture.example.invalid","sb_publishable_fixture_only"),account,
             SessionGate(),CredentialSource(account::tokenFor)){provider->
             checkNotNull(provider)
             ClientSlot(ApiTransport{error("No actual market read")},{})

@@ -3,7 +3,7 @@ import hashlib,json,os,re,runpy,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="897c774fc94f3de8b3930ffbe078a71f345df393"
+PARENT="e7bc4e5f2aa414f6caa9848e7b594ccdf89b5141"
 BASELINE="083bb498f3f051d00db067a6e1f80ba7fba7123a"
 BRANCH="refs/heads/kmp-native/android-combined-supplemental-diagnostic"
 SCOPE="optional-android-combined-integration-supplemental"
