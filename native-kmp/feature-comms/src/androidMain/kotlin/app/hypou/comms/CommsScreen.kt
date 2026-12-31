@@ -205,6 +205,10 @@ val LocalAndroidCommsChildChrome=compositionLocalOf<(Boolean)->Unit>{{_ -> }}
         }
         val identityFence:((ChatIdentity)->Boolean)?=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
         val readFence:(()->Boolean)?=if(durableText)({guard.currentRoute(stamp) && (head==null || guard.currentHead(stamp,head))}) else null
+        var legacyReadDenied=false
+        // A denial from the legacy read is classified at its narrow suspend boundary.
+        // Handle it outside this try, just like the original ChatReadDenied catch.
+        legacyRead@ do {
         try {
             // Bind the exact current session even before the first recovery load. An
             // authoritative denial can then retire only that persisted scope.
@@ -245,7 +249,11 @@ val LocalAndroidCommsChildChrome=compositionLocalOf<(Boolean)->Unit>{{_ -> }}
                         is AndroidMessageReadOutcome.Allowed->outcome.messages
                         AndroidMessageReadOutcome.ConfirmedHttpDenied->{denyCurrentRead();return}
                     }
-                }else if(durableText)checkNotNull(textGateway).messagesScoped(id,p.cursor,readFence,identityFence) else service.messages(id,p.cursor)
+                }else if(durableText)checkNotNull(textGateway).messagesScoped(id,p.cursor,readFence,identityFence)
+                else when(val outcome=legacyScreenMessageRead(service,id,p.cursor)){
+                    is LegacyScreenMessageOutcome.Allowed->outcome.messages
+                    LegacyScreenMessageOutcome.Denied->{legacyReadDenied=true;break@legacyRead}
+                }
                 // A genuine 401/403 on the exact status query has existing
                 // private-route denial semantics. Read authority before consuming
                 // this pending message-page request so denyRead(p) remains valid.
@@ -296,11 +304,13 @@ val LocalAndroidCommsChildChrome=compositionLocalOf<(Boolean)->Unit>{{_ -> }}
                     confirmed.threads.isEmpty() && !confirmed.mayLoadThreads)confirmedEmptyHead=head
             }
         } catch(e:CancellationException){engine.fail(p);if(durableText && latest()){checkpointReady=false;checkpointFailed=true};throw e}
-        catch(_:ChatReadDenied){
+        catch(_:ChatReadDenied){legacyReadDenied=true}
+        catch(_:Exception){engine.fail(p);if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}}
+        } while(false)
+        if(legacyReadDenied){
             (service as? CommsReadDenialDiagnostic)?.readDenialCaught()
             denyCurrentRead()
         }
-        catch(_:Exception){engine.fail(p);if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}}
     }
     fun openThread(id:String,markOpening:Boolean){
         if(engine.open(id)){
