@@ -36,6 +36,17 @@ def trace_plan():
 TRACE=frozenset(trace_plan());check(len(TRACE)==len(trace_plan()))
 def note(label):
     check(label in TRACE);b=(label+"\n").encode("ascii");check(os.write(3,b)==len(b))
+RAW_CONTEXT_TRANSPORT=("ctx_folder_write_hold","ctx_folder_line_hold","ctx_folder_parse_hold","ctx_catalog_write_hold","ctx_catalog_line_hold")
+RAW_CONTEXT_REASONS=frozenset(RAW_CONTEXT_TRANSPORT+hraw.CTX_REASONS)
+check(len(RAW_CONTEXT_REASONS)==170)
+def raw_context_note(reason):
+    check(type(reason)is str and reason in RAW_CONTEXT_REASONS)
+    b=(reason+"\n").encode("ascii");check(os.write(4,b)==len(b))
+def raw_context_step(reason,action):
+    check(reason in RAW_CONTEXT_TRANSPORT)
+    try:return action()
+    except Exception:
+        raw_context_note(reason);raise
 def marker(s,label):
     check(label in ("source","commit"));b=("J68:167:"+label).encode("ascii");s.write(b"SELECT '"+b+b"';\n");check(s.line(len(b)+1)==b+b"\n")
 def parse_c65_targets(raw,stage):
@@ -116,8 +127,13 @@ def capture(s,root,stage,readonly,inv,emit):
     pol=b[1][1][0][0][1];role=b[1][3][2];rel=b[1][3][1]
     s.write(old.SCOPE);emit("j68_safety");old.scalar(s,prior.bool_sql(h.SAFETY))
     emit("j68_functions");old.scalar(s,prior.bool_sql(h.function_gates(stage)))
-    emit("j68_raw_context");s.write(b"SELECT 'storage.foldername(text)'::regprocedure::oid::bigint;\n");folder=r.parse_event(s.line(16))
-    s.write(hraw.CAT_SQL);ctx=hraw.parse_context(s.line(hraw.CAT_CAP),inv[2][0],b[4][0],folder,rel,b[4][3])
+    emit("j68_raw_context")
+    raw_context_step("ctx_folder_write_hold",lambda:s.write(b"SELECT 'storage.foldername(text)'::regprocedure::oid::bigint;\n"))
+    folder_raw=raw_context_step("ctx_folder_line_hold",lambda:s.line(16))
+    folder=raw_context_step("ctx_folder_parse_hold",lambda:r.parse_event(folder_raw))
+    raw_context_step("ctx_catalog_write_hold",lambda:s.write(hraw.CAT_SQL))
+    catalog_raw=raw_context_step("ctx_catalog_line_hold",lambda:s.line(hraw.CAT_CAP))
+    ctx=hraw.parse_context(catalog_raw,inv[2][0],b[4][0],folder,rel,b[4][3],emit=raw_context_note)
     emit("j68_policies");s.write(h.POLICY_SQL);pair=h.check_policies(s.line(h.POLICY_CAP),stage,pol,ctx,rel,role)
     emit("j68_targets");s.write(h.NEW_TARGET_SQL);targets=h.new_targets(s.line(h.NEW_TARGET_CAP),stage)
     emit("j68_triggers");s.write(h.TRIGGER_SQL);triggers=h.parse_triggers(s.line(h.TRIGGER_CAP))

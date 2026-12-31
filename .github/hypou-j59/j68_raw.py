@@ -42,32 +42,84 @@ CAT_SQL=("WITH wanted(a,n,t) AS (VALUES "+REL_VALUES+"), rels AS (SELECT w.a,c.o
  "(SELECT json_agg(json_build_array(w.i,p.oid::bigint,p.prorettype::bigint,ARRAY(SELECT v::bigint FROM unnest(p.proargtypes::oid[])v),p.proretset,p.prokind::text) ORDER BY w.i) FROM fw w JOIN pg_proc p ON p.oid=to_regprocedure(w.sig)),"
  "(SELECT json_agg(json_build_array(w.i,o.oid::bigint,o.oprcode::oid::bigint,o.oprleft::bigint,o.oprright::bigint,o.oprresult::bigint) ORDER BY w.i) FROM ow w JOIN pg_operator o ON o.oid=to_regoperator(w.sig)), ARRAY(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid='storage.objects'::regclass AND a.attnum>0 AND a.attisdropped ORDER BY a.attnum))::text;\n").encode()
 CAT_CAP=65536
-def parse_context(raw,uid_oid,staff_oid,folder_oid,objects_oid,items_oid):
-    a=p.frame(raw,CAT_CAP);ck(type(a)is list and len(a)==6 and a[0]=="on"and a[1]==COLL and a[5]==[13])
-    ck(type(a[2])is list and len(a[2])==4);rels={}
-    for v,alias in zip(a[2],sorted(q.NAMES)):
-        ck(type(v)is list and len(v)==5 and v[0]==alias and prior.oid(v[1])and v[2]=="r" and v[3]==q.NAMES[alias][1])
-        ck(type(v[4])is list and 1<=len(v[4])<=256)
+# Diagnostic-only rejection directory. Fixed ordinals belong to source
+# arrays, never observed relation/column names or values. Success emits none.
+CTX_REASONS=(
+ "ctx_frame_hold","ctx_json_hold","ctx_shape_hold","ctx_strings_hold","ctx_default_collation_hold","ctx_dropped_objects_hold","ctx_relation_directory_hold","ctx_relation_oid_set_hold","ctx_objects_identity_hold","ctx_items_identity_hold","ctx_function_directory_hold","ctx_function_oid_set_hold","ctx_operator_directory_hold","ctx_internal_hold",
+)+tuple("ctx_rel%d_%s_hold"%(i,k)for i in range(4)for k in (
+ "shape","name","oid","kind","columns","column_shape","column_position","column_name","column_type","column_typmod","column_collation","column_dropped","column_duplicates","referenced_set","referenced_type","referenced_typmod","referenced_collation"
+))+tuple("ctx_fn%d_%s_hold"%(i,k)for i in range(6)for k in (
+ "shape","order","oid","identity","return","args","setret","kind"
+))+tuple("ctx_op%d_%s_hold"%(i,k)for i in range(5)for k in (
+ "shape","order","identity","function","left","right","result"
+))
+ck(len(set(CTX_REASONS))==len(CTX_REASONS))
+def quiet(_reason):pass
+def _parse_context(raw,uid_oid,staff_oid,folder_oid,objects_oid,items_oid,emit):
+    def require(ok,reason):
+        ck(reason in CTX_REASONS)
+        if ok is not True:
+            emit(reason);ck(False)
+    # Call the identical original frame/parser first; classify only a
+    # rejected input, not a new representation or acceptance alternative.
+    try:a=p.frame(raw,CAT_CAP)
+    except Exception:
+        good=type(raw)is bytes and 1<len(raw)<CAT_CAP and raw.endswith(b"\n")and raw.count(b"\n")==1
+        emit("ctx_json_hold" if good else "ctx_frame_hold");raise
+    require(type(a)is list and len(a)==6,"ctx_shape_hold")
+    require(a[0]=="on","ctx_strings_hold");require(a[1]==COLL,"ctx_default_collation_hold");require(a[5]==[13],"ctx_dropped_objects_hold")
+    require(type(a[2])is list and len(a[2])==4,"ctx_relation_directory_hold");rels={}
+    for i,(v,alias) in enumerate(zip(a[2],sorted(q.NAMES))):
+        def rel(ok,k):require(ok,"ctx_rel%d_%s_hold"%(i,k))
+        rel(type(v)is list and len(v)==5,"shape")
+        rel(v[0]==alias and v[3]==q.NAMES[alias][1],"name")
+        rel(prior.oid(v[1]),"oid");rel(v[2]=="r","kind")
+        rel(type(v[4])is list and 1<=len(v[4])<=256,"columns")
         cols=[]
         for att,row in enumerate(v[4],1):
-            ck(type(row)is list and len(row)==7 and type(row[0])is int and row[0]==att and type(row[1])is str and row[1]and prior.oid(row[2]) and type(row[3])is str and row[3]and type(row[4])is int and type(row[5])is int and 0<=row[5]<=4294967295 and row[6]is False)
+            rel(type(row)is list and len(row)==7,"column_shape")
+            rel(type(row[0])is int and row[0]==att,"column_position")
+            rel(type(row[1])is str and len(row[1])>0,"column_name")
+            rel(prior.oid(row[2]) and type(row[3])is str and len(row[3])>0,"column_type")
+            rel(type(row[4])is int,"column_typmod")
+            rel(type(row[5])is int and 0<=row[5]<=4294967295,"column_collation")
+            rel(row[6]is False,"column_dropped")
             cols.append(evo.Col(*row[:6]))
-        ck(len({c.name for c in cols})==len(cols) and {c.name for c in cols if c.name in q.REFS}==q.COLS[alias])
+        rel(len({c.name for c in cols})==len(cols),"column_duplicates")
+        rel({c.name for c in cols if c.name in q.REFS}==q.COLS[alias],"referenced_set")
         for c in cols:
             if c.name in q.REFS:
-                want=TYPES[c.name];ck(c.typ==want and c.typmod==-1 and c.coll==(COLL if want==TEXT else 0))
+                want=TYPES[c.name]
+                rel(c.typ==want,"referenced_type");rel(c.typmod==-1,"referenced_typmod");rel(c.coll==(COLL if want==TEXT else 0),"referenced_collation")
         rels[alias]=evo.Rel(v[1],v[3],tuple(cols))
-    ck(len({v.oid for v in rels.values()})==4 and rels["objects"].oid==objects_oid and rels["i"].oid==items_oid)
-    ck(type(a[3])is list and len(a[3])==len(FNS));functions={}
+    require(len({v.oid for v in rels.values()})==4,"ctx_relation_oid_set_hold")
+    require(rels["objects"].oid==objects_oid,"ctx_objects_identity_hold");require(rels["i"].oid==items_oid,"ctx_items_identity_hold")
+    require(type(a[3])is list and len(a[3])==len(FNS),"ctx_function_directory_hold");functions={}
     for i,(v,(_,name,fixed,args,result))in enumerate(zip(a[3],FNS)):
+        def fn(ok,k):require(ok,"ctx_fn%d_%s_hold"%(i,k))
         expect=(uid_oid,staff_oid,folder_oid)[i]if fixed is None else fixed
-        ck(type(v)is list and len(v)==6 and type(v[0])is int and v[0]==i and prior.oid(v[1])and v[1]==expect and v[2]==result and v[3]==list(args)and v[4]is False and v[5]=="f")
+        fn(type(v)is list and len(v)==6,"shape");fn(type(v[0])is int and v[0]==i,"order")
+        fn(prior.oid(v[1]),"oid");fn(v[1]==expect,"identity");fn(v[2]==result,"return");fn(v[3]==list(args),"args");fn(v[4]is False,"setret");fn(v[5]=="f","kind")
         functions[v[1]]=(name,args,result)
-    ck(len(functions)==len(FNS))
-    ck(type(a[4])is list and len(a[4])==len(OPS));operators={}
+    require(len(functions)==len(FNS),"ctx_function_oid_set_hold")
+    require(type(a[4])is list and len(a[4])==len(OPS),"ctx_operator_directory_hold");operators={}
     for i,(v,(_,name,oid,func,arg,result))in enumerate(zip(a[4],OPS)):
-        ck(type(v)is list and v==[i,oid,func,arg,arg,result]);operators[oid]=(name,func,arg,result)
+        def op(ok,k):require(ok,"ctx_op%d_%s_hold"%(i,k))
+        op(type(v)is list and len(v)==6,"shape")
+        # Exactly original list equality, split into its six scalar equality
+        # checks. No new tolerance, coercion, or typed union.
+        for j,(key,want)in enumerate(zip(("order","identity","function","left","right","result"),(i,oid,func,arg,arg,result))):op(v[j]==want,key)
+        operators[oid]=(name,func,arg,result)
     return Context(rels,functions,operators)
+def parse_context(raw,uid_oid,staff_oid,folder_oid,objects_oid,items_oid,emit=quiet):
+    emitted=False
+    def mark(reason):
+        nonlocal emitted
+        ck(reason in CTX_REASONS and not emitted);emitted=True;emit(reason)
+    try:return _parse_context(raw,uid_oid,staff_oid,folder_oid,objects_oid,items_oid,mark)
+    except Exception:
+        if not emitted:mark('ctx_internal_hold')
+        raise
 def attrs(rel,names):
     out={x.name:x.attnum for x in rel.cols if x.name in names};ck(set(out)==set(names));return tuple(out.values())
 def fold(kind,items):

@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j68-167-sterile' && github.event.before == 'fc4ec8d324c190c4c2d4f6f5509fa7324d86a57e' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j68-167-sterile' && github.event.before == '79ec2e4344e47e9f4225349f96dd091b7db245ed' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -833,7 +833,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=fc4ec8d324c190c4c2d4f6f5509fa7324d86a57e
+          BASE=79ec2e4344e47e9f4225349f96dd091b7db245ed
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -842,15 +842,16 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="fc4ec8d324c190c4c2d4f6f5509fa7324d86a57e"
+          base="79ec2e4344e47e9f4225349f96dd091b7db245ed"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          assert p[-1]==b"" and len(p)==7
-          assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4)}=={
+          assert p[-1]==b"" and len(p)==9
+          assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6)}=={
               (b"M",".github/workflows/hypou-disposable-backend.yml"),
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"M",'.github/hypou-j59/j68_meta.py')}
+              (b"M",'.github/hypou-j59/j68_control.py'),
+              (b"M",'.github/hypou-j59/j68_raw.py')}
           PY
-          echo 'ec44a9427336079ca15312e5e1bae8ac86f4912cec5a35ca2c84d4aea834acfa  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '06e994992d7a53562265abe714546325539b280c78ea830a5745786b7c25f7d8  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -999,7 +1000,14 @@ jobs:
            if j67!='J67:166:done' or not tr or tr!=expected[:len(tr)]:raise ValueError()
            j68=tr[-1]
           except Exception:pass
-          print('Hypou J68 fixed trace: '+j68+' cleanup='+clean+' original157SqlSent=false omission152SqlSent=false original167SqlSent=false ordinal168SqlSent=false')
+          raw_ctx='none'
+          try:
+           categories=('ctx_folder_write_hold', 'ctx_folder_line_hold', 'ctx_folder_parse_hold', 'ctx_catalog_write_hold', 'ctx_catalog_line_hold', 'ctx_frame_hold', 'ctx_json_hold', 'ctx_shape_hold', 'ctx_strings_hold', 'ctx_default_collation_hold', 'ctx_dropped_objects_hold', 'ctx_relation_directory_hold', 'ctx_relation_oid_set_hold', 'ctx_objects_identity_hold', 'ctx_items_identity_hold', 'ctx_function_directory_hold', 'ctx_function_oid_set_hold', 'ctx_operator_directory_hold', 'ctx_internal_hold', 'ctx_rel0_shape_hold', 'ctx_rel0_name_hold', 'ctx_rel0_oid_hold', 'ctx_rel0_kind_hold', 'ctx_rel0_columns_hold', 'ctx_rel0_column_shape_hold', 'ctx_rel0_column_position_hold', 'ctx_rel0_column_name_hold', 'ctx_rel0_column_type_hold', 'ctx_rel0_column_typmod_hold', 'ctx_rel0_column_collation_hold', 'ctx_rel0_column_dropped_hold', 'ctx_rel0_column_duplicates_hold', 'ctx_rel0_referenced_set_hold', 'ctx_rel0_referenced_type_hold', 'ctx_rel0_referenced_typmod_hold', 'ctx_rel0_referenced_collation_hold', 'ctx_rel1_shape_hold', 'ctx_rel1_name_hold', 'ctx_rel1_oid_hold', 'ctx_rel1_kind_hold', 'ctx_rel1_columns_hold', 'ctx_rel1_column_shape_hold', 'ctx_rel1_column_position_hold', 'ctx_rel1_column_name_hold', 'ctx_rel1_column_type_hold', 'ctx_rel1_column_typmod_hold', 'ctx_rel1_column_collation_hold', 'ctx_rel1_column_dropped_hold', 'ctx_rel1_column_duplicates_hold', 'ctx_rel1_referenced_set_hold', 'ctx_rel1_referenced_type_hold', 'ctx_rel1_referenced_typmod_hold', 'ctx_rel1_referenced_collation_hold', 'ctx_rel2_shape_hold', 'ctx_rel2_name_hold', 'ctx_rel2_oid_hold', 'ctx_rel2_kind_hold', 'ctx_rel2_columns_hold', 'ctx_rel2_column_shape_hold', 'ctx_rel2_column_position_hold', 'ctx_rel2_column_name_hold', 'ctx_rel2_column_type_hold', 'ctx_rel2_column_typmod_hold', 'ctx_rel2_column_collation_hold', 'ctx_rel2_column_dropped_hold', 'ctx_rel2_column_duplicates_hold', 'ctx_rel2_referenced_set_hold', 'ctx_rel2_referenced_type_hold', 'ctx_rel2_referenced_typmod_hold', 'ctx_rel2_referenced_collation_hold', 'ctx_rel3_shape_hold', 'ctx_rel3_name_hold', 'ctx_rel3_oid_hold', 'ctx_rel3_kind_hold', 'ctx_rel3_columns_hold', 'ctx_rel3_column_shape_hold', 'ctx_rel3_column_position_hold', 'ctx_rel3_column_name_hold', 'ctx_rel3_column_type_hold', 'ctx_rel3_column_typmod_hold', 'ctx_rel3_column_collation_hold', 'ctx_rel3_column_dropped_hold', 'ctx_rel3_column_duplicates_hold', 'ctx_rel3_referenced_set_hold', 'ctx_rel3_referenced_type_hold', 'ctx_rel3_referenced_typmod_hold', 'ctx_rel3_referenced_collation_hold', 'ctx_fn0_shape_hold', 'ctx_fn0_order_hold', 'ctx_fn0_oid_hold', 'ctx_fn0_identity_hold', 'ctx_fn0_return_hold', 'ctx_fn0_args_hold', 'ctx_fn0_setret_hold', 'ctx_fn0_kind_hold', 'ctx_fn1_shape_hold', 'ctx_fn1_order_hold', 'ctx_fn1_oid_hold', 'ctx_fn1_identity_hold', 'ctx_fn1_return_hold', 'ctx_fn1_args_hold', 'ctx_fn1_setret_hold', 'ctx_fn1_kind_hold', 'ctx_fn2_shape_hold', 'ctx_fn2_order_hold', 'ctx_fn2_oid_hold', 'ctx_fn2_identity_hold', 'ctx_fn2_return_hold', 'ctx_fn2_args_hold', 'ctx_fn2_setret_hold', 'ctx_fn2_kind_hold', 'ctx_fn3_shape_hold', 'ctx_fn3_order_hold', 'ctx_fn3_oid_hold', 'ctx_fn3_identity_hold', 'ctx_fn3_return_hold', 'ctx_fn3_args_hold', 'ctx_fn3_setret_hold', 'ctx_fn3_kind_hold', 'ctx_fn4_shape_hold', 'ctx_fn4_order_hold', 'ctx_fn4_oid_hold', 'ctx_fn4_identity_hold', 'ctx_fn4_return_hold', 'ctx_fn4_args_hold', 'ctx_fn4_setret_hold', 'ctx_fn4_kind_hold', 'ctx_fn5_shape_hold', 'ctx_fn5_order_hold', 'ctx_fn5_oid_hold', 'ctx_fn5_identity_hold', 'ctx_fn5_return_hold', 'ctx_fn5_args_hold', 'ctx_fn5_setret_hold', 'ctx_fn5_kind_hold', 'ctx_op0_shape_hold', 'ctx_op0_order_hold', 'ctx_op0_identity_hold', 'ctx_op0_function_hold', 'ctx_op0_left_hold', 'ctx_op0_right_hold', 'ctx_op0_result_hold', 'ctx_op1_shape_hold', 'ctx_op1_order_hold', 'ctx_op1_identity_hold', 'ctx_op1_function_hold', 'ctx_op1_left_hold', 'ctx_op1_right_hold', 'ctx_op1_result_hold', 'ctx_op2_shape_hold', 'ctx_op2_order_hold', 'ctx_op2_identity_hold', 'ctx_op2_function_hold', 'ctx_op2_left_hold', 'ctx_op2_right_hold', 'ctx_op2_result_hold', 'ctx_op3_shape_hold', 'ctx_op3_order_hold', 'ctx_op3_identity_hold', 'ctx_op3_function_hold', 'ctx_op3_left_hold', 'ctx_op3_right_hold', 'ctx_op3_result_hold', 'ctx_op4_shape_hold', 'ctx_op4_order_hold', 'ctx_op4_identity_hold', 'ctx_op4_function_hold', 'ctx_op4_left_hold', 'ctx_op4_right_hold', 'ctx_op4_result_hold')
+           raw=read('j68-raw-context',64)
+           if j68 not in ('J68:166:base:j68_raw_context','J68:167:pre:j68_raw_context','J68:167:post:j68_raw_context','J68:167:readback:j68_raw_context'):raise ValueError()
+           raw_ctx=next(v for v in categories if raw==(v+'\n').encode('ascii'))
+          except Exception:pass
+          print('Hypou J68 fixed trace: '+j68+' rawContextCall='+raw_ctx+' cleanup='+clean+' original157SqlSent=false omission152SqlSent=false original167SqlSent=false ordinal168SqlSent=false')
           PYDIAG
       - name: Upload verified migration receipt after cleanup
         if: success()
