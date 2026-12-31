@@ -3,7 +3,7 @@ import hashlib,json,os,re,sys,xml.etree.ElementTree as ET
 from pathlib import Path
 
 BRANCH="refs/heads/kmp-native/android-local-camera-unit-diagnostic"
-PARENT="f21b48020fb49d128759868a9dbc52825f9ebfa3"
+PARENT="4953ebc565acffc945a1f100bf4188213e8bb2f4"
 SCOPE="optional-android-local-camera-synthetic-unit"
 EXPECTED={"app.hypou.comms.ChatCameraCaptureGateTest":["beforeLaunchRetiredForegroundOrExplicitCancelCleansExactTarget","cleanupRequiresBothOperationsAndKeepsExactTokenUntilRetry","closeOrOwnerRetirementIsStickyAndNoStaleCallbackCanRearm","disposedOldResourceNeverTouchesSameNameReplacementEvenOnRepeatedCalls","expectedDelegatedStopKeepsOnlyPendingResultButOtherStopRetiresPreparation","expiredExternalCaptureAndReturnedOrPreparingWorkCannotPublish","forgedTicketAndPriorGenerationCannotClaimOrCompleteCurrentFile","launchFailureAndFalseOrEmptyResultNeverPrepare","noAllocationWithoutExplicitEligibleActionAndOneExactLaunch","oneRootCompletionCannotAffectOtherRootAndOnlyExactTokenCompletes","ownerOrTimeChangeDuringCleanupRejectsOtherwisePreparedDraft","repeatedOldCleanupCannotReleaseReplacementRootToken","resourceWithoutExactActiveTokenCannotInvokeAnyRawOperation","rootFenceBlocksReplacementAcrossDisposedGateUntilExactCleanup","successfulResultRevokesBeforePreparationAndFinishesOnlyAfterCleanup","unconfirmedGrantOrCleanupHoldsUntilExactDisposalAndDoesNotPublish"]}
 MAX_XML=1_000_000
@@ -58,8 +58,9 @@ def bind_camera(p,identity,off):
         "source":identity["source"],"parent":PARENT,"runId":identity["runId"],"runAttempt":"1","apkSha256":off[1],"manifestXmlSha256":off[2]}.items()))
     require(j.get("diagnosticOnly") is True and all(j.get(k) is False for k in
         ("ordinaryGateValidated","provider","production","staging","emulator","physical","cameraLaunched","appLaunched","uiActivated","voiceVariantRuntimeValidated")))
-    require(all(j.get(k) is True for k in ("manifestVerified","pathsVerified","narrowUriProviderVerified","broadPermissionsAbsent")))
-    require(all(re.fullmatch("[0-9a-f]{64}",j.get(k,"")) for k in ("manifestXmlSha256","decodedPathsXmlSha256","binaryPathsEntrySha256")))
+    require(all(j.get(k) is True for k in ("manifestVerified","pathsVerified","narrowUriProviderVerified","broadPermissionsAbsent","resourceTableVerified")))
+    require(all(re.fullmatch("[0-9a-f]{64}",j.get(k,"")) for k in ("manifestXmlSha256","decodedPathsXmlSha256","binaryPathsEntrySha256","resourceTableSha256")))
+    require(j.get("resourceBinding") in ("EXACT_NAMED_RESOURCE_TABLE","EXACT_ID_RESOURCE_TABLE"))
     return digest(raw)
 
 def blank(cls):

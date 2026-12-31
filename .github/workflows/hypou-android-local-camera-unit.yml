@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-local-camera-unit-diagnostic' && github.event.before == 'f21b48020fb49d128759868a9dbc52825f9ebfa3' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-local-camera-unit-diagnostic' && github.event.before == '4953ebc565acffc945a1f100bf4188213e8bb2f4' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = f21b48020fb49d128759868a9dbc52825f9ebfa3
+          test "$parent" = 4953ebc565acffc945a1f100bf4188213e8bb2f4
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF" = refs/heads/kmp-native/android-local-camera-unit-diagnostic
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 52f1e7d3edf38ad6adc2258dab2362e843e26d8d
@@ -37,6 +37,7 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -d "$ANDROID_HOME/build-tools/34.0.0"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           mkdir -m 700 "$RUNNER_TEMP/hypou-local-camera-unit-proof"
           cd native-kmp
@@ -89,8 +90,8 @@ jobs:
           echo 'b8f9fb46e376ecc8b2b3b54bf2998d7365ed32c0838f13a12eb598b6d7e94e5b  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraCaptureGate.kt' | sha256sum -c -
           echo 'fd1017c60df7681b228e84f536bbcd9bf72346ff183089f31c58e679d3f1bc1f  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraOutputStore.kt' | sha256sum -c -
           echo 'ef9d8873115d693107fc1478835be8c9aa2370a3c01c56a0087927bbf0d816af  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatCameraCaptureGateTest.kt' | sha256sum -c -
-          echo '297e28f78f9012cdb7b2af7fb43676e8a7d6e1d69d1d96d45a3d26254050c47b  qa/android/camera-compiled-proof.py' | sha256sum -c -
-          echo '61368ce3ba1b4beec5dd8bd6e6716162f5e988c5057d4a2ca5cda5a8c910cc40  qa/android/camera-unit-proof.py' | sha256sum -c -
+          echo '129fe2591ee296776877fb8ddd33e68e7d658a44233b0d7e74b274f65c93d103  qa/android/camera-compiled-proof.py' | sha256sum -c -
+          echo '0c98f742a512c3d278ed35c58f1f3d85d5039f3a772b9427fd4eec5cb8c5e789  qa/android/camera-unit-proof.py' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
       - name: Assemble offline app for unchanged OFF verification only
         id: assemble
@@ -126,6 +127,8 @@ jobs:
           test -s "$apk"
           test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
           unzip -tqq "$apk"
+          apk_sha_before=$(sha256sum "$apk" | awk '{print $1}')
+          [[ "$apk_sha_before" =~ ^[0-9a-f]{64}$ ]]
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/hypou-local-camera-unit-off/packaged-manifest.xml"
           cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/BuildConfig.java')
           cfg_count=0
@@ -136,7 +139,10 @@ jobs:
           fi
           python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$RUNNER_TEMP/hypou-local-camera-unit-off/packaged-manifest.xml" "$HYPOU_ORDINARY_OFF_RECEIPT" "$cfg" "$apk" > "$RUNNER_TEMP/hypou-local-camera-unit-proof/ordinary-off.json"
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" resources xml --file /res/xml/hypou_chat_camera_paths.xml "$apk" > "$RUNNER_TEMP/hypou-local-camera-unit-off/camera-paths.xml"
-          python3 -I -B qa/android/camera-compiled-proof.py "$RUNNER_TEMP/hypou-local-camera-unit-off/packaged-manifest.xml" "$RUNNER_TEMP/hypou-local-camera-unit-off/camera-paths.xml" "$apk" "$RUNNER_TEMP/hypou-local-camera-unit-proof/camera-compiled.json"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump resources "$apk" > "$RUNNER_TEMP/hypou-local-camera-unit-off/resource-table.txt"
+          test "$apk_sha_before" = "$(sha256sum "$apk" | awk '{print $1}')"
+          python3 -I -B qa/android/camera-compiled-proof.py "$RUNNER_TEMP/hypou-local-camera-unit-off/packaged-manifest.xml" "$RUNNER_TEMP/hypou-local-camera-unit-off/camera-paths.xml" "$RUNNER_TEMP/hypou-local-camera-unit-off/resource-table.txt" "$apk" "$RUNNER_TEMP/hypou-local-camera-unit-proof/camera-compiled.json"
+          test "$apk_sha_before" = "$(sha256sum "$apk" | awk '{print $1}')"
       - name: Run sixteen exact dormant camera host tests without Activity
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         working-directory: native-kmp
