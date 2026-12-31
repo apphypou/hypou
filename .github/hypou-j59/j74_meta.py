@@ -94,7 +94,7 @@ COL_TYPES={UUID:("uuid",0),INT:("integer",0),TEXT:("text",100),TIME:("timestamp 
 REL_CAP=32768
 REL_SQL=("WITH wanted(n) AS (VALUES "+",".join("("+shape.lit(n)+")"for n in sorted(REL_COLS))+"), rels AS (SELECT c.* FROM wanted w JOIN pg_class c ON c.relname=w.n JOIN pg_namespace n ON n.oid=c.relnamespace AND n.nspname='public') "
  "SELECT json_agg(json_build_array(r.oid::bigint,r.relname::text,r.relkind::text,r.relowner::bigint,r.relrowsecurity,r.relforcerowsecurity,"
- "(SELECT json_agg(json_build_array(a.attnum,a.attname::text,a.atttypid::bigint,format_type(a.atttypid,a.atttypmod),a.atttypmod,a.attcollation::bigint,a.attisdropped,a.attacl::text) ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid=r.oid AND a.attnum>0)) ORDER BY r.relname::text COLLATE \"C\")::text FROM rels;\n").encode()
+ "(SELECT json_agg(json_build_array(a.attnum,a.attname::text,a.atttypid::bigint,format_type(a.atttypid,a.atttypmod),a.atttypmod,a.attcollation::bigint,a.attisdropped,a.attacl::text) ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid=r.oid AND a.attnum>0)) ORDER BY r.relname::text COLLATE \"C\")::text FROM rels AS r;\n").encode()
 def parse_rels(frame,inv):
     ck(isinstance(inv,inventory.Inventory)and inv.stage==171)
     rows=p.frame(frame,REL_CAP);ck(type(rows)is list and len(rows)==len(REL_COLS))
