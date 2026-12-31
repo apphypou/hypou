@@ -18,7 +18,16 @@ class ExploreFilterDialogUiTest {
     @get:Rule val ui=createAndroidComposeRule<ComponentActivity>()
     private fun openFilters(){ui.onNodeWithText("Filtros").performClick()}
     private fun field(name:String)=ui.onNodeWithTag("explore.filter."+name).performScrollTo()
-    private fun apply(){ui.onNodeWithText("Aplicar").performClick()}
+    private fun apply(){ui.onNodeWithText("Aplicar").assertIsDisplayed().performClick()}
+    private fun exactDraft(name:String,value:String){
+        field(name).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText,AnnotatedString(value)))
+    }
+    private fun assertFilterError(){
+        val error=ui.onNodeWithTag("explore.filter.error")
+        // IME transitions can finish after Compose's own frame queue is idle.
+        ui.waitUntil(timeoutMillis=5_000){error.isDisplayed()}
+        error.assertIsDisplayed().assertTextEquals("Confira a faixa de valores.")
+    }
     @Test fun invalidValuesRemainDraftAndAccessibleSelectionsApplyExactQuery(){
         ExploreFilterValidationFixture.verify()
         val p=ExploreFilterUiPort();val c=ExploreController(p)
@@ -26,14 +35,18 @@ class ExploreFilterDialogUiTest {
         openFilters()
         field("minimum").performTextReplacement("abc")
         field("maximum").performTextReplacement("19,99")
+        exactDraft("minimum","abc")
+        exactDraft("maximum","19,99")
         apply()
-        ui.onNodeWithTag("explore.filter.error").assertIsDisplayed()
+        assertFilterError()
         ui.onNodeWithTag("explore.filter.minimum.support",useUnmergedTree=true).performScrollTo()
             .assertIsDisplayed().assertTextEquals("Informe um valor mínimo válido.")
         ui.runOnIdle{assertEquals(listOf(ExploreCriteria()),p.criteria)}
         field("minimum").performTextReplacement("20,00")
+        exactDraft("minimum","20,00")
+        exactDraft("maximum","19,99")
         apply()
-        ui.onNodeWithTag("explore.filter.error").assertIsDisplayed()
+        assertFilterError()
         ui.onNodeWithTag("explore.filter.maximum.support",useUnmergedTree=true).performScrollTo()
             .assertIsDisplayed().assertTextEquals("O máximo não pode ser menor que o mínimo.")
         ui.runOnIdle{assertEquals(1,p.criteria.size)}

@@ -7,7 +7,7 @@ A classified reason is an exact matching OS exit-history observation, not
 proof of process disappearance or the cause of a failed test. ENOENT can be
 visibility concealment; rapid unobserved PID reuse/uninstall can limit evidence.
 """
-import json, os, re, signal, subprocess, sys, time
+import json, os, re, shlex, signal, subprocess, sys, time
 from pathlib import Path
 
 GUEST = r"""exec 2>/dev/null
@@ -112,6 +112,8 @@ esac
 current_ticks=$(get_ticks) || emit HELD_START
 [ "$current_ticks" = "$ticks" ] || emit HELD_START_CHANGED
 start=$(get_date) || emit HELD_TIME
+# Native-detail attribution is optional and only supports a verified UTC sample.
+native_zone=$(date '+%z') || native_zone=''
 gone=false
 for i in $(seq 1 180); do
     current=$(get_pid); rc=$?
@@ -136,6 +138,32 @@ confirm_gone() {
     [ "$rc" = 1 ] && proc_not_visible
 }
 confirm_gone || emit HELD_RECHECK
+# Only an already accepted owned native-crash receipt reaches this reader.
+# No raw capture is retained, sent over ADB, or written anywhere: the bounded
+# logcat stream is consumed by guest awk; only a fixed enum reaches stdout.
+observe_native() {
+    [ "$native_zone" = "+0000" ] && [ "$(date '+%z')" = "+0000" ] || { printf 'NATIVE=HELD\n'; return; }
+    confirm_gone || { printf 'NATIVE=HELD\n'; return; }
+    # Pipefail + timeout + cap + final sentinel: truncated, incomplete,
+    # unsupported or nonzero captures never produce evidence.
+    category=$(
+        (
+            toybox timeout -k 1 3 logcat -d -b crash -v threadtime -v year DEBUG:F '*:S' |
+                head -c 131073
+            rc=$?
+            [ "$rc" = 0 ] || exit 1
+            printf '__END_NATIVE_CAPTURE_V1__\n'
+        ) | awk -v reason=CRASH_NATIVE -v complete=1 -v zone="$native_zone" \
+            -v owner="$package" -v victim="$pid" -v start="$start.999" \
+            -v end="$end.999" -v exitstamp="$native_stamp" __NATIVE_AWK__
+    ) || category=NATIVE=HELD
+    confirm_gone && [ "$(date '+%z')" = "+0000" ] || category=NATIVE=HELD
+    # Independent final egress grammar. Reject even one extra line/value.
+    fixed=$(printf '%s\n' "$category" | awk '
+        NR==1 && /^NATIVE=(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE)$/ {a=$0}
+        END {if(NR==1 && a!="") print a; else print "NATIVE=HELD"}') || fixed=NATIVE=HELD
+    printf '%s\n' "$fixed"
+}
 for retry in 1 2 3; do
     end=$(get_date) || emit HELD_TIME
     payload=$(dumpsys -t 1 activity exit-info "$package" | head -c 65537 && printf x) || emit HELD_DUMP
@@ -162,7 +190,7 @@ for retry in 1 2 3; do
         if (!record) return
         if (times!=1 || processes!=1) hold("HELD_RECORD")
         if (match_pid && time_in_range) {
-            if (exact_process && valid_reason) {matches++; answer=value[reason]}
+            if (exact_process && valid_reason) {matches++; answer=value[reason]; answer_stamp=stamp}
             else hold("HELD_MATCH_REASON")
         }
     }
@@ -197,10 +225,20 @@ for retry in 1 2 3; do
         else if (headers!=1) print "HELD_HEADER"
         else if (packages>1) print "HELD_PACKAGE"
         else if (matches>1) print "HELD_MULTIPLE"
-        else if (matches==1 && packages==1) print answer
+        else if (matches==1 && packages==1) {
+            if (answer=="CRASH_NATIVE") print answer "|" answer_stamp
+            else print answer
+        }
         else print "HELD_NO_MATCH"
     }') || emit HELD_DUMP
     case "$reason" in
+      CRASH_NATIVE\|*)
+          native_stamp=${reason#*|}
+          confirm_gone || emit HELD_RECHECK
+          # Existing EXIT classification is independent of optional detail.
+          printf 'EXIT=CRASH_NATIVE\n'
+          observe_native
+          exit 0;;
       HELD_NO_MATCH) [ "$retry" = 3 ] || { sleep 1; continue; }; emit HELD_NO_MATCH;;
       HELD_UNKNOWN|EXIT_SELF|SIGNALED|LOW_MEMORY|CRASH|CRASH_NATIVE|ANR|INITIALIZATION_FAILURE|PERMISSION_CHANGE|EXCESSIVE_RESOURCE_USAGE|USER_REQUESTED|USER_STOPPED|DEPENDENCY_DIED|OTHER|FREEZER|PACKAGE_STATE_CHANGE|PACKAGE_UPDATED) confirm_gone || emit HELD_RECHECK; emit "$reason";;
       HELD_HEADER|HELD_PACKAGE|HELD_RECORD|HELD_TIMESTAMP|HELD_PROCESS|HELD_MATCH_REASON|HELD_MULTIPLE|HELD_CLOCK) emit "$reason";;
@@ -217,15 +255,153 @@ HELD_MATCH_REASON HELD_MULTIPLE HELD_CLOCK HELD_UNKNOWN_OUTPUT
 HELD_NO_MATCH HELD_READY NO_READY HELD_PID_INITIAL_ABSENT HELD_PID_INITIAL_AMBIGUOUS HELD_PID_POLL_AMBIGUOUS HELD_PID_CHANGED
 HELD_START HELD_START_CHANGED HELD_TIME HELD_TIMEOUT HELD_DUMP HELD_OVERSIZE HELD_RECHECK""".split())
 
+NATIVE_AWK = r"""# Pure checker: consumes bounded, complete guest-local DEBUG:F capture on stdin only.
+# Inputs are fixed monitor-derived private scalars. Outputs never include input text.
+function fail(){bad=1}
+function leap(y){return y%4==0 && (y%100!=0 || y%400==0)}
+function ms(s, y,m,d,h,n,c,k,i,t,z){
+    if(s !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$/) return -1
+    y=substr(s,1,4)+0;m=substr(s,6,2)+0;d=substr(s,9,2)+0
+    h=substr(s,12,2)+0;n=substr(s,15,2)+0;c=substr(s,18,2)+0;k=substr(s,21,3)+0
+    if(y<2020 || y>2099 || m<1 || m>12 || h>23 || n>59 || c>59) return -1
+    z=month[m]+(m==2 && leap(y)); if(d<1 || d>z) return -1
+    t=0;for(i=2020;i<y;i++) t+=365+leap(i)
+    for(i=1;i<m;i++) t+=month[i]+(i==2 && leap(y))
+    return (((t+d-1)*24+h)*60+n)*60000+c*1000+k
+}
+function cat(path){
+    if(path ~ /^\/apex\/com\.android\.art\/lib(64)?\/libart\.so$/) return "ART"
+    if(path ~ /^\/apex\/com\.android\.runtime\/lib(64)?\/bionic\/libc\.so$/) return "LIBC"
+    if(path ~ /^\/system\/lib(64)?\/libhwui\.so$/) return "HWUI"
+    if(path ~ /^\/system\/lib(64)?\/libskia\.so$/) return "SKIA"
+    if(path ~ /^\/system\/lib(64)?\/lib(EGL|GLESv1_CM|GLESv2|GLESv3)\.so$/) return "GRAPHICS"
+    if(path ~ /^\/system\/lib(64)?\/libandroid_runtime\.so$/) return "ANDROID_RUNTIME"
+    return "OTHER"
+}
+BEGIN{
+    month[1]=31;month[2]=28;month[3]=31;month[4]=30;month[5]=31;month[6]=30
+    month[7]=31;month[8]=31;month[9]=30;month[10]=31;month[11]=30;month[12]=31
+    if(reason!="CRASH_NATIVE" || complete!="1" || zone!="+0000" ||
+       (owner!="app.hypou.comms.kmp" && owner!="app.hypou.comms.kmp.test") ||
+       victim !~ /^[1-9][0-9]{0,8}$/) fail()
+    startms=ms(start);endms=ms(end);exitms=ms(exitstamp)
+    if(startms<0 || endms<startms || endms-startms>181000 || exitms<=startms || exitms>endms) fail()
+    delim="*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***"
+    f[1]="NONE";f[2]="NONE";f[3]="NONE"
+}
+{
+    if($0=="__END_NATIVE_CAPTURE_V1__"){if(++sentinel!=1) fail();next}
+    if(sentinel){fail();next}
+    bytes+=length($0)+1
+    if(bytes>131072 || length($0)>4096 || NR>8192 || $0 ~ /[[:cntrl:]]/){fail();next}
+    if(bad) next
+    if(!header && $0=="--------- beginning of crash"){if(++begins>1) fail();next}
+    if(NF<6 || $3 !~ /^[1-9][0-9]{0,8}$/ || $4 !~ /^[1-9][0-9]{0,8}$/ || $5!="F"){fail();next}
+    tm=ms($1 " " $2);if(tm<0){fail();next}
+    msg=$0
+    # Preserve exact debuggerd message leading whitespace after the normal log formatter's ": ".
+    if(!sub(/^[0-9-]+ [0-9:.]+ +[0-9]+ +[0-9]+ F DEBUG(   )?: /,"",msg)){fail();next}
+    if(msg==delim){
+        if(++header!=1 || tm<=startms || tm>endms){fail();next}
+        dumper=$3 ":" $4;first=tm;last=tm;next
+    }
+    if(header!=1 || $3 ":" $4 != dumper || tm<last || tm>endms){fail();next}
+    last=tm
+    if(msg ~ /^Timestamp: /){
+        if(++timestamps!=1 || stage!=0){fail();next}
+        stamp=substr(msg,12)
+        if(stamp !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}\+0000$/){fail();next}
+        crashms=ms(substr(stamp,1,23))
+        if(crashms<=startms || crashms>first || first-crashms>15000 || crashms>exitms || exitms-crashms>15000){fail();next}
+        next
+    }
+    if(msg ~ /^Cmdline: /){
+        if(timestamps!=1 || stage!=0 || msg!="Cmdline: " owner){fail();next}
+        stage=1;next
+    }
+    if(msg ~ /^pid: /){
+        if(stage!=1 || msg !~ /^pid: [1-9][0-9]{0,8}, tid: [1-9][0-9]{0,8}, name: .{1,64}  >>> [a-z.]+ <<<$/ ||
+            index(msg,"pid: " victim ", tid: ")!=1 || substr(msg,length(msg)-length(owner)-9)!="  >>> " owner " <<<"){
+            fail();next
+        }
+        stage=2;next
+    }
+    if(msg ~ /^signal /){
+        if(stage!=2){fail();next}
+        n=split(msg,a," ")
+        # Numeric/name pair allowlist. Unknown valid signals produce no-detail.
+        if(a[2]=="6" && a[3]=="(SIGABRT),") sig="ABRT"
+        else if(a[2]=="7" && a[3]=="(SIGBUS),") sig="BUS"
+        else if(a[2]=="11" && a[3]=="(SIGSEGV),") sig="SEGV"
+        else if(a[2]=="4" && a[3]=="(SIGILL),") sig="ILL"
+        else if(a[2]=="8" && a[3]=="(SIGFPE),") sig="FPE"
+        else {fail();next}
+        if(msg !~ /^signal [0-9]+ \([A-Z0-9_]+\), code -?[0-9]+ \([A-Z0-9_]+\), fault addr (0x[0-9a-f]+|--------)$/){fail();next}
+        # Do not expose sender, arbitrary code labels or fault address.
+        code="OTHER"
+        if(sig=="SEGV" && a[5]=="1" && a[6]=="(SEGV_MAPERR),") code="MAPERR"
+        if(sig=="SEGV" && a[5]=="2" && a[6]=="(SEGV_ACCERR),") code="ACCERR"
+        stage=3;next
+    }
+    if(msg ~ /^[0-9]+ total frames$/){
+        if(stage!=3 || msg !~ /^[1-9][0-9]{0,2} total frames$/){fail();next}
+        total=msg+0;if(total>256){fail();next};stage=4;next
+    }
+    if(msg=="backtrace:"){if(stage!=4){fail();next};stage=5;next}
+    if(msg ~ /^      #[0-9]+ pc /){
+        if(stage!=5 || frames>=total || msg !~ /^      #[0-9]{2,3} pc [0-9a-f]{8,16}  [^ ]+($| .*)/){fail();next}
+        n=split(msg,a," "); # Standard AWK strips leading whitespace with FS=" ".
+        if(a[1]!="#" sprintf("%02d",frames) || (length(a[3])!=8 && length(a[3])!=16)){fail();next}
+        frames++;if(frames<=3) f[frames]=cat(a[4])
+        if(frames==total)stage=6
+        next
+    }
+    # Strict supported benign header/register grammar. Every unsupported extra
+    # line (including abort/cause/free-text/tombstone secondary backtrace) holds.
+    if(stage==0 && msg ~ /^(Build fingerprint: '[^']{1,256}'|Revision: '[0-9a-zA-Z_.-]{1,32}'|ABI: '(arm|arm64|x86|x86_64|riscv64)'|Process uptime: [0-9]+s|Page size: [0-9]+ bytes)$/) next
+    if(stage==2 && msg ~ /^uid: [0-9]+$/) next
+    if(stage==3 && msg ~ /^    [a-z][a-z0-9]* +[0-9a-f]+( +[a-z][a-z0-9]* +[0-9a-f]+)*$/) next
+    if(msg=="" && (stage==3 || stage==6)) next
+    fail()
+}
+END{
+    if(bad || sentinel!=1 || header!=1 || timestamps!=1 || stage!=6 || frames!=total ||
+       first>exitms || !sig || !code) print "NATIVE=HELD"
+    else print "NATIVE=" sig ":" code ":" f[1] ":" f[2] ":" f[3]
+}
+"""
+
+HELD = "NATIVE=HELD"
+def classify_native(value: bytes, exact_current_exit: str) -> str:
+    if exact_current_exit != "CRASH_NATIVE" or type(value) is not bytes or len(value)>96:
+        return HELD
+    m=re.fullmatch(rb"NATIVE=(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE)\r?\n",value)
+    if not m or (m[1]!=b"SEGV" and m[2]!=b"OTHER") or (m[4]==b"NONE" and m[5]!=b"NONE"):
+        return HELD
+    return "NATIVE="+":".join(k.decode("ascii") for k in m.groups())
+
+
 def guest_script(nonce):
     if not re.fullmatch(r"[0-9a-f]{32}", nonce):
         raise ValueError("Unexpected guest observer identity")
-    return GUEST.replace("__NONCE__", nonce)
+    return GUEST.replace("__NONCE__", nonce).replace("__NATIVE_AWK__", shlex.quote(NATIVE_AWK))
 
 def classify(payload):
     match = re.fullmatch(rb"EXIT=([A-Z_]+)\r?\n", payload) if len(payload)<=64 else None
     value = match[1].decode("ascii") if match else ""
     return value if value in VALUES else "HELD_GUEST_OUTPUT"
+
+def classify_observations(payload):
+    # Preserve original single-line classifier. Only an exact native EXIT
+    # may have one second line. Any malformed extra native line is held.
+    if type(payload) is not bytes or len(payload)>160:
+        return "HELD_GUEST_OUTPUT", HELD
+    lines=payload.splitlines(keepends=True)
+    if len(lines)==1:
+        return classify(payload), HELD
+    if len(lines)!=2 or classify(lines[0])!="CRASH_NATIVE":
+        return "HELD_GUEST_OUTPUT", HELD
+    return "CRASH_NATIVE", classify_native(lines[1],"CRASH_NATIVE")
 
 def main():
     adb, serial, out = sys.argv[1:]
@@ -250,6 +426,7 @@ def main():
     signal.signal(signal.SIGTERM,halt)
     signal.signal(signal.SIGINT,halt)
     reason="HELD_UNAVAILABLE"
+    native=HELD
     try:
         with subprocess.Popen([adb,"-s",serial,"shell",script],stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as p:
@@ -258,8 +435,9 @@ def main():
                 while p.poll() is None and not stop and time.monotonic()<deadline:
                     time.sleep(.2)
                 if p.poll() is not None:
-                    payload=p.stdout.read(65)
-                    reason=classify(payload) if p.returncode==0 else "HELD_UNAVAILABLE"
+                    payload=p.stdout.read(161)
+                    if p.returncode==0:
+                        reason,native=classify_observations(payload)
                 else:
                     reason="HELD_WATCH_STOPPED" if stop else "HELD_TIMEOUT"
             finally:
@@ -278,6 +456,19 @@ def main():
     with out.open("x",encoding="utf-8") as f:
         json.dump(result,f,separators=(",",":"));f.write("\n")
     print("Comms guest exit reason:",reason)
+    # Keep the original schema/receipt and process return gate unchanged.
+    # Separate optional category-only evidence may not change the EXIT outcome.
+    if reason=="CRASH_NATIVE" and out.name=="comms-exit-observations.json":
+        detail=out.with_name("comms-native-observations.json")
+        if not detail.exists() and not detail.is_symlink():
+            try:
+                with detail.open("x",encoding="utf-8") as f:
+                    json.dump({"schema":1,"scope":"optional-ordinary-comms-guest-native-category",
+                               "diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,
+                               "runId":run,"runAttempt":attempt,"exitReason":reason,
+                               "nativeCategory":native},f,separators=(",",":"));f.write("\n")
+            except OSError:
+                pass
     return 0 if reason in VALUES and not reason.startswith("HELD_") and reason!="NO_READY" else 1
 
 if __name__=="__main__":raise SystemExit(main())

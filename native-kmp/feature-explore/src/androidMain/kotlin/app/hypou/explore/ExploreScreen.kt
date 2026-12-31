@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -387,11 +388,19 @@ import androidx.compose.ui.unit.dp
                 }
             }
         }
-    },confirmButton={TextButton(onClick={
-        attempted=true;applyFailed=false
-        if(validation.valid){
-            if(controller.filters(q.term,selected.toList(),minimum,maximum,condition,order))close()
-            else applyFailed=true
-        }
-    }){Text("Aplicar")}},dismissButton={TextButton(onClick=close){Text("Cancelar")}})
+    },confirmButton={
+        // Resolve the dialog's own focus/IME locals inside its composition.
+        // Applying a draft must leave validation feedback visible, not obscured by the keypad.
+        val focus=LocalFocusManager.current
+        val keyboard=LocalSoftwareKeyboardController.current
+        TextButton(onClick={
+            focus.clearFocus()
+            keyboard?.hide()
+            attempted=true;applyFailed=false
+            if(validation.valid){
+                if(controller.filters(q.term,selected.toList(),minimum,maximum,condition,order))close()
+                else applyFailed=true
+            }
+        }){Text("Aplicar")}
+    },dismissButton={TextButton(onClick=close){Text("Cancelar")}})
 }
