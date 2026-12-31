@@ -39,7 +39,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
     val graph=installation.graph; val jobs=rememberCoroutineScope()
     val appContext=LocalContext.current.applicationContext
     val reminderStore=remember(graph,appContext){PendingProposalStore(appContext)}
-    val avatarJourney=remember(graph){AvatarHostJourneyState(AndroidHostJourney())}
+    val avatarJourney=remember(graph){AvatarHostJourneyState(AndroidHostJourney(),
+        listingVideoEnabled=BuildConfig.DEBUG && BuildConfig.HYPOU_STAGING_ENABLED && BuildConfig.HYPOU_ANDROID_LISTING_VIDEO_STATUS &&
+            installation.androidListingVideoCredentialRevision!=null)}
     var journey by avatarJourney
     var reminderNotice by remember(graph){mutableStateOf("")}
     var reminderBinding by remember(graph){mutableStateOf<Pair<HostMember,String>?>(null)}
@@ -232,6 +234,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             return settings?.deviceReminder(current.userID)
         }
         val market=remember(current){AndroidMarketSession(context,installation.market(current))}
+        val listingVideoTicket=avatarJourney.captureListingVideo(current,journey.routeGeneration)
+        val listingVideoAccess=rememberListingVideoHostAccess(installation,current,listingVideoTicket,market)
         val chatResolver=remember(current) {
             MarketTradeChatResolver(current.userID,current.api) { current.requireCallMember(current.userID) }
         }
@@ -324,8 +328,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                         ProfileCommerceDestination.WISHES->MarketProfileDestination.WISHES
                         ProfileCommerceDestination.SAVED->error("Saved Profile catalog has its own read-only renderer.")
                     }
-                    MarketProfileCommerceScreen(market,destination){
-                        journey=journey.closeProfileCommerce(current,profileRoute)
+                    CompositionLocalProvider(LocalListingVideoStatusAccess provides
+                        listingVideoAccess.takeIf{destination==MarketProfileDestination.ITEMS}){
+                        MarketProfileCommerceScreen(market,destination){
+                            journey=journey.closeProfileCommerce(current,profileRoute)
+                        }
                     }
                 }
             }
@@ -390,7 +397,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                     if(selected!=null)MarketChatTradeScreen(market,selected.match,chatResolver=chatResolver,
                         onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)},
                         onBack={journey=journey.closeChatTrade(current,tradeRoute)})
-                    else MarketScreen(session=market,target=journey.offer?.listingID,expectedSeller=journey.offer?.sellerID,
+                    else CompositionLocalProvider(LocalListingVideoStatusAccess provides listingVideoAccess){
+                        MarketScreen(session=market,target=journey.offer?.listingID,expectedSeller=journey.offer?.sellerID,
                         chatResolver=chatResolver,onOpenChat={receipt->journey=journey.openMarketChat(current,tradeRoute,receipt)},
                         onOfferLifecycle={target,event->
                             if(journey.member!==current || journey.tab!=Tab.TRADES || journey.routeGeneration!=tradeRoute || journey.offer?.listingID!=target)false
@@ -410,6 +418,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                                 }
                             }
                         })
+                    }
                 }
                 Tab.CHAT -> CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
                     onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)

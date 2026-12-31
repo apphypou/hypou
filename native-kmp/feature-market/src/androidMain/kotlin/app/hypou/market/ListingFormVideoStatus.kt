@@ -27,6 +27,7 @@ internal class ListingFormVideoStatusBinding(
     transport: MarketTransport,
     private val current: () -> Boolean,
     explicitStagingOptIn: Boolean = false,
+    private val onRetired:()->Unit={},
 ) {
     init { require(listing.id == scope.item && listing.editing) }
     // UI actor only. Sticky local mismatch retirement avoids writing Compose state
@@ -35,8 +36,11 @@ internal class ListingFormVideoStatusBinding(
     private val retirementSignal = mutableStateOf(false)
     private fun isCurrent() = !retirementSignal.value && !retired && current()
     val controller = ListingVideoOwnerStatus(scope,::isCurrent,transport,explicitStagingOptIn)
-    private fun retireSticky(){if(!retired){retired=true;controller.retire()}}
+    private fun retireSticky(){if(!retired){retired=true;controller.retire();onRetired()}}
     fun retire(){retireSticky();retirementSignal.value=true}
+    // Existing composition is being replaced; keep the authority sticky without
+    // writing observable state during the new composition's remember block.
+    internal fun retireForReplacement(){retireSticky()}
     // snapshotFlow is a read-only snapshot: do NOT call admits()/retire() inside it.
     fun observesCurrent(service: MarketRepository,initial: MarketListing?): Boolean =
         repository === service && listing === initial && isCurrent()

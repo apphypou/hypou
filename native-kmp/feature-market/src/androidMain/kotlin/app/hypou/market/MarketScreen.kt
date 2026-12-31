@@ -204,6 +204,7 @@ private fun checkedTradePage(page:MarketTradePage,filter:TradeFilter,before:Mark
 @Composable private fun MarketContent(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean, offerTarget:String?,expectedSeller:String?,chatResolver:MarketTradeChatResolver?,onOpenChat:(MarketConversationRoute)->Unit,
     onOfferLifecycle:(String,MarketOfferLifecycle)->Boolean,onProfileBack:(()->Unit)?=null) {
     val profileItemsOnly=onProfileBack!=null
+    val listingVideoAccess=LocalListingVideoStatusAccess.current
     val scope=rememberCoroutineScope()
     val listingRead=remember(service){MarketReadSlot<MarketListing>()}
     val wishRead=remember(service){MarketReadSlot<MarketWish>()}
@@ -316,7 +317,17 @@ private fun checkedTradePage(page:MarketTradePage,filter:TradeFilter,before:Mark
         return
     }
     if(openWishes && managedWishes!=null) {ManagedWishesScreen(managedWishes,newWishOnOpen){openWishes=false;newWishOnOpen=false};return}
-    if(creating || edit!=null) { ListingForm(service,edit,stagePhoto,onClose={refreshNeeded -> creating=false; edit=null; if(refreshNeeded) run {refresh()} });return }
+    if(creating || edit!=null) {
+        val existing=edit
+        val videoBinding=remember(listingVideoAccess,service,existing){
+            if(fixture || creating || existing==null)null
+            else listingVideoAccess?.bind(service,existing)
+        }
+        ListingForm(service,existing,stagePhoto,videoStatusBinding=videoBinding,onClose={refreshNeeded ->
+            videoBinding?.retire()
+            creating=false; edit=null; if(refreshNeeded) run {refresh()}
+        });return
+    }
     if(offer && offerTarget!=null) { OfferForm(service,offerTarget,expectedSeller,stagePhoto,
         lifecycle={event->onOfferLifecycle(offerTarget,event)}){sent->
             if(!sent && !onOfferLifecycle(offerTarget,MarketOfferLifecycle.CLOSED))false
