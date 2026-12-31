@@ -4,9 +4,13 @@ import io.ktor.client.*
 import io.ktor.client.engine.*
 import io.ktor.client.request.*
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.utils.io.*
 
 /** Supply A1's Darwin/Android engine. Owns its client; never follows 30x with credentials. */
 interface AccountAuthorizationURL { fun authorizationURL(provider:SocialProvider,challenge:String):String }
@@ -34,6 +38,43 @@ class AccountHttp(engine: HttpClientEngine, origin: String, private val publisha
      * no AccountService or host caller is wired to this capability yet. */
     override suspend fun readOwnedListingVideoMetadata(owner:String,item:String,bearer:String):AccountReply? =
         readBoundedListingVideoMetadata(http,base,publishableKey,owner,item,bearer)
+    /** Android-only revoke boundary. Never infer local fallback from an HTTP
+     * status observed by this adapter, malformed no-content response,
+     * cancellation or post-observation I/O. No claim that the server did not
+     * receive the request if the adapter never observed a response.
+     * Generic send() and all legacy callers remain unchanged.
+     */
+    internal suspend fun revokeAndroidLogout(bearer:String,retryableNetwork:(Exception)->Boolean):AndroidLogoutRemote {
+        if(bearer.isBlank() || bearer.any{it.isWhitespace() || it.isISOControl()})return AndroidLogoutRemote.UNCONFIRMED
+        currentCoroutineContext().ensureActive()
+        var responseObserved=false
+        return try {
+            val result=http.prepareRequest {
+                method=HttpMethod.Post
+                url {takeFrom(base);appendPathSegments("auth","v1","logout");parameters.append("scope","global")}
+                header("apikey",publishableKey);header(HttpHeaders.CacheControl,"no-store");bearerAuth(bearer)
+                timeout { requestTimeoutMillis=10_000 }
+            }.execute { response ->
+                responseObserved=true
+                val channel=response.bodyAsChannel()
+                try {
+                    if(response.status.value!=204)return@execute AndroidLogoutRemote.UNCONFIRMED
+                    val length=response.headers.getAll(HttpHeaders.ContentLength)
+                    if(length!=null && length!=listOf("0"))return@execute AndroidLogoutRemote.UNCONFIRMED
+                    if(response.headers.getAll(HttpHeaders.TransferEncoding)!=null)return@execute AndroidLogoutRemote.UNCONFIRMED
+                    val count=channel.readAvailable(ByteArray(1),0,1)
+                    if(count==-1 && channel.closedCause==null)AndroidLogoutRemote.GLOBAL_CONFIRMED
+                    else AndroidLogoutRemote.UNCONFIRMED
+                }finally{channel.cancel()}
+            }
+            currentCoroutineContext().ensureActive();result
+        }catch(e:CancellationException){throw e}
+         catch(e:Exception){
+            currentCoroutineContext().ensureActive()
+            if(!responseObserved && retryableNetwork(e))AndroidLogoutRemote.RETRYABLE_TRANSPORT_BEFORE_RESPONSE_OBSERVED
+            else AndroidLogoutRemote.UNCONFIRMED
+         }
+    }
     override fun authorizationURL(provider:SocialProvider,challenge:String):String=URLBuilder(base).apply {
         appendPathSegments("auth","v1","authorize");parameters.append("provider",provider.wire)
         parameters.append("redirect_to",NativePreviewRedirect.url("explorar"));parameters.append("code_challenge_method","s256");parameters.append("code_challenge",challenge)

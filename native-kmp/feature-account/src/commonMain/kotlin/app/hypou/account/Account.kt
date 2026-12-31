@@ -247,6 +247,35 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             vault.store(s.wire); s
         } catch (p: AccountProblem) { if (p.issue == AccountIssue.UNAUTHORIZED && vault.load()==snapshot) install(old.account.userId,null); throw p }
     }
+    /** Android explicit security actions may refresh only while their original
+     * foreground/form lease and exact raw session remain current. Legacy/iOS
+     * active() is deliberately unchanged. An expired-token response cannot
+     * install or clear credentials of a retired action. */
+    private suspend fun activeAndroidSecurityFor(expected:String,admitted:()->Unit):Session {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive();admitted()
+        val exact=vault.load() ?: fail(AccountIssue.UNAUTHORIZED)
+        val old=decode(exact)
+        if(old.account.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
+        suspend fun current(){
+            kotlinx.coroutines.currentCoroutineContext().ensureActive();admitted()
+            if(vault.load()!=exact)fail(AccountIssue.UNAUTHORIZED)
+        }
+        current()
+        if(old.expires>life.nowEpochSeconds()+60L)return old
+        val refreshed=try {
+            fresh(call("POST","auth/v1/token",obj("refresh_token" to old.refresh),
+                query=mapOf("grant_type" to "refresh_token")))
+        } catch(p:AccountProblem){
+            current()
+            if(p.issue==AccountIssue.UNAUTHORIZED)install(expected,null)
+            throw p
+        }
+        current()
+        // Foreign refresh receipt is not proof that the old owner lost auth.
+        if(refreshed.account.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
+        vault.store(refreshed.wire)
+        return refreshed
+    }
     /** Atomically bind a credential lookup to the expected feature owner. Do not combine restore() then accessToken(). */
     suspend fun tokenFor(expectedUserId:String):String? = mutex.withLock {
         val observed=saved() ?: return@withLock null
@@ -435,6 +464,76 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         call("POST","auth/v1/logout",token=s.access,query=mapOf("scope" to "global"))
         install(s.account.userId,null)
     }
+    /** Android-only global sign-out with an honest local-only fallback after
+     * exact confirmed device detach. Legacy logoutFor stays strict and unchanged.
+     * A sent global request may have reached the server, but pre-observation network
+     * failure is never reported as global success.
+     */
+    internal suspend fun logoutAndroidFor(
+        expectedOwner:String,stillCurrent:()->Boolean,retryableNetwork:(Exception)->Boolean
+    ):AndroidLogoutReceipt=mutex.withLock {
+        fun admitted(){
+            if(!userID.matches(expectedOwner) || expectedOwner!=expectedOwner.lowercase() || !stillCurrent())
+                fail(AccountIssue.UNAUTHORIZED)
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive();admitted()
+        if(saved()?.account?.userId!=expectedOwner)fail(AccountIssue.UNAUTHORIZED)
+        val s=activeAndroidSecurityFor(expectedOwner,::admitted)
+        val exact=vault.load() ?:fail(AccountIssue.UNAUTHORIZED)
+        val local=decode(exact)
+        if(local.account.userId!=expectedOwner || local.access!=s.access)fail(AccountIssue.UNAUTHORIZED)
+        // Only a 200/204 with the exact void RPC receipt authorizes removal of
+        // its journal entry. A pending, malformed or failed detach is not enough
+        // to proceed to global revoke or local-only fallback.
+        suspend fun detach(token:String){
+            admitted()
+            val response=whileCurrent(exact){
+                wire.send(AccountRequest("POST","rest/v1/rpc/unregister_device_token",
+                    emptyMap(),obj("p_token" to token).toString(),s.access))
+            }
+            if(response.status !in setOf(200,204))fail(when(response.status){
+                401,403->AccountIssue.UNAUTHORIZED
+                429->AccountIssue.RATE_LIMIT
+                else->AccountIssue.UNCONFIRMED_WRITE
+            })
+            requireVoidPushReceipt(response.json)
+            admitted()
+        }
+        val native=checkedPushRecord()
+        if(native?.first==expectedOwner){
+            detach(native.second);whileCurrent(exact){pushVault!!.store(null)}
+        }
+        val android=checkedAndroidPushRecord()
+        if(android?.first==expectedOwner){
+            detach(android.second);whileCurrent(exact){androidPushVault!!.store(null)}
+        }
+        val legacy=whileCurrent(exact){life.devicePushToken()}
+        if(legacy!=null){
+            if(legacy.isBlank() || legacy.any{it.isISOControl()})fail(AccountIssue.UNCONFIRMED_WRITE)
+            detach(legacy);whileCurrent(exact){life.forgetDevicePushToken()}
+        }
+        if(checkedPushRecord()?.first==expectedOwner || checkedAndroidPushRecord()?.first==expectedOwner ||
+            whileCurrent(exact){life.devicePushToken()}!=null)fail(AccountIssue.UNCONFIRMED_WRITE)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive();admitted()
+        val outcome=whileCurrent(exact){
+            if(wire is AccountHttp)wire.revokeAndroidLogout(s.access,retryableNetwork)
+            else {
+                // The older generic fixture/transport has no pre-header proof.
+                // It can confirm global success, but can never offer fallback.
+                val r=wire.send(AccountRequest("POST","auth/v1/logout",mapOf("scope" to "global"),null,s.access))
+                if(r.status==204 && r.json.isBlank())AndroidLogoutRemote.GLOBAL_CONFIRMED else AndroidLogoutRemote.UNCONFIRMED
+            }
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive();admitted()
+        if(vault.load()!=exact)fail(AccountIssue.UNAUTHORIZED)
+        val receipt=when(outcome){
+            AndroidLogoutRemote.GLOBAL_CONFIRMED->AndroidLogoutReceipt.GLOBAL_CONFIRMED
+            AndroidLogoutRemote.RETRYABLE_TRANSPORT_BEFORE_RESPONSE_OBSERVED->AndroidLogoutReceipt.LOCAL_ONLY
+            AndroidLogoutRemote.UNCONFIRMED->fail(AccountIssue.UNCONFIRMED_WRITE)
+        }
+        install(expectedOwner,null)
+        receipt
+    }
     suspend fun deleteAccount(appleCode:String?, expectedUserId:String) = mutex.withLock {
         if(saved()?.account?.userId != expectedUserId)fail(AccountIssue.UNAUTHORIZED)
         val s=active();if(s.account.userId!=expectedUserId)fail(AccountIssue.UNAUTHORIZED)
@@ -460,7 +559,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         admitted()
         if(saved()?.account?.userId!=expectedUserId)fail(AccountIssue.UNAUTHORIZED)
-        val session=active(expectedUserId)
+        val session=activeAndroidSecurityFor(expectedUserId,::admitted)
         if(!session.knownIdentities)fail(AccountIssue.UNCONFIRMED_WRITE)
         val exact=vault.load() ?:fail(AccountIssue.UNAUTHORIZED)
         val current=decode(exact)

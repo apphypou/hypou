@@ -123,16 +123,21 @@ interface AndroidSocialFlow {
     // A deletion consent belongs to one foreground confirmation. Once that
     // route loses foreground, require a new explicit confirmation; a sent
     // request may have reached the server, even if its receipt was lost.
-    val deletionForm=remember(activityOwner,page,controller,state.userId){AndroidDeletionFormLease()}
-    DisposableEffect(activityOwner,deletionForm){
+    val deletionForm=remember(activityOwner,page,controller,state.userId){AndroidAccountActionFormLease()}
+    val logoutForm=remember(activityOwner,page,controller,state.userId){AndroidAccountActionFormLease()}
+    DisposableEffect(activityOwner,deletionForm,logoutForm){
         val observer=LifecycleEventObserver{_,event->
             if(page==AccountPage.DELETE_CONFIRM && event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
                 if(event==Lifecycle.Event.ON_DESTROY)deletionForm.retire() else deletionForm.advance()
                 accepted=false
             }
+            if(page in setOf(AccountPage.HOME,AccountPage.LOAD_PROFILE,AccountPage.EDIT_PROFILE,AccountPage.INTERESTS) &&
+                event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
+                if(event==Lifecycle.Event.ON_DESTROY)logoutForm.retire() else logoutForm.advance()
+            }
         }
         activityOwner?.lifecycle?.addObserver(observer)
-        onDispose{activityOwner?.lifecycle?.removeObserver(observer);deletionForm.retire()}
+        onDispose{activityOwner?.lifecycle?.removeObserver(observer);deletionForm.retire();logoutForm.retire()}
     }
     var name by remember(page,controller,state.userId){mutableStateOf(state.profile?.name.orEmpty())};var location by remember(page,controller,state.userId){mutableStateOf(state.profile?.location.orEmpty())};var bio by remember(page,controller,state.userId){mutableStateOf(state.profile?.bio.orEmpty())}
     var interests by remember(page,controller,state.userId){mutableStateOf(listOf<String>())}
@@ -178,6 +183,9 @@ interface AndroidSocialFlow {
             val deletionTicket=if(action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM)deletionForm.capture() else null
             val deletionOwner=state.userId
             val deletionConsent=accepted
+            val logoutTicket=if(action==AccountAction.LOGOUT)logoutForm.capture() else null
+            val logoutPage=page
+            val logoutOwner=state.userId
             visibility.hide();shareRoute.retire();busy=true
             scope.launch { try {
                 val owner=state.userId
@@ -222,10 +230,31 @@ interface AndroidSocialFlow {
                         if(!current())return@launch
                         val scheduled=controller.confirmAndroidDeletion(owner,deletionConsent,::current)
                         if(current())accept(scheduled)
+                        else if(state.userId==owner && latestCallback==null){
+                            // Receipt belongs to the retired action; only reconcile
+                            // an independently observed local credential clear.
+                            val reconciled=controller.reconcileAndroidLocalClear(owner)
+                            if(reconciled!=null && state.userId==owner && latestCallback==null)accept(reconciled)
+                        }
+                        return@launch
+                    }
+                    action==AccountAction.LOGOUT && owner!=null -> {
+                        fun current()=logoutForm.current(logoutTicket) && state.page==logoutPage &&
+                            owner==logoutOwner && state.userId==owner && restored && foreground() &&
+                            !settingsOpen && latestCallback==null
+                        if(!current())return@launch
+                        val signedOut=controller.confirmAndroidLogout(owner,logoutPage,::current,::isRetryableAndroidLogoutNetworkFailure)
+                        if(current())accept(signedOut)
+                        else if(state.userId==owner && latestCallback==null){
+                            // Receipt belongs to the retired action; only reconcile
+                            // an independently observed local credential clear.
+                            val reconciled=controller.reconcileAndroidLocalClear(owner)
+                            if(reconciled!=null && state.userId==owner && latestCallback==null)accept(reconciled)
+                        }
                         return@launch
                     }
                     page==AccountPage.HOME && owner!=null &&
-                        action in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.REQUEST_DELETE,AccountAction.LOGOUT) ->
+                        action in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.REQUEST_DELETE) ->
                             controller.performSettings(action,owner)
                     else -> controller.perform(action,fields)
                 }

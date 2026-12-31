@@ -32,9 +32,9 @@ internal fun AccountPage.submitLabel() = when (this) {
     AccountPage.HOME -> ""
 }
 
-/** UI actor only. Captured deletion consent cannot rearm after pause→resume or
+/** UI actor only. Captured account-action authority cannot rearm after pause→resume or
  * removal of the exact confirmation form, even for the same owner. */
-internal class AndroidDeletionFormLease {
+internal class AndroidAccountActionFormLease {
     private var generation:Any?=Any()
     fun capture():Any?=generation
     fun current(ticket:Any?)=ticket!=null && generation===ticket
