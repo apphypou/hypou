@@ -1,0 +1,139 @@
+name: Hypou Android synthetic two-member journey
+on:
+  push:
+    branches: [kmp-native/android-synthetic-member-journey8]
+    paths: ['.github/workflows/hypou-android-synthetic-member-journey8.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-android-synthetic-member-journey8
+  cancel-in-progress: false
+jobs:
+  offline:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-synthetic-member-journey8' && github.event.before == 'f21b48020fb49d128759868a9dbc52825f9ebfa3' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: |
+            native-kmp
+            .github/workflows
+      - name: Verify exact isolated app and test source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = f21b48020fb49d128759868a9dbc52825f9ebfa3
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf '%s\n' .github/workflows/hypou-android-synthetic-member-journey8.yml native-kmp/feature-comms/build.gradle.kts native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/JourneyFixture.kt native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/AndroidSyntheticMemberJourneyTest.kt | LC_ALL=C sort)"
+          test "$(git rev-parse HEAD^:native-kmp/feature-comms/build.gradle.kts)" = 8909ecacfd0f195313e42be66a9af036208716d9
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$JAVA_HOME_21_X64" >> "$GITHUB_PATH"
+          echo '13dc940af1079604593cb0ee448f0be33154de8bd4758888a93da2a85186b779  native-kmp/feature-comms/build.gradle.kts' | sha256sum -c -
+          echo '2ae691aeffbf9dec69776731e70c58ba62c88ea863ecb1b404020d4f799cd08c  native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/JourneyFixture.kt' | sha256sum -c -
+          echo '35ead483d7252199bc260260658b36baf822324278e1c812d968e6e6b8a6081d  native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/AndroidSyntheticMemberJourneyTest.kt' | sha256sum -c -
+          cd native-kmp
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+      - name: Compile unit test and warm runtime artifacts
+        working-directory: native-kmp
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          cat > "$RUNNER_TEMP/journey-warm.gradle" <<'GRADLE'
+          gradle.projectsEvaluated {
+              def mod = gradle.rootProject.project(':feature-comms')
+              mod.tasks.register('warmJourneyUnitRuntime') {
+                  doLast { mod.configurations.getByName('debugUnitTestRuntimeClasspath').files.size() }
+              }
+          }
+          GRADLE
+          bash gradlew --console=plain --no-build-cache "${flags[@]}" -I "$RUNNER_TEMP/journey-warm.gradle" :feature-comms:compileDebugUnitTestKotlinAndroid :feature-comms:warmJourneyUnitRuntime
+      - name: Run the eight real client contract tests against in-memory fixtures
+        working-directory: native-kmp
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          test ! -e feature-comms/build/test-results/testDebugUnitTest/TEST-app.hypou.comms.AndroidSyntheticMemberJourneyTest.xml
+          bash gradlew --offline --console=plain --no-build-cache "${flags[@]}" :feature-comms:testDebugUnitTest --tests 'app.hypou.comms.AndroidSyntheticMemberJourneyTest'
+      - name: Require the complete eight-test receipt
+        working-directory: native-kmp
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,xml.etree.ElementTree as ET
+          def require(b):
+              if not b:raise SystemExit("Synthetic journey receipt did not match")
+          cls="app.hypou.comms.AndroidSyntheticMemberJourneyTest"
+          names=["happyTwoMembersListingAcceptedTradeAndText","foreignProfileNeverOpensMarket","missingConsentNeverWritesListing","lostProposalReplyRecoversSameReceiptWithoutSecondCreate","queuedModerationMakesNoAutomaticApprovalOrOffer","pendingOrForeignMatchNeverOpensChat","missingTermsOrClosedAuthorityNeverDispatchesText","logoutRetiresOldMemberBeforeChatDispatch"]
+          base=pathlib.Path("feature-comms/build/test-results/testDebugUnitTest")
+          files=list(base.glob("TEST-*.xml"));require(len(files)==1 and files[0].name=="TEST-"+cls+".xml")
+          f=files[0];require(all(not q.is_symlink() for q in (f,*f.parents)) and f.is_file() and f.stat().st_nlink==1 and 64<=f.stat().st_size<=65536)
+          raw=f.read_bytes();require(64<=len(raw)<=65536 and b"<!DOCTYPE" not in raw.upper() and b"<!ENTITY" not in raw.upper());root=ET.fromstring(raw)
+          require(root.tag=="testsuite" and root.get("name")==cls and root.get("tests")=="8")
+          require(all(root.get(k)=="0" for k in ("failures","errors","skipped")))
+          rows=list(root.findall("testcase"))
+          require(list(root.iter("testcase"))==rows and len(rows)==8 and {x.get("name") for x in rows}==set(names) and all(x.get("classname")==cls for x in rows))
+          require(not any(list(root.iter(k)) for k in ("failure","error","skipped")))
+          sha=os.environ["GITHUB_SHA"];ref=os.environ["GITHUB_REF"];run=os.environ["GITHUB_RUN_ID"];attempt=os.environ["GITHUB_RUN_ATTEMPT"]
+          require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha) and ref=="refs/heads/kmp-native/android-synthetic-member-journey8")
+          require(run.isascii() and run.isdecimal() and 1<=len(run)<=18 and run[0]!="0" and attempt=="1")
+          out=pathlib.Path(os.environ["RUNNER_TEMP"])/"journey-proof";out.mkdir()
+          (out/"journey-eight.json").write_text(json.dumps(dict(sha=sha,ref=ref,runId=run,runAttempt=attempt,tests=names,xmlSha256=hashlib.sha256(raw).hexdigest(),clientFixtureOnly=True,actualDatabase=False,actualRls=False,providers=False,emulator=False),sort_keys=True)+"\n")
+          clean=ET.Element("testsuite",dict(name=cls,tests="8",failures="0",errors="0",skipped="0"))
+          for n in sorted(names):ET.SubElement(clean,"testcase",dict(name=n,classname=cls))
+          (out/"sanitized-unit-tests.xml").write_bytes(ET.tostring(clean,encoding="utf-8"))
+          PY
+      - name: Preserve only the synthetic test receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-android-synthetic-journey8
+          path: ${{ runner.temp }}/journey-proof
+          if-no-files-found: error
+          retention-days: 3

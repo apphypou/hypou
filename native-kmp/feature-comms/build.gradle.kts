@@ -59,3 +59,11 @@ dependencies {
     add("debugImplementation",platform(libs.compose.bom))
     add("debugImplementation","androidx.compose.ui:ui-test-manifest")
 }
+
+// Isolated cross-feature synthetic journey. Test dependencies only; the regular and optional APK graphs are unchanged.
+kotlin.sourceSets.getByName("androidUnitTest").dependencies {
+    implementation(project(":bridge"))
+    implementation(project(":feature-market"))
+    implementation(libs.ktor.mock)
+    implementation(kotlin("test"))
+}
