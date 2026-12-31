@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j71-171-sterile' && github.event.before == 'f0383931f4107b9a5a46e2db1dbbf512b3203195' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j71-171-sterile' && github.event.before == 'a1d2121e957b0aaca37c88602db0fee9b16b17b4' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1126,7 +1126,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=f0383931f4107b9a5a46e2db1dbbf512b3203195
+          BASE=a1d2121e957b0aaca37c88602db0fee9b16b17b4
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1135,18 +1135,15 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="f0383931f4107b9a5a46e2db1dbbf512b3203195"
+          base="a1d2121e957b0aaca37c88602db0fee9b16b17b4"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          assert p[-1]==b"" and len(p)==13
-          assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6,8,10)}=={
+          assert p[-1]==b"" and len(p)==7
+          assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4)}=={
               (b"M",".github/workflows/hypou-disposable-backend.yml"),
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"A",'.github/hypou-j59/j71_inventory_meta.py'),
-              (b"A",'.github/hypou-j59/j71_routines.py'),
-              (b"A",'.github/hypou-j59/j71_capture.py'),
-              (b"A",'.github/hypou-j59/j71_control.py')}
+              (b"M",'.github/hypou-j59/j71_capture.py')}
           PY
-          echo 'f21e3625d02e311858d83925772cbb2de5798d1be0883ae2aa1b923d04b1ce63  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '420aac7f3c08421065743354e4e64bcef901e5e10baef0481dc7eced7ff4778e  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -1347,7 +1344,13 @@ jobs:
            if j71 not in ('J71:170:base:j68_raw_context', 'J71:171:pre:j68_raw_context', 'J71:171:post:j68_raw_context', 'J71:171:readback:j68_raw_context'):raise ValueError()
            raw71=next(v for v in categories if raw==(v+'\n').encode('ascii'))
           except Exception:pass
-          print('Hypou J71 fixed trace: '+j71+' rawContextCall='+raw71+' cleanup='+clean+' original157SqlSent=false omission152SqlSent=false original167SqlSent=false original168SqlSent=false original170SqlSent=false ordinal172SqlSent=false')
+          tgt71='none'
+          try:
+           raw=read('j71-target-context',64)
+           if j71 not in ('J71:171:post:j66_targets', 'J71:171:readback:j66_targets'):raise ValueError()
+           tgt71=next(v for v in ('tgt_write_startup_nonzero_hold', 'tgt_write_startup_exit127_hold', 'tgt_write_read_eof_hold', 'tgt_write_frame_invalid_hold', 'tgt_write_deadline_hold', 'tgt_write_pipe_closed_hold', 'tgt_write_unconfirmed_hold', 'tgt_line_startup_nonzero_hold', 'tgt_line_startup_exit127_hold', 'tgt_line_read_eof_hold', 'tgt_line_frame_invalid_hold', 'tgt_line_deadline_hold', 'tgt_line_pipe_closed_hold', 'tgt_line_unconfirmed_hold', 'tgt_frame_hold', 'tgt_json_hold', 'tgt_rows_hold', 'tgt_body_directory_hold', 'tgt_duplicate_oid_hold', 'tgt_ctx_staff_hold', 'tgt_ctx_match_hold', 'tgt_ctx_role_hold', 'tgt_internal_hold', 'tgt_row0_shape_hold', 'tgt_row0_order_hold', 'tgt_row0_oid_hold', 'tgt_row0_definer_hold', 'tgt_row0_body_hold', 'tgt_row0_other_hold', 'tgt_row0_defaults_hold', 'tgt_row1_shape_hold', 'tgt_row1_order_hold', 'tgt_row1_oid_hold', 'tgt_row1_definer_hold', 'tgt_row1_body_hold', 'tgt_row1_other_hold', 'tgt_row1_defaults_hold', 'tgt_row2_shape_hold', 'tgt_row2_order_hold', 'tgt_row2_oid_hold', 'tgt_row2_definer_hold', 'tgt_row2_body_hold', 'tgt_row2_other_hold', 'tgt_row2_defaults_hold', 'tgt_row3_shape_hold', 'tgt_row3_order_hold', 'tgt_row3_oid_hold', 'tgt_row3_definer_hold', 'tgt_row3_body_hold', 'tgt_row3_other_hold', 'tgt_row3_defaults_hold', 'tgt_row4_shape_hold', 'tgt_row4_order_hold', 'tgt_row4_oid_hold', 'tgt_row4_definer_hold', 'tgt_row4_body_hold', 'tgt_row4_other_hold', 'tgt_row4_defaults_hold', 'tgt_row5_shape_hold', 'tgt_row5_order_hold', 'tgt_row5_oid_hold', 'tgt_row5_definer_hold', 'tgt_row5_body_hold', 'tgt_row5_other_hold', 'tgt_row5_defaults_hold', 'tgt_row6_shape_hold', 'tgt_row6_order_hold', 'tgt_row6_oid_hold', 'tgt_row6_definer_hold', 'tgt_row6_body_hold', 'tgt_row6_other_hold', 'tgt_row6_defaults_hold') if raw==(v+'\n').encode('ascii'))
+          except Exception:pass
+          print('Hypou J71 fixed trace: '+j71+' rawContextCall='+raw71+ ' targetCall='+tgt71+' cleanup='+clean+' original157SqlSent=false omission152SqlSent=false original167SqlSent=false original168SqlSent=false original170SqlSent=false ordinal172SqlSent=false')
           PYDIAG
       - name: Upload verified migration receipt after cleanup
         if: success()

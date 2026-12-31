@@ -3,7 +3,8 @@ Source lineage: exact J68 dropped-context correction, held J69 and
 held J70 capture controller. Actual #170 receipt and every later predecessor
 correction must rebind this module before runtime publication. No broad acceptance or mutable patch.
 """
-import re
+import re,os
+import control as j59
 import j61_control as old
 import j61_shape as shape
 import j63_meta as prior
@@ -73,17 +74,49 @@ def parse_columns171(raw,ctx,inv71):
         ck(len(found)==len(t.attributes))
         for r,a in zip(found,t.attributes):ck(r[:9]==(t.header[1],name,a[0],a[1],a[2],a[4],a[5],a[7],a[6]))
     return d
-def parse_targets171(raw,ctx):
-    wanted=r66.TARGETS;rows=r66.frame(raw,r66.TGT_CAP)
-    ck(type(rows)is list and len(rows)==len(wanted));out={}
+# Fixed rejection-only reasons; never emit data, digests, OIDs, row values or errors.
+TARGET_TRANSPORT=tuple("tgt_"+phase+"_"+why+"_hold"for phase in("write","line")for why in("startup_nonzero","startup_exit127","read_eof","frame_invalid","deadline","pipe_closed","unconfirmed"))
+TARGET_REASONS=TARGET_TRANSPORT+("tgt_frame_hold","tgt_json_hold","tgt_rows_hold","tgt_body_directory_hold","tgt_duplicate_oid_hold","tgt_ctx_staff_hold","tgt_ctx_match_hold","tgt_ctx_role_hold","tgt_internal_hold")+tuple("tgt_row%d_%s_hold"%(i,k)for i in range(7)for k in("shape","order","oid","definer","body","other","defaults"))
+ck(len(TARGET_REASONS)==len(set(TARGET_REASONS)))
+def target_note(reason):
+    ck(reason in TARGET_REASONS);v=(reason+"\n").encode("ascii");ck(os.write(5,v)==len(v))
+def target_quiet(_reason):pass
+def target_step(phase,action,emit=target_note):
+    ck(phase in("write","line"))
+    try:return action()
+    except Exception as e:
+        why=e.category if isinstance(e,j59.TransportFault) and e.category in("startup_nonzero","startup_exit127","read_eof","frame_invalid","deadline","pipe_closed")else"unconfirmed"
+        reason="tgt_"+phase+"_"+why+"_hold";ck(reason in TARGET_TRANSPORT);emit(reason);raise
+def _parse_targets171(raw,ctx,emit):
+    def require(ok,reason):
+        ck(reason in TARGET_REASONS)
+        if ok is not True:emit(reason);ck(False)
+    wanted=r66.TARGETS
+    try:rows=r66.frame(raw,r66.TGT_CAP)
+    except Exception:
+        good=type(raw)is bytes and 1<len(raw)<r66.TGT_CAP and raw.endswith(b"\n")and raw.count(b"\n")==1
+        emit("tgt_json_hold"if good else"tgt_frame_hold");raise
+    require(type(rows)is list and len(rows)==len(wanted),"tgt_rows_hold");out={}
     bodies={v[0]:v[10]for v in routines.FUNS if v[0]in("create_proposal","reserve_trade_items","adaptive_feed")}
-    ck(set(bodies)=={"create_proposal","reserve_trade_items","adaptive_feed"})
+    require(set(bodies)=={"create_proposal","reserve_trade_items","adaptive_feed"},"tgt_body_directory_hold")
     for i,(v,(n,a,h,h2,default,onset))in enumerate(zip(rows,wanted)):
         expected=bodies[n]if n in bodies else(h2 if h2 else h)
-        ck(type(v)is list and len(v)==6 and type(v[0])is int and v[0]==i and prior.oid(v[1])and v[2]is True and v[3]==expected and prior.digest(v[4])and v[5]==default)
+        def row(ok,k):require(ok,"tgt_row%d_%s_hold"%(i,k))
+        row(type(v)is list and len(v)==6,"shape");row(type(v[0])is int and v[0]==i,"order");row(prior.oid(v[1]),"oid");row(v[2]is True,"definer")
+        row(v[3]==expected,"body");row(prior.digest(v[4]),"other");row(v[5]==default,"defaults")
         out[n]=tuple(v[1:])
-    ck(len({v[0]for v in out.values()})==len(out))
-    ck(out["is_staff"][0]==ctx[0]and out["is_match_participant"][0]==ctx[1]and out["has_role"][0]==ctx[2]);return out
+    require(len({v[0]for v in out.values()})==len(out),"tgt_duplicate_oid_hold")
+    require(out["is_staff"][0]==ctx[0],"tgt_ctx_staff_hold");require(out["is_match_participant"][0]==ctx[1],"tgt_ctx_match_hold");require(out["has_role"][0]==ctx[2],"tgt_ctx_role_hold")
+    return out
+def parse_targets171(raw,ctx,emit=target_quiet):
+    emitted=False
+    def mark(reason):
+        nonlocal emitted
+        ck(reason in TARGET_REASONS and not emitted);emitted=True;emit(reason)
+    try:return _parse_targets171(raw,ctx,mark)
+    except Exception:
+        if not emitted:mark("tgt_internal_hold")
+        raise
 def capture_base171(s,root,readonly,inv,inv71,emit):
     # Inherited J64/J65/J68 scope uses exact existing stage167 checks. Only
     # c66 groups, column/target parsers change, because #171 adds exact fields.
@@ -95,7 +128,7 @@ def capture_base171(s,root,readonly,inv,inv71,emit):
     emit("j66_context");s.write(m66.CTX_SQL);ctx=m66.parse_ctx(s.line(512),165)
     emit("j66_buckets");s.write(r66.BUCKET_SQL);buckets=r66.parse_buckets(s.line(r66.BUCKET_CAP),165,digest)
     emit("j66_columns");s.write(r66.COL_SQL);cols=parse_columns171(s.line(r66.COL_CAP),ctx,inv71)
-    emit("j66_targets");s.write(r66.targets_sql(165));targets=parse_targets171(s.line(r66.TGT_CAP),ctx)
+    emit("j66_targets");target_step("write",lambda:s.write(r66.targets_sql(165)));target_raw=target_step("line",lambda:s.line(r66.TGT_CAP));targets=parse_targets171(target_raw,ctx,emit=target_note)
     emit("j66_event");s.write(r66.EVENT_ID_SQL);event=r66.parse_event(s.line(16))
     emit("j66_coordinates");s.write(r66.COORD_SQL);r=s.line(32768);row=r66.frame(r,32768)
     ck(type(row)is list and len(row)==3 and prior.oid(row[0])and type(row[1])is str and type(row[2])is str and bool(row[1])and bool(row[2]))
