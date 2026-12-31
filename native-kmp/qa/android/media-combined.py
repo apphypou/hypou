@@ -3,7 +3,7 @@ import hashlib, json, os, re, runpy, subprocess, sys, time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-PARENT="69b9d4300e8c42e92e2171376fb18968c2f49112"
+PARENT="8ae8ecbaf2fffb6b1a2b95434d49e60792ebb938"
 BRANCH="refs/heads/kmp-native/android-media-private-playback"
 FULL_SHA="251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8"
 TARGET_SHA="1bcd3cba557ec2139b56950f27e65a4d72b66d7302716d71d2efa92652316047"
