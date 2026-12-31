@@ -67,7 +67,7 @@ def _parse_context(raw,uid_oid,staff_oid,folder_oid,objects_oid,items_oid,emit):
         good=type(raw)is bytes and 1<len(raw)<CAT_CAP and raw.endswith(b"\n")and raw.count(b"\n")==1
         emit("ctx_json_hold" if good else "ctx_frame_hold");raise
     require(type(a)is list and len(a)==6,"ctx_shape_hold")
-    require(a[0]=="on","ctx_strings_hold");require(a[1]==COLL,"ctx_default_collation_hold");require(a[5]==[13],"ctx_dropped_objects_hold")
+    require(a[0]=="on","ctx_strings_hold");require(a[1]==COLL,"ctx_default_collation_hold");require(a[5]==[],"ctx_dropped_objects_hold")
     require(type(a[2])is list and len(a[2])==4,"ctx_relation_directory_hold");rels={}
     for i,(v,alias) in enumerate(zip(a[2],sorted(q.NAMES))):
         def rel(ok,k):require(ok,"ctx_rel%d_%s_hold"%(i,k))
