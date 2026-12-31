@@ -9,12 +9,29 @@ import app.hypou.shared.ApiTransport
  * All transitions and result callbacks occur on the host Main actor.
  * Only the explicit existing-video metadata GET is exposed.
  */
-class AndroidListingVideoStatusAccess(
+class AndroidListingVideoStatusAccess private constructor(
     private val repository:MarketRepository,owner:String,origin:String,
-    private val api:ApiTransport,private val isCurrent:()->Boolean,
-    private val credentialWitness:suspend ()->ListingVideoLocalCredentialWitness?,
-    private val explicitStagingOptIn:Boolean=false,
+    private val isCurrent:()->Boolean,private val explicitStagingOptIn:Boolean,
+    private val fence:(ListingVideoScope,()->Boolean,()->Unit)->MarketTransport,
 ) {
+    /** Retained for existing synthetic fixtures. Actual host must use bounded(). */
+    constructor(
+        repository:MarketRepository,owner:String,origin:String,
+        api:ApiTransport,isCurrent:()->Boolean,
+        credentialWitness:suspend ()->ListingVideoLocalCredentialWitness?,
+        explicitStagingOptIn:Boolean=false,
+    ):this(repository,owner,origin,isCurrent,explicitStagingOptIn,
+        {owned,current,retire->listingVideoOwnerReadFence(owned,api,current,retire,credentialWitness)})
+
+    companion object {
+        /** Dormant typed alternative, no generic API/witness fallback. */
+        fun bounded(
+            repository:MarketRepository,owner:String,origin:String,
+            port:ListingVideoBoundReadPort,isCurrent:()->Boolean,
+            explicitStagingOptIn:Boolean=false,
+        )=AndroidListingVideoStatusAccess(repository,owner,origin,isCurrent,explicitStagingOptIn,
+            {owned,current,retire->listingVideoBoundOwnerReadFence(owned,port,current,retire)})
+    }
     private val root=ListingVideoScope(origin,owner,owner)
     private var retired=false
     private var currentIdentity:Any?=null
@@ -37,7 +54,7 @@ class AndroidListingVideoStatusAccess(
         fun retireExact(){
             if(currentIdentity===identity)retire()
         }
-        val transport=listingVideoOwnerReadFence(owned,api,::current,::retireExact,credentialWitness)
+        val transport=fence(owned,::current,::retireExact)
         val next=ListingFormVideoStatusBinding(service,listing,owned,transport,::current,true,
             onRetired={
                 if(currentIdentity===identity){currentIdentity=null;binding=null}

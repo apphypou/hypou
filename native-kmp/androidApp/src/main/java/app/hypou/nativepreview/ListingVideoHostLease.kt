@@ -10,9 +10,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.hypou.bridge.HostMember
 import app.hypou.bridge.InstalledHost
+import app.hypou.bridge.readBoundListingVideoMetadata
 import app.hypou.market.AndroidListingVideoStatusAccess
 import app.hypou.market.AndroidMarketSession
-import app.hypou.market.ListingVideoLocalCredentialWitness
+import app.hypou.market.ListingVideoBoundReadPort
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Main owns admission and retirement; the exact process-local validity bit may
@@ -72,20 +73,33 @@ private fun componentActivity(context:Context):ComponentActivity?=when(context){
 }
 
 /**
- * Separate, fixture-only read port until a real non-refresh credential capture
- * and exact bound transport are independently proven. The current HostMember
- * API retrieves credentials through AccountService.active(), which may refresh.
- * Do not substitute that API here or create a port merely because staging is on.
+ * Dormant typed host port. Binds one actual InstalledHost, member object,
+ * exact route ticket and observed epoch. The private account method owns all
+ * credential capture; this port never uses generic member requests or receives
+ * bearer material. Construction is local and does not dispatch.
  */
-internal class ListingVideoHostReadPort(
-    val member:HostMember,val route:HostListingVideoRouteTicket,val epoch:Any,
-    val api:app.hypou.shared.ApiTransport,
-    val credentialWitness:suspend ()->ListingVideoLocalCredentialWitness?,
-)
+internal class ListingVideoHostReadPort private constructor(
+    val installation:InstalledHost,val member:HostMember,val route:HostListingVideoRouteTicket,val epoch:Any,
+) {
+    suspend fun read(item:String,stillCurrent:()->Boolean)=installation.readBoundListingVideoMetadata(
+        member,item,epoch){route.lifetime.current() && stillCurrent()}
+    companion object {
+        fun bind(installation:InstalledHost,member:HostMember,route:HostListingVideoRouteTicket):ListingVideoHostReadPort? {
+            if(route.member!==member || !route.lifetime.current() ||
+                member.config!==installation.graph.config ||
+                !installation.graph.isCurrentAvatarReadMember(member,member.userID))return null
+            val revisions=installation.androidListingVideoCredentialRevision ?:return null
+            val epoch=revisions.value ?:return null
+            if(!route.lifetime.current() || revisions.value!==epoch ||
+                !installation.graph.isCurrentAvatarReadMember(member,member.userID))return null
+            return ListingVideoHostReadPort(installation,member,route,epoch)
+        }
+    }
+}
 
 /** Actual AuthenticatedHost passes no read port, so this remains held even when
- * an operator opts in. Only a separately reviewed non-refresh port may eventually
- * wire this route; all current synthetic tests use in-memory read authority.
+ * an operator opts in. The typed bridge binding is available for later isolated
+ * proof; no real caller or activation is configured here.
  */
 @Composable internal fun rememberListingVideoHostAccess(
     installation:InstalledHost,member:HostMember,route:HostListingVideoRouteTicket?,market:AndroidMarketSession,
@@ -94,7 +108,7 @@ internal class ListingVideoHostReadPort(
     if(!BuildConfig.DEBUG || !BuildConfig.HYPOU_STAGING_ENABLED || !BuildConfig.HYPOU_ANDROID_LISTING_VIDEO_STATUS ||
         route==null || route.member!==member)return null
     val port=verifiedLocalReadPort ?:return null
-    if(port.member!==member || port.route!==route)return null
+    if(port.installation!==installation || port.member!==member || port.route!==route)return null
     val revisions=installation.androidListingVideoCredentialRevision ?:return null
     val activity=componentActivity(LocalContext.current) ?:return null
     val foreground=foregroundListingVideoTicket(activity)
@@ -104,9 +118,10 @@ internal class ListingVideoHostReadPort(
         val screen=foreground
         if(witness==null || port.epoch!==witness || screen==null || !route.lifetime.current() || !screen.current())null
         else {
-            fun active()=route.lifetime.current() && screen.current() && revisions.value===witness
-            AndroidListingVideoStatusAccess(market.service,member.userID,member.config.origin,port.api,
-                isCurrent=::active,credentialWitness=port.credentialWitness,explicitStagingOptIn=true)
+            fun active()=route.lifetime.current() && screen.current() && revisions.value===witness &&
+                installation.graph.isCurrentAvatarReadMember(member,member.userID)
+            AndroidListingVideoStatusAccess.bounded(market.service,member.userID,member.config.origin,
+                ListingVideoBoundReadPort(port::read),isCurrent=::active,explicitStagingOptIn=true)
         }
     }
     DisposableEffect(access,route,foreground){
