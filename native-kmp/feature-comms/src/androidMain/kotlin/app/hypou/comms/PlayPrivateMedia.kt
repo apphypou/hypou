@@ -11,6 +11,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -46,10 +49,12 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
     var player by remember(media){mutableStateOf<MediaPlayer?>(null)}
     var ready by remember(media){mutableStateOf(false)}
     var playing by remember(media){mutableStateOf(false)}
+    var commandState by remember(media){mutableStateOf("Preparando mídia")}
     fun current()=active.get() && media.current()
-    fun closeNow(){active.set(false);media.retire();latestClose()}
+    fun closeNow(){if(active.compareAndSet(true,false)){media.retire();latestClose()}}
+    fun retireOnly(){active.set(false);media.retire()}
     DisposableEffect(media){onDispose{
-        active.set(false);media.retire()
+        retireOnly()
         bitmap?.recycle();bitmap=null
     }}
     LaunchedEffect(media){
@@ -61,7 +66,9 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
             }
             if(active.get())closeNow()
         }catch(e:CancellationException){
-            if(active.get())closeNow()
+            // A canceled composition is already gone. Do not call a stale
+            // UI dismiss callback after a replacement is mounted.
+            if(currentCoroutineContext().isActive)closeNow() else retireOnly()
             throw e
         }
     }
@@ -87,7 +94,10 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
                 media.retire();failure=true;return@LaunchedEffect
             }
             check(handoff.compareAndSet(decoded,null));bitmap=decoded
-        }catch(e:CancellationException){throw e}
+        }catch(e:CancellationException){
+            if(currentCoroutineContext().isActive)closeNow() else retireOnly()
+            throw e
+        }
         catch(_:Exception){if(current())failure=true}
         finally{handoff.getAndSet(null)?.recycle()}
     }else LaunchedEffect(media,surface,failure){
@@ -126,16 +136,16 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
                     constructionUnknown=true
                     val mp=MediaPlayer();exact=mp;constructionUnknown=false
                     mp.setOnPreparedListener { prepared->
-                        if(current() && player===prepared)ready=true else done.complete(Unit)
+                        if(current() && player===prepared){ready=true;commandState="Reprodução pronta"} else done.complete(Unit)
                     }
-                    mp.setOnCompletionListener { completed->if(player===completed)playing=false }
+                    mp.setOnCompletionListener { completed->if(player===completed){playing=false;commandState="Reprodução concluída"} }
                     mp.setOnErrorListener { failed,_,_->
-                        if(player===failed && current())failure=true
+                        if(player===failed && current()){failure=true;commandState="Falha na reprodução"}
                         done.complete(Unit);true
                     }
                     if(target!=null)mp.setSurface(target)
                     mp.setDataSource(source)
-                    player=mp;ready=false;playing=false
+                    player=mp;ready=false;playing=false;commandState="Preparando mídia"
                     mp.prepareAsync()
                     done.await()
                 }finally{
@@ -144,7 +154,7 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
                         // No retained native source can access the byte loan
                         // after close even when the decoder release is held.
                         source.close()
-                        if(player===old){player=null;ready=false;playing=false}
+                        if(player===old){player=null;ready=false;playing=false;commandState="Preparando mídia"}
                     }
                 }
             }
@@ -166,16 +176,22 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
                             override fun surfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){}
                             override fun surfaceDestroyed(holder:SurfaceHolder){if(holderOwner===holder){holderOwner=null;surface=null}}
                         })}
-                    },modifier=Modifier.fillMaxWidth().heightIn(min=140.dp))
+                    },modifier=Modifier.fillMaxWidth().weight(1f,fill=false).heightIn(max=180.dp).testTag("comms.media.video-surface"))
                     if(!ready)CircularProgressIndicator()
-                    TextButton(enabled=ready,onClick={
+                    TextButton(enabled=ready,modifier=Modifier.testTag("comms.media.playback-control").semantics{
+                        stateDescription=commandState
+                    },onClick={
                         val exact=player ?:return@TextButton
+                        commandState="Comando de reprodução recebido"
                         scope.launch{
-                            if(!current() || !media.valid() || player!==exact || !ready)return@launch
+                            if(!current() || !media.valid() || player!==exact || !ready){
+                                if(current() && player===exact)commandState="Comando indisponível"
+                                return@launch
+                            }
                             try{
-                                if(exact.isPlaying){exact.pause();playing=false}
-                                else{exact.start();playing=true}
-                            }catch(_:Exception){if(current())failure=true}
+                                if(exact.isPlaying){exact.pause();playing=false;commandState="Reprodução pausada"}
+                                else{exact.start();playing=true;commandState="Reprodução iniciada"}
+                            }catch(_:Exception){if(current()){failure=true;commandState="Falha na reprodução"}}
                         }
                     }){Text(if(playing)"Pausar" else "Reproduzir")}
                 }

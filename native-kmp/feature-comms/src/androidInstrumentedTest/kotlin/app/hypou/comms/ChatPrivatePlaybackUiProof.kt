@@ -26,6 +26,7 @@ class ChatPrivatePlaybackUiProof {
         return b
     }
     private fun visiblePlayer(media:ChatPrivatePlayback){
+        assertTrue("Previous exact native player must be released before viewer mount",ChatNativePlaybackProcess.fence.available())
         var open by mutableStateOf(true)
         ui.setContent{if(open)PlayPrivateMedia(media){open=false}}
     }
@@ -37,8 +38,15 @@ class ChatPrivatePlaybackUiProof {
     }
     private fun closeAndWipe(bytes:ByteArray){
         ui.onNodeWithText("Fechar").performClick()
-        ui.waitUntil(6000){bytes.all{it==0.toByte()}}
+        try{
+            ui.waitUntil(6000){bytes.all{it==0.toByte()} && ChatNativePlaybackProcess.fence.available()}
+        }catch(e:ComposeTimeoutException){
+            assertTrue("Viewer still owns retired bytes",bytes.all{it==0.toByte()})
+            assertTrue("Exact native release remains held",ChatNativePlaybackProcess.fence.available())
+            throw e
+        }
         ui.onNodeWithText("Fechar").assertDoesNotExist()
+        assertTrue("Viewer close must confirm native release as well as wipe",ChatNativePlaybackProcess.fence.available())
     }
     @Test fun generatedSilentAudioPreparesLocallyPlaysOnlyOnExplicitTapAndReleasesOwnedBuffer(){
         val b=expected(audio,"9d3a6229a3118151b38aa5b88933f2b44bbad3f4621d9eff746ddf543769c7e9")
@@ -53,17 +61,32 @@ class ChatPrivatePlaybackUiProof {
         val b=expected(video,"24fca5c82ec54a33937e31a900e878312c6edea3f66721d64a4c9b22be21b0cb")
         val media=ChatPrivatePlayback("video","video/mp4",b,{true},{true})
         visiblePlayer(media);waitPlay()
+        val surface=ui.onNodeWithTag("comms.media.video-surface").fetchSemanticsNode().boundsInRoot
+        val play=ui.onNodeWithText("Reproduzir").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Native surface has no visible layout",surface.width>0f && surface.height>0f)
+        assertTrue("Playback control has no visible layout",play.width>0f && play.height>0f)
+        assertTrue("Native video surface and playback control overlap",surface.bottom<=play.top)
         ui.onNodeWithText("Reproduzir").performClick()
         // The neutral ten-second fixture keeps the actual media clock alive
         // through the asynchronous native start and first Compose redraw.
         // Never accept a failed prepare/start or missing Pause state.
-        ui.waitUntil(5000){
-            check(ui.onAllNodesWithText("Não foi possível abrir a mídia.").fetchSemanticsNodes().isEmpty()){
-                "Generated local video reported playback failure"
+        try{
+            ui.waitUntil(5000){
+                check(ui.onAllNodesWithText("Não foi possível abrir a mídia.").fetchSemanticsNodes().isEmpty()){
+                    "Generated local video reported playback failure"
+                }
+                ui.onAllNodesWithText("Pausar").fetchSemanticsNodes().size==1
             }
-            ui.onAllNodesWithText("Pausar").fetchSemanticsNodes().size==1
+        }catch(e:ComposeTimeoutException){
+            val config=ui.onAllNodesWithTag("comms.media.playback-control").fetchSemanticsNodes().singleOrNull()?.config
+            val state=if(config!=null && config.contains(SemanticsProperties.StateDescription))config[SemanticsProperties.StateDescription] else null
+            val known=setOf("Preparando mídia","Reprodução pronta","Comando de reprodução recebido",
+                "Comando indisponível","Reprodução pausada","Reprodução iniciada","Reprodução concluída","Falha na reprodução")
+            throw AssertionError("Explicit video Pause state not observed; "+(state?.takeIf{it in known}?:"control unavailable"),e)
         }
         ui.onNodeWithText("Pausar").assertExists()
+        ui.onNodeWithTag("comms.media.playback-control").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"Reprodução iniciada"))
         closeAndWipe(b)
     }
     @Test fun generatedImageDecodedLocallyAndRetiredOnClose(){
@@ -82,7 +105,13 @@ class ChatPrivatePlaybackUiProof {
         visiblePlayer(ChatPrivatePlayback("audio","audio/mp4",b,{true},{local.get()}))
         waitPlay()
         local.set(false)
-        ui.waitUntil(6000){b.all{it==0.toByte()}}
+        try{
+            ui.waitUntil(6000){b.all{it==0.toByte()} && ChatNativePlaybackProcess.fence.available()}
+        }catch(e:ComposeTimeoutException){
+            assertTrue("Revoked viewer still owns retired bytes",b.all{it==0.toByte()})
+            assertTrue("Revoked viewer native release remains held",ChatNativePlaybackProcess.fence.available())
+            throw e
+        }
         ui.onNodeWithText("Reproduzir").assertDoesNotExist()
     }
 
@@ -95,12 +124,26 @@ class ChatPrivatePlaybackUiProof {
         val oldBytes=template.copyOf();val newBytes=template.copyOf();template.fill(0)
         val old=ChatPrivatePlayback("image","image/jpeg",oldBytes,{true},{true})
         val replacement=ChatPrivatePlayback("image","image/jpeg",newBytes,{true},{true})
+        assertTrue("Previous exact native player must be released before image replacement",ChatNativePlaybackProcess.fence.available())
         var shown by mutableStateOf<ChatPrivatePlayback?>(old)
         ui.setContent{shown?.let{p->key(p){PlayPrivateMedia(p){if(shown===p)shown=null}}}}
-        ui.waitUntil(6000){ui.onAllNodesWithContentDescription("Foto da conversa").fetchSemanticsNodes().isNotEmpty()}
+        try{
+            ui.waitUntil(6000){ui.onAllNodesWithContentDescription("Foto da conversa").fetchSemanticsNodes().isNotEmpty()}
+        }catch(e:ComposeTimeoutException){
+            assertTrue("Initial image blocked by held native player",ChatNativePlaybackProcess.fence.available())
+            assertTrue("Initial generated image reported viewer failure",ui.onAllNodesWithText("Não foi possível abrir a mídia.").fetchSemanticsNodes().isEmpty())
+            throw AssertionError("Initial generated image did not become visible",e)
+        }
         ui.runOnIdle{shown=replacement}
-        ui.waitUntil(6000){oldBytes.all{it==0.toByte()} && ui.onAllNodesWithContentDescription("Foto da conversa").fetchSemanticsNodes().isNotEmpty()}
-        ui.runOnIdle{assertSame(replacement,shown);assertTrue(newBytes.any{it!=0.toByte()})}
+        try{
+            ui.waitUntil(6000){oldBytes.all{it==0.toByte()} && ui.onAllNodesWithContentDescription("Foto da conversa").fetchSemanticsNodes().isNotEmpty()}
+        }catch(e:ComposeTimeoutException){
+            assertTrue("Retired original image bytes were not wiped",oldBytes.all{it==0.toByte()})
+            assertTrue("Replacement image blocked by held native player",ChatNativePlaybackProcess.fence.available())
+            assertTrue("Replacement generated image reported viewer failure",ui.onAllNodesWithText("Não foi possível abrir a mídia.").fetchSemanticsNodes().isEmpty())
+            throw AssertionError("Replacement generated image did not become visible",e)
+        }
+        ui.runOnIdle{assertSame(replacement,shown);assertTrue(newBytes.any{it!=0.toByte()});assertFalse(old.current());assertTrue(replacement.current())}
         closeAndWipe(newBytes)
     }
 }
