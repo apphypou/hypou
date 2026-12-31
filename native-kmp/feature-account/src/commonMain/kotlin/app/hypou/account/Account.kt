@@ -96,8 +96,10 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
     private var androidOnboardingCategoryAttempt:AndroidOnboardingCategoryAttempt?=null
     // A native edit with uncertain acknowledgement keeps its exact immutable
     // intent until same-intent readback or an explicit identity installation.
+    private enum class AndroidProfileMutationMode { EDIT, ONBOARDING_EXISTING, ONBOARDING_NEW }
     private class AndroidProfileEditAttempt(val owner:String,val session:String,val name:String,
-        val bio:String,val location:String,val changed:Boolean)
+        val bio:String,val location:String,val changed:Boolean,val region:AndroidApproximateRegion?,
+        val mode:AndroidProfileMutationMode)
     private var androidProfileEditAttempt:AndroidProfileEditAttempt?=null
     // A distinct per-project Keychain slot, installed by the staging host before auth UI.
     private var pushVault: AccountVault? = null
@@ -644,12 +646,38 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
      * clears both; this client has not selected a verified approximate region.
      * The legacy saveProfileFor (including iOS and initial onboarding) is untouched. */
     internal suspend fun saveAndroidProfileEditFor(name:String,bio:String,location:String,
-        previousLocation:String,expected:String,stillCurrent:()->Boolean):AccountProfile = mutex.withLock {
-        if(name.trim().isEmpty() || name.trim().length>80 || bio.length>500 || location.length>100)
+        previousLocation:String,expected:String,stillCurrent:()->Boolean):AccountProfile =
+        saveAndroidProfileRegionMutationFor(name,bio,location,previousLocation,expected,null,
+            AndroidProfileMutationMode.EDIT,stillCurrent)
+    /** Explicit typed suggestion only. The approximate pair is already
+     * quantized before entering this service. A new profile uses a plain
+     * insert, never a merge/upsert into an unexpectedly existing owner row. */
+    internal suspend fun saveAndroidTypedRegionFor(name:String,bio:String,region:AndroidApproximateRegion,
+        expected:String,established:Boolean,existing:Boolean,stillCurrent:()->Boolean):AccountProfile =
+        saveAndroidProfileRegionMutationFor(name,bio,region.label,"",expected,region,
+            if(established)AndroidProfileMutationMode.EDIT else if(existing)AndroidProfileMutationMode.ONBOARDING_EXISTING
+            else AndroidProfileMutationMode.ONBOARDING_NEW,stillCurrent)
+    /** Android manual onboarding preserves the label or clears both stale
+     * coordinates when it changes. Known existing incomplete profile is an
+     * exact owner+incomplete PATCH. Known absent profile is a plain INSERT.
+     * Never merge into an unexpectedly existing completed account. */
+    internal suspend fun saveAndroidInitialTextProfileFor(name:String,bio:String,location:String,
+        previousLocation:String,expected:String,existing:Boolean,stillCurrent:()->Boolean):AccountProfile =
+        saveAndroidProfileRegionMutationFor(name,bio,location,previousLocation,expected,null,
+            if(existing)AndroidProfileMutationMode.ONBOARDING_EXISTING else AndroidProfileMutationMode.ONBOARDING_NEW,
+            stillCurrent)
+    private suspend fun saveAndroidProfileRegionMutationFor(name:String,bio:String,location:String,
+        previousLocation:String,expected:String,region:AndroidApproximateRegion?,mode:AndroidProfileMutationMode,
+        stillCurrent:()->Boolean):AccountProfile = mutex.withLock {
+        if(name.trim().isEmpty() || name.trim().length>80 || bio.length>500 || location.length>100 ||
+            (region!=null && region.label!=location))
             fail(AccountIssue.INVALID_NAME)
-        if(!stillCurrent() || !userID.matches(expected) || expected!=expected.lowercase() ||
-            saved()?.account?.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
-        val s=active(expected)
+        fun admitted(){
+            if(!stillCurrent() || !userID.matches(expected) || expected!=expected.lowercase() ||
+                saved()?.account?.userId!=expected)fail(AccountIssue.UNAUTHORIZED)
+        }
+        admitted()
+        val s=activeAndroidSecurityFor(expected,::admitted)
         val exact=vault.load() ?:fail(AccountIssue.UNAUTHORIZED)
         fun current(){
             val installed=decode(exact)
@@ -660,28 +688,45 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         current()
         val held=androidProfileEditAttempt
         if(held!=null && (held.owner!=expected || held.session!=exact ||
-            held.name!=name.trim() || held.bio!=bio || held.location!=location))
+            held.name!=name.trim() || held.bio!=bio || held.location!=location ||
+            held.region!=region || held.mode!=mode))
             fail(AccountIssue.UNCONFIRMED_WRITE)
         // A remounted UI may display a different baseline. An unresolved edit
         // reuses the originally selected coordinate intent, not a new decision.
-        val attempt=held ?: AndroidProfileEditAttempt(expected,exact,name.trim(),bio,location,location!=previousLocation)
+        val attempt=held ?: AndroidProfileEditAttempt(expected,exact,name.trim(),bio,location,
+            mode==AndroidProfileMutationMode.ONBOARDING_NEW || region!=null || location!=previousLocation,region,mode)
         val changed=attempt.changed
+        val established=attempt.mode==AndroidProfileMutationMode.EDIT
+        val insert=attempt.mode==AndroidProfileMutationMode.ONBOARDING_NEW
         val fields=setOf("user_id","display_name","location","bio","onboarding_completed")
         val select="user_id,display_name,location,bio,onboarding_completed"+if(changed)",latitude,longitude" else ""
-        val query=mapOf("user_id" to "eq."+expected,"onboarding_completed" to "eq.true","select" to select)
+        val query=mapOf("user_id" to "eq."+expected,"onboarding_completed" to "eq."+established,"select" to select)
         val body=buildJsonObject{
+            if(insert)put("user_id",expected)
             put("display_name",attempt.name);put("bio",attempt.bio)
-            if(changed){put("location",attempt.location);put("latitude",JsonNull);put("longitude",JsonNull)}
+            if(changed){
+                put("location",attempt.location)
+                put("latitude",attempt.region?.let{JsonPrimitive(it.latitude)} ?:JsonNull)
+                put("longitude",attempt.region?.let{JsonPrimitive(it.longitude)} ?:JsonNull)
+            }
         }
+        fun sameCoordinate(value:JsonElement?,number:Double?):Boolean =
+            if(number==null)value===JsonNull
+            else (value as? JsonPrimitive)?.takeUnless{it.isString}?.doubleOrNull==number
         fun receipt(raw:String):AccountProfile? = runCatching {
-            val row=StrictAndroidOnboardingRows(raw).decode().single()
+            val row=if(attempt.region==null)StrictAndroidOnboardingRows(raw).decode().single()
+                else (uniqueBoundedRegionJson(raw) as? JsonArray)?.singleOrNull() as? JsonObject
+                    ?:error("Malformed approximate region row.")
             require(row.keys==(if(changed)fields+setOf("latitude","longitude") else fields) &&
                 row["user_id"]==JsonPrimitive(expected) && row["display_name"]==JsonPrimitive(attempt.name) &&
-                row["bio"]==JsonPrimitive(attempt.bio) && row["onboarding_completed"]==JsonPrimitive(true))
+                row["bio"]==JsonPrimitive(attempt.bio) && row["onboarding_completed"]==JsonPrimitive(established))
             val label=row["location"] as? JsonPrimitive ?:error("Missing location.")
             require(label===JsonNull || label.isString)
-            if(changed)require(label==JsonPrimitive(attempt.location) && row["latitude"]===JsonNull && row["longitude"]===JsonNull)
-            AccountProfile(expected,attempt.name,if(label===JsonNull)"" else label.content,attempt.bio,true)
+            if(changed)require(label==JsonPrimitive(attempt.location) &&
+                sameCoordinate(row["latitude"],attempt.region?.latitude) &&
+                sameCoordinate(row["longitude"],attempt.region?.longitude))
+            else if(!established)require(label==JsonPrimitive(attempt.location) || (label===JsonNull && attempt.location.isEmpty()))
+            AccountProfile(expected,attempt.name,if(label===JsonNull)"" else label.content,attempt.bio,established)
         }.getOrNull()
         fun confirmed(profile:AccountProfile):AccountProfile{
             current()
@@ -694,16 +739,17 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             // Reserve before entering the network call. Cancellation or a
             // lost/foreign/malformed response cannot erase this attempt.
             androidProfileEditAttempt=attempt
-            val response=try{whileCurrent(exact){wire.send(AccountRequest("PATCH","rest/v1/profiles",query,
-                body.toString(),s.access,"return=representation"))}}
+            val response=try{whileCurrent(exact){wire.send(AccountRequest(if(insert)"POST" else "PATCH","rest/v1/profiles",
+                if(insert)mapOf("select" to select) else query,body.toString(),s.access,"return=representation"))}}
             catch(e:kotlinx.coroutines.CancellationException){throw e}
             catch(e:AccountProblem){throw e}
             catch(_:Exception){AccountReply(0,"")}
             current()
             if(response.status==401 || response.status==403)fail(AccountIssue.UNAUTHORIZED)
             if(response.status==429)fail(AccountIssue.RATE_LIMIT)
-            if(response.status==200)receipt(response.json)?.let{return@withLock confirmed(it)}
-            if(response.status!=0 && response.status!=200 && response.status !in 500..599)
+            val successStatus=if(insert)201 else 200
+            if(response.status==successStatus)receipt(response.json)?.let{return@withLock confirmed(it)}
+            if(response.status!=0 && response.status!=successStatus && response.status !in 500..599)
                 fail(AccountIssue.UNCONFIRMED_WRITE)
         }
         // Unknown outcome or explicit same-intent retry permits one read-only

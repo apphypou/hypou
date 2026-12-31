@@ -127,6 +127,10 @@ class AccountController(private val service:AccountService) {
 
     /** Android-only authenticated edit; no location mutation on stale Profile route. */
     internal suspend fun saveAndroidProfileEdit(expected:String,fields:AccountFields,
+        stillCurrent:()->Boolean):AccountSnapshot=saveAndroidEstablishedProfile(expected,fields,null,stillCurrent)
+    internal suspend fun saveAndroidRegionProfileEdit(expected:String,fields:AccountFields,region:AndroidApproximateRegion,
+        stillCurrent:()->Boolean):AccountSnapshot=saveAndroidEstablishedProfile(expected,fields,region,stillCurrent)
+    private suspend fun saveAndroidEstablishedProfile(expected:String,fields:AccountFields,region:AndroidApproximateRegion?,
         stillCurrent:()->Boolean):AccountSnapshot{
         if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
         try{
@@ -134,10 +138,38 @@ class AccountController(private val service:AccountService) {
             fun current()=page==AccountPage.EDIT_PROFILE && owner?.userId==expected &&
                 profile===baseline && baseline?.userId==expected && baseline?.onboarded==true && stillCurrent()
             if(!current())return snapshot("A conta ou tela mudou.")
-            val edited=service.saveAndroidProfileEditFor(fields.name,fields.bio,fields.location,
+            if(region!=null && region.label!=fields.location)return snapshot("Selecione a região novamente.")
+            val edited=if(region==null)service.saveAndroidProfileEditFor(fields.name,fields.bio,fields.location,
                 checkNotNull(baseline).location,expected,::current)
+                else service.saveAndroidTypedRegionFor(fields.name,fields.bio,region,expected,true,true,::current)
             if(!current() || edited.userId!=expected || !edited.onboarded)return snapshot("A conta ou tela mudou.")
             profile=edited;page=AccountPage.HOME
+            return snapshot()
+        }catch(e:CancellationException){throw e}
+        catch(e:AccountProblem){
+            if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()!=owner?.userId)cleared()
+            return snapshot(if(e.issue==AccountIssue.UNCONFIRMED_WRITE)
+                "Não foi possível confirmar a alteração. Confira os mesmos dados antes de editar novamente." else message(e))
+        }catch(_:Exception){return snapshot("Não foi possível confirmar a alteração. Confira os mesmos dados antes de editar novamente.")}
+        finally{guard.unlock()}
+    }
+
+    /** Android initial profile: optional explicit typed region only. The
+     * manual-text UI retains its label/coordinate semantics but uses an exact
+     * scoped write and can never bypass a held typed mutation. The owner/profile route remains exact. */
+    internal suspend fun saveAndroidInitialProfile(expected:String,fields:AccountFields,region:AndroidApproximateRegion?,
+        stillCurrent:()->Boolean):AccountSnapshot{
+        if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
+        try{
+            val baseline=profile
+            fun current()=page==AccountPage.EDIT_PROFILE && owner?.userId==expected && profile===baseline &&
+                (baseline==null || (baseline.userId==expected && !baseline.onboarded)) && stillCurrent()
+            if(!current() || (region!=null && region.label!=fields.location))return snapshot("A conta ou tela mudou.")
+            val saved=if(region!=null)service.saveAndroidTypedRegionFor(fields.name,fields.bio,region,expected,false,baseline!=null,::current)
+                else service.saveAndroidInitialTextProfileFor(fields.name,fields.bio,fields.location,
+                    baseline?.location.orEmpty(),expected,baseline!=null,::current)
+            if(!current() || saved.userId!=expected || saved.onboarded)return snapshot("A conta ou tela mudou.")
+            profile=saved;page=AccountPage.INTERESTS
             return snapshot()
         }catch(e:CancellationException){throw e}
         catch(e:AccountProblem){

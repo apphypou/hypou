@@ -125,11 +125,15 @@ interface AndroidSocialFlow {
     // request may have reached the server, even if its receipt was lost.
     val deletionForm=remember(activityOwner,page,controller,state.userId){AndroidAccountActionFormLease()}
     val logoutForm=remember(activityOwner,page,controller,state.userId){AndroidAccountActionFormLease()}
-    DisposableEffect(activityOwner,deletionForm,logoutForm){
+    val profileForm=remember(activityOwner,page,controller,state.userId){AndroidAccountActionFormLease()}
+    DisposableEffect(activityOwner,deletionForm,logoutForm,profileForm){
         val observer=LifecycleEventObserver{_,event->
             if(page==AccountPage.DELETE_CONFIRM && event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
                 if(event==Lifecycle.Event.ON_DESTROY)deletionForm.retire() else deletionForm.advance()
                 accepted=false
+            }
+            if(page==AccountPage.EDIT_PROFILE && event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
+                if(event==Lifecycle.Event.ON_DESTROY)profileForm.retire() else profileForm.advance()
             }
             if(page in setOf(AccountPage.HOME,AccountPage.LOAD_PROFILE,AccountPage.EDIT_PROFILE,AccountPage.INTERESTS) &&
                 event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
@@ -137,9 +141,11 @@ interface AndroidSocialFlow {
             }
         }
         activityOwner?.lifecycle?.addObserver(observer)
-        onDispose{activityOwner?.lifecycle?.removeObserver(observer);deletionForm.retire();logoutForm.retire()}
+        onDispose{activityOwner?.lifecycle?.removeObserver(observer);deletionForm.retire();logoutForm.retire();profileForm.retire()}
     }
     var name by remember(page,controller,state.userId){mutableStateOf(state.profile?.name.orEmpty())};var location by remember(page,controller,state.userId){mutableStateOf(state.profile?.location.orEmpty())};var bio by remember(page,controller,state.userId){mutableStateOf(state.profile?.bio.orEmpty())}
+    var selectedRegion by remember(page,controller,state.userId){mutableStateOf<AndroidApproximateRegion?>(null)}
+    val regionLookup=LocalAndroidRegionLookup.current
     var interests by remember(page,controller,state.userId){mutableStateOf(listOf<String>())}
     var prepared by remember(page,controller,state.userId){mutableStateOf<AndroidOnboardingPreparation?>(null)}
     var finalChoice by remember(prepared){mutableStateOf<AndroidOnboardingChoice?>(null)}
@@ -180,6 +186,9 @@ interface AndroidSocialFlow {
             // The tap owns this exact origin route callback; never consult a newer
             // same-owner composition's callback after the write has suspended.
             val editOrigin=onAndroidProfileEditCurrent
+            val profileTicket=if(action==AccountAction.SUBMIT && page==AccountPage.EDIT_PROFILE)profileForm.capture() else null
+            val profileOwner=state.userId
+            val regionAtTap=selectedRegion
             val deletionTicket=if(action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM)deletionForm.capture() else null
             val deletionOwner=state.userId
             val deletionConsent=accepted
@@ -211,13 +220,22 @@ interface AndroidSocialFlow {
                     }
                 }
                 if(action==AccountAction.SUBMIT && page==AccountPage.EDIT_PROFILE && owner!=null &&
-                    state.profile?.onboarded==true && editOrigin!=null){
-                    fun current()=state.page==AccountPage.EDIT_PROFILE && state.userId==owner &&
-                        state.profile?.onboarded==true && !settingsOpen && latestCallback==null && foreground() &&
-                        editOrigin.invoke()
+                    (state.profile?.onboarded!=true || editOrigin!=null)){
+                    val established=state.profile?.onboarded==true
+                    fun current()=profileForm.current(profileTicket) && state.page==AccountPage.EDIT_PROFILE &&
+                        state.userId==owner && profileOwner==owner && (state.profile?.onboarded==true)==established &&
+                        selectedRegion==regionAtTap && location==fields.location &&
+                        !settingsOpen && latestCallback==null && restored && foreground() &&
+                        (!established || editOrigin?.invoke()==true)
                     if(!current())return@launch
-                    val edited=controller.saveAndroidProfileEdit(owner,fields,::current)
+                    val edited=if(!established)controller.saveAndroidInitialProfile(owner,fields,regionAtTap,::current)
+                        else if(regionAtTap!=null)controller.saveAndroidRegionProfileEdit(owner,fields,regionAtTap,::current)
+                        else controller.saveAndroidProfileEdit(owner,fields,::current)
                     if(current())accept(edited)
+                    else if(state.userId==owner && latestCallback==null){
+                        val reconciled=controller.reconcileAndroidLocalClear(owner)
+                        if(reconciled!=null && state.userId==owner && latestCallback==null)accept(reconciled)
+                    }
                     return@launch
                 }
                 val result=when {
@@ -299,7 +317,11 @@ interface AndroidSocialFlow {
         }
         if(page==AccountPage.EDIT_PROFILE){
             if(state.profile?.onboarded!=true)Text(if(splitOnboarding)"Etapa 1 de 3: Perfil" else "Etapa 1 de 2: Perfil")
-            OutlinedTextField(name,{name=it},modifier=Modifier.testTag("account.name"),label={Text("Nome")});OutlinedTextField(location,{location=it},label={Text("Localização")});OutlinedTextField(bio,{bio=it},label={Text("Bio")})
+            OutlinedTextField(name,{name=it},modifier=Modifier.testTag("account.name"),label={Text("Nome")})
+            AndroidRegionLocationField(location,selectedRegion,{location=it;selectedRegion=null},
+                {region->location=region.label;selectedRegion=region},active,activityOwner,profileForm,
+                if(state.profile?.onboarded!=true || onAndroidProfileEditCurrent!=null)regionLookup else null)
+            OutlinedTextField(bio,{bio=it},label={Text("Bio")})
         }
         if(page==AccountPage.REGISTER){
             TextButton({uri.openUri("https://app.hypou.app/termos")}){Text("Ler Termos de Uso")}
