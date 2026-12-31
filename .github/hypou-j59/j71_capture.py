@@ -87,7 +87,40 @@ def target_step(phase,action,emit=target_note):
     except Exception as e:
         why=e.category if isinstance(e,j59.TransportFault) and e.category in("startup_nonzero","startup_exit127","read_eof","frame_invalid","deadline","pipe_closed")else"unconfirmed"
         reason="tgt_"+phase+"_"+why+"_hold";ck(reason in TARGET_TRANSPORT);emit(reason);raise
-def _parse_targets171(raw,ctx,emit):
+# Fixed rejection-only adaptive body classification. The current row digest
+# already exists inside the strict parser; never emit it or a raw length.
+ADAPTIVE_OLD166="e75eaa777eb87b1a2efeefded0f0c10128f01bc8c38da5c7be8d4eb7a01573e1"
+ADAPTIVE_OLD164="3b20f63922ecf742417344e57dae94b3bd0533a50e57f65531b079ccfb2f9f2d"
+ADAPTIVE_EXPECTED="7f2bb3fe929e979a10b8ec470803a3b93139215e5e608902c1eaf1379dcf1eaf2"
+ADAPTIVE_REASONS=("adaptive_prior166_hold","adaptive_prior164_hold","adaptive_probe_identity_hold","adaptive_probe_unconfirmed_hold")+tuple("adaptive_unknown_shape%d_hold"%i for i in range(32))
+ck(len(ADAPTIVE_REASONS)==len(set(ADAPTIVE_REASONS)))
+def adaptive_note(reason):
+    ck(reason in ADAPTIVE_REASONS);v=(reason+"\n").encode("ascii");ck(os.write(6,v)==len(v))
+def adaptive_quiet(_oid,_digest):pass
+def adaptive_query(oid,digest):
+    ck(prior.oid(oid)and prior.digest(digest)and digest not in(ADAPTIVE_EXPECTED,ADAPTIVE_OLD166,ADAPTIVE_OLD164))
+    # Exact already-rejected physical row only. Server computes a 5-bit
+    # shape classifier: expected UTF8 bytes, char count, LF count, 80-char
+    # anchored prefix and suffix. Neither prosrc nor any hash/length is read out.
+    return ("WITH q AS (SELECT p.prosrc FROM pg_proc p WHERE p.oid="+str(oid)+"::oid AND p.oid=to_regprocedure('public.adaptive_feed(uuid,jsonb,integer,uuid[])') AND p.prosecdef AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='"+digest+"') "
+      "SELECT CASE WHEN (SELECT count(*) FROM q)=1 THEN (SELECT 'adaptive_unknown_shape'||("
+      "(CASE WHEN octet_length(convert_to(prosrc,'UTF8'))=6321 THEN 1 ELSE 0 END)+"
+      "(CASE WHEN char_length(prosrc)=6319 THEN 2 ELSE 0 END)+"
+      "(CASE WHEN char_length(prosrc)-char_length(replace(prosrc,chr(10),''))=73 THEN 4 ELSE 0 END)+"
+      "(CASE WHEN encode(sha256(convert_to(left(prosrc,80),'UTF8')),'hex')='9e7061c00d1a0810f96bf32114cd8764ea3615c2c7ae70c60953aaabe7c2c323' THEN 8 ELSE 0 END)+"
+      "(CASE WHEN encode(sha256(convert_to(right(prosrc,80),'UTF8')),'hex')='45ea62965433856386766032e31d86fcb0bce65be4efc09eb5dec26a85fb76cf' THEN 16 ELSE 0 END)"
+      ")::text||'_hold' FROM q) ELSE 'adaptive_probe_identity_hold' END;\n").encode()
+def adaptive_probe(s,oid,digest,emit=adaptive_note):
+    ck(prior.oid(oid)and prior.digest(digest)and digest!=ADAPTIVE_EXPECTED)
+    if digest==ADAPTIVE_OLD166:emit("adaptive_prior166_hold");return
+    if digest==ADAPTIVE_OLD164:emit("adaptive_prior164_hold");return
+    reason="adaptive_probe_unconfirmed_hold"
+    try:
+        s.write(adaptive_query(oid,digest));v=s.line(64)
+        reason=next(k for k in ADAPTIVE_REASONS[2:]if v==(k+"\n").encode("ascii"))
+    except Exception:pass
+    emit(reason)
+def _parse_targets171(raw,ctx,emit,body_probe):
     def require(ok,reason):
         ck(reason in TARGET_REASONS)
         if ok is not True:emit(reason);ck(False)
@@ -103,17 +136,21 @@ def _parse_targets171(raw,ctx,emit):
         expected=bodies[n]if n in bodies else(h2 if h2 else h)
         def row(ok,k):require(ok,"tgt_row%d_%s_hold"%(i,k))
         row(type(v)is list and len(v)==6,"shape");row(type(v[0])is int and v[0]==i,"order");row(prior.oid(v[1]),"oid");row(v[2]is True,"definer")
+        if i==6 and v[3]!=expected and prior.digest(v[3]):
+            # Still reject the same row, even if diagnostic transport fails.
+            try:body_probe(v[1],v[3])
+            except Exception:pass
         row(v[3]==expected,"body");row(prior.digest(v[4]),"other");row(v[5]==default,"defaults")
         out[n]=tuple(v[1:])
     require(len({v[0]for v in out.values()})==len(out),"tgt_duplicate_oid_hold")
     require(out["is_staff"][0]==ctx[0],"tgt_ctx_staff_hold");require(out["is_match_participant"][0]==ctx[1],"tgt_ctx_match_hold");require(out["has_role"][0]==ctx[2],"tgt_ctx_role_hold")
     return out
-def parse_targets171(raw,ctx,emit=target_quiet):
+def parse_targets171(raw,ctx,emit=target_quiet,body_probe=adaptive_quiet):
     emitted=False
     def mark(reason):
         nonlocal emitted
         ck(reason in TARGET_REASONS and not emitted);emitted=True;emit(reason)
-    try:return _parse_targets171(raw,ctx,mark)
+    try:return _parse_targets171(raw,ctx,mark,body_probe)
     except Exception:
         if not emitted:mark("tgt_internal_hold")
         raise
@@ -128,7 +165,7 @@ def capture_base171(s,root,readonly,inv,inv71,emit):
     emit("j66_context");s.write(m66.CTX_SQL);ctx=m66.parse_ctx(s.line(512),165)
     emit("j66_buckets");s.write(r66.BUCKET_SQL);buckets=r66.parse_buckets(s.line(r66.BUCKET_CAP),165,digest)
     emit("j66_columns");s.write(r66.COL_SQL);cols=parse_columns171(s.line(r66.COL_CAP),ctx,inv71)
-    emit("j66_targets");target_step("write",lambda:s.write(r66.targets_sql(165)));target_raw=target_step("line",lambda:s.line(r66.TGT_CAP));targets=parse_targets171(target_raw,ctx,emit=target_note)
+    emit("j66_targets");target_step("write",lambda:s.write(r66.targets_sql(165)));target_raw=target_step("line",lambda:s.line(r66.TGT_CAP));targets=parse_targets171(target_raw,ctx,emit=target_note,body_probe=lambda oid,digest:adaptive_probe(s,oid,digest))
     emit("j66_event");s.write(r66.EVENT_ID_SQL);event=r66.parse_event(s.line(16))
     emit("j66_coordinates");s.write(r66.COORD_SQL);r=s.line(32768);row=r66.frame(r,32768)
     ck(type(row)is list and len(row)==3 and prior.oid(row[0])and type(row[1])is str and type(row[2])is str and bool(row[1])and bool(row[2]))

@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j71-171-sterile' && github.event.before == 'a1d2121e957b0aaca37c88602db0fee9b16b17b4' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j71-171-sterile' && github.event.before == '7fc483683f073f1cf6dee9dd9e98dfe80c7febc2' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1126,7 +1126,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=a1d2121e957b0aaca37c88602db0fee9b16b17b4
+          BASE=7fc483683f073f1cf6dee9dd9e98dfe80c7febc2
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1135,7 +1135,7 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="a1d2121e957b0aaca37c88602db0fee9b16b17b4"
+          base="7fc483683f073f1cf6dee9dd9e98dfe80c7febc2"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
           assert p[-1]==b"" and len(p)==7
           assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4)}=={
@@ -1143,7 +1143,7 @@ jobs:
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
               (b"M",'.github/hypou-j59/j71_capture.py')}
           PY
-          echo '420aac7f3c08421065743354e4e64bcef901e5e10baef0481dc7eced7ff4778e  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '28a80996682902dcefd892c0826f17e3db3e08f03a1589c28ecf5b6ec2a90937  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -1350,7 +1350,13 @@ jobs:
            if j71 not in ('J71:171:post:j66_targets', 'J71:171:readback:j66_targets'):raise ValueError()
            tgt71=next(v for v in ('tgt_write_startup_nonzero_hold', 'tgt_write_startup_exit127_hold', 'tgt_write_read_eof_hold', 'tgt_write_frame_invalid_hold', 'tgt_write_deadline_hold', 'tgt_write_pipe_closed_hold', 'tgt_write_unconfirmed_hold', 'tgt_line_startup_nonzero_hold', 'tgt_line_startup_exit127_hold', 'tgt_line_read_eof_hold', 'tgt_line_frame_invalid_hold', 'tgt_line_deadline_hold', 'tgt_line_pipe_closed_hold', 'tgt_line_unconfirmed_hold', 'tgt_frame_hold', 'tgt_json_hold', 'tgt_rows_hold', 'tgt_body_directory_hold', 'tgt_duplicate_oid_hold', 'tgt_ctx_staff_hold', 'tgt_ctx_match_hold', 'tgt_ctx_role_hold', 'tgt_internal_hold', 'tgt_row0_shape_hold', 'tgt_row0_order_hold', 'tgt_row0_oid_hold', 'tgt_row0_definer_hold', 'tgt_row0_body_hold', 'tgt_row0_other_hold', 'tgt_row0_defaults_hold', 'tgt_row1_shape_hold', 'tgt_row1_order_hold', 'tgt_row1_oid_hold', 'tgt_row1_definer_hold', 'tgt_row1_body_hold', 'tgt_row1_other_hold', 'tgt_row1_defaults_hold', 'tgt_row2_shape_hold', 'tgt_row2_order_hold', 'tgt_row2_oid_hold', 'tgt_row2_definer_hold', 'tgt_row2_body_hold', 'tgt_row2_other_hold', 'tgt_row2_defaults_hold', 'tgt_row3_shape_hold', 'tgt_row3_order_hold', 'tgt_row3_oid_hold', 'tgt_row3_definer_hold', 'tgt_row3_body_hold', 'tgt_row3_other_hold', 'tgt_row3_defaults_hold', 'tgt_row4_shape_hold', 'tgt_row4_order_hold', 'tgt_row4_oid_hold', 'tgt_row4_definer_hold', 'tgt_row4_body_hold', 'tgt_row4_other_hold', 'tgt_row4_defaults_hold', 'tgt_row5_shape_hold', 'tgt_row5_order_hold', 'tgt_row5_oid_hold', 'tgt_row5_definer_hold', 'tgt_row5_body_hold', 'tgt_row5_other_hold', 'tgt_row5_defaults_hold', 'tgt_row6_shape_hold', 'tgt_row6_order_hold', 'tgt_row6_oid_hold', 'tgt_row6_definer_hold', 'tgt_row6_body_hold', 'tgt_row6_other_hold', 'tgt_row6_defaults_hold') if raw==(v+'\n').encode('ascii'))
           except Exception:pass
-          print('Hypou J71 fixed trace: '+j71+' rawContextCall='+raw71+ ' targetCall='+tgt71+' cleanup='+clean+' original157SqlSent=false omission152SqlSent=false original167SqlSent=false original168SqlSent=false original170SqlSent=false ordinal172SqlSent=false')
+          adapt71='none'
+          try:
+           raw=read('j71-adaptive-context',64)
+           if j71 not in ('J71:171:post:j66_targets', 'J71:171:readback:j66_targets') or tgt71!='tgt_row6_body_hold':raise ValueError()
+           adapt71=next(v for v in ('adaptive_prior166_hold', 'adaptive_prior164_hold', 'adaptive_probe_identity_hold', 'adaptive_probe_unconfirmed_hold', 'adaptive_unknown_shape0_hold', 'adaptive_unknown_shape1_hold', 'adaptive_unknown_shape2_hold', 'adaptive_unknown_shape3_hold', 'adaptive_unknown_shape4_hold', 'adaptive_unknown_shape5_hold', 'adaptive_unknown_shape6_hold', 'adaptive_unknown_shape7_hold', 'adaptive_unknown_shape8_hold', 'adaptive_unknown_shape9_hold', 'adaptive_unknown_shape10_hold', 'adaptive_unknown_shape11_hold', 'adaptive_unknown_shape12_hold', 'adaptive_unknown_shape13_hold', 'adaptive_unknown_shape14_hold', 'adaptive_unknown_shape15_hold', 'adaptive_unknown_shape16_hold', 'adaptive_unknown_shape17_hold', 'adaptive_unknown_shape18_hold', 'adaptive_unknown_shape19_hold', 'adaptive_unknown_shape20_hold', 'adaptive_unknown_shape21_hold', 'adaptive_unknown_shape22_hold', 'adaptive_unknown_shape23_hold', 'adaptive_unknown_shape24_hold', 'adaptive_unknown_shape25_hold', 'adaptive_unknown_shape26_hold', 'adaptive_unknown_shape27_hold', 'adaptive_unknown_shape28_hold', 'adaptive_unknown_shape29_hold', 'adaptive_unknown_shape30_hold', 'adaptive_unknown_shape31_hold') if raw==(v+'\n').encode('ascii'))
+          except Exception:pass
+          print('Hypou J71 fixed trace: '+j71+' rawContextCall='+raw71+ ' targetCall='+tgt71+' adaptiveCall='+adapt71+' cleanup='+clean+' original157SqlSent=false omission152SqlSent=false original167SqlSent=false original168SqlSent=false original170SqlSent=false ordinal172SqlSent=false')
           PYDIAG
       - name: Upload verified migration receipt after cleanup
         if: success()
