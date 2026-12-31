@@ -241,9 +241,39 @@ def test_script(mode,nonce):
     s=F["TEST_GUEST"]; anchor=" -e hypouOwnedCommsTypedDiagnostic '__NONCE__'"
     if s.count(anchor)!=1:raise ValueError("anchor")
     if mode=="LEGACY":s=s.replace(anchor,"")
+    listener_anchor=" -e hypouOwnedCommsExitDiagnostic 1"
+    if s.count(listener_anchor)!=1:raise ValueError("listener anchor")
+    s=s.replace(listener_anchor," -e hypouOwnedCommsPreMountDiagnostic '__NONCE__' -e listener app.hypou.comms.HypouOwnedCommsPreMountListener"+listener_anchor)
     s=typed_am_script(s)
     return s.replace("__NONCE__",nonce)
 AM={b"AM_EXACT_ONE_PASS\n":"EXACT_ONE_PASS",b"AM_HELD\n":"HELD"}
+PRE_MOUNT_FAILURES=frozenset("""ASSERTION COMPARISON COMPOSE_TIMEOUT COMPOSE_NOT_IDLE APP_NOT_IDLE ILLEGAL_STATE
+ILLEGAL_ARGUMENT NULL_POINTER SECURITY LINKAGE_FAMILY CANCELLATION_FAMILY OUT_OF_MEMORY
+RUNTIME_FAMILY ERROR_FAMILY CHAT_READ_DENIED OTHER MULTIPLE""".split())
+BOUND_FAILURE_AM=frozenset({"UNEXPECTED_FAILURE_STATUS"} | {x for x in AM_REJECTIONS if x.startswith("UNEXPECTED_FAILURE_STACK_")})
+def listener_pre_mount(j,source,run,am,detail):
+    # F.phases intentionally rejects non-NONE markers. Only this separate,
+    # exact early-held diagnostic may project the original READY/START prefix.
+    try:
+        events=j.get("events")
+        if type(events) is not list or not any(type(e) is dict and e.get("phase")=="PRE_MOUNT_FAILURE" for e in events):return "NONE",[]
+        if not F["bound"](j,source,run,"optional-ordinary-comms-crash-diagnostic") or j.get("errors")!=[] or len(events)!=3:return "HELD_LISTENER_UNBOUND",[]
+        previous=-1
+        for i,e in enumerate(events,1):
+            if type(e) is not dict or set(e)!={"sequence","phase","category","monotonicNs"} or type(e.get("sequence")) is not int or e["sequence"]!=i:return "HELD_LISTENER_UNBOUND",[]
+            tick=e["monotonicNs"]
+            if type(tick) is not int or tick<=0 or tick<previous:return "HELD_LISTENER_UNBOUND",[]
+            previous=tick
+        if [(e["phase"],e["category"]) for e in events[:2]]!=[(v,"NONE") for v in F["PHASE_PREFIX"][:2]]:return "HELD_LISTENER_UNBOUND",[]
+        kind=events[2]["category"]
+        if events[2]["phase"]!="PRE_MOUNT_FAILURE" or type(kind) is not str or kind not in PRE_MOUNT_FAILURES:return "HELD_LISTENER_UNBOUND",[]
+        projected=dict(j,events=events[:2])
+        prefix=F["phases"](projected,source,run)
+        if prefix!=F["PHASE_PREFIX"][:2]:return "HELD_LISTENER_UNBOUND",[]
+        if am!=b"AM_HELD\n" or detail not in BOUND_FAILURE_AM:return "HELD_LISTENER_AM_UNBOUND",[]
+        if detail.startswith("UNEXPECTED_FAILURE_STACK_") and kind!="MULTIPLE" and detail.removeprefix("UNEXPECTED_FAILURE_STACK_")!=kind:return "HELD_LISTENER_AM_UNBOUND",[]
+        return kind,prefix
+    except (KeyError,TypeError,ValueError,AttributeError):return "HELD_LISTENER_UNBOUND",[]
 def case_outcome(mode,am,ph,ex):
     if mode=="TYPED":
         count,_,rejection=typed_phase_summary(ph)
@@ -265,7 +295,7 @@ def final_result(legacy,typed):
         return "COMPARATIVE_TYPED_COMPLETED" if can_compare(legacy) else "EXPLORATORY_TYPED_COMPLETED"
     return "TYPED_NOT_COMPLETED"
 def blank(mode,outcome="NOT_EXECUTED"):
-    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False,"amRejection":"NOT_OBSERVED","exitRejection":"NOT_OBSERVED","exitObservedReason":"NONE","pidRejection":"NONE","phaseCount":0,"lastPhase":"NONE","phaseRejection":"NOT_OBSERVED","phasePresence":{k:False for k in PHASE_MILESTONES}}
+    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False,"amRejection":"NOT_OBSERVED","exitRejection":"NOT_OBSERVED","exitObservedReason":"NONE","pidRejection":"NONE","phaseCount":0,"lastPhase":"NONE","phaseRejection":"NOT_OBSERVED","listenerFailureCategory":"NONE","phasePresence":{k:False for k in PHASE_MILESTONES}}
 def run_case(a,apk,sha,mode,nonce,source,run,root):
     result=blank(mode,"HELD_PREFLIGHT")
     if not ensure_apk(a,apk,sha):return result
@@ -286,7 +316,12 @@ def run_case(a,apk,sha,mode,nonce,source,run,root):
         deadline=time.monotonic()+8
         while q.poll() is None and time.monotonic()<deadline:time.sleep(.2)
         F["stop"](p);F["stop"](q)
-        try:ph=F["phases"](F["load"](root/"comms-observations.json"),source,run)
+        listener_prefix=[]
+        try:
+            phase_receipt=F["load"](root/"comms-observations.json")
+            ph=F["phases"](phase_receipt,source,run)
+            result["listenerFailureCategory"],listener_prefix=listener_pre_mount(phase_receipt,source,run,am,detail)
+            if listener_prefix:ph=listener_prefix
         except (OSError,ValueError,AttributeError,TypeError):ph=[]
         try:
             ex_receipt=F["load"](root/"comms-exit-observations.json")
@@ -305,7 +340,11 @@ def run_case(a,apk,sha,mode,nonce,source,run,root):
             post=adb_fixed(a,F["APK_GUEST"].replace("__APK_SHA__",sha),maximum=32)
             result["postApk"]={b"APK_EXACT\n":"EXACT",b"APK_ABSENT\n":"ABSENT"}.get(post,"HELD")
         result["ownerVerified"]=result["ownerVerified"] and owner(a)
-        result["outcome"]=case_outcome(mode,am,ph,ex) if result["ownerVerified"] else "HELD_OWNER_CHANGED"
+        if listener_prefix and (not result["ownerVerified"] or not result["postAbsent"] or result["postApk"]!="EXACT"):
+            result["listenerFailureCategory"]="HELD_LISTENER_OWNER"
+        if not result["ownerVerified"]:result["outcome"]="HELD_OWNER_CHANGED"
+        elif listener_prefix:result["outcome"]="HELD_INCOMPLETE" if mode=="TYPED" else "LEGACY_NOT_EXACT_OR_HELD"
+        else:result["outcome"]=case_outcome(mode,am,ph,ex)
         return result
     except (OSError,ValueError,subprocess.SubprocessError):
         return result

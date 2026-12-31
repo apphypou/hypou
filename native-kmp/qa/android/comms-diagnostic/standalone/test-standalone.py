@@ -334,11 +334,75 @@ def test_manifest35(S):
         raw[:-1],b"",None):
         assert not S["manifest35_ok"](bad)
     assert S["F"]["manifest_ok"](raw.replace(b'targetSdkVersion="35"',b'targetSdkVersion="24"'))
+def test_pre_mount_listener(S,Monitor,runner):
+    C=S["listener_pre_mount"];F=S["F"]
+    source="a"*40;run="1";nonce=b"b"*32;target=b"app.hypou.comms.kmp.test"
+    def bound(events,errors=None):
+        return {"schema":1,"scope":"optional-ordinary-comms-crash-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,
+                "source":source,"runId":run,"runAttempt":"1","events":events,"errors":[] if errors is None else errors}
+    def event(i,p,c="NONE"):
+        return {"sequence":i,"phase":p,"category":c,"monotonicNs":i}
+    prefix=[event(1,"READY"),event(2,"INBOX_LATE_START")]
+    am=b"AM_HELD\n";detail="UNEXPECTED_FAILURE_STATUS"
+    assert S["PRE_MOUNT_FAILURES"]==frozenset(x.decode("ascii") for x in Monitor["PRE_MOUNT_FAILURES"])
+    assert C(bound(prefix),source,run,am,detail)==("NONE",[])
+    for kind in S["PRE_MOUNT_FAILURES"]:
+        j=bound(prefix+[event(3,"PRE_MOUNT_FAILURE",kind)])
+        assert C(j,source,run,am,detail)==(kind,F["PHASE_PREFIX"][:2])
+        assert F["phases"](j,source,run)==[]
+        assert S["case_outcome"]("TYPED",b"AM_EXACT_ONE_PASS\n",F["PHASE_PREFIX"][:2],"EXIT_SELF")!="TYPED_EXACT_ONE_COMPLETED"
+    good=bound(prefix+[event(3,"PRE_MOUNT_FAILURE","ASSERTION")])
+    assert C(good,source,run,am,"UNEXPECTED_FAILURE_STACK_ASSERTION")==("ASSERTION",F["PHASE_PREFIX"][:2])
+    assert C(good,source,run,am,"UNEXPECTED_FAILURE_STACK_COMPOSE_TIMEOUT")==("HELD_LISTENER_AM_UNBOUND",[])
+    for a,d in [(b"AM_EXACT_ONE_PASS\n","NONE"),(am,"UNEXPECTED_ERROR_STATUS"),(am,"PIPE"),(am,"UNEXPECTED_CRASH_CANCELED")]:
+        assert C(good,source,run,a,d)==("HELD_LISTENER_AM_UNBOUND",[])
+    bads=[]
+    for k,v in [("source","b"*40),("runId","2"),("runAttempt","2"),("scope","foreign"),("diagnosticOnly",False),("ordinaryGateValidated",True),("errors",["INVALID_ENUM"])]:
+        j=copy.deepcopy(good);j[k]=v;bads.append(j)
+    for es in [
+        [event(1,"PRE_MOUNT_FAILURE","ASSERTION")],
+        prefix+[event(3,"PRE_MOUNT_FAILURE","PRIVATE")],
+        prefix+[event(3,"PRE_MOUNT_FAILURE","ASSERTION"),event(4,"PRE_MOUNT_FAILURE","OTHER")],
+        prefix+[event(3,"INBOX_LATE_MOUNTED"),event(4,"PRE_MOUNT_FAILURE","ASSERTION")],
+        prefix+[event(3,"PRE_MOUNT_FAILURE","ASSERTION"),event(4,"INBOX_LATE_MOUNTED")],
+        [event(1,"READY"),event(2,"RESTORED_START"),event(3,"PRE_MOUNT_FAILURE","ASSERTION")],
+        [event(1,"READY"),event(2,"EXCEPTION","ASSERTION"),event(3,"PRE_MOUNT_FAILURE","ASSERTION")],
+    ]:bads.append(bound(es))
+    for k,v in [("sequence",True),("sequence",2),("monotonicNs",True),("monotonicNs",1),("raw","private")]:
+        j=copy.deepcopy(good);j["events"][2][k]=v;bads.append(j)
+    for j in bads:assert C(j,source,run,am,detail)==("HELD_LISTENER_UNBOUND",[])
+    def row(p,c=b"NONE",n=nonce,t=target):return b"v1:"+n+b":"+t+b":"+p+b":"+c
+    def pre():
+        o=Monitor["Observer"](nonce)
+        assert o.accept(row(b"READY")) and o.accept(row(b"INBOX_LATE_START"))
+        return o
+    for k in Monitor["PRE_MOUNT_FAILURES"]:
+        o=pre();assert o.accept(row(b"PRE_MOUNT_FAILURE",k)) and len(o.events)==3 and not o.errors
+        assert not o.accept(row(b"PRE_MOUNT_FAILURE",k))
+    o=pre();assert o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION",n=b"c"*32)) and len(o.events)==2
+    for finish in [row(b"PRE_MOUNT_FAILURE",b"PRIVATE"),row(b"PRE_MOUNT_FAILURE",b"ASSERTION",t=b"app.hypou.comms.kmp")]:
+        o=pre();assert not o.accept(finish)
+    o=Monitor["Observer"](nonce);assert o.accept(row(b"READY"));assert not o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION"))
+    o=pre();assert o.accept(row(b"INBOX_LATE_MOUNTED"));assert not o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION"))
+    o=pre();assert o.accept(row(b"EXCEPTION",b"ASSERTION"));assert not o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION"))
+    o=pre();assert o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION"));assert not o.accept(row(b"INBOX_LATE_MOUNTED"))
+    # Exact source-only listener gate and no raw/exception mutation: JUnit
+    # runtime remains an Android build/run gate, not claimed by these fixtures.
+    assert 'class HypouOwnedCommsPreMountListener:RunListener()' in runner
+    assert 'args?.getString("hypouOwnedCommsPreMountDiagnostic")==nonce' in runner
+    assert 'args?.getString("listener")=="app.hypou.comms.HypouOwnedCommsPreMountListener"' in runner
+    assert 'Phase.INBOX_LATE_START->{if(!listenerStage.compareAndSet(0,1))listenerStage.set(3)}' in runner
+    assert 'Phase.INBOX_LATE_MOUNTED->{if(!listenerStage.compareAndSet(1,2))listenerStage.set(3)}' in runner
+    body=runner.split('class HypouOwnedCommsPreMountListener:RunListener()',1)[1]
+    for token in ("description.className==","description.methodName==","starts!=1","finishes!=1","result.runCount!=1","result.ignoreCount!=0","result.assumptionFailureCount!=0","result.failureCount==1","result.failureCount>=2","reported=true","preMountKind(failure.exception)"):
+        assert token in body
+    assert all(token not in body for token in (".message",".stackTrace",".getTrace(",".cause","throw failure","result.failures","System.exit","Log."))
 def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
     test_manifest35(S)
     test_probe_source(S,screen,inbox,runner,monitor)
     test_pid_monitor(P,E,S)
     test_am_rejections(S)
+    test_pre_mount_listener(S,Monitor,runner)
     test_cleanup(S);test_cleanup_poll(S)
     test_boot_pid(boot)
     bad=boot.replace(' --observe "${args[@]}"', ' --observe "$adb_bin" "$ANDROID_SERIAL" "$pid" "$" "$generation"')
@@ -362,8 +426,14 @@ def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
     assert "-e hypouOwnedCommsTypedDiagnostic" not in l
     assert t.count("-e hypouOwnedCommsTypedDiagnostic '"+("b"*32)+"'")==1
     assert l.count("-e hypouOwnedCommsDiagnostic '"+("a"*32)+"'")==1
-    assert l==S["typed_am_script"](S["F"]["TEST_GUEST"].replace(" -e hypouOwnedCommsTypedDiagnostic '__NONCE__'","")).replace("__NONCE__","a"*32)
-    assert t==S["typed_am_script"](S["F"]["TEST_GUEST"]).replace("__NONCE__","b"*32)
+    anchor=" -e hypouOwnedCommsExitDiagnostic 1"
+    base=S["F"]["TEST_GUEST"].replace(anchor," -e hypouOwnedCommsPreMountDiagnostic '__NONCE__' -e listener app.hypou.comms.HypouOwnedCommsPreMountListener"+anchor)
+    assert l==S["typed_am_script"](base.replace(" -e hypouOwnedCommsTypedDiagnostic '__NONCE__'","")).replace("__NONCE__","a"*32)
+    assert t==S["typed_am_script"](base).replace("__NONCE__","b"*32)
+    for script,nonce in ((l,"a"*32),(t,"b"*32)):
+        assert script.count("-e listener app.hypou.comms.HypouOwnedCommsPreMountListener")==1
+        assert script.count("-e hypouOwnedCommsPreMountDiagnostic '"+nonce+"'")==1
+        assert "newRunListenerMode" not in script
     for m,n in [("legacy","a"*32),("TYPED","a"*31),("TYPED","A"*32),("OTHER","a"*32)]:
         try:S["test_script"](m,n)
         except ValueError:pass

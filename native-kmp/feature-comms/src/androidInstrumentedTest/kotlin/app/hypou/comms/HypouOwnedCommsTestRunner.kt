@@ -10,6 +10,10 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.test.runner.AndroidJUnitRunner
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicInteger
+import org.junit.runner.Description
+import org.junit.runner.Result
+import org.junit.runner.notification.Failure
+import org.junit.runner.notification.RunListener
 
 /** Test APK only. Explicit owned API35 run nonce; no exception messages, causes,
  * stacks, thread names, credentials, user content, raw arguments or foreign IDs.
@@ -33,15 +37,21 @@ internal object HypouCommsCrashDiagnostic {
         CHAT_READ_DENIED, COMPOSE_TIMEOUT, CANCELLATION, ASSERTION, OUT_OF_MEMORY,
         ILLEGAL_STATE, ILLEGAL_ARGUMENT, NULL_POINTER, SECURITY, LINKAGE, RUNTIME, ERROR, OTHER
     }
-    private data class Gate(val nonce:String,val target:String,val typedDifferential:Boolean)
+    private data class Gate(val nonce:String,val target:String,val typedDifferential:Boolean,val preMountListener:Boolean)
     @Volatile private var gate:Gate?=null
     private val exceptionCount=AtomicInteger()
+    private val listenerStage=AtomicInteger()
+    enum class PreMountKind {
+        ASSERTION, COMPARISON, COMPOSE_TIMEOUT, COMPOSE_NOT_IDLE, APP_NOT_IDLE, ILLEGAL_STATE,
+        ILLEGAL_ARGUMENT, NULL_POINTER, SECURITY, LINKAGE_FAMILY, CANCELLATION_FAMILY, OUT_OF_MEMORY,
+        RUNTIME_FAMILY, ERROR_FAMILY, CHAT_READ_DENIED, OTHER, MULTIPLE
+    }
     private const val TAG="HypouCommsCrashDiag"
     private const val TEST_PACKAGE="app.hypou.comms.kmp.test"
     private const val MAIN_PACKAGE="app.hypou.comms.kmp"
 
     fun configure(instrumentation:Instrumentation,args:Bundle?){
-        gate=null;exceptionCount.set(0)
+        gate=null;exceptionCount.set(0);listenerStage.set(0)
         try {
             val nonce=args?.getString("hypouOwnedCommsDiagnostic") ?:return
             if(!Regex("[0-9a-f]{32}").matches(nonce) || Build.VERSION.SDK_INT!=35 ||
@@ -51,7 +61,11 @@ internal object HypouCommsCrashDiagnostic {
             val typed=target==TEST_PACKAGE && args?.getString("hypouOwnedCommsTypedDiagnostic")==nonce &&
                 args?.getString("hypouOwnedCommsExitDiagnostic")=="1" &&
                 args?.getString("class")=="app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry"
-            gate=Gate(nonce,target,typed)
+            val listener=target==TEST_PACKAGE && args?.getString("hypouOwnedCommsPreMountDiagnostic")==nonce &&
+                args?.getString("hypouOwnedCommsExitDiagnostic")=="1" &&
+                args?.getString("class")=="app.hypou.comms.AndroidInboxProof#lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry" &&
+                args?.getString("listener")=="app.hypou.comms.HypouOwnedCommsPreMountListener"
+            gate=Gate(nonce,target,typed,listener)
             emit("READY","NONE")
             if(args?.getString("hypouOwnedCommsExitDiagnostic")=="1")emitExitIdentity()
         }catch(_:Throwable){gate=null}
@@ -94,7 +108,44 @@ internal object HypouCommsCrashDiagnostic {
         catch(_:Throwable){/* observation unavailable; stock test outcome unchanged */}
     }
     fun typedDifferentialEnabled():Boolean=gate?.typedDifferential==true
-    fun phase(phase:Phase){emit(phase.name,"NONE")}
+    fun phase(phase:Phase){
+        if(gate?.preMountListener==true){
+            when(phase){
+                Phase.INBOX_LATE_START->{if(!listenerStage.compareAndSet(0,1))listenerStage.set(3)}
+                Phase.INBOX_LATE_MOUNTED->{if(!listenerStage.compareAndSet(1,2))listenerStage.set(3)}
+                else->{if(listenerStage.get()==1)listenerStage.set(3)}
+            }
+        }
+        emit(phase.name,"NONE")
+    }
+    fun preMountListenerEnabled():Boolean=gate?.preMountListener==true
+    fun preMountEligible():Boolean=preMountListenerEnabled() && listenerStage.get()==1
+    /** A fixed class/family only, never exception text, causes or stack data. */
+    fun preMountKind(error:Throwable?):PreMountKind {
+        return when(error?.javaClass?.name){
+            "java.lang.AssertionError"->PreMountKind.ASSERTION
+            "org.junit.ComparisonFailure"->PreMountKind.COMPARISON
+            "androidx.compose.ui.test.ComposeTimeoutException"->PreMountKind.COMPOSE_TIMEOUT
+            "androidx.compose.ui.test.junit4.android.ComposeNotIdleException"->PreMountKind.COMPOSE_NOT_IDLE
+            "androidx.test.espresso.AppNotIdleException"->PreMountKind.APP_NOT_IDLE
+            "java.lang.IllegalStateException"->PreMountKind.ILLEGAL_STATE
+            "java.lang.IllegalArgumentException"->PreMountKind.ILLEGAL_ARGUMENT
+            "java.lang.NullPointerException"->PreMountKind.NULL_POINTER
+            "java.lang.SecurityException"->PreMountKind.SECURITY
+            "java.lang.OutOfMemoryError"->PreMountKind.OUT_OF_MEMORY
+            else->when(error){
+                is ChatReadDenied->PreMountKind.CHAT_READ_DENIED
+                is CancellationException->PreMountKind.CANCELLATION_FAMILY
+                is LinkageError->PreMountKind.LINKAGE_FAMILY
+                is RuntimeException->PreMountKind.RUNTIME_FAMILY
+                is Error->PreMountKind.ERROR_FAMILY
+                else->PreMountKind.OTHER
+            }
+        }
+    }
+    fun recordPreMountFailure(kind:PreMountKind){
+        if(preMountEligible())emit("PRE_MOUNT_FAILURE",kind.name)
+    }
     fun exception(error:Throwable?){
         if(gate==null || exceptionCount.incrementAndGet()>8)return
         val kind=when(error){
@@ -125,5 +176,64 @@ class HypouOwnedCommsTestRunner:AndroidJUnitRunner() {
     override fun onException(obj:Any?,e:Throwable?):Boolean {
         try{HypouCommsCrashDiagnostic.exception(e)}catch(_:Throwable){}
         return super.onException(obj,e)
+    }
+}
+
+/** Standalone-only, public zero-argument JUnit observer. Never mutates the
+ * failure or test result, never retains a Throwable or inspects its text. */
+class HypouOwnedCommsPreMountListener:RunListener() {
+    private var starts=0
+    private var finishes=0
+    private var failures=0
+    private var invalid=false
+    private var reported=false
+    private var kind:HypouCommsCrashDiagnostic.PreMountKind?=null
+
+    private fun exact(description:Description)=
+        description.className=="app.hypou.comms.AndroidInboxProof" &&
+        description.methodName=="lateReadCannotClearDenialAndRealtimeRecoversAfterManualRetry"
+    private fun enabled()=HypouCommsCrashDiagnostic.preMountListenerEnabled()
+
+    override fun testStarted(description:Description){
+        try{
+            if(!enabled())return
+            if(!exact(description) || starts!=0 || finishes!=0 || reported){invalid=true;return}
+            starts=1
+        }catch(_:Throwable){invalid=true}
+    }
+    override fun testFailure(failure:Failure){
+        try{
+            if(!enabled())return
+            if(invalid || !exact(failure.description) || starts!=1 || finishes!=0 || reported ||
+                !HypouCommsCrashDiagnostic.preMountEligible()){invalid=true;return}
+            if(failures<2)failures++
+            kind=if(failures==1)HypouCommsCrashDiagnostic.preMountKind(failure.exception)
+                else HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE
+        }catch(_:Throwable){invalid=true}
+    }
+    override fun testFinished(description:Description){
+        try{
+            if(!enabled())return
+            if(!exact(description) || starts!=1 || finishes!=0 || reported){invalid=true;return}
+            finishes=1
+        }catch(_:Throwable){invalid=true}
+    }
+    override fun testAssumptionFailure(failure:Failure){
+        try{if(enabled())invalid=true}catch(_:Throwable){invalid=true}
+    }
+    override fun testIgnored(description:Description){
+        try{if(enabled())invalid=true}catch(_:Throwable){invalid=true}
+    }
+    override fun testRunFinished(result:Result){
+        try{
+            if(!enabled() || reported)return
+            reported=true
+            if(invalid || starts!=1 || finishes!=1 || !HypouCommsCrashDiagnostic.preMountEligible() ||
+                result.runCount!=1 || result.ignoreCount!=0 || result.assumptionFailureCount!=0)return
+            val fixed=kind ?:return
+            if((failures==1 && result.failureCount==1 && fixed!=HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE) ||
+                (failures==2 && result.failureCount>=2 && fixed==HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE))
+                HypouCommsCrashDiagnostic.recordPreMountFailure(fixed)
+        }catch(_:Throwable){/* observer cannot alter stock result */}
     }
 }

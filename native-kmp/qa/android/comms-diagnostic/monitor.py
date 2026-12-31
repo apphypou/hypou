@@ -32,6 +32,12 @@ EXCEPTIONS = {
     b"SECURITY", b"LINKAGE", b"RUNTIME", b"ERROR", b"OTHER",
 }
 
+PRE_MOUNT_FAILURES = {
+    b"ASSERTION", b"COMPARISON", b"COMPOSE_TIMEOUT", b"COMPOSE_NOT_IDLE", b"APP_NOT_IDLE", b"ILLEGAL_STATE",
+    b"ILLEGAL_ARGUMENT", b"NULL_POINTER", b"SECURITY", b"LINKAGE_FAMILY", b"CANCELLATION_FAMILY", b"OUT_OF_MEMORY",
+    b"RUNTIME_FAMILY", b"ERROR_FAMILY", b"CHAT_READ_DENIED", b"OTHER", b"MULTIPLE",
+}
+
 class Observer:
     def __init__(self, nonce):
         if not re.fullmatch(rb"[0-9a-f]{32}", nonce):
@@ -42,6 +48,7 @@ class Observer:
         self.errors = []
         self.phases = set()
         self.exceptions = 0
+        self.pre_mount_failure = False
 
     def accept(self, row):
         # Other rows (including replayed tag history) cannot carry this run's
@@ -53,6 +60,9 @@ class Observer:
             self.errors.append("INVALID_BOUND_MARKER")
             return False
         target, phase, category = fields
+        if self.pre_mount_failure:
+            self.errors.append("LATE_PRE_MOUNT_MARKER")
+            return False
         if phase == b"READY":
             if self.target is not None or category != b"NONE":
                 self.errors.append("INVALID_READY")
@@ -66,6 +76,11 @@ class Observer:
                 self.errors.append("DUPLICATE_PHASE")
                 return False
             self.phases.add(phase)
+        elif phase == b"PRE_MOUNT_FAILURE" and category in PRE_MOUNT_FAILURES:
+            if target != b"app.hypou.comms.kmp.test" or self.phases != {b"INBOX_LATE_START"} or self.exceptions != 0 or len(self.events)!=2:
+                self.errors.append("UNBOUND_PRE_MOUNT_FAILURE")
+                return False
+            self.pre_mount_failure = True
         elif phase == b"EXCEPTION" and category in EXCEPTIONS:
             if self.exceptions >= 8:
                 self.errors.append("EXCESS_EXCEPTION")
