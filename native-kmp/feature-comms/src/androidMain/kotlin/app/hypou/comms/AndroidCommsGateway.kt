@@ -20,9 +20,14 @@ internal sealed interface AndroidMessageReadOutcome {
     data class Allowed(val messages:List<CommsMessage>):AndroidMessageReadOutcome
     data object ConfirmedHttpDenied:AndroidMessageReadOutcome
 }
+/** An authenticated receipt write is confirmed only by an admitted successful
+ * response. A rejected write neither revokes a successful message read nor
+ * admits a subsequent opening marker. This is not the message-read outcome. */
+internal enum class AndroidReadReceiptOutcome { CONFIRMED, CONFIRMED_HTTP_DENIED, REJECTED_HTTP_STATUS }
 private sealed interface ChatHttpOutcome {
     data class Payload(val value:String):ChatHttpOutcome
     data object ConfirmedHttpDenied:ChatHttpOutcome
+    data object RejectedReceiptStatus:ChatHttpOutcome
 }
 /** No bearer is exposed by this capability. It only re-checks an already
  * admitted, current local attachment authority. */
@@ -65,15 +70,22 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
     private suspend fun request(path:String,method:String="GET",q:Map<String,String> = emptyMap(),body:JSONObject?=null,prefer:String?=null,
                                 stillCurrent:(()->Boolean)?=null,responseLimit:Int?=null, boundedStatus:Int=200,identityCurrent:((ChatIdentity)->Boolean)?=null,
                                 beforeBodyDispatch:(()->Unit)?=null):String =
-        when(val outcome=requestOutcome(path,method,q,body,prefer,stillCurrent,responseLimit,boundedStatus,identityCurrent,beforeBodyDispatch)){
+        when(val outcome=requestOutcome(path,method,q,body,prefer,stillCurrent,responseLimit,boundedStatus,identityCurrent,beforeBodyDispatch,false)){
             is ChatHttpOutcome.Payload->outcome.value
             ChatHttpOutcome.ConfirmedHttpDenied->throw ChatReadDenied()
+            ChatHttpOutcome.RejectedReceiptStatus->error("Unexpected receipt outcome.")
         }
     /** Only the exact HTTP status branch yields ConfirmedHttpDenied; injected
      * exceptions and cancellation remain exceptional for compatibility. */
     private suspend fun requestOutcome(path:String,method:String,q:Map<String,String>,body:JSONObject?,prefer:String?,
         stillCurrent:(()->Boolean)?,responseLimit:Int?,boundedStatus:Int,identityCurrent:((ChatIdentity)->Boolean)?,
-        beforeBodyDispatch:(()->Unit)?):ChatHttpOutcome {
+        beforeBodyDispatch:(()->Unit)?,receiptStatusOutcome:Boolean):ChatHttpOutcome {
+        // This opt-in is private and restricted to the existing mark-read PATCH,
+        // never a message/terms read or any other mutation.
+        require(!receiptStatusOutcome || path=="/rest/v1/messages" && method=="PATCH" &&
+            q.keys==setOf("conversation_id","sender_id","read_at") && q["sender_id"]=="neq.$account" &&
+            q["read_at"]=="is.null" && body!=null && prefer==null && responseLimit==null &&
+            boundedStatus==200 && beforeBodyDispatch==null)
         // Optional atomic route + session-generation lease. Check the exact credential at
         // every boundary before an operation can acquire the body stream, write, or dispatch.
         // A request already dispatched cannot be undone; its stale result is never authoritative.
@@ -96,7 +108,7 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
                 currentIdentity(after);currentIdentity(current)
             }
         }
-        val result:String? = try { withContext(Dispatchers.IO) {
+        val result:ChatHttpOutcome = try { withContext(Dispatchers.IO) {
             suspend fun permit(){
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 currentIdentity(current)
@@ -124,21 +136,35 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
                 permit()
                 val status=conn.responseCode
                 permit()
-                if(status==401 || status==403)return@withContext null
+                if(status==401 || status==403)return@withContext ChatHttpOutcome.ConfirmedHttpDenied
+                // Only the exact read-receipt write opt-in observes an ordinary
+                // rejected HTTP status without constructing an exception on IO.
+                if(receiptStatusOutcome && status in 300..599)return@withContext ChatHttpOutcome.RejectedReceiptStatus
                 check(if(responseLimit==null)status in 200..299 else status==boundedStatus) {"Não foi possível confirmar a solicitação."}
                 permit()
                 val raw=if(responseLimit==null)conn.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}
                 else conn.inputStream.use{readMissedCallUtf8(it,responseLimit)}
-                permit();raw
+                permit();ChatHttpOutcome.Payload(raw)
             } finally { conn.disconnect() }
         }} catch(e:ChatReadDenied){
             // Keep injected/legacy gateway denials consistent with the exact fence.
             confirmedDenial();throw e
         }
-        if(result==null){confirmedDenial();return ChatHttpOutcome.ConfirmedHttpDenied}
-        val after=credential() // Drop a late response after account replacement, including private media URLs.
-        currentIdentity(after);currentIdentity(current)
-        return ChatHttpOutcome.Payload(result)
+        when(result){
+            ChatHttpOutcome.ConfirmedHttpDenied,ChatHttpOutcome.RejectedReceiptStatus->{
+                // Receipt outcome must not cross a retired caller-side route
+                // even when its caller has only a route fence (no identity fence).
+                if(receiptStatusOutcome)currentRoute()
+                confirmedDenial()
+                if(receiptStatusOutcome)currentRoute()
+                return result
+            }
+            is ChatHttpOutcome.Payload->{
+                val after=credential() // Drop a late response after account replacement, including private media URLs.
+                currentIdentity(after);currentIdentity(current)
+                return result
+            }
+        }
     }
     /** Exact bearer for the whole fresh authority/dispatch sequence. */
     private suspend fun authorityIdentity(stillCurrent:(()->Boolean)?,identityCurrent:((ChatIdentity)->Boolean)?,
@@ -254,9 +280,10 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         // same session must not make a later credential's 401 authoritative.
         val bound=authorityIdentity(stillCurrent,identityCurrent)
         return when(val outcome=requestOutcome("/rest/v1/messages","GET",messageQuery(thread,before),null,null,
-            stillCurrent,null,200,bound,null)){
+            stillCurrent,null,200,bound,null,false)){
             is ChatHttpOutcome.Payload->AndroidMessageReadOutcome.Allowed(messageRows(outcome.value))
             ChatHttpOutcome.ConfirmedHttpDenied->AndroidMessageReadOutcome.ConfirmedHttpDenied
+            ChatHttpOutcome.RejectedReceiptStatus->error("Unexpected receipt outcome.")
         }
     }
     private fun messageRows(raw:String):List<CommsMessage>{
@@ -331,6 +358,17 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
         request("/rest/v1/messages","PATCH",mapOf("conversation_id" to "eq.$thread","sender_id" to "neq.$account","read_at" to "is.null"),
             JSONObject().put("read_at",now()),stillCurrent=stillCurrent,identityCurrent=identityCurrent)
     }
+    /** Internal result-style variant of the same PATCH. Legacy read/readScoped
+     * still throw; cancellation and injected transport/body errors still throw.
+     * No retry, new dispatch, authorization decision or opening write here. */
+    internal suspend fun readReceiptOutcome(thread:String,stillCurrent:(()->Boolean)?,
+        identityCurrent:((ChatIdentity)->Boolean)?):AndroidReadReceiptOutcome =
+        when(requestOutcome("/rest/v1/messages","PATCH",mapOf("conversation_id" to "eq.$thread","sender_id" to "neq.$account","read_at" to "is.null"),
+            JSONObject().put("read_at",now()),null,stillCurrent,null,200,identityCurrent,null,true)){
+            is ChatHttpOutcome.Payload->AndroidReadReceiptOutcome.CONFIRMED
+            ChatHttpOutcome.ConfirmedHttpDenied->AndroidReadReceiptOutcome.CONFIRMED_HTTP_DENIED
+            ChatHttpOutcome.RejectedReceiptStatus->AndroidReadReceiptOutcome.REJECTED_HTTP_STATUS
+        }
     /** Personal opening receipt, called only after an explicit thread opening and successful message read.
      * Fresh accepted-state and exact membership precede a single idempotent write. Never replay an uncertain write. */
     internal suspend fun markHypeOpened(thread:String,stillCurrent:()->Boolean):Boolean {
