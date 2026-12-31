@@ -1,0 +1,212 @@
+name: Hypou Android · diagnóstico isolado de ciclo da captura fotográfica
+on:
+  push:
+    branches: [kmp-native/android-camera-selection-coordinator-diagnostic]
+    paths: ['.github/workflows/hypou-android-camera-selection-coordinator.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-native-android-camera-selection-coordinator
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-camera-selection-coordinator-diagnostic' && github.event.before == '627956a6409f1eab368372bf32a58f8f32b3b06a' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            native-kmp
+      - name: Verify exact isolated source, unchanged ordinary gate and Gradle wrapper
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 627956a6409f1eab368372bf32a58f8f32b3b06a
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/kmp-native/android-camera-selection-coordinator-diagnostic
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 52f1e7d3edf38ad6adc2258dab2362e843e26d8d
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-camera-local-caller.yml)" = 73cb0cf0b218eff6bdfacb03a911352f22058e81
+          test "$(git rev-parse HEAD:native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AndroidNativeSocialFlow.kt)" = 2d8ae8048ace41653de258803efaa181f5747bfd
+          test "$(git rev-parse HEAD:native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AndroidSocialPolicy.kt)" = cd62854185535e4118c4b48c757af42cae765eff
+          test "$(git rev-parse HEAD:native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountEmailLinks.kt)" = 71a976d62e8bc22b2cfadef63b176a2f1c773233
+          test "$(git rev-parse HEAD:native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt)" = 07cdbdcd3843768d38c8a50938ba1d34315ee2b2
+          test "$(git rev-parse HEAD:native-kmp/bridge/build.gradle.kts)" = f643d211d0f9e6239c0cb3b40e4b6f4fb464d25a
+          test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/MainActivity.kt)" = ea1b28cd6b7959187b5e374b11c823ed638f67f4
+          test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AndroidHostJourney.kt)" = 07586692f4155470e826a1fa50e6016bdd9cab40
+          test "$(git rev-parse HEAD:native-kmp/bridge/src/fcmAndroid/AndroidManifest.xml)" = 38899575291c382c86395446b233750571d95354
+          expected=$({ printf 'A\t%s\n' '.github/workflows/hypou-android-camera-selection-coordinator.yml' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidChatAttachmentMetadataSource.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentLocalPrepare.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentLocalRead.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentMetadataBytes.kt' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentLocalReadTest.kt' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentMetadataBytesTest.kt' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentPrepareTest.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraSelectionCoordinator.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatCameraSelectionCoordinatorProof.kt' 'native-kmp/qa/android/camera-selection-coordinator.py' 'native-kmp/qa/android/camera-selection-coordinator-inventory.json' 'native-kmp/qa/android/emulator-camera-selection-coordinator.sh'; printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/FilePicker.kt'; } | sort)
+          actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
+          test "$actual" = "$expected"
+          test "$(git rev-parse HEAD:native-kmp/qa/android/verify-instrumentation.py)" = 4bddfe1788bfc02386cb75aee8d66648e4c1c64b
+          [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          mkdir -m 700 "$RUNNER_TEMP/hypou-camera-selection-coordinator-proof"
+          cd native-kmp
+          echo '340b13f8ad9da2f8202e4c14b29e036d8269433fda00069d0e7f4d7518846d86  androidApp/build.gradle.kts' | sha256sum -c -
+          echo 'fcfa4592abd5940c14ea865fbde5ca250587786fe5de8dc2157c0277d34bab4d  androidApp/src/androidTest/java/app/hypou/nativepreview/HostRouteJourneyTest.kt' | sha256sum -c -
+          echo 'cbb7a637ced6b4c67b8d955c644598a4a6d17f3e9e93873944aeb002bdea7bf4  androidApp/src/main/AndroidManifest.xml' | sha256sum -c -
+          echo '99822da62e699b38cec18f6e93a0aac40a811ea96dffd0a63a1e7073ce110fcb  androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' | sha256sum -c -
+          echo 'ebf272cf3e7daa1157afe4b1448dbbca633602ba48adaf7f0abc0c4f7b567fb7  androidApp/src/main/java/app/hypou/nativepreview/AvatarHostJourneyState.kt' | sha256sum -c -
+          echo '8f03e6634a3d78974132f9e5c949929565c277791543e128a2e9c85eb350ec7d  bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt' | sha256sum -c -
+          echo 'f69937c6f45482dc3ea72e1b9e4e11c1ae24199ed14c31ef92651e55d8df2497  bridge/src/commonMain/kotlin/app/hypou/bridge/HostPolicy.kt' | sha256sum -c -
+          echo '7e602315ffe6b4ec6b0f1ece7876a2bb68afd46b1891a74e6b56587871f65fb2  build.gradle.kts' | sha256sum -c -
+          echo '5bcd113308733316ccd6f3d77569263d58dfe486aaf474f0a74e0bd9d2241ff7  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidProfileAvatarHomeProof.kt' | sha256sum -c -
+          echo 'b3c3faf428764da5c86d302fda7d26fdfd9bd5e04117554189d28a2fdb92580d  feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' | sha256sum -c -
+          echo 'b9bd250551006422423a33e562f1b5ea0301b29a352404fa56fcc0de5bb9ad0e  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidNativeSocialFlow.kt' | sha256sum -c -
+          echo '5a12bf72fc9cec67213cd9882b0709136aaf394c29810a7ebecd57aa10627f3f  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidProfileAvatarHome.kt' | sha256sum -c -
+          echo 'd30e16edd7c8b5d500c4790d8d1f6da1dfceb14118322fb59670e4eae55f8c2a  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidSocialPolicy.kt' | sha256sum -c -
+          echo '685efb94a3b1e5ac1e6f0c11c58a37bc2cfef5776526f8711d01ef45b03d952b  feature-account/src/commonMain/kotlin/app/hypou/account/AccountEmailLinks.kt' | sha256sum -c -
+          echo '5049d83335810ee65fcb7301aee20d58d16c2dd7e0beea7ecd25b0c7d7301cda  feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt' | sha256sum -c -
+          echo '20f53b1696b6524c9714d1773062fbd49a085cb9ea277fffb97d6b2b706c1a2a  feature-comms/build.gradle.kts' | sha256sum -c -
+          echo '0d7630bed679fb06e5b95ba4608ddb466f78823d54aea3835a6cfbb1c3bdf456  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
+          echo '018b5bf7195929736f6f8227d5925dbba62055c2a87fe387ac0c7ebf15ef133f  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatWriteAuthorityProof.kt' | sha256sum -c -
+          echo '1d0d738c4b8ab2917767b417f0e220102454710e6278d81e2395141fbc344dce  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
+          echo '6c130c0bab6860d51de42350210c6a78187fd82d915137ceddca7c252858d2d6  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatCameraLocalCallerProof.kt' | sha256sum -c -
+          echo '377ac55147da99cbdf966a68c9f26f42c35ad62c0e9d74748fc529f67e68a4b8  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatCameraSelectionCoordinatorProof.kt' | sha256sum -c -
+          echo '08362ac162e9adccdf5c947cc54d313721fac7eeedffaf1a012384129dfae530  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
+          echo '4757a73b0b7020df0930e8274b66d74d9434e9e3f87003413396f3fbd0fc6c2f  feature-comms/src/androidMain/AndroidManifest.xml' | sha256sum -c -
+          echo '8667362925d855a2b0cd9a8ff8904c3f1acfe78c0e5dde12d7024128fca9ab82  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidChatAttachmentMetadataSource.kt' | sha256sum -c -
+          echo 'a5dbac08502708e3e7f8974159191296a7e05572764689433667ea093257c79e  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentLocalPrepare.kt' | sha256sum -c -
+          echo 'a19b5ee8b83f9d7ce1681049bd5d0a15bc01eecb25de9dd2608bce10821884c2  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentLocalRead.kt' | sha256sum -c -
+          echo 'ba01d53a3a58a87bc30f6c77b2d7bf503f9ccd82ebd6331959b65d26adbcf158  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentMetadataBytes.kt' | sha256sum -c -
+          echo 'b8f9fb46e376ecc8b2b3b54bf2998d7365ed32c0838f13a12eb598b6d7e94e5b  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraCaptureGate.kt' | sha256sum -c -
+          echo 'fd1017c60df7681b228e84f536bbcd9bf72346ff183089f31c58e679d3f1bc1f  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraOutputStore.kt' | sha256sum -c -
+          echo '1e78459c3d89637c3fc88936f5116b75721209ae18da597c425754c0c7425bb7  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraSelectionCoordinator.kt' | sha256sum -c -
+          echo 'be96cffd6fc9b539efebfa1d4ebf8991a8ef9e5d0f43a149df585b8216eedc1e  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo 'd178b6b15cfa4a143f7f93b02a5e69020f20cb72660af155e840f1660edc71f5  feature-comms/src/androidMain/kotlin/app/hypou/comms/FilePicker.kt' | sha256sum -c -
+          echo '1a5c377c396708264cf97df7541b8bef069aaec6a5591febc86e4f9bc53d3241  feature-comms/src/androidMain/res/xml/hypou_chat_camera_paths.xml' | sha256sum -c -
+          echo 'a855321412b3e1154d579678f82b0a9556a154568b234fcfcd1fef64c04cde88  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentLocalReadTest.kt' | sha256sum -c -
+          echo '8b5d24194fd9a46d4280548007bf2125dae673fc2369677c19070914b3c40391  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentMetadataBytesTest.kt' | sha256sum -c -
+          echo '66c6ae4e803a6adfbdca3257e2787c84c20619e307d81a69c9552e8aac3fd1fb  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentPrepareTest.kt' | sha256sum -c -
+          echo 'ef9d8873115d693107fc1478835be8c9aa2370a3c01c56a0087927bbf0d816af  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatCameraCaptureGateTest.kt' | sha256sum -c -
+          echo '750343aeafbb5854e6f5250d854841d3adfc6999064dd99903c979418542d764  feature-comms/src/voiceAndroid/AndroidManifest.xml' | sha256sum -c -
+          echo '85dd27b46971b1f226cca892f57b9a41593383082435ae1bd6362ddc6a195ed1  feature-explore/build.gradle.kts' | sha256sum -c -
+          echo 'b45ce334b8b3959d77bd9c8e8940fce4d775ddd5deea9bd608d080f4fe2f779c  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExploreFilterDialogUiTest.kt' | sha256sum -c -
+          echo '36a66ff67c7947a29a9675fe8c086a24e85d79f617d0c6b914748867be4dc6b1  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' | sha256sum -c -
+          echo '10a6b73fdeedd52d3fbf594c1c5ea0ad1c1fd4f9770b62413d89614594b42ec2  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/OwnProfileAvatarMediaProof.kt' | sha256sum -c -
+          echo 'e0acb0f290cdac2d59103172f0a9c762e441f519223cdfa8277d5fedba581ebd  feature-explore/src/androidMain/kotlin/app/hypou/explore/AndroidOwnProfileAvatar.kt' | sha256sum -c -
+          echo '2a4f5a6fc1f44809b3e89350097351c16afbc9b0742bafa71e9ca832176ad5ce  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExplorePublicImageFetch.kt' | sha256sum -c -
+          echo 'f37c94bfbd3f6f6ba5a718f3be21da11b55fde03a140dbd101e35251bb88a89f  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreScreen.kt' | sha256sum -c -
+          echo '3d42db2f13bdb68f90c01d43b4a7f54ac6ddb627576bf0c5c6075bb11f07b093  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreThumbnail.kt' | sha256sum -c -
+          echo 'fdd959f2d61bbbad6d8332081b93409959289ced6f043ff0389bf1e609d7a020  feature-explore/src/commonMain/kotlin/app/hypou/explore/OwnProfileAvatarReader.kt' | sha256sum -c -
+          echo 'b832646f315296d6653daf185a7cc3df4c4cae59e99a501a6a2a362898a565ba  feature-explore/src/commonTest/kotlin/app/hypou/explore/OwnProfileAvatarReaderTest.kt' | sha256sum -c -
+          echo 'b45984271213cd178917f8d83c861eedeb127e118b37170c0c978d646d9e6fe2  gradle.properties' | sha256sum -c -
+          echo 'bfe369789566f9daa03ff5c13d76b600837d78b5af813c7e0780f7ec04906846  gradle/libs.versions.toml' | sha256sum -c -
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo '586de8ab73e9445d517d71ff2649ea75a1e04e53e07a5d11b3d5d48b2bcffd9d  gradle/wrapper/gradle-wrapper.properties' | sha256sum -c -
+          echo '129fe2591ee296776877fb8ddd33e68e7d658a44233b0d7e74b274f65c93d103  qa/android/camera-compiled-proof.py' | sha256sum -c -
+          echo '0707202c43754f90e9c6ef4fc2b96a0797bbd07572bf9a4ee9077a2ca05fa35f  qa/android/camera-local-caller-inventory.json' | sha256sum -c -
+          echo 'beccb793f0421d2d981a6278852969000d422823f3400f64049a998e98689964  qa/android/camera-local-caller.py' | sha256sum -c -
+          echo '33e43d688c573de02cafd1e855b53f9738f5b345d695cd5e4b6ffaff9ad3ca1e  qa/android/camera-selection-coordinator-inventory.json' | sha256sum -c -
+          echo '8ad0b16b59befe58aa99b9b3215e19b0129d00f59051301b4597eac123badadb  qa/android/camera-selection-coordinator.py' | sha256sum -c -
+          echo '0c98f742a512c3d278ed35c58f1f3d85d5039f3a772b9427fd4eec5cb8c5e789  qa/android/camera-unit-proof.py' | sha256sum -c -
+          echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
+          echo '12ba467e7272f58da8dafb74bb97a1e7ca24bbffbf1d014a8348b573541a26ac  qa/android/comms-diagnostic/fresh-process.py' | sha256sum -c -
+          echo 'cd11cad966b7fc877b447e1a5bc5de236ce065f42872c8619d35221565c2e24c  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
+          echo 'dcbdd7fe251e00fd8ac3bd962f08bc3cbe6391d8a88d9e9988f6876ebb7c3e27  qa/android/emulator-camera-local-caller.sh' | sha256sum -c -
+          echo '14f51b85cbf5f6b2456d5b0f47f5bb05c83d4be27cc9c1e1b2f3d10b80fc2799  qa/android/emulator-camera-selection-coordinator.sh' | sha256sum -c -
+          echo 'ce69bc1f77d1cd1889e22493c920b45ef8a4753585232e8d71fb94b7a841095d  qa/android/emulator-smoke.sh' | sha256sum -c -
+          echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -
+          echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
+          echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
+          echo 'f6f4da3ef240046f5e64ba93befe683c33d0a37800df0e46f5251a0216952ce8  qa/android/ordinary-off/ordinary-off-proof.py' | sha256sum -c -
+          echo 'c73e028b618ea367a3aa743b36a2d33a25d8ae496003d924c21374e19daf2587  qa/android/ordinary-off/ordinary-off-provenance.init.gradle' | sha256sum -c -
+          echo '24471a5314856cc6f3abdd77e5ea3baa7928c8588cfa0f91115b6a9677ac5fc4  qa/android/ordinary-off/test-ordinary-off-proof.py' | sha256sum -c -
+          echo '9c6574639b13a50b147a4abb59d56003f1ecdfa118c3ff4873d57b7c89801d5e  qa/android/verify-instrumentation.py' | sha256sum -c -
+          echo 'a6c1c5903eb523f6fe88425c39fbd66016f38a8aa6a0d51bdcc8bcec5fe0f79b  settings.gradle.kts' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+      - name: Assemble offline app and isolated camera selection instrumentation
+        id: assemble
+        working-directory: native-kmp
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          python3 -I -B qa/android/ordinary-off/test-ordinary-off-proof.py
+          mkdir -m 700 "$RUNNER_TEMP/hypou-camera-selection-coordinator-off"
+          export HYPOU_ORDINARY_OFF_RECEIPT="$RUNNER_TEMP/hypou-camera-selection-coordinator-off/resolved.json"
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          bash gradlew --console=plain "${flags[@]}" -I "$PWD/qa/android/ordinary-off/ordinary-off-provenance.init.gradle" :androidApp:assembleDebug :feature-comms:assembleDebugAndroidTest :androidApp:hypouOrdinaryOffArtifacts
+          apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          test -s "$apk"
+          test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
+          unzip -tqq "$apk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/hypou-camera-selection-coordinator-off/packaged-manifest.xml"
+          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/BuildConfig.java')
+          cfg_count=0
+          if [[ -n "$cfg" ]]; then cfg_count=$(printf '%s\n' "$cfg" | wc -l); fi
+          if [[ "$cfg_count" != 1 || ! -f "$cfg" ]]; then
+            printf 'Ordinary OFF proof: expected one app BuildConfig.java; matched %s\n' "$cfg_count" >&2
+            exit 1
+          fi
+          python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$RUNNER_TEMP/hypou-camera-selection-coordinator-off/packaged-manifest.xml" "$HYPOU_ORDINARY_OFF_RECEIPT" "$cfg" "$apk" > "$RUNNER_TEMP/hypou-camera-selection-coordinator-proof/selection-off.json"
+          python3 -I -B qa/android/camera-selection-coordinator.py bind-apks
+      - name: Run exact nine-case synthetic camera selection coordinator on owned offline API35 emulator
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          env \
+            'ORG_GRADLE_PROJECT_hypou.enableStaging=false' \
+            'ORG_GRADLE_PROJECT_hypou.stagingHost=' \
+            'ORG_GRADLE_PROJECT_hypou.stagingPublicKey=' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleWebClientId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidPreviewLinks=false' \
+            'ORG_GRADLE_PROJECT_hypou.enableVoiceSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidVoiceEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidLiveKitHost=' \
+            'ORG_GRADLE_PROJECT_hypou.enableFcmSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedOrigin=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmSenderId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmPublicClientKey=' \
+            bash native-kmp/qa/android/emulator-camera-selection-coordinator.sh
+      - name: Verify fixed isolated receipts without ordinary promotion
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        working-directory: native-kmp
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3 -I -B qa/android/camera-selection-coordinator.py verify
+      - name: Preserve isolated camera selection receipts only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-native-android-camera-selection-coordinator-results
+          path: |
+            ${{ runner.temp }}/hypou-camera-selection-coordinator-proof/*.json
+          if-no-files-found: warn
+          retention-days: 3

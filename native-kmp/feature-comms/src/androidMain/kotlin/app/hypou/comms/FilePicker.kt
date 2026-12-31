@@ -10,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 /** Main-thread, composition-bound picker identity. Foreground/head renewal
@@ -53,37 +52,53 @@ internal class ChatAttachmentPickerGate<T:Any>(private val current:()->Boolean={
     fun launchFailed(id:Long){if(request==id)retire()}
 }
 
-private suspend fun prepare(context:Context,uri:Uri,permit:()->Boolean,local:ChatLocalAttachmentPermit):Pair<String,ByteArray> = withContext(Dispatchers.IO) {
-    suspend fun current(){
-        ensureActive()
-        // Check the admitted exact credential/owner lease before and after
-        // every provider boundary. This is a local vault check, not auth refresh.
-        if(!permit() || !local.valid() || !permit())throw CancellationException("Chat selection retired.")
-        ensureActive()
-    }
-    require(uri.scheme=="content");val cr=context.contentResolver
-    current();val declared=requireNotNull(cr.getType(uri)).lowercase().substringBefore(';');current()
-    val cap=(if(declared.startsWith("video/"))50 else if(declared.startsWith("image/"))15 else 10)*1024*1024
-    current();val bytes=cr.openInputStream(uri)!!.use{src->val out=ByteArrayOutputStream();val buf=ByteArray(65536)
-        while(true){current();val n=src.read(buf);current();if(n<0)break
-            if(n>0){require(out.size()+n<=cap);out.write(buf,0,n)}}
-        out.toByteArray()}
-    current();require(bytes.isNotEmpty())
-    if(declared.startsWith("image/")){
-        val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-        BitmapFactory.decodeByteArray(bytes,0,bytes.size,options);require(options.outWidth>0 && options.outHeight>0)
-        var sample=1;while(maxOf(options.outWidth,options.outHeight)/sample>1600)sample*=2
-        options.inSampleSize=sample;options.inJustDecodeBounds=false
-        val bitmap=requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size,options))
-        try{current();val out=ByteArrayOutputStream();check(bitmap.compress(Bitmap.CompressFormat.JPEG,82,out));current();"image/jpeg" to out.toByteArray()}finally{bitmap.recycle()}
-    }else{
-        require(declared.startsWith("video/")||declared.startsWith("audio/"));val r=MediaMetadataRetriever()
-        try {current();r.setDataSource(context,uri);current();val meta=if(declared.startsWith("video/"))MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO else MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO
-            require(r.extractMetadata(meta)=="yes");current()
-        }finally{r.release()}
-        declared to bytes
-    }
-}
+internal suspend fun prepareChatAttachmentFromUri(context:Context,uri:Uri,permit:()->Boolean,local:ChatLocalAttachmentPermit):Pair<String,ByteArray> =
+    prepareChatAttachmentLocal(uri.scheme=="content",permit,local::valid,
+        object:ChatAttachmentPrepareInput{
+            override fun declaredMime()=context.contentResolver.getType(uri)
+            override fun open()=context.contentResolver.openInputStream(uri)
+        },
+        object:ChatAttachmentPrepareTransform{
+            override suspend fun image(bytes:ByteArray,current:suspend ()->Unit):ByteArray {
+                val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                current();BitmapFactory.decodeByteArray(bytes,0,bytes.size,options);current()
+                require(options.outWidth>0 && options.outHeight>0)
+                var sample=1;while(maxOf(options.outWidth,options.outHeight)/sample>1600)sample*=2
+                options.inSampleSize=sample;options.inJustDecodeBounds=false
+                current();val bitmap=requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size,options))
+                var unreturned:ByteArray?=null
+                try{
+                    val encoded=try{
+                        current()
+                        ChatAttachmentJpegOutput().use{out->
+                            current();check(bitmap.compress(Bitmap.CompressFormat.JPEG,82,out));current()
+                            val compressed=out.take();unreturned=compressed;current()
+                            compressed
+                        }
+                    }finally{bitmap.recycle()}
+                    // Transfer only after compression, output close and bitmap
+                    // recycle all returned; any failure still owns the bytes.
+                    unreturned=null
+                    return encoded
+                }finally{unreturned?.fill(0)}
+            }
+            override suspend fun av(bytes:ByteArray,declared:String,current:suspend ()->Unit){
+                // Validate the same bounded payload, not a second provider opening.
+                current()
+                val job=checkNotNull(currentCoroutineContext()[Job])
+                val source=AndroidChatAttachmentMetadataSource(
+                    ChatAttachmentMetadataBytes(bytes,declared){job.isActive && permit()})
+                try{
+                    val r=MediaMetadataRetriever()
+                    try{
+                        current();source.requireCurrent();r.setDataSource(source);current();source.requireCurrent()
+                        val meta=if(declared.startsWith("video/"))MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO else MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO
+                        current();require(r.extractMetadata(meta)=="yes");current();source.requireCurrent()
+                    }finally{r.release()}
+                }finally{source.close()}
+                current()
+            }
+        })
 
 @Composable internal fun FilePicker(context:Context,thread:String,account:String,service:AndroidChatFiles,enabled:Boolean,visible:Boolean,voice:VoiceSource?=null,permission:VoicePermissionPort?=null,
     verifyEnabled:Boolean=enabled,writeLease:()->(()->Boolean)? = { { true } },readLease:()->(()->Boolean)? = { { true } },
@@ -132,15 +147,17 @@ private suspend fun prepare(context:Context,uri:Uri,permit:()->Boolean,local:Cha
                 busy=true
                 // Stable form scope; consuming the selection must not cancel
                 // preparation because the effect's own selected key changed.
-                scope.launch{
+                scope.launch(Dispatchers.Main){
+                    var unpublished:ByteArray?=null
                     try {
-                        val (mime,content)=prepare(context,uri,{permit() && pickerCurrent()},local)
+                        val (mime,content)=prepareChatAttachmentFromUri(context,uri,{permit() && pickerCurrent()},local)
+                        unpublished=content
                         if(!permit() || !pickerCurrent() || !local.valid() || !permit() || !latestEnabled || !latestVisible)return@launch
                         val f=requireNotNull(ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),mime,content.size.toLong()))
-                        attempt=ChatMediaAttempt(f);bytes=content;note="Arquivo selecionado. Nada foi enviado."
+                        attempt=ChatMediaAttempt(f);bytes=content;unpublished=null;note="Arquivo selecionado. Nada foi enviado."
                     }catch(e:CancellationException){throw e}
                     catch(_:Exception){note="Não foi possível preparar o arquivo."}
-                    finally{busy=false}
+                    finally{unpublished?.fill(0);busy=false}
                 }
             }
         }
