@@ -209,17 +209,27 @@ class AndroidNewHypeProof {
                 else->error("Retired route must not dispatch marker")
             }
         }
+        HypouCommsFocusedProbe.mark("HM_RIG_READY")
         try{
             ui.setContent{CommsScreen(g)}
+            HypouCommsFocusedProbe.mark("HM_MOUNT_RETURNED")
             ui.waitUntil(6000){ui.onAllNodesWithTag("comms.new-hype."+thread).fetchSemanticsNodes().isNotEmpty()}
+            HypouCommsFocusedProbe.mark("HM_HYPE_VISIBLE")
             ui.onNodeWithTag("comms.new-hype."+thread).performClick()
+            HypouCommsFocusedProbe.mark("HM_TAP_RETURNED")
             ui.waitUntil(6000){entered.get()}
+            HypouCommsFocusedProbe.mark("HM_MEMBERSHIP_ENTERED")
             ui.onNodeWithText("Voltar").performClick()
+            HypouCommsFocusedProbe.mark("HM_BACK_RETURNED")
             release.countDown()
+            HypouCommsFocusedProbe.mark("HM_RELEASED")
             ui.waitUntil(6000){returned.get() && calls.count{it=="POST /rest/v1/rpc/conversation_page"}>=2}
+            HypouCommsFocusedProbe.mark("HM_RETURN_AND_INBOX")
             ui.waitForIdle()
+            HypouCommsFocusedProbe.mark("HM_IDLE")
             assertTrue(calls.none{it.endsWith(marker)})
             ui.onNodeWithTag("comms.new-hype."+thread).assertExists()
+            HypouCommsFocusedProbe.mark("HM_FINAL_ASSERTED")
         } finally{release.countDown()}
     }
     @Test fun failedReadReceiptDoesNotMarkOrImplicitlyRetryOpening(){
