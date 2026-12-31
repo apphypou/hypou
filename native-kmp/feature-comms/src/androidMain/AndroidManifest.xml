@@ -2,4 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <application>
+        <provider android:name="app.hypou.comms.HypouChatCameraFileProvider"
+            android:authorities="${applicationId}.hypou.comms.camera"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/hypou_chat_camera_paths"/>
+        </provider>
+    </application>
 </manifest>

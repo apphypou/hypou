@@ -1,0 +1,26 @@
+{
+  "feature-comms": [
+    "app.hypou.comms.ChatCameraLocalCallerProof#explicitCaptureBuildsOneScopedIntentOnly",
+    "app.hypou.comms.ChatCameraLocalCallerProof#sameUidSyntheticResultPreparesOnlyAfterExplicitEligibilityAndDeletesBeforePublication",
+    "app.hypou.comms.ChatCameraLocalCallerProof#cancelledResultAndReplayedCallbackCannotTouchReplacement",
+    "app.hypou.comms.ChatCameraLocalCallerProof#retiredOwnerCannotReopenOrPublishLateResult",
+    "app.hypou.comms.ChatCameraLocalCallerProof#deadlineAndUnexpectedSecondBackgroundDiscardOutputs",
+    "app.hypou.comms.ChatCameraLocalCallerProof#providerRootAndContractRejectUnscopedUris",
+    "app.hypou.comms.ChatCameraLocalCallerProof#exactProcessRootFencePreventsSecondCallerAndReleasesAfterCleanup",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#deferredOpaqueSelectionWaitsForFreshForegroundHeadAndOnlyExplicitSendWrites",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#cancellationInvalidUriAndRemovedDeferredSelectionNeverOpenLocalInput",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#oldOwnerCallbackCannotReturnSelectionToReplacementForm",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#credentialRetirementDuringActualBoundedReadClosesAndCannotStageOrSend",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#ownerDisposalDuringHeldImageTransformWipesUnpublishedBytesAndNeverRestoresSelection",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#ambiguousSelectedVideoVerificationIsReadOnlyAndNeverPostsAgain",
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#returnedCaptureRequiresNewHeadAndDistinctLocalPermitAfterDelegatedStop",
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#refreshedHeadCannotAdoptCaptureFromRotatedCredential",
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#staleAndroidXResultCannotAdoptReplacementAndImmediateResultIsNotOverwritten",
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#suspendedStartAndBackgroundCannotCloseAReplacement",
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#secondStopAndDeadlineRetireExactOutputBeforeLateResult",
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#routeRetirementAfterActualPreparationWipesUnpublishedBytes",
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#publicationRefusalWipesPreparedBytesAfterRawDeletion",
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationCleanupHoldCannotPrepareOrAcceptAnotherLaunch",
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationTimeUnexpectedResultNeverLaunchesOrPublishes"
+  ]
+}
