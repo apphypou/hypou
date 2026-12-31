@@ -19,7 +19,7 @@ kotlin {
             }
         }
         getByName("androidUnitTest").dependencies {
-            implementation(kotlin("test")); implementation(libs.coroutines.test); implementation("junit:junit:4.13.2")
+            implementation(kotlin("test")); implementation(libs.coroutines.test); implementation("junit:junit:4.13.2"); implementation(libs.ktor.mock)
         }
         iosMain.dependencies { implementation(libs.ktor.darwin) }
         commonTest.dependencies { implementation(kotlin("test")); implementation(libs.coroutines.test); implementation(libs.ktor.mock) }
