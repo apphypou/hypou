@@ -122,7 +122,9 @@ class AndroidInboxProof {
                 val n=calls.incrementAndGet()
                 if(n==2){
                     HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_SECOND_READ_DENIAL)
-                    throw ChatReadDenied()
+                    val denial=ChatReadDenied()
+                    HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENIAL_CONSTRUCTED)
+                    throw denial
                 }
                 return listOf(CommsMessage(message,thread,peer,stamp,"Mensagem $n","text",false,null))
             }

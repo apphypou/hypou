@@ -16,6 +16,14 @@ COUNTS={"androidApp":33,"feature-account":32,"feature-comms":49,"feature-explore
 PHASE_PREFIX=["READY","INBOX_LATE_START","INBOX_LATE_MOUNTED","INBOX_LATE_INITIAL_VISIBLE",
               "INBOX_LATE_READ_PENDING","INBOX_LATE_OBSOLETE_SIGNAL","INBOX_LATE_OBSOLETE_CALL_ENTER",
               "INBOX_LATE_SECOND_READ_DENIAL"]
+PHASE_AFTER_CONSTRUCTION=PHASE_PREFIX+["INBOX_LATE_DENIAL_CONSTRUCTED"]
+def exact_prior_denial_phase(values):
+    # The ordinary run has preceding tests. Require the exact existing
+    # current-test suffix up to the denial or construction marker, not a
+    # generic last tag or an arbitrary intermediate phase.
+    if not values or values[0]!="READY":return False
+    return any(len(values)>=len(wanted) and values[-len(wanted):]==wanted
+               for wanted in (PHASE_PREFIX[1:],PHASE_AFTER_CONSTRUCTION[1:]))
 ENV_NAMES=("ADB_SERVER_SOCKET","ANDROID_ADB_SERVER_ADDRESS","ANDROID_ADB_SERVER_PORT")
 def sha(path):
     with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
@@ -200,6 +208,7 @@ def classify(am, ph, native):
     if not ph or ph[:2]!=PHASE_PREFIX[:2] or any(x!="READY" and not x.startswith("INBOX_LATE_") for x in ph):
         return "HELD_UNBOUND_TEST"
     if native and ph==PHASE_PREFIX:return "ISOLATED_NATIVE_SAME_PHASE"
+    if native and ph==PHASE_AFTER_CONSTRUCTION:return "ISOLATED_NATIVE_AFTER_DENIAL_CONSTRUCTION"
     if native:return "ISOLATED_NATIVE_OTHER_PHASE"
     if am==b"AM_EXACT_ONE_PASS\n" and ph[-1]=="INBOX_LATE_FINAL_VISIBLE":
         return "ISOLATED_EXACT_ONE_COMPLETED"
@@ -216,7 +225,7 @@ def main():
     if sha(inventory_path)!=INVENTORY or not exact_failure(load(receipt),load(inventory_path)):return
     if not exact_native(load(proof/"comms-exit-observations.json"),source,run):return
     old=phases(load(proof/"comms-observations.json"),source,run)
-    if not old or old[-1]!="INBOX_LATE_SECOND_READ_DENIAL":return
+    if not exact_prior_denial_phase(old):return
     receipt_sha=sha(receipt); result="HELD_PREFLIGHT"; absent=False; fresh=False; installed=False
     def current_owner():return owner(adb,serial,int(emulator_pid),int(shell_pid),generation)
     result=current_owner()
