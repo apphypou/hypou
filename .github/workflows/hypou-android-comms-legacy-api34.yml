@@ -1,0 +1,187 @@
+name: Hypou Android · comparação de regressão original API34
+on:
+  push:
+    branches: [kmp-native/android-comms-legacy-api34-diagnostic]
+    paths: ['.github/workflows/hypou-android-comms-legacy-api34.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-native-android-comms-legacy-api34
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-comms-legacy-api34-diagnostic' && github.event.before == '083bb498f3f051d00db067a6e1f80ba7fba7123a' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            native-kmp
+      - name: Verify runner, source and Gradle wrapper
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 083bb498f3f051d00db067a6e1f80ba7fba7123a
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/kmp-native/android-comms-legacy-api34-diagnostic
+          test "$(git rev-parse "$parent^{tree}")" = ef535b9baefd7f78f313e3e37827e364d886bec2
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 9b55488e4e9050c5e83dc7873a6c8565796ab640
+          expected=$(printf 'A\t%s\n' '.github/workflows/hypou-android-comms-legacy-api34.yml' 'native-kmp/qa/android/comms-legacy-api34.py' 'native-kmp/qa/android/comms-legacy-api34-boot.sh' | sort)
+          actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
+          test "$actual" = "$expected"
+          [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          mkdir "$RUNNER_TEMP/hypou-comms-legacy-api34-proof"
+          cd native-kmp
+          echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -
+          echo 'ce69bc1f77d1cd1889e22493c920b45ef8a4753585232e8d71fb94b7a841095d  qa/android/emulator-smoke.sh' | sha256sum -c -
+          echo '12ba467e7272f58da8dafb74bb97a1e7ca24bbffbf1d014a8348b573541a26ac  qa/android/comms-diagnostic/fresh-process.py' | sha256sum -c -
+          echo 'cd11cad966b7fc877b447e1a5bc5de236ce065f42872c8619d35221565c2e24c  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
+          echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
+          echo '0d7630bed679fb06e5b95ba4608ddb466f78823d54aea3835a6cfbb1c3bdf456  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
+          echo '621fa78484648cf35d71ce06615cd855a4119a96f5c0d654110f0e7feca2f4f6  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo '82d1d5eef51b81529dad7a295444aa6daffa58b6712e35830895cb2613c59b92  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidCommsGateway.kt' | sha256sum -c -
+          echo '75ad66703664d450124a17c8f504a24b8caa4cb9af1c26d6a524bf6326acd613  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatMessagePresentation.kt' | sha256sum -c -
+          echo 'ecb9fc2f5807ecb4db9d927025b2b7df41e28befecd249399318ad78d2f9d2fb  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidNewHypeProof.kt' | sha256sum -c -
+          echo '1d0d738c4b8ab2917767b417f0e220102454710e6278d81e2395141fbc344dce  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
+          echo '08362ac162e9adccdf5c947cc54d313721fac7eeedffaf1a012384129dfae530  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
+          echo '20f53b1696b6524c9714d1773062fbd49a085cb9ea277fffb97d6b2b706c1a2a  feature-comms/build.gradle.kts' | sha256sum -c -
+          echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
+          echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
+          echo '85dd27b46971b1f226cca892f57b9a41593383082435ae1bd6362ddc6a195ed1  feature-explore/build.gradle.kts' | sha256sum -c -
+          echo 'f37c94bfbd3f6f6ba5a718f3be21da11b55fde03a140dbd101e35251bb88a89f  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreScreen.kt' | sha256sum -c -
+          echo 'b45ce334b8b3959d77bd9c8e8940fce4d775ddd5deea9bd608d080f4fe2f779c  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExploreFilterDialogUiTest.kt' | sha256sum -c -
+          echo '36a66ff67c7947a29a9675fe8c086a24e85d79f617d0c6b914748867be4dc6b1  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' | sha256sum -c -
+          echo 'fcfa4592abd5940c14ea865fbde5ca250587786fe5de8dc2157c0277d34bab4d  androidApp/src/androidTest/java/app/hypou/nativepreview/HostRouteJourneyTest.kt' | sha256sum -c -
+          echo '99822da62e699b38cec18f6e93a0aac40a811ea96dffd0a63a1e7073ce110fcb  androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' | sha256sum -c -
+          echo 'ebf272cf3e7daa1157afe4b1448dbbca633602ba48adaf7f0abc0c4f7b567fb7  androidApp/src/main/java/app/hypou/nativepreview/AvatarHostJourneyState.kt' | sha256sum -c -
+          echo '8f03e6634a3d78974132f9e5c949929565c277791543e128a2e9c85eb350ec7d  bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt' | sha256sum -c -
+          echo 'f69937c6f45482dc3ea72e1b9e4e11c1ae24199ed14c31ef92651e55d8df2497  bridge/src/commonMain/kotlin/app/hypou/bridge/HostPolicy.kt' | sha256sum -c -
+          echo '5bcd113308733316ccd6f3d77569263d58dfe486aaf474f0a74e0bd9d2241ff7  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidProfileAvatarHomeProof.kt' | sha256sum -c -
+          echo 'b3c3faf428764da5c86d302fda7d26fdfd9bd5e04117554189d28a2fdb92580d  feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' | sha256sum -c -
+          echo '5a12bf72fc9cec67213cd9882b0709136aaf394c29810a7ebecd57aa10627f3f  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidProfileAvatarHome.kt' | sha256sum -c -
+          echo '10a6b73fdeedd52d3fbf594c1c5ea0ad1c1fd4f9770b62413d89614594b42ec2  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/OwnProfileAvatarMediaProof.kt' | sha256sum -c -
+          echo 'e0acb0f290cdac2d59103172f0a9c762e441f519223cdfa8277d5fedba581ebd  feature-explore/src/androidMain/kotlin/app/hypou/explore/AndroidOwnProfileAvatar.kt' | sha256sum -c -
+          echo '2a4f5a6fc1f44809b3e89350097351c16afbc9b0742bafa71e9ca832176ad5ce  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExplorePublicImageFetch.kt' | sha256sum -c -
+          echo '3d42db2f13bdb68f90c01d43b4a7f54ac6ddb627576bf0c5c6075bb11f07b093  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreThumbnail.kt' | sha256sum -c -
+          echo 'fdd959f2d61bbbad6d8332081b93409959289ced6f043ff0389bf1e609d7a020  feature-explore/src/commonMain/kotlin/app/hypou/explore/OwnProfileAvatarReader.kt' | sha256sum -c -
+          echo 'b832646f315296d6653daf185a7cc3df4c4cae59e99a501a6a2a362898a565ba  feature-explore/src/commonTest/kotlin/app/hypou/explore/OwnProfileAvatarReaderTest.kt' | sha256sum -c -
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo '3bd7760a3b9f2e688d59620ee31d827cebd997e3b5ccfa353a37986d11e2b4fc  qa/android/comms-legacy-api34.py' | sha256sum -c -
+          echo '1619029a18da77b1de9dac3200e4919d2b5a5df5c12573fab649143a7ee0e9d5  qa/android/comms-legacy-api34-boot.sh' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+      - name: Assemble offline debug APK and instrumentation
+        id: assemble
+        working-directory: native-kmp
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          tasks=(:androidApp:assembleDebug :feature-comms:assembleDebugAndroidTest)
+          python3 -I -B qa/android/ordinary-off/test-ordinary-off-proof.py
+          mkdir -m 700 "$RUNNER_TEMP/hypou-comms-legacy-api34-off"
+          export HYPOU_ORDINARY_OFF_RECEIPT="$RUNNER_TEMP/hypou-comms-legacy-api34-off/resolved.json"
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          bash gradlew --console=plain "${flags[@]}" -I "$PWD/qa/android/ordinary-off/ordinary-off-provenance.init.gradle" "${tasks[@]}" :androidApp:hypouOrdinaryOffArtifacts
+          comms_tests=(feature-comms/build/outputs/apk/androidTest/debug/*.apk)
+          test "${#comms_tests[@]}" -eq 1
+          test -f "${comms_tests[0]}" && test ! -L "${comms_tests[0]}" || exit 1
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "${comms_tests[0]}" | python3 -I -B -c '
+          import sys, xml.etree.ElementTree as ET
+          a = "{http://schemas.android.com/apk/res/android}"
+          m = ET.parse(sys.stdin).getroot()
+          pkg = "app.hypou.comms.kmp.test"
+          sdk = m.findall("uses-sdk")
+          inst = m.findall("instrumentation")
+          ok = (m.tag == "manifest" and m.get("package") == pkg and
+                len(sdk) == 1 and sdk[0].get(a+"minSdkVersion") == "24" and
+                sdk[0].get(a+"targetSdkVersion") == "35" and len(inst) == 1 and
+                inst[0].get(a+"name") == "app.hypou.comms.HypouOwnedCommsTestRunner" and
+                inst[0].get(a+"targetPackage") == pkg)
+          if not ok: sys.exit("Comms test APK manifest mismatch")
+          '
+          printf '%s\n' 'Comms test APK manifest verified: expected package and runner, minSdk=24, targetSdk=35.'
+          apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          test -s "$apk"
+          test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
+          unzip -tqq "$apk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/hypou-comms-legacy-api34-off/packaged-manifest.xml"
+          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/BuildConfig.java')
+          cfg_count=0
+          if [[ -n "$cfg" ]]; then cfg_count=$(printf '%s\n' "$cfg" | wc -l); fi
+          if [[ "$cfg_count" != 1 || ! -f "$cfg" ]]; then
+            printf 'Ordinary OFF proof: expected one app BuildConfig.java; matched %s\n' "$cfg_count" >&2
+            exit 1
+          fi
+          python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$RUNNER_TEMP/hypou-comms-legacy-api34-off/packaged-manifest.xml" "$HYPOU_ORDINARY_OFF_RECEIPT" "$cfg" "$apk" > "$RUNNER_TEMP/hypou-comms-legacy-api34-proof/api34-off.json"
+          python3 -I -B qa/android/comms-legacy-api34.py --bind-apk
+      - name: Run exact original legacy throwing case on owned offline API34
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          env \
+            'ORG_GRADLE_PROJECT_hypou.enableStaging=false' \
+            'ORG_GRADLE_PROJECT_hypou.stagingHost=' \
+            'ORG_GRADLE_PROJECT_hypou.stagingPublicKey=' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidGoogleWebClientId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidPreviewLinks=false' \
+            'ORG_GRADLE_PROJECT_hypou.enableVoiceSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidVoiceEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidLiveKitHost=' \
+            'ORG_GRADLE_PROJECT_hypou.enableFcmSdk=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmEnabled=false' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedOrigin=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedProjectId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmSenderId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmExpectedAppId=' \
+            'ORG_GRADLE_PROJECT_hypou.androidFcmPublicClientKey=' \
+            bash native-kmp/qa/android/comms-legacy-api34-boot.sh
+      - name: Verify isolated API34 result without ordinary promotion
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        working-directory: native-kmp
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3 -I -B qa/android/comms-legacy-api34.py --verify-final
+      - name: Preserve fixed API34 comparison receipts only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-native-android-comms-legacy-api34-results
+          path: |
+            ${{ runner.temp }}/hypou-comms-legacy-api34-proof/api34-observation.json
+            ${{ runner.temp }}/hypou-comms-legacy-api34-proof/api34-apk.json
+            ${{ runner.temp }}/hypou-comms-legacy-api34-proof/api34-off.json
+          if-no-files-found: warn
+          retention-days: 3
