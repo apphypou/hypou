@@ -62,6 +62,9 @@ internal class VoiceButtonAttempt(
         phase = Phase.PERMISSION
         mutableNotice.value = Notice.NONE
         protect(a) {
+            if(port is BoundVoicePort)port.onCleanupReady {
+                if(attempt===a && arbiter.retains(a.permit) && !arbiter.isCurrent(a.permit))complete(a)
+            }
             val granted = port.granted()
             if (!live(a)) { complete(a);return@protect }
             if (granted) start(a) else port.request { allowed ->

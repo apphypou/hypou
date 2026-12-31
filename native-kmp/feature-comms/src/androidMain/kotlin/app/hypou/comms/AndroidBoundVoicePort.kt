@@ -7,10 +7,8 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Looper
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.contract.ActivityResultContracts
-import java.io.File
 import java.util.UUID
 
 /** One explicit operation-local port. Construction performs no I/O, permission activity
@@ -25,7 +23,9 @@ internal class AndroidBoundVoicePort(
     private var active=true
     private var permissionUsed=false
     private var recorderUsed=false
-    private var file:File?=null
+    private var output:AndroidPrivateVoiceOutput?=null
+    private var cleanupReady:()->Unit={}
+    override fun onCleanupReady(retry:()->Unit){requireActive();cleanupReady=retry}
     private var recorder:MediaRecorder?=null
     private var finishing=false
     private fun main(){check(Looper.myLooper()===Looper.getMainLooper())}
@@ -36,48 +36,30 @@ internal class AndroidBoundVoicePort(
     }
     override fun request(result:(Boolean)->Unit) {
         requireActive();check(!permissionUsed);permissionUsed=true
-        var launcher:ActivityResultLauncher<String>?=null
-        var registrationUnknown=true
-        var ready=false
-        var premature=false
-        var delivered=false
-        ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.PERMISSION_REGISTRATION) {
-            val exact=launcher
-            if(exact==null)!registrationUnknown
-            else {exact.unregister();launcher=null;registrationUnknown=false;true}
-        }
-        // Unique registry callback for ONE attempt, never a reusable Boolean receiver.
-        val exact=registry.register("hypou-voice-v2-"+UUID.randomUUID(),
-            ActivityResultContracts.RequestPermission()){approved->
-            main()
-            if(!ready)premature=true
-            else if(active && !delivered){delivered=true;result(approved)}
-        }
-        launcher=exact;registrationUnknown=false;ready=true
-        if(premature){
-            // A registration-time result cannot belong to our not-yet-launched request.
-            delivered=true
-            if(active)result(false)
-            return
-        }
-        requireActive()
-        exact.launch(Manifest.permission.RECORD_AUDIO)
+        val exchange=BoundVoicePermissionExchange(BoundVoicePermissionRegistry{ callback->
+            val exact=registry.register("hypou-voice-v3-"+UUID.randomUUID(),
+                ActivityResultContracts.RequestPermission()){approved->main();callback(approved)}
+            object:BoundVoicePermissionRegistration {
+                override fun launch()=exact.launch(Manifest.permission.RECORD_AUDIO)
+                override fun unregister()=exact.unregister()
+            }
+        }) { cleanupReady() }
+        ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.PERMISSION_REGISTRATION,exchange::cleanup)
+        exchange.request(result)
     }
     override fun start(interrupted:()->Unit) {
         requireActive()
         check(!recorderUsed && granted());recorderUsed=true
-        var creationUnknown=false
-        val path=File(app.cacheDir,"hypou-voice-v2-"+UUID.randomUUID()+".m4a")
+        val store=AndroidPrivateVoiceStore(app)
+        var allocationUnknown=true
         ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.TEMPORARY_FILE) {
-            val exact=file
-            if(exact==null)!creationUnknown
-            else if(!exact.exists() || exact.delete()){file=null;true}else false
+            val exact=output
+            if(exact==null)!allocationUnknown
+            else if(exact.discard()){output=null;allocationUnknown=false;true}else false
         }
-        // Mark unproven creation before calling; never delete an unrelated collision.
-        creationUnknown=true
-        val created=path.createNewFile();creationUnknown=false
-        check(created)
-        file=path
+        val exactOutput=try{store.allocate()}
+        catch(e:VoiceOutputAllocationProblem){allocationUnknown=!e.cleanupConfirmed;throw e}
+        output=exactOutput;allocationUnknown=false
         var constructionUnknown=true
         ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.RECORDER) {
             val exact=recorder
@@ -104,7 +86,7 @@ internal class AndroidBoundVoicePort(
         r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
         r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
         r.setAudioSamplingRate(44100);r.setAudioEncodingBitRate(64000)
-        r.setOutputFile(path.absolutePath);r.setMaxDuration(120000);r.setMaxFileSize(10L*1024*1024)
+        r.setOutputFile(exactOutput.borrowDescriptor());r.setMaxDuration(120000);r.setMaxFileSize(10L*1024*1024)
         r.setOnInfoListener{source,what,_->
             if(what==MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
                 what==MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED)signal(source)
@@ -119,7 +101,7 @@ internal class AndroidBoundVoicePort(
     }
     override fun finish():ByteArray {
         requireActive()
-        val tmp=checkNotNull(file);val r=checkNotNull(recorder)
+        val ownedOutput=checkNotNull(output);val r=checkNotNull(recorder)
         finishing=true
         r.setOnInfoListener(null);r.setOnErrorListener(null);r.stop()
         var meta:MediaMetadataRetriever?=null
@@ -130,23 +112,9 @@ internal class AndroidBoundVoicePort(
             else {exact.release();meta=null;constructionUnknown=false;true}
         }
         val exact=MediaMetadataRetriever();meta=exact;constructionUnknown=false
-        exact.setDataSource(tmp.absolutePath)
+        exact.setDataSource(ownedOutput.borrowDescriptor())
         check(exact.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes")
-        val length=tmp.length()
-        require(length in 1..(10L*1024*1024))
-        val bytes=ByteArray(length.toInt())
-        var transferred=false
-        try {
-            tmp.inputStream().use{input->
-                var read=0
-                while(read<bytes.size){
-                    val count=input.read(bytes,read,bytes.size-read)
-                    check(count in 1..(bytes.size-read));read+=count
-                }
-                check(input.read()==-1)
-            }
-            transferred=true;return bytes
-        }finally{if(!transferred)bytes.fill(0)}
+        return ownedOutput.readCompleted()
     }
     override fun cleanup():Boolean {
         main();active=false

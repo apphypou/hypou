@@ -192,7 +192,7 @@ class ChatAttachmentSelectionUiProof {
     }
 
     @Composable private fun Screen(route:Route,selection:Selection,files:Files,camera:CameraRig?=null,
-        boundVoice:(()->BoundVoicePort)?=null,useSyntheticGallery:Boolean=true){
+        boundVoice:(()->BoundVoicePort)?=null,useSyntheticGallery:Boolean=true,gallery:GalleryRig?=null){
         key(route){
             val context=LocalContext.current
             val headValue=route.head
@@ -211,7 +211,7 @@ class ChatAttachmentSelectionUiProof {
                     writeLease=route::writeLease,readLease=route::readLease,authorityHead=route.head,
                     localPreparationLease={ChatLocalAttachmentPermit{route.credential.get()}},
                     pickerCurrent={route.current.get()},selectionFixture=selection.takeIf{useSyntheticGallery},cameraUi=cameraConfig,
-                    boundVoiceFactory=boundVoice){files.refreshes.incrementAndGet()}
+                    boundVoiceFactory=boundVoice,galleryLaunchPort=gallery){files.refreshes.incrementAndGet()}
             }
         }
     }
@@ -504,5 +504,77 @@ class ChatAttachmentSelectionUiProof {
         ui.runOnIdle{switch=true};ui.waitForIdle()
         ui.onNodeWithText("Tirar foto").assertIsNotEnabled()
         ui.runOnIdle{assertEquals(0,old.launches.get());assertEquals(0,replacement.launches.get());noWrites(files)}
+    }
+
+    private class GalleryRig(private val throwing:Boolean=false):ChatGalleryLaunchPort {
+        val launches=AtomicInteger()
+        val unregisters=AtomicInteger()
+        private lateinit var callback:(Uri?)->Unit
+        override fun register(key:String,callback:(Uri?)->Unit):ChatGalleryLaunchRegistration{
+            check(key.startsWith("hypou-gallery-v2-"));this.callback=callback
+            return object:ChatGalleryLaunchRegistration{
+                override fun launch(mimeTypes:Array<String>){
+                    check(mimeTypes.contentEquals(arrayOf("image/*","video/*","audio/*")))
+                    launches.incrementAndGet()
+                    if(throwing)error("synthetic uncertain external launch")
+                }
+                override fun unregister(){unregisters.incrementAndGet()}
+            }
+        }
+        fun returned(uri:Uri?){callback(uri)}
+    }
+
+    @Test fun retiredExternalGalleryHoldsSharedCaptureUntilExactLateResultThenNeverAdoptsIt(){
+        val old=Route(firstOwner);val fresh=Route(otherOwner);val a=Selection();val b=Selection()
+        val f=Files();val g=Files();val oldGallery=GalleryRig();val freshGallery=GalleryRig()
+        val oldCamera=CameraRig();val freshCamera=CameraRig()
+        var showing by mutableStateOf(false)
+        ui.setContent{
+            if(showing)Screen(fresh,b,g,freshCamera,useSyntheticGallery=false,gallery=freshGallery)
+            else Screen(old,a,f,oldCamera,useSyntheticGallery=false,gallery=oldGallery)
+        }
+        ui.onNodeWithText("Anexar mídia").performClick()
+        ui.waitUntil(5000){oldGallery.launches.get()==1}
+        ui.runOnIdle{old.current.set(false);showing=true};ui.waitForIdle()
+        ui.runOnIdle{assertEquals(0,oldGallery.unregisters.get())}
+        ui.onNodeWithText("Tirar foto").performClick() // hard shared arbiter denies new form
+        ui.runOnIdle{assertEquals(0,freshCamera.launches.get())}
+        ui.runOnIdle{oldGallery.returned(Uri.parse("content://synthetic.hypou.invalid/stale"))}
+        ui.runOnIdle{assertEquals(1,oldGallery.unregisters.get());noWrites(f);noWrites(g)}
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+        ui.onNodeWithText("Tirar foto").performClick()
+        ui.waitUntil(5000){freshCamera.launches.get()==1}
+        ui.runOnIdle{oldGallery.returned(Uri.parse("content://synthetic.hypou.invalid/replay"));assertEquals(1,oldGallery.unregisters.get())}
+        ui.onNodeWithText("Cancelar captura").performClick()
+        ui.runOnIdle{assertTrue(freshCamera.removed(0));noWrites(f);noWrites(g)}
+    }
+
+    @Test fun returnedExternalGalleryCancellationReleasesExactClaimWithoutAnyContentRead(){
+        val route=Route(firstOwner);val s=Selection();val files=Files();val camera=CameraRig();val gallery=GalleryRig()
+        ui.setContent{Screen(route,s,files,camera,useSyntheticGallery=false,gallery=gallery)}
+        ui.onNodeWithText("Anexar mídia").performClick()
+        ui.waitUntil(5000){gallery.launches.get()==1}
+        ui.onNodeWithText("Tirar foto").assertIsNotEnabled()
+        ui.runOnIdle{gallery.returned(null)}
+        ui.onNodeWithText("Tirar foto").assertIsEnabled()
+        ui.runOnIdle{assertEquals(1,gallery.unregisters.get());assertEquals(0,s.opens.get());noWrites(files)}
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+    }
+
+    @Test fun throwingExternalGalleryLaunchRemainsHeldUntilExactResultNotListenerUnregister(){
+        val route=Route(firstOwner);val s=Selection();val files=Files();val camera=CameraRig();val gallery=GalleryRig(throwing=true)
+        ui.setContent{Screen(route,s,files,camera,useSyntheticGallery=false,gallery=gallery)}
+        ui.onNodeWithText("Anexar mídia").performClick()
+        ui.waitUntil(5000){gallery.launches.get()==1}
+        ui.onNodeWithText("Seletor anterior ainda não liberado.").assertExists()
+        ui.onNodeWithText("Tentar liberar seleção").performClick()
+        ui.runOnIdle{assertEquals(0,gallery.unregisters.get())}
+        ui.onNodeWithText("Tirar foto").assertIsNotEnabled()
+        ui.runOnIdle{assertEquals(0,camera.launches.get());gallery.returned(null)}
+        ui.runOnIdle{assertEquals(1,gallery.unregisters.get());noWrites(files)}
+        ui.onNodeWithText("Tirar foto").performClick()
+        ui.waitUntil(5000){camera.launches.get()==1}
+        ui.onNodeWithText("Cancelar captura").performClick()
+        ui.runOnIdle{assertTrue(camera.removed(0))}
     }
 }

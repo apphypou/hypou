@@ -7,5 +7,7 @@ package app.hypou.comms
  * of one local bounded buffer if successful, and does not send or publish anything.
  */
 internal interface BoundVoicePort : VoiceButtonAttempt.Port {
+    /** Only signals that the exact old operation may retry its cleanup. */
+    fun onCleanupReady(retry:()->Unit) {}
     fun finish(): ByteArray
 }
