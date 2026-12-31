@@ -234,14 +234,23 @@ class AndroidNewHypeProof {
                 else->error("Opening should not run after an unconfirmed read")
             }
         }
+        HypouCommsFocusedProbe.mark("NH_RIG_READY")
         ui.setContent{CommsScreen(g)}
+        HypouCommsFocusedProbe.mark("NH_MOUNT_RETURNED")
         ui.waitUntil(6000){ui.onAllNodesWithTag("comms.new-hype."+thread).fetchSemanticsNodes().isNotEmpty()}
+        HypouCommsFocusedProbe.mark("NH_HYPE_VISIBLE")
         ui.onNodeWithTag("comms.new-hype."+thread).performClick()
+        HypouCommsFocusedProbe.mark("NH_OPEN_TAP_RETURNED")
         ui.waitUntil(6000){ui.onAllNodesWithText("Não foi possível confirmar a leitura.").fetchSemanticsNodes().isNotEmpty()}
+        HypouCommsFocusedProbe.mark("NH_FAILED_NOTICE_VISIBLE")
         recovered.set(true);ui.onNodeWithText("Não foi possível confirmar a leitura.").performClick()
+        HypouCommsFocusedProbe.mark("NH_RETRY_TAP_RETURNED")
         ui.waitUntil(6000){calls.count{it=="PATCH /rest/v1/messages"}==2}
+        HypouCommsFocusedProbe.mark("NH_SECOND_PATCH_OBSERVED")
         ui.waitForIdle()
+        HypouCommsFocusedProbe.mark("NH_IDLE")
         assertTrue(calls.none{it.endsWith(marker) || it.endsWith("/rest/v1/conversations")})
+        HypouCommsFocusedProbe.mark("NH_FINAL_ASSERTED")
     }
     @Test fun newHypeMovesToOrdinaryInboxOnlyAfterExplicitTapAndConfirmedOpening(){
         val opened=AtomicBoolean(false);val calls=CopyOnWriteArrayList<String>()

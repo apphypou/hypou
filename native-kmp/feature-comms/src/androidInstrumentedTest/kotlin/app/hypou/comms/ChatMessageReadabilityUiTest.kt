@@ -106,20 +106,33 @@ class ChatMessageReadabilityUiTest {
             override suspend fun read(thread:String){check(thread==this@ChatMessageReadabilityUiTest.thread);reads.incrementAndGet()}
             override fun subscribe(thread:String,invalidated:()->Unit)=CommsSubscription{}
         }
+        HypouCommsFocusedProbe.mark("RD_RIG_READY")
         ui.setContent{MaterialTheme{CommsScreen(gateway,conversation=thread)}}
+        HypouCommsFocusedProbe.mark("RD_MOUNT_RETURNED")
         ui.waitUntil(6_000){reads.get()>0 && ui.onAllNodesWithTag("chat.bubble."+rows.last().id).fetchSemanticsNodes().isNotEmpty()}
+        HypouCommsFocusedProbe.mark("RD_READY_VISIBLE")
         ui.waitForIdle()
+        HypouCommsFocusedProbe.mark("RD_INITIAL_IDLE")
         val before=listOf(inbox.get(),messages.get(),reads.get())
+        HypouCommsFocusedProbe.mark("RD_COUNTS_CAPTURED")
         val timeline=ui.onNodeWithTag("chat.timeline")
         for((index,message) in rows.withIndex()){
             timeline.performScrollToIndex(index)
+            HypouCommsFocusedProbe.scroll(index,false)
             bubble(message).assertIsDisplayed()
+            HypouCommsFocusedProbe.scroll(index,true)
         }
         timeline.performScrollToNode(hasTestTag("chat.bubble."+rows[1].id))
+        HypouCommsFocusedProbe.mark("RD_TARGET_SCROLL")
         receipt(rows[1]).assertTextEquals("Lida")
+        HypouCommsFocusedProbe.mark("RD_RECEIPT_ASSERTED")
         ui.onNodeWithText("Não renderizar").assertDoesNotExist()
+        HypouCommsFocusedProbe.mark("RD_DELETED_HIDDEN")
         ui.waitForIdle()
+        HypouCommsFocusedProbe.mark("RD_FINAL_IDLE")
         assertEquals(before,listOf(inbox.get(),messages.get(),reads.get()))
+        HypouCommsFocusedProbe.mark("RD_COUNTS_ASSERTED")
         assertEquals(0,sent.get())
+        HypouCommsFocusedProbe.mark("RD_NO_SEND_ASSERTED")
     }
 }

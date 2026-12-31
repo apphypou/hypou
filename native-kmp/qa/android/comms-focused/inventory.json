@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "parent": "8d60ac699b10433e8da496c4a5aaaa4a2e31182d",
+  "priorCohort": {
+    "source": "8d60ac699b10433e8da496c4a5aaaa4a2e31182d",
+    "run": "52921618108",
+    "artifact": "18311624133",
+    "zipSHA256": "16f40de8782cc3efb55951ed4616ca984d5de60ffe87746f0afdf73ab1eee5e6",
+    "receiptSHA256": "d51b459f19d31ce4ffca7a3bc2ef12837e83c7ddb2d673ad828e520336eb8380",
+    "observedPass": 23,
+    "observedFailure": "Q019_RUNTIME",
+    "startedPartial": "Q025",
+    "notObserved": 9
+  },
+  "selected": 2,
+  "ids": {
+    "Q019": "app.hypou.comms.AndroidNewHypeProof#failedReadReceiptDoesNotMarkOrImplicitlyRetryOpening",
+    "Q025": "app.hypou.comms.ChatMessageReadabilityUiTest#realConversationUsesExistingOneItemPerMessageAndNoExtraRequestsFromPresentation"
+  },
+  "selector": "app.hypou.comms.AndroidNewHypeProof#failedReadReceiptDoesNotMarkOrImplicitlyRetryOpening,app.hypou.comms.ChatMessageReadabilityUiTest#realConversationUsesExistingOneItemPerMessageAndNoExtraRequestsFromPresentation",
+  "stages": {
+    "Q019": [
+      "NH_RIG_READY",
+      "NH_MOUNT_RETURNED",
+      "NH_HYPE_VISIBLE",
+      "NH_OPEN_TAP_RETURNED",
+      "NH_FAILED_NOTICE_VISIBLE",
+      "NH_RETRY_TAP_RETURNED",
+      "NH_SECOND_PATCH_OBSERVED",
+      "NH_IDLE",
+      "NH_FINAL_ASSERTED"
+    ],
+    "Q025": [
+      "RD_RIG_READY",
+      "RD_MOUNT_RETURNED",
+      "RD_READY_VISIBLE",
+      "RD_INITIAL_IDLE",
+      "RD_COUNTS_CAPTURED",
+      "RD_SCROLL_0",
+      "RD_BUBBLE_0",
+      "RD_SCROLL_1",
+      "RD_BUBBLE_1",
+      "RD_SCROLL_2",
+      "RD_BUBBLE_2",
+      "RD_SCROLL_3",
+      "RD_BUBBLE_3",
+      "RD_TARGET_SCROLL",
+      "RD_RECEIPT_ASSERTED",
+      "RD_DELETED_HIDDEN",
+      "RD_FINAL_IDLE",
+      "RD_COUNTS_ASSERTED",
+      "RD_NO_SEND_ASSERTED"
+    ]
+  },
+  "tests": [
+    {
+      "id": "Q019",
+      "path": "feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidNewHypeProof.kt",
+      "base": [
+        "ecb9fc2f5807ecb4db9d927025b2b7df41e28befecd249399318ad78d2f9d2fb",
+        "3fe6c9f467e3ac9f6a2ecf285d1324be421e0813",
+        17556
+      ],
+      "output": [
+        "101e0d25cc12e6d02bac666b893f0a1c700a185210db965fbaba55b072c3ed82",
+        "d39b74f1177655e7adba4f98df1f022aba161f46",
+        18073
+      ]
+    },
+    {
+      "id": "Q025",
+      "path": "feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatMessageReadabilityUiTest.kt",
+      "base": [
+        "1292e91a1706721572297efebaa921ecac533511e5be4623579259dc6b46847f",
+        "60e6241f5b80e7f43ae264ba2fe03db7637f09af",
+        6964
+      ],
+      "output": [
+        "418556cacb654573161cf134b651e89f99cd60abc88f61cacd170d370037765b",
+        "eb431dd647e8a9844c3074d61be01f6f97fe9039",
+        7693
+      ]
+    }
+  ],
+  "fullCohortRepeated": false,
+  "ordinaryGateValidated": false
+}
