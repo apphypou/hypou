@@ -111,8 +111,8 @@ class AndroidInboxProof {
         val completed=java.util.concurrent.atomic.AtomicBoolean(false)
         val calls=AtomicInteger()
         val nonMainRead=java.util.concurrent.atomic.AtomicBoolean(false)
-        val subscriptionCount=AtomicInteger()
-        val firstSubscriptionRetired=java.util.concurrent.atomic.AtomicBoolean(false)
+        val capturedObsolete=java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
+        val obsoleteSubscriptionRetired=java.util.concurrent.atomic.AtomicBoolean(false)
         val signals=java.util.concurrent.CopyOnWriteArrayList<()->Unit>()
         HypouCommsCrashDiagnostic.preMountBoundary(HypouCommsCrashDiagnostic.PreMountBoundary.ALLOCATED)
         val baseline=CommsFixture()
@@ -139,12 +139,12 @@ class AndroidInboxProof {
                 }
             }
             override fun subscribe(thread:String,invalidated:()->Unit):CommsSubscription {
-                val first=subscriptionCount.incrementAndGet()==1
                 signals.add(invalidated);return CommsSubscription {
-                    val observe=first && calls.get()==2 && firstSubscriptionRetired.compareAndSet(false,true)
+                    val observe=capturedObsolete.get()===invalidated && calls.get()==2 &&
+                        signals.any{it===invalidated} && obsoleteSubscriptionRetired.compareAndSet(false,true)
                     if(observe)HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_ENTER)
-                    signals.remove(invalidated)
-                    if(observe)HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_EXIT)
+                    val removed=signals.remove(invalidated)
+                    if(observe && removed && signals.none{it===invalidated})HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_EXIT)
                 }
             }
         }
@@ -195,6 +195,7 @@ class AndroidInboxProof {
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_SIGNAL)
         ui.waitForIdle();requireOffMain()
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_ENTER)
+        capturedObsolete.set(obsolete)
         obsolete()
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_RETURNED)
         HypouCommsCrashDiagnostic.beginAssertionSite(HypouCommsCrashDiagnostic.AssertionSite.DENIAL_WAIT)

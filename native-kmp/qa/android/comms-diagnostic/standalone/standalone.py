@@ -236,6 +236,12 @@ def observed_exit_reason(j,source,run):
     if not F["bound"](j,source,run,"optional-ordinary-comms-guest-exit-reason"):return "NONE"
     r=j.get("reason")
     return r if type(r) is str and r in (F["OTHER_EXIT"] | {"EXIT_SELF","CRASH_NATIVE"}) else "NONE"
+def stock_teardown(j,source,run):
+    if type(j) is not dict:return "HELD"
+    if j!={"schema":1,"scope":"optional-standalone-comms-stock-termination","diagnosticOnly":True,"ordinaryGateValidated":False,
+           "source":source,"runId":run,"runAttempt":"1","exitReason":"USER_REQUESTED","stockCategory":"FINISHED_INSTRUMENTATION"} or type(j.get("schema")) is not int or j.get("diagnosticOnly") is not True or j.get("ordinaryGateValidated") is not False:
+        return "HELD"
+    return "FINISHED_INSTRUMENTATION"
 def test_script(mode,nonce):
     if mode not in ("LEGACY","TYPED") or not re.fullmatch(r"[0-9a-f]{32}",nonce):raise ValueError("mode")
     s=F["TEST_GUEST"]; anchor=" -e hypouOwnedCommsTypedDiagnostic '__NONCE__'"
@@ -360,7 +366,7 @@ def final_result(legacy,typed):
         return "COMPARATIVE_TYPED_COMPLETED" if can_compare(legacy) else "EXPLORATORY_TYPED_COMPLETED"
     return "TYPED_NOT_COMPLETED"
 def blank(mode,outcome="NOT_EXECUTED"):
-    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False,"amRejection":"NOT_OBSERVED","exitRejection":"NOT_OBSERVED","exitObservedReason":"NONE","pidRejection":"NONE","phaseCount":0,"lastPhase":"NONE","phaseRejection":"NOT_OBSERVED","listenerFailureCategory":"NONE","listenerFailureStage":"NONE","phasePresence":{k:False for k in PHASE_MILESTONES}}
+    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False,"amRejection":"NOT_OBSERVED","exitRejection":"NOT_OBSERVED","exitObservedReason":"NONE","stockTeardown":"NONE","pidRejection":"NONE","phaseCount":0,"lastPhase":"NONE","phaseRejection":"NOT_OBSERVED","listenerFailureCategory":"NONE","listenerFailureStage":"NONE","phasePresence":{k:False for k in PHASE_MILESTONES}}
 def run_case(a,apk,sha,mode,nonce,source,run,root):
     result=blank(mode,"HELD_PREFLIGHT")
     if not ensure_apk(a,apk,sha):return result
@@ -394,6 +400,10 @@ def run_case(a,apk,sha,mode,nonce,source,run,root):
             ex_receipt=F["load"](root/"comms-exit-observations.json")
             ex=F["exit_category"](ex_receipt,source,run);result["exitRejection"]=exit_rejection(ex_receipt,source,run)
             result["pidRejection"]=pid_rejection(ex_receipt,source,run)[1];result["exitObservedReason"]=observed_exit_reason(ex_receipt,source,run)
+            if ex=="OTHER_FIXED_EXIT" and result["exitObservedReason"]=="USER_REQUESTED":
+                result["stockTeardown"]="HELD"
+                try:result["stockTeardown"]=stock_teardown(F["load"](root/"comms-stock-observations.json"),source,run)
+                except (OSError,ValueError,AttributeError,TypeError):pass
         except (OSError,ValueError,AttributeError,TypeError):ex="HELD";result["exitRejection"]="EXIT_RECEIPT_HELD"
         if mode=="TYPED":
             result["phaseCount"],result["lastPhase"],result["phaseRejection"]=typed_phase_summary(ph)
@@ -407,6 +417,9 @@ def run_case(a,apk,sha,mode,nonce,source,run,root):
             post=adb_fixed(a,F["APK_GUEST"].replace("__APK_SHA__",sha),maximum=32)
             result["postApk"]={b"APK_EXACT\n":"EXACT",b"APK_ABSENT\n":"ABSENT"}.get(post,"HELD")
         result["ownerVerified"]=result["ownerVerified"] and owner(a)
+        if result["stockTeardown"]=="FINISHED_INSTRUMENTATION" and not (
+            result["ownerVerified"] and result["preAbsent"] and result["freshBound"] and result["postAbsent"] and result["postApk"]=="EXACT" and result["processGenerationProof"]=="VERIFIED"):
+            result["stockTeardown"]="HELD"
         if listener_prefix and (not result["ownerVerified"] or not result["postAbsent"] or result["postApk"]!="EXACT"):
             result["listenerFailureCategory"]="HELD_LISTENER_OWNER";result["listenerFailureStage"]="NONE"
         if not result["ownerVerified"]:result["outcome"]="HELD_OWNER_CHANGED"
@@ -488,6 +501,22 @@ def confirm_empty_after_owned_exit(a,p):
         time.sleep(min(.2,remaining))
     return 6
 CLEANUP_CATEGORIES={"0":"CLEANUP_VERIFIED","2":"CLEANUP_OWNER_HELD","3":"CLEANUP_GENERATION_HELD","4":"CLEANUP_SIGNAL_HELD","5":"CLEANUP_PROCESS_HELD","6":"CLEANUP_DEVICE_LIST_HELD","7":"CLEANUP_UNCLASSIFIED_HELD"}
+def stock_completion_evidence(r,cleaned,rc):
+    # Separate diagnostic observation; never changes final_result, exit reason,
+    # comparison completion, workflow success, ordinary gate or tranche B.
+    try:
+        t=r["typed"];l=r["legacy"]
+        if type(r.get("schema")) is not int or r["schema"]!=1 or r.get("scope")!="optional-standalone-comms-typed-result" or r.get("runAttempt")!="1":return "HELD"
+        if cleaned!="0" or rc!="0" or any(r.get(k) is not False for k in ("ordinaryGateValidated","trancheBAllowed","production","provider","physical","persistentStateExplicitlyCleared")):return "HELD"
+        if any(r.get(k) is not True for k in ("diagnosticOnly","instrumentationManifestVerified","sameOwnedAvdVerified","distinctNonceInvocationsVerified")) or type(r.get("instrumentationTargetSdk")) is not int or r["instrumentationTargetSdk"]!=35:return "HELD"
+        if not can_try_typed(l) or t.get("mode")!="TYPED" or t.get("outcome")!="TYPED_BODY_COMPLETE_OTHER_EXIT" or t.get("am")!="EXACT_ONE_PASS" or t.get("amRejection")!="NONE" or t.get("exit")!="OTHER_FIXED_EXIT" or t.get("exitObservedReason")!="USER_REQUESTED" or t.get("exitRejection")!="NONE" or t.get("stockTeardown")!="FINISHED_INSTRUMENTATION" or t.get("processGenerationProof")!="VERIFIED":return "HELD"
+        if any(t.get(k) is not True for k in ("preAbsent","freshBound","ownerVerified","postAbsent")) or t.get("postApk")!="EXACT":return "HELD"
+        if type(t.get("phaseCount")) is not int or t["phaseCount"]!=TYPED_PROBE_COUNT or t.get("phaseRejection")!="NONE" or t.get("lastPhase")!="INBOX_LATE_FINAL_VISIBLE" or t.get("listenerFailureCategory")!="NONE" or t.get("listenerFailureStage")!="NONE":return "HELD"
+        presence=t["phasePresence"]
+        if type(presence) is not dict or set(presence)!=set(PHASE_MILESTONES) or any(v is not True for v in presence.values()):return "HELD"
+        if r.get("result")!="TYPED_NOT_COMPLETED" or final_result(l,t)!="TYPED_NOT_COMPLETED":return "HELD"
+        return "EXACT_ONE_PASS_33_FINISHED_INSTRUMENTATION"
+    except (KeyError,TypeError,ValueError,AttributeError):return "HELD"
 def finish(cleaned,rc):
     source,run=source_run()
     if cleaned not in CLEANUP_CATEGORIES or rc not in ("0","2"):return 2
@@ -503,6 +532,7 @@ def finish(cleaned,rc):
     r["cleanupCategory"]=CLEANUP_CATEGORIES[cleaned]
     r["cleanupVerified"]=cleaned=="0"
     if cleaned!="0":r["result"]="HELD_CLEANUP"
+    r["stockCompletionEvidence"]=stock_completion_evidence(r,cleaned,rc)
     write(out,r)
     return 0 if rc=="0" and cleaned=="0" and r["result"]=="COMPARATIVE_TYPED_COMPLETED" and r.get("sameOwnedAvdVerified") is True and r.get("distinctNonceInvocationsVerified") is True else 2
 def main(argv):

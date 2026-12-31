@@ -277,9 +277,105 @@ pidof(){ [[ "$*" == "$package" ]] || return 99; printf '%s' "$PID_OUT"; return "
     oldguest=g["GUEST"];module=dict(E);module["main"]=lambda:1
     try:
         wrapper["runpy"].run_path=lambda path:module
-        assert P["run"]()==1 and g["GUEST"]==new
+        assert P["run"]()==1 and g["GUEST"]==P["patch_stock_guest"](new)
     finally:
         wrapper["runpy"].run_path=original;g["GUEST"]=oldguest;g["VALUES"]=oldvalues
+def test_stock_termination(P,E,S):
+    old=E["GUEST"];patched=P["patch_stock_guest"](old)
+    assert old.count("dumpsys -t 1 activity exit-info")==patched.count("dumpsys -t 1 activity exit-info")==1
+    assert old.count("head -c 65537")==patched.count("head -c 65537") and old.count("__NATIVE_AWK__")==patched.count("__NATIVE_AWK__")
+    def checker(script):
+        a=script.index("reason=$(printf")
+        a=script.index(" -v end=",a)
+        a=script.index("'\n",a)+2
+        b=script.index("}') || emit HELD_DUMP",a)+1
+        return script[a:b]
+    pkg="app.hypou.comms.kmp.test"
+    header="ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)\n  package: "+pkg+"\n"
+    rec="        ApplicationExitInfo #0:\n"
+    ts="          timestamp=2026-12-31 06:00:02.001 pid=123 realUid=10000 packageUid=10000 definingUid=10000 user=0\n"
+    process="          process="+pkg+" reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0\n"
+    detail="          importance=100 pss=0.00 rss=12MB description=stop "+pkg+" due to finished inst state=empty trace=null\n"
+    exact=header+rec+ts+process+detail
+    def run(script,raw,pkg=pkg):
+        return subprocess.run(["awk","-v","pkg="+pkg,"-v","pid=123","-v","start=2026-12-31 06:00:01","-v","end=2026-12-31 06:00:04",checker(script)],
+            input=raw.encode("ascii"),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,env=dict(os.environ,LC_ALL="C")).stdout
+    assert run(old,exact)==b"USER_REQUESTED\n"
+    assert run(patched,exact)==b"USER_REQUESTED|FINISHED_INSTRUMENTATION\n"
+    for alt in [exact.replace(detail,""),exact+detail,exact+"  description=other\n",exact.replace("finished inst","finished instr"),exact.replace("state=empty","state=1 bytes"),exact.replace("trace=null","trace=/other"),exact.replace("subreason=21 (FORCE STOP)","subreason=0 (UNKNOWN)"),
+                exact.replace("description=stop "+pkg,"description=stop app.hypou.comms.kmp"),exact.replace("description=stop","description=other stop"),
+                exact.replace(process+detail,detail+process),exact.replace("importance=100","importance=100x")]:
+        assert run(patched,alt)==run(old,alt)==b"USER_REQUESTED\n"
+    for alt in [exact.replace("pid=123","pid=999"),exact.replace("06:00:02.001","06:00:01.999"),exact+rec+ts+process+detail,
+                exact.replace("  package: "+pkg,"  package: foreign"),exact.replace("process="+pkg,"process=foreign"),exact+process]:
+        assert run(patched,alt)==run(old,alt) and run(patched,alt).startswith(b"HELD")
+    stale=rec+ts.replace("pid=123","pid=999")+process+detail
+    assert run(patched,header+stale+rec+ts+process)==run(old,header+stale+rec+ts+process)==b"USER_REQUESTED\n"
+    assert run(patched,header+stale+rec+ts+process+detail)==b"USER_REQUESTED|FINISHED_INSTRUMENTATION\n"
+    main=exact.replace(pkg,"app.hypou.comms.kmp")
+    assert run(patched,main,"app.hypou.comms.kmp")==run(old,main,"app.hypou.comms.kmp")==b"USER_REQUESTED\n"
+    original=E["classify_observations"]
+    assert P["classify_stock"](b"EXIT=USER_REQUESTED\nSTOCK=FINISHED_INSTRUMENTATION\n",original)==(original(b"EXIT=USER_REQUESTED\n"),"FINISHED_INSTRUMENTATION")
+    for raw in [b"EXIT=USER_REQUESTED\n",b"EXIT=USER_REQUESTED\nSTOCK=PRIVATE\n",b"EXIT=USER_REQUESTED\nSTOCK=FINISHED_INSTRUMENTATION\nprivate\n",
+                b"EXIT=CRASH_NATIVE\n",b"EXIT=EXIT_SELF\nSTOCK=FINISHED_INSTRUMENTATION\n",b"EXIT=USER_REQUESTED\r\nSTOCK=FINISHED_INSTRUMENTATION\r\n"]:
+        assert P["classify_stock"](raw,original)==(original(raw),"NONE")
+    # Guest stock marker is projected into a separate fixed receipt; fake
+    # Path/stream only, no actual filesystem writes.
+    import io
+    from types import SimpleNamespace
+    class Sink(io.StringIO):
+        def __exit__(self,*args):return False
+    class FakeOut:
+        name="comms-exit-observations.json"
+        parent=SimpleNamespace(is_symlink=lambda:False)
+        def __init__(self,receipt):self.receipt=receipt;self.sink=Sink();self.opened=False
+        def is_symlink(self):return False
+        def is_file(self):return True
+        def stat(self):return SimpleNamespace(st_size=500)
+        def read_text(self,encoding):assert encoding=="utf-8";return json.dumps(self.receipt)
+        def with_name(self,name):assert name=="comms-stock-observations.json";return self
+        def open(self,mode,encoding):assert mode=="x" and encoding=="utf-8";self.opened=True;return self.sink
+    pg=P["write_stock_detail"].__globals__;saved=pg["os"]
+    fakeenv={"GITHUB_SHA":"a"*40,"GITHUB_RUN_ID":"1","GITHUB_RUN_ATTEMPT":"1"}
+    try:
+        pg["os"]=SimpleNamespace(environ=fakeenv)
+        base={"schema":1,"scope":"optional-ordinary-comms-guest-exit-reason","diagnosticOnly":True,"ordinaryGateValidated":False,
+            "source":"a"*40,"runId":"1","runAttempt":"1","reason":"USER_REQUESTED"}
+        out=FakeOut(base);P["write_stock_detail"](out)
+        assert out.opened and S["stock_teardown"](json.loads(out.sink.getvalue()),"a"*40,"1")=="FINISHED_INSTRUMENTATION"
+        for k,v in [("schema",True),("diagnosticOnly",1),("ordinaryGateValidated",0),("reason","CRASH_NATIVE"),("source","b"*40),("runId","2"),("runAttempt","2"),("raw","private")]:
+            out=FakeOut(dict(base,**{k:v}));P["write_stock_detail"](out);assert not out.opened
+    finally:pg["os"]=saved
+    source="a"*40;runid="1"
+    receipt={"schema":1,"scope":"optional-standalone-comms-stock-termination","diagnosticOnly":True,"ordinaryGateValidated":False,
+        "source":source,"runId":runid,"runAttempt":"1","exitReason":"USER_REQUESTED","stockCategory":"FINISHED_INSTRUMENTATION"}
+    assert S["stock_teardown"](receipt,source,runid)=="FINISHED_INSTRUMENTATION"
+    for k,v in [("schema",True),("diagnosticOnly",1),("ordinaryGateValidated",0),("scope","foreign"),("source","b"*40),("runId","2"),
+                ("runAttempt","2"),("exitReason","EXIT_SELF"),("stockCategory","PRIVATE"),("raw","private")]:
+        b=dict(receipt);b[k]=v;assert S["stock_teardown"](b,source,runid)=="HELD"
+    l=S["blank"]("LEGACY");l.update(outcome="LEGACY_NOT_EXACT_OR_HELD",am="HELD",exit="OTHER_FIXED_EXIT",processGenerationProof="VERIFIED",
+        preAbsent=True,freshBound=True,postAbsent=True,postApk="EXACT",ownerVerified=True)
+    t=S["blank"]("TYPED");t.update(outcome="TYPED_BODY_COMPLETE_OTHER_EXIT",am="EXACT_ONE_PASS",amRejection="NONE",exit="OTHER_FIXED_EXIT",exitObservedReason="USER_REQUESTED",
+        exitRejection="NONE",stockTeardown="FINISHED_INSTRUMENTATION",processGenerationProof="VERIFIED",preAbsent=True,freshBound=True,postAbsent=True,postApk="EXACT",
+        ownerVerified=True,phaseCount=33,lastPhase="INBOX_LATE_FINAL_VISIBLE",phaseRejection="NONE",phasePresence={k:True for k in S["PHASE_MILESTONES"]})
+    r={"schema":1,"scope":"optional-standalone-comms-typed-result","runAttempt":"1","diagnosticOnly":True,"ordinaryGateValidated":False,"production":False,
+        "provider":False,"physical":False,"trancheBAllowed":False,"persistentStateExplicitlyCleared":False,"instrumentationTargetSdk":35,"instrumentationManifestVerified":True,
+        "sameOwnedAvdVerified":True,"distinctNonceInvocationsVerified":True,"legacy":l,"typed":t,"result":"TYPED_NOT_COMPLETED"}
+    classify=S["stock_completion_evidence"]
+    assert classify(r,"0","0")=="EXACT_ONE_PASS_33_FINISHED_INSTRUMENTATION"
+    assert S["final_result"](l,t)=="TYPED_NOT_COMPLETED"
+    for k,v in [("outcome","HELD_INCOMPLETE"),("am","HELD"),("amRejection","UNKNOWN"),("exit","EXIT_SELF"),("exitObservedReason","NONE"),("exitRejection","HELD"),
+                ("stockTeardown","HELD"),("processGenerationProof","HELD"),("preAbsent",False),("freshBound",False),("ownerVerified",False),("postAbsent",False),
+                ("postApk","ABSENT"),("phaseCount",31),("phaseRejection","PHASE_COUNT"),("lastPhase","INBOX_LATE_OBSOLETE_CALL_RETURNED"),
+                ("listenerFailureCategory","ASSERTION"),("listenerFailureStage","DENIAL_WAIT"),("phasePresence",{})]:
+        b=copy.deepcopy(r);b["typed"][k]=v;assert classify(b,"0","0")=="HELD"
+    for k in S["PHASE_MILESTONES"]:
+        b=copy.deepcopy(r);b["typed"]["phasePresence"][k]=False;assert classify(b,"0","0")=="HELD"
+    for k,v in [("schema",True),("scope","foreign"),("runAttempt","2"),("diagnosticOnly",False),("ordinaryGateValidated",True),("trancheBAllowed",True),
+                ("production",True),("provider",True),("physical",True),("persistentStateExplicitlyCleared",True),("instrumentationTargetSdk",24),
+                ("instrumentationManifestVerified",False),("sameOwnedAvdVerified",False),("distinctNonceInvocationsVerified",False),("result","COMPARATIVE_TYPED_COMPLETED")]:
+        b=copy.deepcopy(r);b[k]=v;assert classify(b,"0","0")=="HELD"
+    for c,rc in [("2","0"),("0","2"),("6","0")]:assert classify(r,c,rc)=="HELD"
 def test_probe_budget(S,Monitor,ph):
     F=S["F"];nonce=b"a"*32;target=b"app.hypou.comms.kmp.test"
     assert len(S["PROBE_CHAIN"])==len(set(S["PROBE_CHAIN"]))==12
@@ -313,6 +409,21 @@ def test_probe_source(S,screen,inbox,runner,monitor):
     assert old_subscription not in screen and screen.count("scope.launch(Dispatchers.Main)")==1
     screen=screen.replace("import kotlinx.coroutines.Dispatchers\n","").replace(new_subscription,old_subscription)
     assert sha(screen)=="7ec69b64445a7c07823533341a105f160a7a2b7c2fde7f9195644ffdc6524bd0"
+    # V11 changes marker identity only: exact captured old callback, same
+    # calls==2/CAS and original single remove; exit requires actual removal.
+    assert inbox.count("capturedObsolete.set(obsolete)")==1
+    assert inbox.count("capturedObsolete.get()===invalidated && calls.get()==2")==1
+    assert inbox.count("signals.any{it===invalidated} && obsoleteSubscriptionRetired.compareAndSet(false,true)")==1
+    assert inbox.count("val removed=signals.remove(invalidated)")==1
+    assert inbox.count("if(observe && removed && signals.none{it===invalidated})")==1
+    assert "subscriptionCount" not in inbox and "firstSubscriptionRetired" not in inbox
+    assert inbox.count("        val capturedObsolete=java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)\n        val obsoleteSubscriptionRetired=java.util.concurrent.atomic.AtomicBoolean(false)")==1
+    inbox=inbox.replace("        val capturedObsolete=java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)\n        val obsoleteSubscriptionRetired=java.util.concurrent.atomic.AtomicBoolean(false)","        val subscriptionCount=AtomicInteger()\n        val firstSubscriptionRetired=java.util.concurrent.atomic.AtomicBoolean(false)")
+    assert inbox.count("                signals.add(invalidated);return CommsSubscription {\n                    val observe=capturedObsolete.get()===invalidated && calls.get()==2 &&\n                        signals.any{it===invalidated} && obsoleteSubscriptionRetired.compareAndSet(false,true)\n                    if(observe)HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_ENTER)\n                    val removed=signals.remove(invalidated)\n                    if(observe && removed && signals.none{it===invalidated})HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_EXIT)\n                }")==1
+    inbox=inbox.replace("                signals.add(invalidated);return CommsSubscription {\n                    val observe=capturedObsolete.get()===invalidated && calls.get()==2 &&\n                        signals.any{it===invalidated} && obsoleteSubscriptionRetired.compareAndSet(false,true)\n                    if(observe)HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_ENTER)\n                    val removed=signals.remove(invalidated)\n                    if(observe && removed && signals.none{it===invalidated})HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_EXIT)\n                }","                val first=subscriptionCount.incrementAndGet()==1\n                signals.add(invalidated);return CommsSubscription {\n                    val observe=first && calls.get()==2 && firstSubscriptionRetired.compareAndSet(false,true)\n                    if(observe)HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_ENTER)\n                    signals.remove(invalidated)\n                    if(observe)HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_FIRST_SUB_CANCEL_EXIT)\n                }")
+    assert inbox.count("        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_ENTER)\n        capturedObsolete.set(obsolete)\n        obsolete()")==1
+    inbox=inbox.replace("        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_ENTER)\n        capturedObsolete.set(obsolete)\n        obsolete()","        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_OBSOLETE_CALL_ENTER)\n        obsolete()")
+    assert sha(inbox)=="d501947e8f05e03c32938208673feb7df6d24146cc3c4ed5bd6cd82ef26196d4"
     boundaries=re.findall(r"HypouCommsCrashDiagnostic\.preMountBoundary\(HypouCommsCrashDiagnostic\.PreMountBoundary\.([A-Z_]+)\)",inbox)
     assert boundaries==["ALLOCATED","BASELINE_READY","SERVICE_READY","TYPED_READY","TYPED_MOUNT_ENTER","TYPED_BODY_ENTER","LEGACY_MOUNT_ENTER","LEGACY_BODY_ENTER"]
     inbox=re.sub(r"(?m)^ +HypouCommsCrashDiagnostic\.preMountBoundary\(HypouCommsCrashDiagnostic\.PreMountBoundary\.[A-Z_]+\)\n","",inbox)
@@ -525,6 +636,7 @@ def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
     test_manifest35(S)
     test_probe_source(S,screen,inbox,runner,monitor)
     test_pid_monitor(P,E,S)
+    test_stock_termination(P,E,S)
     test_am_rejections(S)
     test_pre_mount_listener(S,Monitor,runner)
     test_post_mount_listener(S,Monitor,runner)
