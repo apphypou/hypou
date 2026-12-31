@@ -207,6 +207,34 @@ OPS=(("%","similarity_op","%",True),("<%","word_similarity_op","%>",True),("%>",
  ("<<%","strict_word_similarity_op","%>>",True),("%>>","strict_word_similarity_commutator_op","<<%",True),
  ("<<<->","strict_word_similarity_dist_op","<->>>",False),("<->>>","strict_word_similarity_dist_commutator_op","<<<->",False))
 FAMS=("gin","gist")
+STOCK_PRIVILEGED_EXTENSIONS='address_standardizer, address_standardizer_data_us, amcheck, autoinc, bloom, btree_gin, btree_gist, citext, cube, dblink, dict_int, dict_xsyn, earthdistance, fuzzystrmatch, hstore, http, hypopg, index_advisor, insert_username, intarray, isn, ltree, moddatetime, pg_buffercache, pg_cron, pg_graphql, pg_hashids, pg_jsonschema, pg_net, pg_prewarm, pg_repack, pg_stat_monitor, pg_stat_statements, pg_tle, pg_trgm, pg_walinspect, pgaudit, pgcrypto, pgjwt, pgroonga, pgroonga_database, pgrouting, pgrowlocks, pgsodium, pgstattuple, pgtap, plcoffee, pljava, plls, plpgsql_check, plv8, postgis, postgis_raster, postgis_sfcgal, postgis_tiger_geocoder, postgis_topology, postgres_fdw, refint, rum, seg, sslinfo, supabase_vault, supautils, tablefunc, tcn, timescaledb, tsm_system_rows, tsm_system_time, unaccent, uuid-ossp, vector, wrappers'
+SCHEMA_DIAG_HOLDS=("schema_role","schema_preload","schema_version","schema_registered","schema_superuser","schema_privileged_list","schema_membership","schema_overrides","schema_scripts","schema_other")
+INSTALLED_DIAG_HOLDS=("installed_directory","installed_owner","installed_schema","installed_relocatable","installed_version","installed_config","installed_condition","installed_other")
+EXTENSION_HOLD_GROUPS={"extension_schema":SCHEMA_DIAG_HOLDS,"extension_installed":INSTALLED_DIAG_HOLDS}
+def delegation_checks():
+    names=("supautils.privileged_extensions_superuser","supautils.privileged_extensions","supautils.privileged_role","supautils.extensions_parameter_overrides","supautils.extension_custom_scripts_path")
+    return (
+      ("schema_role","current_user='postgres' AND session_user='postgres' AND (SELECT NOT rolsuper FROM pg_roles WHERE rolname='postgres') IS TRUE AND EXISTS(SELECT 1 FROM pg_roles WHERE rolname='supabase_privileged_role')"),
+      ("schema_preload","current_setting('session_preload_libraries')='supautils'"),
+      ("schema_version","EXISTS(SELECT 1 FROM pg_settings WHERE name='supautils.version' AND setting='4.0.1' AND context='internal')"),
+      ("schema_registered","(SELECT count(*) FROM pg_settings WHERE name IN ("+",".join(map(L,names))+") AND context='sighup')=5"),
+      ("schema_superuser","current_setting('supautils.privileged_extensions_superuser',true)='supabase_admin'"),
+      ("schema_privileged_list","current_setting('supautils.privileged_extensions',true)="+L(STOCK_PRIVILEGED_EXTENSIONS)),
+      ("schema_membership","current_setting('supautils.privileged_role',true)='supabase_privileged_role' AND pg_has_role('postgres','supabase_privileged_role','USAGE') IS TRUE"),
+      ("schema_overrides","current_setting('supautils.extensions_parameter_overrides',true)::jsonb="+L('{"pg_cron":{"schema":"pg_catalog"},"amcheck":{"schema":"pg_catalog"}}')+"::jsonb"),
+      ("schema_scripts","current_setting('supautils.extension_custom_scripts_path',true)='/etc/postgresql-custom/extension-custom-scripts'"),
+    )
+def delegation_sql():
+    return "("+" AND ".join("("+predicate+")"for _,predicate in delegation_checks())+")"
+def installed_checks():
+    tests=(("installed_owner","extowner="+BOOT),("installed_schema","extnamespace='extensions'::regnamespace"),("installed_relocatable","extrelocatable"),("installed_version","extversion='1.6'"),("installed_config","extconfig IS NULL"),("installed_condition","extcondition IS NULL"))
+    return (("installed_directory","(SELECT count(*) FROM pg_extension WHERE extname='pg_trgm')=1"),)+tuple((k,"EXISTS(SELECT 1 FROM pg_extension WHERE extname='pg_trgm' AND "+v+")")for k,v in tests)
+def extension_diag_sql(group):
+    ck(group in EXTENSION_HOLD_GROUPS)
+    pairs=delegation_checks() if group=="extension_schema" else installed_checks()
+    labels=EXTENSION_HOLD_GROUPS[group]
+    ck(tuple(k for k,_ in pairs)==labels[:-1])
+    return ("SELECT CASE "+" ".join("WHEN ("+expr+") IS NOT TRUE THEN "+L(k) for k,expr in pairs)+" ELSE "+L(labels[-1])+" END;\n").encode("ascii")
 def schema_gate():
     ns=L("extensions")+"::regnamespace::oid"
     # Prevent trusted extension installation into a client-writable schema.
@@ -219,7 +247,7 @@ def schema_gate():
       " AND pg_has_role(c.oid,r.oid,'SET') IS DISTINCT FROM false AND has_schema_privilege(r.oid,"+ns+",'CREATE') IS DISTINCT FROM false)"+
       " AND NOT EXISTS(SELECT 1 FROM pg_extension WHERE extname IN ('pg_net','pg_cron','pg_graphql'))"+
       " AND EXISTS(SELECT 1 FROM pg_available_extensions WHERE name='pg_trgm' AND default_version='1.6')"+
-      " AND EXISTS(SELECT 1 FROM pg_available_extension_versions WHERE name='pg_trgm' AND version='1.6' AND superuser AND trusted AND relocatable AND schema IS NULL AND requires IS NULL))")
+      " AND EXISTS(SELECT 1 FROM pg_available_extension_versions WHERE name='pg_trgm' AND version='1.6' AND superuser AND trusted AND relocatable AND schema IS NULL AND requires IS NULL)"+" AND "+delegation_sql()+")")
 def absent_sql():
     names=",".join(L(x[0])for x in FUNCTIONS)
     ops=",".join(L(x[0])for x in OPS)
@@ -292,7 +320,7 @@ def family_sql():
             checks.append("EXISTS(SELECT 1 FROM pg_amproc WHERE amprocfamily="+f+" AND amproclefttype='text'::regtype AND amprocrighttype='text'::regtype AND amprocnum="+str(no)+" AND amproc::oid="+ref(sig)+")")
     return tuple(checks)
 def installed_sql():
-    return ("EXISTS(SELECT 1 FROM pg_extension WHERE extname='pg_trgm' AND extowner='postgres'::regrole AND extnamespace='extensions'::regnamespace AND extrelocatable AND extversion='1.6' AND extconfig IS NULL AND extcondition IS NULL)")
+    return ("EXISTS(SELECT 1 FROM pg_extension WHERE extname='pg_trgm' AND extowner="+BOOT+" AND extnamespace='extensions'::regnamespace AND extrelocatable AND extversion='1.6' AND extconfig IS NULL AND extcondition IS NULL)")
 def groups(completed):
     ck(completed in (155,156,157))
     g=[("extension_schema",(schema_gate(),)),("extension_hooks",(hook_sql(),))]

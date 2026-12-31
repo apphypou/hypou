@@ -35,6 +35,7 @@ TARGET_TRANSPORT_CATEGORIES=('startup_nonzero','startup_exit127','read_eof','fra
 TARGET_TRANSPORT_HOLDS=tuple("transport_"+phase+"_"+v for phase in ("write","read") for v in TARGET_TRANSPORT_CATEGORIES)
 TARGET_HOLDS=meta.TARGET_HOLDS+TARGET_TRANSPORT_HOLDS
 TRACE=TRACE|frozenset("J64:target_"+v+"_hold" for v in TARGET_HOLDS)
+TRACE=TRACE|frozenset("J64:extension_"+v+"_hold" for cats in ext.EXTENSION_HOLD_GROUPS.values() for v in cats)
 def note(label):
     check(label in TRACE)
     b=(label+"\n").encode("ascii");check(os.write(3,b)==len(b))
@@ -113,6 +114,14 @@ def hook_scalar(s,sql):
         matches=[v for v in ext.HOOK_HOLDS if d==(v+"\n").encode("ascii")]
         if len(matches)==1:note("J64:hook_"+matches[0]+"_hold")
     check(False)
+def extension_scalar(s,label,sql):
+    s.write(sql);raw=s.line(8)
+    if raw==b"t\n":return
+    if raw==b"f\n":
+        s.write(ext.extension_diag_sql(label));d=s.line(32)
+        matches=[v for v in ext.EXTENSION_HOLD_GROUPS[label] if d==(v+"\n").encode("ascii")]
+        if len(matches)==1:note("J64:extension_"+matches[0]+"_hold")
+    check(False)
 def target_snapshot(s,completed):
     try:s.write(meta.TARGET_SQL)
     except j59.TransportFault as exc:
@@ -132,6 +141,7 @@ def capture(s,root,completed,readonly,inv,emit):
     for label,items in ext.groups(completed):
         emit(label);sql=previous.bool_sql(items)
         if label=="extension_hooks":hook_scalar(s,sql)
+        elif label in ext.EXTENSION_HOLD_GROUPS:extension_scalar(s,label,sql)
         else:old.scalar(s,sql)
     emit("extension_snapshot");s.write(ext.SNAP_SQL);es=ext.parse_snap(s.line(ext.CAP),completed)
     for label,items in meta.groups(completed):
