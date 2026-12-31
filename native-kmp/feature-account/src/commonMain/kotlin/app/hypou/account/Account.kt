@@ -444,6 +444,56 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         if (parsed(call("POST","functions/v1/delete-account",b,s.access))["success"] != JsonPrimitive(true)) fail(AccountIssue.UNCONFIRMED_WRITE)
         guardedRequest(s.access){if(checkedPushRecord()?.first==s.account.userId)pushVault?.store(null);if(checkedAndroidPushRecord()?.first==s.account.userId)androidPushVault?.store(null);life.forgetDevicePushToken()}; install(s.account.userId,null)
     }
+    /**
+     * Explicit Android/Web parity lane. The server schedules deletion; Android
+     * does not have an Apple revocation token. Never weaken the existing iOS
+     * deleteAccount method or synthesize/send an Apple code. The authenticated
+     * endpoint owns caller identity; the body is exactly {} and has no user ID.
+     */
+    internal suspend fun scheduleAndroidAccountDeletion(
+        expectedUserId:String,accepted:Boolean,stillCurrent:()->Boolean
+    ):AndroidDeletionReceipt = mutex.withLock {
+        fun admitted(){
+            if(!accepted || !userID.matches(expectedUserId) || expectedUserId!=expectedUserId.lowercase() ||
+                !stillCurrent())fail(AccountIssue.UNAUTHORIZED)
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        admitted()
+        if(saved()?.account?.userId!=expectedUserId)fail(AccountIssue.UNAUTHORIZED)
+        val session=active(expectedUserId)
+        if(!session.knownIdentities)fail(AccountIssue.UNCONFIRMED_WRITE)
+        val exact=vault.load() ?:fail(AccountIssue.UNAUTHORIZED)
+        val current=decode(exact)
+        if(current.account.userId!=expectedUserId || current.access!=session.access ||
+            current.account.appleLinked!=session.account.appleLinked || !current.knownIdentities)fail(AccountIssue.UNAUTHORIZED)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        admitted()
+        // A sent deletion request cannot be recalled; accept its receipt only
+        // while the exact authorized local session and UI admission remain
+        // current. Retirement cannot reverse a sent request, but must not
+        // allow a late receipt to clear or publish into a rebound session.
+        val receipt=whileCurrent(exact){
+            wire.send(AccountRequest("POST","functions/v1/delete-account",emptyMap(),"{}",session.access))
+        }
+        if(receipt.status!=200)fail(when(receipt.status){
+            401,403->AccountIssue.UNAUTHORIZED
+            429->AccountIssue.RATE_LIMIT
+            else->AccountIssue.UNAVAILABLE
+        })
+        val scheduled=parseAndroidDeletionReceipt(receipt.json,session.account.appleLinked)
+            ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        admitted()
+        whileCurrent(exact){
+            if(checkedPushRecord()?.first==expectedUserId)pushVault?.store(null)
+            if(checkedAndroidPushRecord()?.first==expectedUserId)androidPushVault?.store(null)
+            life.forgetDevicePushToken()
+        }
+        if(vault.load()!=exact)fail(AccountIssue.UNAUTHORIZED)
+        admitted()
+        install(expectedUserId,null)
+        scheduled
+    }
     private fun profiles(raw:String,id:String):List<AccountProfile> {
         val rows=runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrElse { fail(AccountIssue.UNCONFIRMED_WRITE) }
         return rows.map { val r=it as? JsonObject ?: fail(AccountIssue.UNCONFIRMED_WRITE)

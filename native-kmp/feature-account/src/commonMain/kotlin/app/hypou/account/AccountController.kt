@@ -154,6 +154,22 @@ class AccountController(private val service:AccountService) {
         performInternal(action,AccountFields(),expectedOwner)
     suspend fun confirmDeletion(expectedOwner:String,accepted:Boolean,appleCode:String?):AccountSnapshot =
         performInternal(AccountAction.SUBMIT,AccountFields(accepted=accepted,appleCode=appleCode),null,expectedOwner)
+    /** Android-only confirm path; all existing Swift/legacy callers keep strict Apple code flow. */
+    internal suspend fun confirmAndroidDeletion(expectedOwner:String,accepted:Boolean,stillCurrent:()->Boolean):AccountSnapshot {
+        if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
+        try {
+            fun current()=page==AccountPage.DELETE_CONFIRM && owner?.userId==expectedOwner && accepted && stillCurrent()
+            if(!current())return snapshot("Confirme novamente na conta atual.")
+            val scheduled=service.scheduleAndroidAccountDeletion(expectedOwner,accepted,::current)
+            cleared()
+            return snapshot(androidDeletionConfirmation(scheduled))
+        }catch(e:CancellationException){throw e}
+         catch(e:AccountProblem){
+            if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()!=owner?.userId)cleared()
+            return snapshot(ANDROID_DELETION_UNCONFIRMED)
+         }catch(_:Exception){return snapshot(ANDROID_DELETION_UNCONFIRMED)}
+        finally{guard.unlock()}
+    }
     private suspend fun performInternal(action:AccountAction,fields:AccountFields,expectedSettingsOwner:String?,deletionOwner:String?=null):AccountSnapshot {
         if(!guard.tryLock()) return snapshot("Aguarde a operação em andamento.")
         try {
