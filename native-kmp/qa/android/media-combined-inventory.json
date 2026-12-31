@@ -61,6 +61,20 @@
     "app.hypou.comms.ChatAttachmentSelectionUiProof#retiredExternalGalleryHoldsSharedCaptureUntilExactLateResultThenNeverAdoptsIt",
     "app.hypou.comms.ChatAttachmentSelectionUiProof#returnedExternalGalleryCancellationReleasesExactClaimWithoutAnyContentRead",
     "app.hypou.comms.ChatAttachmentSelectionUiProof#throwingExternalGalleryLaunchRemainsHeldUntilExactResultNotListenerUnregister",
-    "app.hypou.comms.AndroidPrivateVoiceReadinessProof#oversizedSparseOutputFailsBeforeAllocatingReturnedBytesAndDiscardsExactInode"
+    "app.hypou.comms.AndroidPrivateVoiceReadinessProof#oversizedSparseOutputFailsBeforeAllocatingReturnedBytesAndDiscardsExactInode",
+    "app.hypou.comms.AndroidPrivateVoiceReadinessProof#exactCompletedAacAudioMetadataReturnsOnlySamePrivateBytes",
+    "app.hypou.comms.AndroidPrivateVoiceReadinessProof#exactCompletedVideoMetadataCannotPublishVoiceDraft",
+    "app.hypou.comms.AndroidPrivateVoiceReadinessProof#oversizedPrivateVoiceCannotReachNativeMetadataReaders",
+    "app.hypou.comms.AndroidPrivateVoiceReadinessProof#twoRealAacTracksCannotBePublishedAsSingleVoiceRecording",
+    "app.hypou.comms.ChatPrivatePlaybackProof#exactSignedObjectRejectsExternalOriginWrongPathDuplicateTokenAndFragment",
+    "app.hypou.comms.ChatPrivatePlaybackProof#boundedExactGeneratedPayloadUsesOneNonredirectGetAndRetiresOwnedBytes",
+    "app.hypou.comms.ChatPrivatePlaybackProof#redirectWrongMimeEncodingAndOversizeNeverOpenBodyOrRetry",
+    "app.hypou.comms.ChatPrivatePlaybackProof#credentialOrRouteRetiredDuringReadClosesAndWipesScratch",
+    "app.hypou.comms.ChatPrivatePlaybackProof#declaredSizeMismatchCannotPublishEvenThoughReadEndedCleanly",
+    "app.hypou.comms.ChatPrivatePlaybackUiProof#generatedSilentAudioPreparesLocallyPlaysOnlyOnExplicitTapAndReleasesOwnedBuffer",
+    "app.hypou.comms.ChatPrivatePlaybackUiProof#generatedColorVideoUsesLocalSurfaceAndReleasesAfterExplicitPlayback",
+    "app.hypou.comms.ChatPrivatePlaybackUiProof#generatedImageDecodedLocallyAndRetiredOnClose",
+    "app.hypou.comms.ChatPrivatePlaybackUiProof#revokedLocalCredentialClosesExactPreparedPayloadWithoutStartingPlayback",
+    "app.hypou.comms.ChatPrivatePlaybackUiProof#retiredViewerCallbackCannotCloseOrWipeReplacementPayload"
   ]
 }

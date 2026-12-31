@@ -3,7 +3,6 @@ package app.hypou.comms
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.media.MediaMetadataRetriever
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Looper
@@ -104,17 +103,7 @@ internal class AndroidBoundVoicePort(
         val ownedOutput=checkNotNull(output);val r=checkNotNull(recorder)
         finishing=true
         r.setOnInfoListener(null);r.setOnErrorListener(null);r.stop()
-        var meta:MediaMetadataRetriever?=null
-        var constructionUnknown=true
-        ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.METADATA_RETRIEVER) {
-            val exact=meta
-            if(exact==null)!constructionUnknown
-            else {exact.release();meta=null;constructionUnknown=false;true}
-        }
-        val exact=MediaMetadataRetriever();meta=exact;constructionUnknown=false
-        exact.setDataSource(ownedOutput.borrowDescriptor())
-        check(exact.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes")
-        return ownedOutput.readCompleted()
+        return readVerifiedVoiceRecording(ownedOutput,ledger)
     }
     override fun cleanup():Boolean {
         main();active=false

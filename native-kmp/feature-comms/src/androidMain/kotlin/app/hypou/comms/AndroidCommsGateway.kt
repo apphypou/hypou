@@ -548,6 +548,34 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
             stillCurrent=stillCurrent,responseLimit=32768,identityCurrent=bound))
         check(a.length()<=1);return if(a.length()==1)row(a.getJSONObject(0)) else null
     }
+    /** Actual private viewer uses one scoped sign then bounded same-origin
+     * fetch. Legacy playback remains for existing callers, but a signed URI
+     * never leaves this method or enters the native remote VideoView. */
+    internal suspend fun localPlayback(m:CommsMessage,stillCurrent:()->Boolean,
+        identityCurrent:((ChatIdentity)->Boolean)?=null):ChatPrivatePlayback {
+        check(ChatNativePlaybackProcess.fence.available())
+        check(!m.deleted)
+        val path=requireNotNull(mediaRules.ownedObject(m.mediaRef,m.thread,m.sender))
+        ChatPrivatePlaybackRules.cap(m.kind)
+        var captured:ChatIdentity?=null
+        val bound=authorityIdentity(stillCurrent,identityCurrent){captured=it}
+        val expected=checkNotNull(captured)
+        val local=checkNotNull(localCredentialCurrent)
+        val route={bound(expected)}
+        suspend fun admitted()=try{route() && local(expected.accessToken) && route()}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){false}
+        if(!admitted())throw kotlinx.coroutines.CancellationException("Mídia local indisponível.")
+        val raw=request("/storage/v1/object/sign/chat-media-private/"+path,"POST",
+            body=JSONObject().put("expiresIn",600),stillCurrent=stillCurrent,responseLimit=16384,identityCurrent=bound)
+        if(!admitted())throw kotlinx.coroutines.CancellationException("Mídia local indisponível.")
+        val exact=ChatPrivatePlaybackRules.signed(base,path,JSONObject(raw).getString("signedURL"))
+        val prepared=fetchChatPrivatePlayback(exact,m.kind,route,::admitted,open)
+        if(!ChatNativePlaybackProcess.fence.available()){
+            prepared.retire();error("Reprodução anterior ainda não liberada.")
+        }
+        return prepared
+    }
     override suspend fun playback(m:CommsMessage):String {
         check(!m.deleted);val path=requireNotNull(mediaRules.ownedObject(m.mediaRef,m.thread,m.sender))
         val signed=URI(JSONObject(request("/storage/v1/object/sign/chat-media-private/"+path,"POST",body=JSONObject().put("expiresIn",600))).getString("signedURL"))

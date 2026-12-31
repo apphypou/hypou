@@ -3,76 +3,127 @@ import hashlib, json, os, re, runpy, subprocess, sys, time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-PARENT="bd9049e753f83407bfe7855ee473ac796d31a328"
-BRANCH="refs/heads/kmp-native/android-media-private-capture-public-sdk"
+PARENT="69b9d4300e8c42e92e2171376fb18968c2f49112"
+BRANCH="refs/heads/kmp-native/android-media-private-playback"
 FULL_SHA="251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8"
-TARGET_SHA="c970da723c08f6af63a2360241079f175e47a7826c7d5a554c49cd9d9d79f9e6"
+TARGET_SHA="1bcd3cba557ec2139b56950f27e65a4d72b66d7302716d71d2efa92652316047"
 FULL_COUNTS={"androidApp":33,"feature-account":32,"feature-comms":49,"feature-explore":55,"feature-market":78}
 ORDER=("feature-comms",)
-ADDED={"feature-comms":["app.hypou.comms.ChatCameraLocalCallerProof#explicitCaptureBuildsOneScopedIntentOnly","app.hypou.comms.ChatCameraLocalCallerProof#sameUidSyntheticResultPreparesOnlyAfterExplicitEligibilityAndDeletesBeforePublication","app.hypou.comms.ChatCameraLocalCallerProof#cancelledResultAndReplayedCallbackCannotTouchReplacement","app.hypou.comms.ChatCameraLocalCallerProof#retiredOwnerCannotReopenOrPublishLateResult","app.hypou.comms.ChatCameraLocalCallerProof#deadlineAndUnexpectedSecondBackgroundDiscardOutputs","app.hypou.comms.ChatCameraLocalCallerProof#providerRootAndContractRejectUnscopedUris","app.hypou.comms.ChatCameraLocalCallerProof#exactProcessRootFencePreventsSecondCallerAndReleasesAfterCleanup","app.hypou.comms.ChatAttachmentSelectionUiProof#deferredOpaqueSelectionWaitsForFreshForegroundHeadAndOnlyExplicitSendWrites","app.hypou.comms.ChatAttachmentSelectionUiProof#cancellationInvalidUriAndRemovedDeferredSelectionNeverOpenLocalInput","app.hypou.comms.ChatAttachmentSelectionUiProof#oldOwnerCallbackCannotReturnSelectionToReplacementForm","app.hypou.comms.ChatAttachmentSelectionUiProof#credentialRetirementDuringActualBoundedReadClosesAndCannotStageOrSend","app.hypou.comms.ChatAttachmentSelectionUiProof#ownerDisposalDuringHeldImageTransformWipesUnpublishedBytesAndNeverRestoresSelection","app.hypou.comms.ChatAttachmentSelectionUiProof#ambiguousSelectedVideoVerificationIsReadOnlyAndNeverPostsAgain","app.hypou.comms.ChatCameraSelectionCoordinatorProof#returnedCaptureRequiresNewHeadAndDistinctLocalPermitAfterDelegatedStop","app.hypou.comms.ChatCameraSelectionCoordinatorProof#refreshedHeadCannotAdoptCaptureFromRotatedCredential","app.hypou.comms.ChatCameraSelectionCoordinatorProof#staleAndroidXResultCannotAdoptReplacementAndImmediateResultIsNotOverwritten","app.hypou.comms.ChatCameraSelectionCoordinatorProof#suspendedStartAndBackgroundCannotCloseAReplacement","app.hypou.comms.ChatCameraSelectionCoordinatorProof#secondStopAndDeadlineRetireExactOutputBeforeLateResult","app.hypou.comms.ChatCameraSelectionCoordinatorProof#routeRetirementAfterActualPreparationWipesUnpublishedBytes","app.hypou.comms.ChatCameraSelectionCoordinatorProof#publicationRefusalWipesPreparedBytesAfterRawDeletion","app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationCleanupHoldCannotPrepareOrAcceptAnotherLaunch","app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationTimeUnexpectedResultNeverLaunchesOrPublishes","app.hypou.comms.ChatAttachmentNativeMetadataProof#silentAudioReadsOnceAndPreservesExactPayload","app.hypou.comms.ChatAttachmentNativeMetadataProof#silentColorVideoReadsOnceAndPreservesExactPayload","app.hypou.comms.ChatAttachmentNativeMetadataProof#audioDeclaredAsVideoIsNotPublished","app.hypou.comms.ChatAttachmentNativeMetadataProof#videoDeclaredAsAudioIsNotPublished","app.hypou.comms.ChatAttachmentSelectionUiProof#removedDraftAndConfirmedSendWipeTheirExactOwnedPayloads","app.hypou.comms.ChatAttachmentSelectionUiProof#disposalRetiresSelectedDraftButCannotWipeReplacement","app.hypou.comms.ChatAttachmentSelectionUiProof#disposalDuringHeldUploadDefersWipeButNeverPublishesOldReceipt","app.hypou.comms.ChatAttachmentSelectionUiProof#lateDeniedUploadFromDisposedFormDoesNotRefreshReplacement","app.hypou.comms.BoundVoiceCaptureUiProof#synchronousInterruptionCannotRestoreRecordingOrPublish","app.hypou.comms.BoundVoiceCaptureUiProof#stalePermissionCannotStartReplacementVoiceOrCompetingCamera","app.hypou.comms.BoundVoiceCaptureUiProof#heldCleanupAfterExplicitFinishWipesBufferAndBlocksGalleryCameraUntilRetry","app.hypou.comms.BoundVoiceCaptureUiProof#explicitFinishHandsOneExactLocalDraftAfterCleanupAndPermissionThrowRecovers","app.hypou.comms.AndroidChatWriteAuthorityProof#cameraIdentitySurvivesOnlyExpectedHeadRenewalAndNeverRefreshesCredentials","app.hypou.comms.AndroidChatWriteAuthorityProof#cameraIdentityRetirementInFlightCannotRearmOldFormOrIdentity","app.hypou.comms.AndroidChatWriteAuthorityProof#cameraWitnessRequiresOpenStatusExactLocalValidatorAndExplicitFormIdentity","app.hypou.comms.AndroidChatWriteAuthorityProof#cameraWitnessPreservesCancellationAndOptionalCallbackFailureDoesNotBroadenAuthority","app.hypou.comms.ChatAttachmentSelectionUiProof#configuredCameraStagesSameUidPhotoAfterExplicitGestureAndNewHead","app.hypou.comms.ChatAttachmentSelectionUiProof#configuredCameraAndGalleryClaimsExcludeEachOtherUntilExplicitCleanup","app.hypou.comms.ChatAttachmentSelectionUiProof#replacedConfiguredCameraFormRetiresExactOutputAndCannotAdoptLateResult","app.hypou.comms.ChatAttachmentSelectionUiProof#sharedConfiguredVoiceCameraGalleryUseOneExactAdmissionScope","app.hypou.comms.ChatAttachmentSelectionUiProof#configuredFormWithoutSyntheticGalleryOrWithReplacedPortNeverLaunchesThem","app.hypou.comms.AndroidPrivateVoiceReadinessProof#exactFdGeneratedBytesReadOnceAndDeletionCannotTouchReplacement","app.hypou.comms.AndroidPrivateVoiceReadinessProof#sameNameReplacementIsNeverReadOrUnlinkedAndReservationHolds","app.hypou.comms.AndroidPrivateVoiceReadinessProof#startupSweepsOnlyExactGeneratedOrphansAndNeverReturnsTheirBytes","app.hypou.comms.AndroidPrivateVoiceReadinessProof#startupRefusesSymlinkAndNeverTouchesOutsideTarget","app.hypou.comms.AndroidPrivateVoiceReadinessProof#fakeAndroidRegistryRetainsExactPendingOperationUntilItsResultWithoutStartingMic","app.hypou.comms.ChatGallerySelectionExchangeProof#logicalRetirementKeepsExactRegistrationUntilLateResultAndNeverAdoptsUri","app.hypou.comms.ChatGallerySelectionExchangeProof#prematureRegistrationCallbackCannotBelongToNotYetLaunchedRequest","app.hypou.comms.ChatGallerySelectionExchangeProof#throwingLaunchIsUncertainAndRequiresExactResultBeforeRelease","app.hypou.comms.ChatGallerySelectionExchangeProof#exactOldResultCannotRetireReplacementArbiterClaim","app.hypou.comms.ChatGallerySelectionExchangeProof#unregisterFailureRetainsExactRegistrationUntilExplicitRetry","app.hypou.comms.ChatGallerySelectionExchangeProof#invalidSchemeIsAnExactReturnedCancellationNotAStreamAdmission","app.hypou.comms.ChatGallerySelectionExchangeProof#registrationFailureWithoutExactHandleRemainsHeldWithoutInventedCleanup","app.hypou.comms.ChatGallerySelectionExchangeProof#throwingCurrentPredicateFailsClosedAndRetiresExactObservedResult","app.hypou.comms.ChatGallerySelectionExchangeProof#cancelledCurrentPredicatePreservesCancellationAndRetiresObservedResult","app.hypou.comms.ChatGallerySelectionExchangeProof#throwingResultConsumerCannotLeaveClaimOrReplayOldUri","app.hypou.comms.ChatAttachmentSelectionUiProof#retiredExternalGalleryHoldsSharedCaptureUntilExactLateResultThenNeverAdoptsIt","app.hypou.comms.ChatAttachmentSelectionUiProof#returnedExternalGalleryCancellationReleasesExactClaimWithoutAnyContentRead","app.hypou.comms.ChatAttachmentSelectionUiProof#throwingExternalGalleryLaunchRemainsHeldUntilExactResultNotListenerUnregister","app.hypou.comms.AndroidPrivateVoiceReadinessProof#oversizedSparseOutputFailsBeforeAllocatingReturnedBytesAndDiscardsExactInode"]}
-CLASSES=["app.hypou.comms.ChatCameraLocalCallerProof","app.hypou.comms.ChatAttachmentSelectionUiProof","app.hypou.comms.ChatCameraSelectionCoordinatorProof","app.hypou.comms.ChatAttachmentNativeMetadataProof","app.hypou.comms.BoundVoiceCaptureUiProof","app.hypou.comms.AndroidChatWriteAuthorityProof","app.hypou.comms.AndroidPrivateVoiceReadinessProof","app.hypou.comms.ChatGallerySelectionExchangeProof"]
+ADDED={"feature-comms":["app.hypou.comms.ChatCameraLocalCallerProof#explicitCaptureBuildsOneScopedIntentOnly","app.hypou.comms.ChatCameraLocalCallerProof#sameUidSyntheticResultPreparesOnlyAfterExplicitEligibilityAndDeletesBeforePublication","app.hypou.comms.ChatCameraLocalCallerProof#cancelledResultAndReplayedCallbackCannotTouchReplacement","app.hypou.comms.ChatCameraLocalCallerProof#retiredOwnerCannotReopenOrPublishLateResult","app.hypou.comms.ChatCameraLocalCallerProof#deadlineAndUnexpectedSecondBackgroundDiscardOutputs","app.hypou.comms.ChatCameraLocalCallerProof#providerRootAndContractRejectUnscopedUris","app.hypou.comms.ChatCameraLocalCallerProof#exactProcessRootFencePreventsSecondCallerAndReleasesAfterCleanup","app.hypou.comms.ChatAttachmentSelectionUiProof#deferredOpaqueSelectionWaitsForFreshForegroundHeadAndOnlyExplicitSendWrites","app.hypou.comms.ChatAttachmentSelectionUiProof#cancellationInvalidUriAndRemovedDeferredSelectionNeverOpenLocalInput","app.hypou.comms.ChatAttachmentSelectionUiProof#oldOwnerCallbackCannotReturnSelectionToReplacementForm","app.hypou.comms.ChatAttachmentSelectionUiProof#credentialRetirementDuringActualBoundedReadClosesAndCannotStageOrSend","app.hypou.comms.ChatAttachmentSelectionUiProof#ownerDisposalDuringHeldImageTransformWipesUnpublishedBytesAndNeverRestoresSelection","app.hypou.comms.ChatAttachmentSelectionUiProof#ambiguousSelectedVideoVerificationIsReadOnlyAndNeverPostsAgain","app.hypou.comms.ChatCameraSelectionCoordinatorProof#returnedCaptureRequiresNewHeadAndDistinctLocalPermitAfterDelegatedStop","app.hypou.comms.ChatCameraSelectionCoordinatorProof#refreshedHeadCannotAdoptCaptureFromRotatedCredential","app.hypou.comms.ChatCameraSelectionCoordinatorProof#staleAndroidXResultCannotAdoptReplacementAndImmediateResultIsNotOverwritten","app.hypou.comms.ChatCameraSelectionCoordinatorProof#suspendedStartAndBackgroundCannotCloseAReplacement","app.hypou.comms.ChatCameraSelectionCoordinatorProof#secondStopAndDeadlineRetireExactOutputBeforeLateResult","app.hypou.comms.ChatCameraSelectionCoordinatorProof#routeRetirementAfterActualPreparationWipesUnpublishedBytes","app.hypou.comms.ChatCameraSelectionCoordinatorProof#publicationRefusalWipesPreparedBytesAfterRawDeletion","app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationCleanupHoldCannotPrepareOrAcceptAnotherLaunch","app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationTimeUnexpectedResultNeverLaunchesOrPublishes","app.hypou.comms.ChatAttachmentNativeMetadataProof#silentAudioReadsOnceAndPreservesExactPayload","app.hypou.comms.ChatAttachmentNativeMetadataProof#silentColorVideoReadsOnceAndPreservesExactPayload","app.hypou.comms.ChatAttachmentNativeMetadataProof#audioDeclaredAsVideoIsNotPublished","app.hypou.comms.ChatAttachmentNativeMetadataProof#videoDeclaredAsAudioIsNotPublished","app.hypou.comms.ChatAttachmentSelectionUiProof#removedDraftAndConfirmedSendWipeTheirExactOwnedPayloads","app.hypou.comms.ChatAttachmentSelectionUiProof#disposalRetiresSelectedDraftButCannotWipeReplacement","app.hypou.comms.ChatAttachmentSelectionUiProof#disposalDuringHeldUploadDefersWipeButNeverPublishesOldReceipt","app.hypou.comms.ChatAttachmentSelectionUiProof#lateDeniedUploadFromDisposedFormDoesNotRefreshReplacement","app.hypou.comms.BoundVoiceCaptureUiProof#synchronousInterruptionCannotRestoreRecordingOrPublish","app.hypou.comms.BoundVoiceCaptureUiProof#stalePermissionCannotStartReplacementVoiceOrCompetingCamera","app.hypou.comms.BoundVoiceCaptureUiProof#heldCleanupAfterExplicitFinishWipesBufferAndBlocksGalleryCameraUntilRetry","app.hypou.comms.BoundVoiceCaptureUiProof#explicitFinishHandsOneExactLocalDraftAfterCleanupAndPermissionThrowRecovers","app.hypou.comms.AndroidChatWriteAuthorityProof#cameraIdentitySurvivesOnlyExpectedHeadRenewalAndNeverRefreshesCredentials","app.hypou.comms.AndroidChatWriteAuthorityProof#cameraIdentityRetirementInFlightCannotRearmOldFormOrIdentity","app.hypou.comms.AndroidChatWriteAuthorityProof#cameraWitnessRequiresOpenStatusExactLocalValidatorAndExplicitFormIdentity","app.hypou.comms.AndroidChatWriteAuthorityProof#cameraWitnessPreservesCancellationAndOptionalCallbackFailureDoesNotBroadenAuthority","app.hypou.comms.ChatAttachmentSelectionUiProof#configuredCameraStagesSameUidPhotoAfterExplicitGestureAndNewHead","app.hypou.comms.ChatAttachmentSelectionUiProof#configuredCameraAndGalleryClaimsExcludeEachOtherUntilExplicitCleanup","app.hypou.comms.ChatAttachmentSelectionUiProof#replacedConfiguredCameraFormRetiresExactOutputAndCannotAdoptLateResult","app.hypou.comms.ChatAttachmentSelectionUiProof#sharedConfiguredVoiceCameraGalleryUseOneExactAdmissionScope","app.hypou.comms.ChatAttachmentSelectionUiProof#configuredFormWithoutSyntheticGalleryOrWithReplacedPortNeverLaunchesThem","app.hypou.comms.AndroidPrivateVoiceReadinessProof#exactFdGeneratedBytesReadOnceAndDeletionCannotTouchReplacement","app.hypou.comms.AndroidPrivateVoiceReadinessProof#sameNameReplacementIsNeverReadOrUnlinkedAndReservationHolds","app.hypou.comms.AndroidPrivateVoiceReadinessProof#startupSweepsOnlyExactGeneratedOrphansAndNeverReturnsTheirBytes","app.hypou.comms.AndroidPrivateVoiceReadinessProof#startupRefusesSymlinkAndNeverTouchesOutsideTarget","app.hypou.comms.AndroidPrivateVoiceReadinessProof#fakeAndroidRegistryRetainsExactPendingOperationUntilItsResultWithoutStartingMic","app.hypou.comms.ChatGallerySelectionExchangeProof#logicalRetirementKeepsExactRegistrationUntilLateResultAndNeverAdoptsUri","app.hypou.comms.ChatGallerySelectionExchangeProof#prematureRegistrationCallbackCannotBelongToNotYetLaunchedRequest","app.hypou.comms.ChatGallerySelectionExchangeProof#throwingLaunchIsUncertainAndRequiresExactResultBeforeRelease","app.hypou.comms.ChatGallerySelectionExchangeProof#exactOldResultCannotRetireReplacementArbiterClaim","app.hypou.comms.ChatGallerySelectionExchangeProof#unregisterFailureRetainsExactRegistrationUntilExplicitRetry","app.hypou.comms.ChatGallerySelectionExchangeProof#invalidSchemeIsAnExactReturnedCancellationNotAStreamAdmission","app.hypou.comms.ChatGallerySelectionExchangeProof#registrationFailureWithoutExactHandleRemainsHeldWithoutInventedCleanup","app.hypou.comms.ChatGallerySelectionExchangeProof#throwingCurrentPredicateFailsClosedAndRetiresExactObservedResult","app.hypou.comms.ChatGallerySelectionExchangeProof#cancelledCurrentPredicatePreservesCancellationAndRetiresObservedResult","app.hypou.comms.ChatGallerySelectionExchangeProof#throwingResultConsumerCannotLeaveClaimOrReplayOldUri","app.hypou.comms.ChatAttachmentSelectionUiProof#retiredExternalGalleryHoldsSharedCaptureUntilExactLateResultThenNeverAdoptsIt","app.hypou.comms.ChatAttachmentSelectionUiProof#returnedExternalGalleryCancellationReleasesExactClaimWithoutAnyContentRead","app.hypou.comms.ChatAttachmentSelectionUiProof#throwingExternalGalleryLaunchRemainsHeldUntilExactResultNotListenerUnregister","app.hypou.comms.AndroidPrivateVoiceReadinessProof#oversizedSparseOutputFailsBeforeAllocatingReturnedBytesAndDiscardsExactInode","app.hypou.comms.AndroidPrivateVoiceReadinessProof#exactCompletedAacAudioMetadataReturnsOnlySamePrivateBytes","app.hypou.comms.AndroidPrivateVoiceReadinessProof#exactCompletedVideoMetadataCannotPublishVoiceDraft","app.hypou.comms.AndroidPrivateVoiceReadinessProof#oversizedPrivateVoiceCannotReachNativeMetadataReaders","app.hypou.comms.AndroidPrivateVoiceReadinessProof#twoRealAacTracksCannotBePublishedAsSingleVoiceRecording","app.hypou.comms.ChatPrivatePlaybackProof#exactSignedObjectRejectsExternalOriginWrongPathDuplicateTokenAndFragment","app.hypou.comms.ChatPrivatePlaybackProof#boundedExactGeneratedPayloadUsesOneNonredirectGetAndRetiresOwnedBytes","app.hypou.comms.ChatPrivatePlaybackProof#redirectWrongMimeEncodingAndOversizeNeverOpenBodyOrRetry","app.hypou.comms.ChatPrivatePlaybackProof#credentialOrRouteRetiredDuringReadClosesAndWipesScratch","app.hypou.comms.ChatPrivatePlaybackProof#declaredSizeMismatchCannotPublishEvenThoughReadEndedCleanly","app.hypou.comms.ChatPrivatePlaybackUiProof#generatedSilentAudioPreparesLocallyPlaysOnlyOnExplicitTapAndReleasesOwnedBuffer","app.hypou.comms.ChatPrivatePlaybackUiProof#generatedColorVideoUsesLocalSurfaceAndReleasesAfterExplicitPlayback","app.hypou.comms.ChatPrivatePlaybackUiProof#generatedImageDecodedLocallyAndRetiredOnClose","app.hypou.comms.ChatPrivatePlaybackUiProof#revokedLocalCredentialClosesExactPreparedPayloadWithoutStartingPlayback","app.hypou.comms.ChatPrivatePlaybackUiProof#retiredViewerCallbackCannotCloseOrWipeReplacementPayload"]}
+CLASSES=["app.hypou.comms.ChatCameraLocalCallerProof","app.hypou.comms.ChatAttachmentSelectionUiProof","app.hypou.comms.ChatCameraSelectionCoordinatorProof","app.hypou.comms.ChatAttachmentNativeMetadataProof","app.hypou.comms.BoundVoiceCaptureUiProof","app.hypou.comms.AndroidChatWriteAuthorityProof","app.hypou.comms.AndroidPrivateVoiceReadinessProof","app.hypou.comms.ChatGallerySelectionExchangeProof","app.hypou.comms.ChatPrivatePlaybackProof","app.hypou.comms.ChatPrivatePlaybackUiProof"]
 HOST_CASES={
-    "app.hypou.comms.BoundVoicePermissionReceiptTest":["pendingCleanupDoesNotUnregisterUntilExactResultAndNeverDeliversRetiredGrant","unknownLaunchCannotBeTreatedAsCompletedByUnregister","prematureRegistryResultCannotStartOrLaunchPermissionRequest","unconfirmedUnregisterHoldsExactReferenceAndRetriesOnlyAfterObservedResult","lateResultReleasesOnlyOriginalArbiterReservationAfterFormRetirement"],
-
-    "app.hypou.comms.BoundVoiceFinishTest":["finishHandsExactBytesOnlyAfterCleanupAndMakesNewCaptureAvailable","incompleteCleanupNeverHandsBytesAndBlocksGalleryCameraUntilExactRetry","retirementDuringFinalizingWipesLateBytesAndDoesNotRetireNewCamera","routeRetirementDuringFinishDiscardsBytesWithNoSendAuthority","metadataHandleMustReleaseBeforeTemporaryFileDeletion","staleRouteBetweenPermissionAndStartReleasesReservation"],
-    "app.hypou.comms.ChatCaptureArbiterTest":["excludesOtherKindsAndOtherScopesForEachKind","delayedOldCallbackCannotCleanReplacement","cleanupFailRetainsExclusionAndAllowsOnlyExactTicketToRetry","retirementIsStickyAcrossAttemptsAndStaleScopeDoesNotRetireNewOne","cancellationRetainsPermitButDoesNotSwallowOriginal","reentrantCompletionCannotReopenScopeOrGetAReplacementDuringRelease","reentrantScopeRetirementConfirmsCleanupOnlyNotContinuedAdmission","foreignScopesAndTicketsNeverActOnArbiter","unconfirmedRecorderReleaseDefersTemporaryFileAndPreservesExactHandles","permissionUnregisterFailureDoesNotPreventStoppingRecorder","unresolvedFileDeletionKeepsReplacementBlockedUntilConfirmed","ledgerCannotRegisterTwiceOrAfterRetirement","cancellationFromUnregisterStillAttemptsRecorderAndFileThenPropagates"],
-    "app.hypou.comms.VoiceButtonAttemptTest":["synchronousInterruptionDoesNotRestoreRecordingAfterStartReturns","throwingPermissionLaunchDoesNotStrandButtonWhenCleanupConfirmed","unconfirmedLaunchCleanupBlocksAllModesAndStaleResultNeverStartsRecorder","latePermissionCallbackCannotResolveAReplacementPermissionRequest","lateInterruptionCannotCancelNewRecording","retiringPendingPermissionMakesLaterGrantInert","staleRouteCannotStartAfterUserGrant","disposingIdleButtonDoesNotCancelAnotherCaptureSharingRoute","routeOwnerMayRetireBeforeButtonWithoutFalseStrandedCleanup","deniedPermissionNeverStartsRecorderAndDoesNotRetryImplicitly"],
-
-    "app.hypou.comms.ChatDraftPayloadTest":["retireWithoutLoanWipesAndDeniesEveryLaterBorrow","heldWriteKeepsExactBytesUntilLoanEndsThenWipes","normalBorrowKeepsOwnedPayloadForExplicitReceiptFlow","failedBorrowRetainsOnlyUntilExactFormRetires","cancellationAfterRetireWipesBeforeCoroutineCompletes","noSecondLoanCanBorrowCurrentOrReplacementPayload"],
-    "app.hypou.comms.ChatAttachmentLocalReadTest": [
-        "rawMimeCapsMatchExistingImageVideoAudioLimits",
-        "exactCapsReturnOnlyCurrentOwnedBytesAndCloseStream",
-        "overCapProbesExactlyOneAdditionalByteAndNeverReturnsPayload",
-        "highlyFragmentedShortReadsKeepExactOrderAcrossChunks",
-        "invalidZeroNegativeOverreportedEmptyAndNullStreamsFailClosed",
-        "retiredBeforeOpenDoesNotTouchProviderAndRetiredDuringOpenCloses",
-        "ownerRouteGenerationAndCredentialRetirementDuringReadNeverReturnsBytes",
-        "retireDuringCloseOrFinalHandoffRejectsCompletedBytes",
-        "streamReadExceptionAndCloseExceptionBothRetireOwnedScratch",
-        "canceledCoroutineAfterReadClosesAndDropsBytes",
-        "jpegOutputOwnsOneCappedResultAndRejectsFurtherAccess",
-        "jpegOverLimitOrInvalidRangeIsStickyAndEmptyCannotEscape"
-    ],
-    "app.hypou.comms.ChatAttachmentMetadataBytesTest": [
-        "onlyExistingAudioVideoCapAndNonemptyBorrowAccepted",
-        "randomReadsReturnExactRangeShortTailZeroAndEofWithoutMutatingBorrow",
-        "malformedPositionRangeAndSizeRetireWithoutOutputAccess",
-        "borrowedPayloadCannotAliasDestinationAndBeOverwritten",
-        "alreadyRetiredWitnessCannotExposeLengthOrBytesOrRearm",
-        "retirementOrExceptionDuringCopyRejectsAndWipesOnlyCopiedRange",
-        "closeIsIdempotentDetachesBorrowButPreservesCallerOwnership"
-    ],
-    "app.hypou.comms.ChatAttachmentPrepareTest": [
-        "audioVideoMetadataUsesTheExactSingleBoundedReadAndTransfersOnlyOwnedBytes",
-        "imageReturnsOnlyNewBoundedCandidateAndRetiresRawBytes",
-        "badSchemeMimeAndPreRetirementNeverOpenInput",
-        "ownerRouteGenerationAndCredentialLossAtProviderBoundariesCloseAndHold",
-        "retiredOrFailedTransformCannotPublishRawOrEncodedCandidate",
-        "emptyOversizeOrAliasedImageOutputFailsClosedAndWipes",
-        "promptCancellationBetweenIOCompletionAndCallerReturnWipesEncodedAndRaw",
-        "exactLocalCredentialReplacementOnCallerReturnWipesCompletedAV"
-    ],
-    "app.hypou.comms.ChatCameraCaptureGateTest": [
-        "noAllocationWithoutExplicitEligibleActionAndOneExactLaunch",
-        "beforeLaunchRetiredForegroundOrExplicitCancelCleansExactTarget",
-        "launchFailureAndFalseOrEmptyResultNeverPrepare",
-        "successfulResultRevokesBeforePreparationAndFinishesOnlyAfterCleanup",
-        "expectedDelegatedStopKeepsOnlyPendingResultButOtherStopRetiresPreparation",
-        "closeOrOwnerRetirementIsStickyAndNoStaleCallbackCanRearm",
-        "expiredExternalCaptureAndReturnedOrPreparingWorkCannotPublish",
-        "ownerOrTimeChangeDuringCleanupRejectsOtherwisePreparedDraft",
-        "unconfirmedGrantOrCleanupHoldsUntilExactDisposalAndDoesNotPublish",
-        "forgedTicketAndPriorGenerationCannotClaimOrCompleteCurrentFile",
-        "rootFenceBlocksReplacementAcrossDisposedGateUntilExactCleanup",
-        "repeatedOldCleanupCannotReleaseReplacementRootToken",
-        "oneRootCompletionCannotAffectOtherRootAndOnlyExactTokenCompletes",
-        "disposedOldResourceNeverTouchesSameNameReplacementEvenOnRepeatedCalls",
-        "cleanupRequiresBothOperationsAndKeepsExactTokenUntilRetry",
-        "resourceWithoutExactActiveTokenCannotInvokeAnyRawOperation"
-    ]
+  "app.hypou.comms.BoundVoicePermissionReceiptTest": [
+    "pendingCleanupDoesNotUnregisterUntilExactResultAndNeverDeliversRetiredGrant",
+    "unknownLaunchCannotBeTreatedAsCompletedByUnregister",
+    "prematureRegistryResultCannotStartOrLaunchPermissionRequest",
+    "unconfirmedUnregisterHoldsExactReferenceAndRetriesOnlyAfterObservedResult",
+    "lateResultReleasesOnlyOriginalArbiterReservationAfterFormRetirement"
+  ],
+  "app.hypou.comms.BoundVoiceFinishTest": [
+    "finishHandsExactBytesOnlyAfterCleanupAndMakesNewCaptureAvailable",
+    "incompleteCleanupNeverHandsBytesAndBlocksGalleryCameraUntilExactRetry",
+    "retirementDuringFinalizingWipesLateBytesAndDoesNotRetireNewCamera",
+    "routeRetirementDuringFinishDiscardsBytesWithNoSendAuthority",
+    "metadataHandleMustReleaseBeforeTemporaryFileDeletion",
+    "staleRouteBetweenPermissionAndStartReleasesReservation",
+    "throwingRouteAtExplicitFinishCleansExactRecorderWithoutReturningBytes",
+    "cancelledRouteAtExplicitFinishRetainsFailedCleanupAndOriginalCancellation"
+  ],
+  "app.hypou.comms.ChatCaptureArbiterTest": [
+    "excludesOtherKindsAndOtherScopesForEachKind",
+    "delayedOldCallbackCannotCleanReplacement",
+    "cleanupFailRetainsExclusionAndAllowsOnlyExactTicketToRetry",
+    "retirementIsStickyAcrossAttemptsAndStaleScopeDoesNotRetireNewOne",
+    "cancellationRetainsPermitButDoesNotSwallowOriginal",
+    "reentrantCompletionCannotReopenScopeOrGetAReplacementDuringRelease",
+    "reentrantScopeRetirementConfirmsCleanupOnlyNotContinuedAdmission",
+    "foreignScopesAndTicketsNeverActOnArbiter",
+    "unconfirmedRecorderReleaseDefersTemporaryFileAndPreservesExactHandles",
+    "permissionUnregisterFailureDoesNotPreventStoppingRecorder",
+    "unresolvedFileDeletionKeepsReplacementBlockedUntilConfirmed",
+    "ledgerCannotRegisterTwiceOrAfterRetirement",
+    "cancellationFromUnregisterStillAttemptsRecorderAndFileThenPropagates",
+    "unconfirmedExtractorReleaseRetainsExactFileAndArbiterUntilRetry"
+  ],
+  "app.hypou.comms.VoiceButtonAttemptTest": [
+    "synchronousInterruptionDoesNotRestoreRecordingAfterStartReturns",
+    "throwingPermissionLaunchDoesNotStrandButtonWhenCleanupConfirmed",
+    "unconfirmedLaunchCleanupBlocksAllModesAndStaleResultNeverStartsRecorder",
+    "latePermissionCallbackCannotResolveAReplacementPermissionRequest",
+    "lateInterruptionCannotCancelNewRecording",
+    "retiringPendingPermissionMakesLaterGrantInert",
+    "staleRouteCannotStartAfterUserGrant",
+    "disposingIdleButtonDoesNotCancelAnotherCaptureSharingRoute",
+    "routeOwnerMayRetireBeforeButtonWithoutFalseStrandedCleanup",
+    "deniedPermissionNeverStartsRecorderAndDoesNotRetryImplicitly"
+  ],
+  "app.hypou.comms.ChatDraftPayloadTest": [
+    "retireWithoutLoanWipesAndDeniesEveryLaterBorrow",
+    "heldWriteKeepsExactBytesUntilLoanEndsThenWipes",
+    "normalBorrowKeepsOwnedPayloadForExplicitReceiptFlow",
+    "failedBorrowRetainsOnlyUntilExactFormRetires",
+    "cancellationAfterRetireWipesBeforeCoroutineCompletes",
+    "noSecondLoanCanBorrowCurrentOrReplacementPayload"
+  ],
+  "app.hypou.comms.ChatAttachmentLocalReadTest": [
+    "rawMimeCapsMatchExistingImageVideoAudioLimits",
+    "exactCapsReturnOnlyCurrentOwnedBytesAndCloseStream",
+    "overCapProbesExactlyOneAdditionalByteAndNeverReturnsPayload",
+    "highlyFragmentedShortReadsKeepExactOrderAcrossChunks",
+    "invalidZeroNegativeOverreportedEmptyAndNullStreamsFailClosed",
+    "retiredBeforeOpenDoesNotTouchProviderAndRetiredDuringOpenCloses",
+    "ownerRouteGenerationAndCredentialRetirementDuringReadNeverReturnsBytes",
+    "retireDuringCloseOrFinalHandoffRejectsCompletedBytes",
+    "streamReadExceptionAndCloseExceptionBothRetireOwnedScratch",
+    "canceledCoroutineAfterReadClosesAndDropsBytes",
+    "jpegOutputOwnsOneCappedResultAndRejectsFurtherAccess",
+    "jpegOverLimitOrInvalidRangeIsStickyAndEmptyCannotEscape"
+  ],
+  "app.hypou.comms.ChatAttachmentMetadataBytesTest": [
+    "onlyExistingAudioVideoCapAndNonemptyBorrowAccepted",
+    "randomReadsReturnExactRangeShortTailZeroAndEofWithoutMutatingBorrow",
+    "malformedPositionRangeAndSizeRetireWithoutOutputAccess",
+    "borrowedPayloadCannotAliasDestinationAndBeOverwritten",
+    "alreadyRetiredWitnessCannotExposeLengthOrBytesOrRearm",
+    "retirementOrExceptionDuringCopyRejectsAndWipesOnlyCopiedRange",
+    "closeIsIdempotentDetachesBorrowButPreservesCallerOwnership"
+  ],
+  "app.hypou.comms.ChatAttachmentPrepareTest": [
+    "audioVideoMetadataUsesTheExactSingleBoundedReadAndTransfersOnlyOwnedBytes",
+    "imageReturnsOnlyNewBoundedCandidateAndRetiresRawBytes",
+    "badSchemeMimeAndPreRetirementNeverOpenInput",
+    "ownerRouteGenerationAndCredentialLossAtProviderBoundariesCloseAndHold",
+    "retiredOrFailedTransformCannotPublishRawOrEncodedCandidate",
+    "emptyOversizeOrAliasedImageOutputFailsClosedAndWipes",
+    "promptCancellationBetweenIOCompletionAndCallerReturnWipesEncodedAndRaw",
+    "exactLocalCredentialReplacementOnCallerReturnWipesCompletedAV"
+  ],
+  "app.hypou.comms.ChatCameraCaptureGateTest": [
+    "noAllocationWithoutExplicitEligibleActionAndOneExactLaunch",
+    "beforeLaunchRetiredForegroundOrExplicitCancelCleansExactTarget",
+    "launchFailureAndFalseOrEmptyResultNeverPrepare",
+    "successfulResultRevokesBeforePreparationAndFinishesOnlyAfterCleanup",
+    "expectedDelegatedStopKeepsOnlyPendingResultButOtherStopRetiresPreparation",
+    "closeOrOwnerRetirementIsStickyAndNoStaleCallbackCanRearm",
+    "expiredExternalCaptureAndReturnedOrPreparingWorkCannotPublish",
+    "ownerOrTimeChangeDuringCleanupRejectsOtherwisePreparedDraft",
+    "unconfirmedGrantOrCleanupHoldsUntilExactDisposalAndDoesNotPublish",
+    "forgedTicketAndPriorGenerationCannotClaimOrCompleteCurrentFile",
+    "rootFenceBlocksReplacementAcrossDisposedGateUntilExactCleanup",
+    "repeatedOldCleanupCannotReleaseReplacementRootToken",
+    "oneRootCompletionCannotAffectOtherRootAndOnlyExactTokenCompletes",
+    "disposedOldResourceNeverTouchesSameNameReplacementEvenOnRepeatedCalls",
+    "cleanupRequiresBothOperationsAndKeepsExactTokenUntilRetry",
+    "resourceWithoutExactActiveTokenCannotInvokeAnyRawOperation"
+  ],
+  "app.hypou.comms.ChatNativePlaybackFenceTest": [
+    "uncertainReleaseBlocksReplacementUntilExactOldCleanupConfirms",
+    "thrownReleaseRetainsExactOldTokenAndCannotCleanNewPlayer",
+    "reentrantCleanupCannotClaimOrRetryOtherPlayer"
+  ]
 }
-HOST_EXPECTED=83
-INSTRUMENTED_EXPECTED=62
+HOST_EXPECTED=89
+INSTRUMENTED_EXPECTED=76
 MAX_XML=1_000_000
 PATTERN=re.compile(r"[A-Za-z][A-Za-z0-9_.]*#[A-Za-z][A-Za-z0-9_]*")
 RUNNER="androidx.test.runner.AndroidJUnitRunner"
@@ -88,7 +139,7 @@ FLAGS=("-Phypou.enableStaging=false","-Phypou.stagingHost=","-Phypou.stagingPubl
     "-Phypou.androidFcmProjectId=","-Phypou.androidFcmExpectedProjectId=","-Phypou.androidFcmSenderId=",
     "-Phypou.androidFcmAppId=","-Phypou.androidFcmExpectedAppId=","-Phypou.androidFcmPublicClientKey=")
 ROOT=Path("qa/android")
-SCOPE="optional-android-media-private-capture-readiness-qa"
+SCOPE="optional-android-media-private-playback-qa"
 
 def require(ok):
     if not ok:raise ValueError("feature subset gate held")
@@ -342,7 +393,7 @@ def host_observation(identity,proof,rc):
     # These host tests are actual Gradle XMLs from exactly the four
     # selected source classes; compile, APK identity and OFF are separate.
     checked_plan();check_apks(identity,proof)
-    require(sum(map(len,HOST_CASES.values()))==HOST_EXPECTED and len(HOST_CASES)==9)
+    require(sum(map(len,HOST_CASES.values()))==HOST_EXPECTED and len(HOST_CASES)==10)
     root=Path("feature-comms/build/test-results/testDebugUnitTest")
     require(not any(p.is_symlink() for p in (root,*root.parents)))
     files=sorted(root.glob("TEST-*.xml")) if root.is_dir() else []
@@ -376,7 +427,7 @@ def host_verified(identity,proof):
 def host_finish(identity,proof,rc):
     result=host_observation(identity,proof,rc)
     write(proof/"selection-host.json",result)
-    print("Combined media host fixed evidence:",result["counts"]["passed"],"/83",("PASS" if result["valid"] else "HOLD"))
+    print("Combined media host fixed evidence:",result["counts"]["passed"],"/89",("PASS" if result["valid"] else "HOLD"))
     return 0 if result["valid"] else 1
 
 def xml_paths(module):
@@ -482,10 +533,10 @@ def verify(identity,proof):
             "hostExpected":HOST_EXPECTED,"hostAllExact":host_ok,"hostReceiptSha256":sha(proof/"selection-host.json") if host_ok else None,
             "combinedExpected":HOST_EXPECTED+INSTRUMENTED_EXPECTED,"combinedObservedPassed":HOST_EXPECTED+groups["added"]["passed"] if host_ok else None,
             "combinedExactPassed":HOST_EXPECTED+INSTRUMENTED_EXPECTED if ok else None,
-            "noExistingOrdinaryCasesSelected":True,"cameraActivityLaunched":False,"externalGrantValidated":False,"cameraProductCallerActivated":False,"sameUidSyntheticLocalProviderOnly":True,"syntheticJpegPreparationValidated":bool(ok),"realPickerProviderValidated":False,"externalCameraActivityValidated":False,"voiceCaptureValidated":False,"privateRemoteMediaValidated":False,"realCameraCodecValidated":False,"nativeMetadataForSyntheticAVValidated":bool(ok),"syntheticDraftOwnershipAndRetirementValidated":bool(ok),"syntheticConfiguredCameraUiValidated":bool(ok),"syntheticSharedCaptureUiValidated":bool(ok),"syntheticCameraCredentialHandoffValidated":bool(ok),"syntheticBoundVoiceUiValidated":bool(ok),"syntheticGalleryExactReturnLifecycleValidated":bool(ok),"syntheticVoicePrivateFdAndPermissionReceiptValidated":bool(ok),"realExternalGalleryReturnValidated":False,"realMicrophonePermissionReturnValidated":False,"actualActivityLifecycleBindingValidated":False,"actualAndroidBoundVoicePortValidated":False,"audioPlaybackOrVideoFrameDecodeValidated":False,"added":groups["added"],"inherited":groups["inherited"],"selectedCasesPassed":groups["added"]["passed"]+groups["inherited"]["passed"],
+            "noExistingOrdinaryCasesSelected":True,"cameraActivityLaunched":False,"externalGrantValidated":False,"cameraProductCallerActivated":False,"sameUidSyntheticLocalProviderOnly":True,"syntheticJpegPreparationValidated":bool(ok),"realPickerProviderValidated":False,"externalCameraActivityValidated":False,"voiceCaptureValidated":False,"privateRemoteMediaValidated":False,"realCameraCodecValidated":False,"nativeMetadataForSyntheticAVValidated":bool(ok),"syntheticDraftOwnershipAndRetirementValidated":bool(ok),"syntheticConfiguredCameraUiValidated":bool(ok),"syntheticSharedCaptureUiValidated":bool(ok),"syntheticCameraCredentialHandoffValidated":bool(ok),"syntheticBoundVoiceUiValidated":bool(ok),"syntheticGalleryExactReturnLifecycleValidated":bool(ok),"syntheticVoicePrivateFdAndPermissionReceiptValidated":bool(ok),"syntheticVoiceRecordingMetadataValidated":bool(ok),"syntheticPrivatePlaybackTransportValidated":bool(ok),"syntheticGeneratedLocalViewerLifecycleValidated":bool(ok),"actualPrivatePlaybackProductCallerActivated":False,"realExternalGalleryReturnValidated":False,"realMicrophonePermissionReturnValidated":False,"actualActivityLifecycleBindingValidated":False,"actualAndroidBoundVoicePortValidated":False,"audioPlaybackOrVideoFrameDecodeValidated":False,"added":groups["added"],"inherited":groups["inherited"],"selectedCasesPassed":groups["added"]["passed"]+groups["inherited"]["passed"],
             "apksBound":apks,"cleanupVerified":clean,"cleanupCategory":cleanup_category,"valid":bool(ok),"modules":modules,"rawXmlSha256":hashes}
     write(proof/"selection-observation.json",report)
-    print("Combined media fixed instrumented evidence:",report["selectedCasesPassed"],"/62; host83 exact:",str(host_ok),"; combined gate:",("PASS" if ok else "HOLD"),"; ordinary gate unchanged.")
+    print("Combined media fixed instrumented evidence:",report["selectedCasesPassed"],"/76; host89 exact:",str(host_ok),"; combined gate:",("PASS" if ok else "HOLD"),"; ordinary gate unchanged.")
     return 0 if ok else 1
 
 def main():
