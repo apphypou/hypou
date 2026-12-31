@@ -75,6 +75,13 @@
     "app.hypou.comms.ChatPrivatePlaybackUiProof#generatedColorVideoUsesLocalSurfaceAndReleasesAfterExplicitPlayback",
     "app.hypou.comms.ChatPrivatePlaybackUiProof#generatedImageDecodedLocallyAndRetiredOnClose",
     "app.hypou.comms.ChatPrivatePlaybackUiProof#revokedLocalCredentialClosesExactPreparedPayloadWithoutStartingPlayback",
-    "app.hypou.comms.ChatPrivatePlaybackUiProof#retiredViewerCallbackCannotCloseOrWipeReplacementPayload"
+    "app.hypou.comms.ChatPrivatePlaybackUiProof#retiredViewerCallbackCannotCloseOrWipeReplacementPayload",
+    "app.hypou.comms.ChatTimelineBubbleProof#ownTextPreservesCaptionReadStatusAndExplicitDelete",
+    "app.hypou.comms.ChatTimelineBubbleProof#typedMediaCardsAreExplicitAndNeverFabricateAudioDurationOrPreview",
+    "app.hypou.comms.ChatTimelineBubbleProof#deletedAndInvalidMediaNeverExposeOpenOrDeleteActions",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#typedAttachmentSheetDoesNotLaunchUntilChoiceAndRejectsMismatchedDeclaredMimeBeforeOpening",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#typedPhotoChoiceStagesOnlySelectedMimeAndRequiresExplicitSend",
+    "app.hypou.comms.ChatAttachmentSelectionUiProof#typedSheetCancelNeverClaimsOrLaunchesGallery",
+    "app.hypou.comms.ChatPrivatePlaybackUiProof#fullscreenPhotoPinchChangesRealZoomAndKeepsExplicitClose"
   ]
 }

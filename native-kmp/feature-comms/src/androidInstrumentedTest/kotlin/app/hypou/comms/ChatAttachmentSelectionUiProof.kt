@@ -60,6 +60,7 @@ class ChatAttachmentSelectionUiProof {
         private val readHook:()->Unit={}
     ):ChatAttachmentSelectionFixture,ChatAttachmentPrepareInput,ChatAttachmentPrepareTransform {
         val launches=AtomicInteger();val mimeCalls=AtomicInteger();val opens=AtomicInteger()
+        val requestedTypes=AtomicReference<List<String>?>()
         val reads=AtomicInteger();val closes=AtomicInteger();val transforms=AtomicInteger()
         val scratch=AtomicReference<ByteArray?>();val borrowed=AtomicReference<ByteArray?>()
         val encoded=AtomicReference<ByteArray?>();val transformStarted=AtomicBoolean()
@@ -68,6 +69,9 @@ class ChatAttachmentSelectionUiProof {
         override fun launch(generation:Long,deliver:(Uri?)->Unit){
             check(Looper.myLooper()===Looper.getMainLooper() && generation>0L)
             callbacks+=deliver;launches.incrementAndGet()
+        }
+        override fun launch(generation:Long,mimeTypes:Array<String>,deliver:(Uri?)->Unit){
+            requestedTypes.set(mimeTypes.toList());launch(generation,deliver)
         }
         fun respond(which:Int=0,value:Uri?=uri){
             check(Looper.myLooper()===Looper.getMainLooper())
@@ -192,7 +196,7 @@ class ChatAttachmentSelectionUiProof {
     }
 
     @Composable private fun Screen(route:Route,selection:Selection,files:Files,camera:CameraRig?=null,
-        boundVoice:(()->BoundVoicePort)?=null,useSyntheticGallery:Boolean=true,gallery:GalleryRig?=null){
+        boundVoice:(()->BoundVoicePort)?=null,useSyntheticGallery:Boolean=true,gallery:GalleryRig?=null,typedSheet:Boolean=false){
         key(route){
             val context=LocalContext.current
             val headValue=route.head
@@ -211,7 +215,7 @@ class ChatAttachmentSelectionUiProof {
                     writeLease=route::writeLease,readLease=route::readLease,authorityHead=route.head,
                     localPreparationLease={ChatLocalAttachmentPermit{route.credential.get()}},
                     pickerCurrent={route.current.get()},selectionFixture=selection.takeIf{useSyntheticGallery},cameraUi=cameraConfig,
-                    boundVoiceFactory=boundVoice,galleryLaunchPort=gallery){files.refreshes.incrementAndGet()}
+                    boundVoiceFactory=boundVoice,galleryLaunchPort=gallery,typedAttachmentSheet=typedSheet){files.refreshes.incrementAndGet()}
             }
         }
     }
@@ -576,5 +580,44 @@ class ChatAttachmentSelectionUiProof {
         ui.waitUntil(5000){camera.launches.get()==1}
         ui.onNodeWithText("Cancelar captura").performClick()
         ui.runOnIdle{assertTrue(camera.removed(0))}
+    }
+
+    @Test fun typedAttachmentSheetDoesNotLaunchUntilChoiceAndRejectsMismatchedDeclaredMimeBeforeOpening(){
+        val route=Route(firstOwner);val selection=Selection("image/png");val files=Files()
+        ui.setContent{Screen(route,selection,files,typedSheet=true)}
+        ui.onNodeWithText("Anexar mídia").performClick()
+        ui.onNodeWithText("Vídeo").assertIsDisplayed()
+        ui.runOnIdle{assertEquals(0,selection.launches.get());noWrites(files)}
+        ui.onNodeWithText("Vídeo").performClick()
+        ui.waitUntil(5000){selection.launches.get()==1}
+        ui.runOnIdle{assertEquals(listOf("video/*"),selection.requestedTypes.get());selection.respond()}
+        ui.waitUntil(5000){selection.mimeCalls.get()==1}
+        ui.onNodeWithText("Não foi possível preparar o arquivo.").assertExists()
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+        ui.runOnIdle{assertEquals(0,selection.opens.get());assertEquals(0,selection.transforms.get());noWrites(files)}
+    }
+
+    @Test fun typedPhotoChoiceStagesOnlySelectedMimeAndRequiresExplicitSend(){
+        val route=Route(firstOwner);val selection=Selection("image/png");val files=Files()
+        ui.setContent{Screen(route,selection,files,typedSheet=true)}
+        ui.onNodeWithText("Anexar mídia").performClick()
+        ui.onNodeWithText("Foto").performClick()
+        ui.waitUntil(5000){selection.launches.get()==1}
+        ui.runOnIdle{assertEquals(listOf("image/*"),selection.requestedTypes.get());selection.respond()}
+        waitSend()
+        ui.runOnIdle{assertEquals(1,selection.opens.get());noWrites(files)}
+        ui.onNodeWithText("Enviar anexo").performClick()
+        ui.onNodeWithText("Anexo enviado.").assertExists()
+        ui.runOnIdle{assertEquals(1,files.uploads.get());assertEquals(1,files.posts.get())}
+    }
+
+    @Test fun typedSheetCancelNeverClaimsOrLaunchesGallery(){
+        val route=Route(firstOwner);val selection=Selection();val files=Files()
+        ui.setContent{Screen(route,selection,files,typedSheet=true)}
+        ui.onNodeWithText("Anexar mídia").performClick()
+        ui.onNodeWithText("Arquivo de áudio").assertIsDisplayed()
+        ui.onNodeWithText("Cancelar").performClick()
+        ui.onNodeWithText("Arquivo de áudio").assertDoesNotExist()
+        ui.runOnIdle{assertEquals(0,selection.launches.get());assertEquals(0,selection.opens.get());noWrites(files)}
     }
 }

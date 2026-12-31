@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.util.Base64
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import java.io.ByteArrayOutputStream
@@ -61,6 +62,7 @@ class ChatPrivatePlaybackUiProof {
         val b=expected(video,"24fca5c82ec54a33937e31a900e878312c6edea3f66721d64a4c9b22be21b0cb")
         val media=ChatPrivatePlayback("video","video/mp4",b,{true},{true})
         visiblePlayer(media);waitPlay()
+        ui.onNodeWithTag("comms.media.fullscreen").assertExists()
         val surface=ui.onNodeWithTag("comms.media.video-surface").fetchSemanticsNode().boundsInRoot
         val play=ui.onNodeWithText("Reproduzir").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Native surface has no visible layout",surface.width>0f && surface.height>0f)
@@ -145,5 +147,29 @@ class ChatPrivatePlaybackUiProof {
         }
         ui.runOnIdle{assertSame(replacement,shown);assertTrue(newBytes.any{it!=0.toByte()});assertFalse(old.current());assertTrue(replacement.current())}
         closeAndWipe(newBytes)
+    }
+
+    @Test fun fullscreenPhotoPinchChangesRealZoomAndKeepsExplicitClose(){
+        val image=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
+        val b=try{
+            image.eraseColor(0xff325588.toInt())
+            ByteArrayOutputStream().use{out->check(image.compress(Bitmap.CompressFormat.JPEG,90,out));out.toByteArray()}
+        }finally{image.recycle()}
+        visiblePlayer(ChatPrivatePlayback("image","image/jpeg",b,{true},{true}))
+        ui.waitUntil(6000){ui.onAllNodesWithTag("comms.media.zoom-image").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("comms.media.fullscreen").assertExists()
+        val zoom=ui.onNodeWithTag("comms.media.zoom-image")
+        zoom.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"Zoom 100%"))
+        zoom.performTouchInput {
+            val c=center
+            down(0,c-Offset(25f,0f));down(1,c+Offset(25f,0f))
+            moveTo(0,c-Offset(90f,0f));moveTo(1,c+Offset(90f,0f))
+            up(0);up(1)
+        }
+        ui.waitUntil(5000){ui.onAllNodesWithTag("comms.media.zoom-image").fetchSemanticsNodes().any{
+            it.config[SemanticsProperties.StateDescription]!="Zoom 100%"
+        }}
+        ui.onNodeWithText("Fechar").assertIsEnabled()
+        closeAndWipe(b)
     }
 }

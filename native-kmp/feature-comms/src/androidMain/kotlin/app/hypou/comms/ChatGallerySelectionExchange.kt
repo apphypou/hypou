@@ -55,7 +55,7 @@ internal class ChatGallerySelectionExchange(
         return valid
     }
 
-    suspend fun begin():Boolean {
+    suspend fun begin(choice:ChatAttachmentChoice?=null):Boolean {
         main()
         if(registrationAttempted || !live())return false
         registrationAttempted=true
@@ -65,7 +65,7 @@ internal class ChatGallerySelectionExchange(
             if(premature || !live())return false
             // A throwing launch does not prove no Activity was dispatched.
             launchMayHaveOccurred=true
-            exact.launch(arrayOf("image/*","video/*","audio/*"))
+            exact.launch(if(choice==null)arrayOf("image/*","video/*","audio/*") else arrayOf(choice.mimePrefix+"*"))
             return true
         }catch(e:CancellationException){throw e}
         catch(_:Exception){return false}
