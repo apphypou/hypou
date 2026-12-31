@@ -1,7 +1,7 @@
 name: Hypou Android synthetic two-member journey
 on:
   push:
-    branches: [kmp-native/android-synthetic-member-journey8]
+    branches: [kmp-native/android-synthetic-member-journey8-warm]
     paths: ['.github/workflows/hypou-android-synthetic-member-journey8.yml']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   offline:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-synthetic-member-journey8' && github.event.before == 'f21b48020fb49d128759868a9dbc52825f9ebfa3' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-synthetic-member-journey8-warm' && github.event.before == 'b354158eed3157e0aa6c332e494305d44b0ebb0b' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -27,9 +27,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = f21b48020fb49d128759868a9dbc52825f9ebfa3
-          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf '%s\n' .github/workflows/hypou-android-synthetic-member-journey8.yml native-kmp/feature-comms/build.gradle.kts native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/JourneyFixture.kt native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/AndroidSyntheticMemberJourneyTest.kt | LC_ALL=C sort)"
-          test "$(git rev-parse HEAD^:native-kmp/feature-comms/build.gradle.kts)" = 8909ecacfd0f195313e42be66a9af036208716d9
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA b354158eed3157e0aa6c332e494305d44b0ebb0b"
+          test "$(git diff --name-status --no-renames HEAD^ HEAD)" = "$(printf 'M\t%s' '.github/workflows/hypou-android-synthetic-member-journey8.yml')"
+          test "$(git rev-parse HEAD^:.github/workflows/hypou-android-synthetic-member-journey8.yml)" = f540f37fdac6188fdac2b44f81619a7e1acbe6a4
           test -x "$JAVA_HOME_21_X64/bin/java"
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -68,8 +68,15 @@ jobs:
           cat > "$RUNNER_TEMP/journey-warm.gradle" <<'GRADLE'
           gradle.projectsEvaluated {
               def mod = gradle.rootProject.project(':feature-comms')
+              def tests = mod.tasks.named('testDebugUnitTest', org.gradle.api.tasks.testing.Test)
               mod.tasks.register('warmJourneyUnitRuntime') {
-                  doLast { mod.configurations.getByName('debugUnitTestRuntimeClasspath').files.size() }
+                  dependsOn { tests.get().taskDependencies.getDependencies(tests.get()) }
+                  doLast {
+                      def target = tests.get()
+                      if (target.classpath.files.empty || target.testClassesDirs.files.empty) {
+                          throw new GradleException('No Android unit test runtime')
+                      }
+                  }
               }
           }
           GRADLE
@@ -122,7 +129,7 @@ jobs:
           require(list(root.iter("testcase"))==rows and len(rows)==8 and {x.get("name") for x in rows}==set(names) and all(x.get("classname")==cls for x in rows))
           require(not any(list(root.iter(k)) for k in ("failure","error","skipped")))
           sha=os.environ["GITHUB_SHA"];ref=os.environ["GITHUB_REF"];run=os.environ["GITHUB_RUN_ID"];attempt=os.environ["GITHUB_RUN_ATTEMPT"]
-          require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha) and ref=="refs/heads/kmp-native/android-synthetic-member-journey8")
+          require(len(sha)==40 and all(c in "0123456789abcdef" for c in sha) and ref=="refs/heads/kmp-native/android-synthetic-member-journey8-warm")
           require(run.isascii() and run.isdecimal() and 1<=len(run)<=18 and run[0]!="0" and attempt=="1")
           out=pathlib.Path(os.environ["RUNNER_TEMP"])/"journey-proof";out.mkdir()
           (out/"journey-eight.json").write_text(json.dumps(dict(sha=sha,ref=ref,runId=run,runAttempt=attempt,tests=names,xmlSha256=hashlib.sha256(raw).hexdigest(),clientFixtureOnly=True,actualDatabase=False,actualRls=False,providers=False,emulator=False),sort_keys=True)+"\n")
