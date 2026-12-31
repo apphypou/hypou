@@ -24,10 +24,17 @@ class BoundVoiceCaptureUiProof {
         override fun finish():ByteArray{finishes++;return bytes}
         override fun cleanup():Boolean{cleanups++;return clean}
     }
+    /** Match FilePicker's real parent layout; assert the synthetic touch targets
+     * do not overlap each other before trying to finish a recording. */
+    private fun assertFinishAndCancelSeparate(){
+        val finish=ui.onNodeWithText("Concluir gravação").fetchSemanticsNode().boundsInRoot
+        val cancel=ui.onNodeWithText("Cancelar gravação").fetchSemanticsNode().boundsInRoot
+        assertTrue("Finish and cancel touch layout must not overlap",finish.bottom<=cancel.top)
+    }
     @Test fun synchronousInterruptionCannotRestoreRecordingOrPublish(){
         val a=ChatCaptureArbiter();val s=a.newScope();val p=Port().apply{syncInterrupt=true}
         val received=AtomicInteger()
-        ui.setContent{BoundVoiceCaptureButton(a,s,true,true,{true},{p}){received.incrementAndGet()}}
+        ui.setContent{Column{BoundVoiceCaptureButton(a,s,true,true,{true},{p}){received.incrementAndGet()}}}
         ui.onNodeWithText("Gravar áudio").performClick()
         ui.onNodeWithText("Concluir gravação").assertDoesNotExist()
         ui.onNodeWithText("Gravação interrompida. Nenhum áudio enviado.").assertExists()
@@ -39,8 +46,10 @@ class BoundVoiceCaptureUiProof {
         val p=Port(false);val q=Port(false);val received=AtomicInteger()
         var replace by mutableStateOf(false)
         ui.setContent {
-            if(replace)key(next){BoundVoiceCaptureButton(a,next,true,true,{true},{q}){received.incrementAndGet()}}
-            else key(old){BoundVoiceCaptureButton(a,old,true,true,{true},{p}){received.incrementAndGet()}}
+            Column{
+                if(replace)key(next){BoundVoiceCaptureButton(a,next,true,true,{true},{q}){received.incrementAndGet()}}
+                else key(old){BoundVoiceCaptureButton(a,old,true,true,{true},{p}){received.incrementAndGet()}}
+            }
         }
         ui.onNodeWithText("Gravar áudio").performClick()
         ui.runOnIdle{assertNotNull(p.permission);assertNull(a.claim(old,ChatCaptureArbiter.Kind.CAMERA){true});replace=true}
@@ -58,8 +67,9 @@ class BoundVoiceCaptureUiProof {
     }
     @Test fun heldCleanupAfterExplicitFinishWipesBufferAndBlocksGalleryCameraUntilRetry(){
         val a=ChatCaptureArbiter();val s=a.newScope();val p=Port().apply{clean=false};val received=AtomicInteger()
-        ui.setContent{BoundVoiceCaptureButton(a,s,true,true,{true},{p}){received.incrementAndGet()}}
+        ui.setContent{Column{BoundVoiceCaptureButton(a,s,true,true,{true},{p}){received.incrementAndGet()}}}
         ui.onNodeWithText("Gravar áudio").performClick()
+        assertFinishAndCancelSeparate()
         ui.onNodeWithText("Concluir gravação").performClick()
         ui.onNodeWithText("Tentar liberar captura").assertExists()
         ui.runOnIdle{
@@ -76,15 +86,16 @@ class BoundVoiceCaptureUiProof {
     @Test fun explicitFinishHandsOneExactLocalDraftAfterCleanupAndPermissionThrowRecovers(){
         val a=ChatCaptureArbiter();val s=a.newScope();val failed=Port(false).apply{requestThrows=true};val p=Port()
         var first=true;var got:ByteArray?=null
-        ui.setContent{BoundVoiceCaptureButton(a,s,true,true,{true},{if(first){first=false;failed}else p}){bytes->
+        ui.setContent{Column{BoundVoiceCaptureButton(a,s,true,true,{true},{if(first){first=false;failed}else p}){bytes->
             check(p.cleanups==1);got=bytes
-        }}
+        }}}
         ui.onNodeWithText("Gravar áudio").performClick()
         ui.onNodeWithText("Não foi possível iniciar o microfone.").assertExists()
         ui.runOnIdle{assertEquals(1,failed.cleanups);assertEquals(0,failed.starts);assertNull(got)}
         ui.onNodeWithText("Gravar áudio").performClick()
         ui.onNodeWithText("Concluir gravação").assertExists()
         ui.runOnIdle{assertNull(got);assertEquals(0,p.finishes)}
+        assertFinishAndCancelSeparate()
         ui.onNodeWithText("Concluir gravação").performClick()
         ui.runOnIdle{assertSame(p.bytes,got);assertEquals(1,p.finishes);assertEquals(1,p.cleanups);got?.fill(0)}
         ui.onNodeWithText("Gravar áudio").assertIsEnabled()

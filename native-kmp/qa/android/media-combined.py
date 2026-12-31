@@ -3,8 +3,8 @@ import hashlib, json, os, re, runpy, subprocess, sys, time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-PARENT="77dc8b892eb262154339182bb6127306a2e6666c"
-BRANCH="refs/heads/kmp-native/android-media-shared-capture"
+PARENT="5d8a7ac6ed20f838bfc50866defae1ae6468961e"
+BRANCH="refs/heads/kmp-native/android-media-shared-capture-layout-fixture"
 FULL_SHA="251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8"
 TARGET_SHA="62fc095cce6a7a06bef92c610ba81f45868c46fa7a70e1ba2a16c18debae744b"
 FULL_COUNTS={"androidApp":33,"feature-account":32,"feature-comms":49,"feature-explore":55,"feature-market":78}
