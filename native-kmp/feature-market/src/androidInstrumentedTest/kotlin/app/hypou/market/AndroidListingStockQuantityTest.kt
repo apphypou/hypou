@@ -1,6 +1,7 @@
 package app.hypou.market
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
@@ -36,7 +37,7 @@ class AndroidListingStockQuantityTest {
         val policy=listingStockPolicy(listing())
         ui.setContent{MaterialTheme{
             var value by remember{mutableStateOf("2")}
-            ListingStockQuantityField(value,policy,true){value=it}
+            LazyColumn { item { ListingStockQuantityField(value,policy,true){value=it} } }
         }}
         val input=ui.onNodeWithTag("listing-stock-quantity")
         val minus=ui.onNodeWithContentDescription("Diminuir quantidade em estoque")
@@ -45,9 +46,9 @@ class AndroidListingStockQuantityTest {
         minus.assertIsNotEnabled();plus.assertIsEnabled().performClick();input.assertTextContains("3")
         minus.performClick();input.assertTextContains("2")
         input.performTextReplacement("1")
-        ui.onNodeWithText("Informe uma quantidade inteira entre 2 e 9999.").assertIsDisplayed()
+        ui.onNodeWithText("Informe uma quantidade inteira entre 2 e 9999.").performScrollTo().assertIsDisplayed()
         minus.assertIsNotEnabled();plus.assertIsNotEnabled()
-        input.performTextReplacement("9999");plus.assertIsNotEnabled();minus.assertIsEnabled()
+        input.performScrollTo().performTextReplacement("9999");plus.assertIsNotEnabled();minus.assertIsEnabled()
     }
     @Test fun soldOutFormCannotSubmitUntilOwnerExplicitlyChoosesToRestock() {
         var attempts=0;var stages=0

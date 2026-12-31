@@ -135,7 +135,12 @@ class AndroidRealMessageOutcomeScreenProof {
                                 Mode.CANCELED->throw CancellationException("fixture canceled")
                                 Mode.ROTATED_BEARER->{bearer.set("fixture-renewed");403 to "{}"}
                                 Mode.BLOCKED_ROUTE->{check(n==1);entered.countDown();check(release.await(10,TimeUnit.SECONDS));403 to "{}"}
-                                Mode.BLOCKED_HEAD->if(n==1){entered.countDown();check(release.await(10,TimeUnit.SECONDS));403 to "{}"}else{check(n==2);200 to "[]"}
+                                Mode.BLOCKED_HEAD->if(n==1){
+                                    HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_OLD_IO_ENTERED)
+                                    entered.countDown();check(release.await(10,TimeUnit.SECONDS))
+                                    HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_OLD_IO_RELEASED)
+                                    403 to "{}"
+                                }else{check(n==2);HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_NEW_IO_ALLOWED);200 to "[]"}
                                 Mode.EMPTY->200 to "[]"
                             }
                         }
@@ -205,20 +210,35 @@ class AndroidRealMessageOutcomeScreenProof {
         r.assertRetained();r.noStatusOrReceipt();assertEquals(1,r.primaryReads.get())
     }
     @Test fun oldDeniedHeadCannotRetireAfterNewHeadAllowedEmpty(){
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_START)
         val r=Rig(Mode.BLOCKED_HEAD);mount(r)
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_MOUNT_RETURNED)
         try{
             assertTrue(r.entered.await(6,TimeUnit.SECONDS))
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_OLD_WAIT_RETURNED)
             ui.waitUntil(6_000){r.callbacks.size==1}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_CALLBACK_READY)
             assertFalse(android.os.Looper.myLooper()===android.os.Looper.getMainLooper())
             r.callbacks.single()()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_CALLBACK_RETURNED)
             waitText("Tentar novamente")
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_RETRY_VISIBLE)
             assertEquals(2,r.primaryReads.get())
-        }finally{r.release.countDown()}
-        ui.waitUntil(6_000){r.closedPrimary.get()==2};ui.waitForIdle()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_TWO_READS_ASSERTED)
+        }finally{
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_RELEASE_ENTER)
+            r.release.countDown()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_RELEASE_RETURNED)
+        }
+        ui.waitUntil(6_000){r.closedPrimary.get()==2}
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_BOTH_CLOSED)
+        ui.waitForIdle()
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_IDLE)
         ui.onNodeWithText(denial).assertDoesNotExist()
         r.assertRetained();r.noDispatch();assertEquals(2,r.primaryReads.get())
         assertEquals(1,r.requests.count{it=="PATCH /rest/v1/messages"})
         assertEquals(r.primaryReads.get()+1,r.requests.count{it=="GET /rest/v1/messages"})
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_HEAD_FINAL_ASSERTED)
     }
     @Test fun currentAllowedEmptyPageRetainsAttemptAndDoesNotSend(){
         val r=Rig(Mode.EMPTY);mount(r)

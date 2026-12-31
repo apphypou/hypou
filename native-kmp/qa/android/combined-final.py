@@ -1,9 +1,10 @@
 """Exact full Android release-candidate integration gate; no production/provider activation."""
-import hashlib,json,os,re,runpy,subprocess,sys,time
+import hashlib,json,os,re,runpy,secrets,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="e7c15a80bb08421b047174be0c1e65c53d40fa26"
+PARENT="64b5dbe75b8d5f6ac54eb59a26b76a2f3e8e087c"
+SUPPLEMENTAL_SOURCE="e7c15a80bb08421b047174be0c1e65c53d40fa26"
 BASELINE="d1d3f3fef709bf5c699020f23be2654d06e93cc6"
 SUPPLEMENTAL_SHA="6f64a2b070c847822c71a5e9a53f3007c430a521340b8c5c4ef9ad684b7108f2"
 SUPPLEMENTAL_ZIP="04c8b456329069143a989810abca96a4f7c0f98be39e1347c2b28ad0378ab896"
@@ -49,7 +50,7 @@ def identity():
     s=os.environ.get("GITHUB_SHA","");r=os.environ.get("GITHUB_RUN_ID","")
     require(re.fullmatch("[0-9a-f]{40}",s) and s!=PARENT and re.fullmatch("[1-9][0-9]{0,20}",r) and os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and os.environ.get("GITHUB_REPOSITORY")=="apphypou/hypou" and os.environ.get("GITHUB_REF")==BRANCH)
     return {"schema":1,"source":s,"parent":PARENT,"runId":r,"runAttempt":"1","scope":SCOPE,"diagnosticOnly":True,"releaseCandidateValidation":True,"ordinaryGateValidated":False,"production":False,"provider":False,"staging":False,"physical":False,
-            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":PARENT,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS}
+            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PARENT,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True}
 def proof():
     p=Path(os.environ["RUNNER_TEMP"])/"hypou-combined-final-proof"
     require(p.is_absolute() and p.is_dir() and not p.is_symlink());return p
@@ -277,9 +278,85 @@ def xml_paths(module):
         raw=p.read_bytes().upper();require(b"<!DOCTYPE" not in raw and b"<!ENTITY" not in raw)
     return paths
 
-def command(m,ids):
+def command(m,ids,nonce=None):
     require(m in ORDER and ids==plan()["api"][m] and ids)
-    return ["timeout","--kill-after=10s","900s","bash","gradlew","--console=plain",*FLAGS,"-Pandroid.testInstrumentationRunnerArguments.hypouOwnedFocusDiagnostic=1","-Pandroid.testInstrumentationRunnerArguments.class="+",".join(ids),":"+m+":connectedDebugAndroidTest"]
+    diag=[]
+    if nonce is not None:
+        require(m=="feature-comms" and type(nonce) is str and re.fullmatch("[0-9a-f]{32}",nonce))
+        # Do not activate the differential legacy typed branch or a focused
+        # selector/listener: the full original and supplemental suite is unchanged.
+        diag=["-Pandroid.testInstrumentationRunnerArguments.hypouOwnedCommsDiagnostic="+nonce,
+              "-Pandroid.testInstrumentationRunnerArguments.hypouOwnedCommsExitDiagnostic=1"]
+    return ["timeout","--kill-after=10s","900s","bash","gradlew","--console=plain",*FLAGS,"-Pandroid.testInstrumentationRunnerArguments.hypouOwnedFocusDiagnostic=1",*diag,"-Pandroid.testInstrumentationRunnerArguments.class="+",".join(ids),":"+m+":connectedDebugAndroidTest"]
+
+# Exact read-only absence probe from the prior independently reviewed owned
+# original-case diagnostic. It never guesses a PID or clears a test package.
+COMMS_ABSENT_GUEST=r"""exec 2>/dev/null
+set -o pipefail || exit 1
+export LC_ALL=C
+raw=$(pidof app.hypou.comms.kmp.test; rc=$?; printf '|%s' "$rc")
+[ "$raw" = '|1' ] && printf 'ABSENT\n'
+"""
+def comms_absent(args):
+    try:
+        adb,serial,_,_,_=owner_args(*args)
+        if not owner_checked(args):return False
+        return owner_lib()["fixed_command"]([adb,"-s",serial,"shell",COMMS_ABSENT_GUEST],timeout=8,maximum=32)==b"ABSENT\n" and owner_checked(args)
+    except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):return False
+
+def end_observer(q):
+    # This handle belongs only to the optional observer, never the emulator.
+    try:owner_lib()["stop"](q)
+    except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):pass
+
+def observed_comms(ids,args):
+    # The actual Gradle invocation and test outcome stay authoritative. Fixed
+    # monitor receipts cannot make it pass or suppress/replace tests.
+    p=proof();adb,serial,_,_,_=owner_args(*args)
+    names=("comms-observations.json","comms-exit-observations.json","comms-native-observations.json","comms-stock-observations.json")
+    clean_paths=all(not (p/n).exists() and not (p/n).is_symlink() for n in names)
+    pre=clean_paths and comms_absent(args);started=False;procs=[];nonce=None
+    try:
+        if pre:
+            n=secrets.token_hex(16)
+            env={**os.environ,"HYPOU_COMMS_DIAGNOSTIC_NONCE":n}
+            try:
+                for script,name in (("final-comms-phase-monitor.py",names[0]),("final-comms-stock-exit-monitor.py",names[1])):
+                    procs.append(subprocess.Popen([sys.executable,"-I","-B",str(ROOT/script),adb,serial,str(p/name)],
+                        env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+                started=len(procs)==2 and all(q.poll() is None for q in procs)
+                if started:nonce=n
+            except (OSError,subprocess.SubprocessError):pass
+            if not started:
+                for q in procs:end_observer(q)
+                procs=[]
+        return subprocess.run(command("feature-comms",ids,nonce),stdin=subprocess.DEVNULL).returncode
+    finally:
+        # Gradle already waited for the exact module. Allow the exit observer
+        # a bounded record-drain interval; terminate only the local handles.
+        if started and len(procs)==2 and procs[1].poll() is None:
+            try:procs[1].wait(5)
+            except (OSError,subprocess.SubprocessError):pass
+        for q in procs:end_observer(q)
+        post=comms_absent(args)
+        details={}
+        scopes=dict(zip(names,("optional-full-integration-comms-phase-diagnostic",
+            "optional-ordinary-comms-guest-exit-reason","optional-ordinary-comms-guest-native-category",
+            "optional-standalone-comms-stock-termination")))
+        for n in names:
+            f=p/n
+            if regular_path(f):
+                try:
+                    j=load(f);i=identity()
+                    if type(j) is dict and type(j.get("schema")) is int and j["schema"]==1 and j.get("scope")==scopes[n] and all(j.get(k)==i[k] for k in ("source","runId","runAttempt")) and j.get("diagnosticOnly") is True and j.get("ordinaryGateValidated") is False:
+                        details[n]=sha(f)
+                except (ValueError,OSError,KeyError,TypeError):pass
+        try:
+            write(p/"final-comms-diagnostic-binding.json",{**identity(),"observerStarted":started,
+                "preProcessAbsent":pre,"postProcessAbsent":post,
+                "ownerBeforeAfterVerified":bool(pre and post),"fixedReceiptSha256":details if started and pre and post else {},
+                "diagnosticOnly":True,"affectsGate":False})
+        except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):pass
 def execute(args):
     target=plan()["api"];check_apks();require(host_verified());require(not any(xml_paths(m) for m in FULL_COUNTS))
     states={m:{"state":"NOT_RUN_AFTER_HOLD","gradleExit":None} for m in ORDER};stop=False
@@ -288,7 +365,7 @@ def execute(args):
         try:require(owner_checked(args));check_apks();require(not xml_paths(m))
         except (ValueError,OSError,subprocess.SubprocessError,KeyError):
             states[m]={"state":"HELD_PRECHECK","gradleExit":None};stop=True;continue
-        try:rc=subprocess.run(command(m,target[m]),stdin=subprocess.DEVNULL).returncode
+        try:rc=observed_comms(target[m],args) if m=="feature-comms" else subprocess.run(command(m,target[m]),stdin=subprocess.DEVNULL).returncode
         except OSError:states[m]={"state":"HELD_TRANSPORT","gradleExit":None};stop=True;continue
         try:require(owner_checked(args));check_apks()
         except (ValueError,OSError,subprocess.SubprocessError,KeyError):
