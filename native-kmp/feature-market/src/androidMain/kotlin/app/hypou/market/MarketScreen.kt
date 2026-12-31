@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.ByteArrayInputStream
@@ -487,7 +488,8 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
     }
 }
 
-@Composable private fun ListingForm(service:MarketRepository, initial:MarketListing?, stage:(String,ByteArray)->Unit, onClose:(refreshNeeded:Boolean)->Unit) {
+@Composable internal fun ListingForm(service:MarketRepository, initial:MarketListing?, stage:(String,ByteArray)->Unit,
+    videoStatusBinding:ListingFormVideoStatusBinding?=null,onClose:(refreshNeeded:Boolean)->Unit) {
     val scope=rememberCoroutineScope();val resolver=LocalContext.current.contentResolver
     val id=remember { initial?.id ?: uniqueID() };var name by remember { mutableStateOf(initial?.name ?: "") }
     var desc by remember { mutableStateOf(initial?.detailsText ?: "") };var location by remember { mutableStateOf(initial?.location ?: "") }
@@ -531,6 +533,34 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
         val values=service.previews(initial.id);currentCoroutineContext().ensureActive();previews=values.filterKeys { key-> initial.photos.any{it.id==key && it.existing} }
     }catch(e:CancellationException){throw e}catch(e:Exception){message="Não foi possível carregar as prévias."} }
     val editable=!busy && !locked && !finished
+    // Synthetic opt-in only. Ordinary callers pass no binding. This metadata read
+    // is independent of all photo/draft/price/save/back state and never dirties it.
+    val admittedVideo=videoStatusBinding?.takeIf{it.admits(service,initial)}
+    var videoState by remember(videoStatusBinding,service,initial){mutableStateOf(
+        admittedVideo?.controller?.state ?: ListingVideoOwnerStatus.State.DISABLED)}
+    DisposableEffect(admittedVideo){
+        onDispose{admittedVideo?.retire()}
+    }
+    LaunchedEffect(admittedVideo,service,initial) {
+        val binding=admittedVideo ?:return@LaunchedEffect
+        snapshotFlow{binding.observesCurrent(service,initial)}.collect{current->
+            if(!current){binding.retire();videoState=ListingVideoOwnerStatus.State.RETIRED}
+        }
+    }
+    fun checkVideo(){
+        val binding=admittedVideo ?:return
+        if(!editable || videoState==ListingVideoOwnerStatus.State.CHECKING || !binding.admits(service,initial))return
+        videoState=ListingVideoOwnerStatus.State.CHECKING
+        // Reanchor only this callback to the regular Main dispatcher; a test or
+        // caller's Unconfined context cannot publish from a transport worker.
+        scope.launch(Dispatchers.Main){
+            try{binding.controller.check()}
+            finally{
+                if(binding.admits(service,initial))videoState=binding.controller.state
+                else{binding.retire();videoState=ListingVideoOwnerStatus.State.RETIRED}
+            }
+        }
+    }
     suspend fun save(d:MarketListing) {
         // No photo bytes are staged before explicit submission. A changed selection requires review.
         if(!locked) withContext(Dispatchers.IO) {
@@ -576,6 +606,7 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
             }
             TextButton(enabled=editable && photos.size<10,onClick={choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))}){Text("Escolher foto")}
             Row {Checkbox(consent,{consent=it},enabled=editable);Text("Autorizo a análise do anúncio por IA")} }
+        if(admittedVideo!=null) item { ListingFormVideoStatus(videoState,editable,::checkVideo) }
         item { if(message.isNotBlank())Text(message)
             if(!finished) Button(enabled=!busy && stockPolicy.quantity(stock)!=null,onClick={execute {
                 val quantity=stockPolicy.quantity(stock) ?:error("Confira a quantidade em estoque.")
