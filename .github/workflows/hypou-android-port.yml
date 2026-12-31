@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == 'f21b48020fb49d128759868a9dbc52825f9ebfa3' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '083bb498f3f051d00db067a6e1f80ba7fba7123a' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -18,6 +18,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 2
           sparse-checkout: |
             native-kmp
       - name: Verify runner, source and Gradle wrapper
@@ -25,11 +26,11 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = f21b48020fb49d128759868a9dbc52825f9ebfa3
+          test "$parent" = 083bb498f3f051d00db067a6e1f80ba7fba7123a
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF" = refs/heads/kmp-native/android-port
-          test "$(git rev-parse "$parent^{tree}")" = 1f73c57203afb883d7a672a42200855b0eb99dd7
-          expected=$({ printf 'M\t%s\n' '.github/workflows/hypou-android-port.yml' 'native-kmp/feature-comms/build.gradle.kts' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidCommsGateway.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt'; printf 'A\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatMessagePresentation.kt'; } | sort)
+          test "$(git rev-parse "$parent^{tree}")" = ef535b9baefd7f78f313e3e37827e364d886bec2
+          expected=$({ printf 'M\t%s\n' '.github/workflows/hypou-android-port.yml' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt'; printf 'A\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/LegacyScreenMessageRead.kt'; } | sort)
           actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$actual" = "$expected"
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
@@ -47,7 +48,8 @@ jobs:
           echo 'cd11cad966b7fc877b447e1a5bc5de236ce065f42872c8619d35221565c2e24c  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
           echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
           echo '0d7630bed679fb06e5b95ba4608ddb466f78823d54aea3835a6cfbb1c3bdf456  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
-          echo '621fa78484648cf35d71ce06615cd855a4119a96f5c0d654110f0e7feca2f4f6  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo '5a1497346adde5797790b5551ad669109dfd821fedd9b2209c9e46a873210426  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo '55e3d1a0716a00055d6035596d711ca8ea8789be89a4036a5d58d5ff6782b256  feature-comms/src/androidMain/kotlin/app/hypou/comms/LegacyScreenMessageRead.kt' | sha256sum -c -
           echo '82d1d5eef51b81529dad7a295444aa6daffa58b6712e35830895cb2613c59b92  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidCommsGateway.kt' | sha256sum -c -
           echo '75ad66703664d450124a17c8f504a24b8caa4cb9af1c26d6a524bf6326acd613  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatMessagePresentation.kt' | sha256sum -c -
           echo 'ecb9fc2f5807ecb4db9d927025b2b7df41e28befecd249399318ad78d2f9d2fb  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidNewHypeProof.kt' | sha256sum -c -
