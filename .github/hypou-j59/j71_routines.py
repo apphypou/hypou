@@ -17,7 +17,7 @@ FUNS=(
  ("reserve_trade_items","",(),(),"trigger","v",True,0,None,"2e2cd20099207ceec59767a66ac6305d50f0c6aa23e69aa335d1a4dd7bfa8b4f","6581d80695b2d86101c438220ad303a25df69a386d245bb0d0bb1ba1777bb988",USER),
  ("deactivate_items_on_trade_completion","",(),(),"trigger","v",True,0,None,"02f701338e221f492e1f3562c4b6b05653b2a226c1862f62161cd9963192a9ea","291061c76afe6b95e8c5cfbe19f3e2190f3cdc95dba70ff7a6f6a644a84cc9cc",FALL),
  ("handle_trade_completion","",(),(),"trigger","v",True,0,None,"9ddf69fa82d5bb17b527e1232bf054e10faec1e01243a7bbbd86c9795339b46d","cf2be3f0d621af9843e3bf44f6f3d9424e299dffb9593426c1cf81688b3e3f6f",FALL),
- ("adaptive_feed","uuid,jsonb,integer,uuid[]",("p_user_id","p_filters","p_limit","p_excluded"),("uuid","jsonb","integer","uuid[]"),"jsonb","s",True,3,"'{}'::jsonb, 30, ARRAY[]::uuid[]","e75eaa777eb87b1a2efeefded0f0c10128f01bc8c38da5c7be8d4eb7a01573e1","7f2bb3fe929e979a10b8ec470803a3b93139215e5e608902c1eaf1379dcf1eaf2",AUTH),
+ ("adaptive_feed","uuid,jsonb,integer,uuid[]",("p_user_id","p_filters","p_limit","p_excluded"),("uuid","jsonb","integer","uuid[]"),"jsonb","s",True,3,"'{}'::jsonb, 30, ARRAY[]::uuid[]","e75eaa777eb87b1a2efeefded0f0c10128f01bc8c38da5c7be8d4eb7a01573e1","7f2bb3fe929e979a10b8ec470803a3b93139215e5e608902c1eaf1379dcf1af2",AUTH),
  ("enforce_item_moderation_status","",(),(),"trigger","v",False,0,None,"e36b4f9c3c44760005852d7029f3d75193405c7ecdb680514fddd41df9cc1834","5a2f60692cff52964d835b5ebc312330e328e293aaaa52a97e2798122e7d1457",USER),
 )
 def stage_ok(stage):

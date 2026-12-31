@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j71-171-sterile' && github.event.before == '7fc483683f073f1cf6dee9dd9e98dfe80c7febc2' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j71-171-sterile' && github.event.before == '97e8b77128939c6da654174b3127cef3aa14ffb2' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1126,7 +1126,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=7fc483683f073f1cf6dee9dd9e98dfe80c7febc2
+          BASE=97e8b77128939c6da654174b3127cef3aa14ffb2
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1135,15 +1135,16 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="7fc483683f073f1cf6dee9dd9e98dfe80c7febc2"
+          base="97e8b77128939c6da654174b3127cef3aa14ffb2"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          assert p[-1]==b"" and len(p)==7
-          assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4)}=={
+          assert p[-1]==b"" and len(p)==9
+          assert {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6)}=={
               (b"M",".github/workflows/hypou-disposable-backend.yml"),
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"M",'.github/hypou-j59/j71_capture.py')}
+              (b"M",'.github/hypou-j59/j71_capture.py'),
+              (b"M",'.github/hypou-j59/j71_routines.py')}
           PY
-          echo '28a80996682902dcefd892c0826f17e3db3e08f03a1589c28ecf5b6ec2a90937  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '55308113631b372ad5cc47877270e5e3530d5efbdcc66be411498b1d882b71c2  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()

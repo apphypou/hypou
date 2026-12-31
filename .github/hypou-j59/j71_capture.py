@@ -91,7 +91,7 @@ def target_step(phase,action,emit=target_note):
 # already exists inside the strict parser; never emit it or a raw length.
 ADAPTIVE_OLD166="e75eaa777eb87b1a2efeefded0f0c10128f01bc8c38da5c7be8d4eb7a01573e1"
 ADAPTIVE_OLD164="3b20f63922ecf742417344e57dae94b3bd0533a50e57f65531b079ccfb2f9f2d"
-ADAPTIVE_EXPECTED="7f2bb3fe929e979a10b8ec470803a3b93139215e5e608902c1eaf1379dcf1eaf2"
+ADAPTIVE_EXPECTED="7f2bb3fe929e979a10b8ec470803a3b93139215e5e608902c1eaf1379dcf1af2"
 ADAPTIVE_REASONS=("adaptive_prior166_hold","adaptive_prior164_hold","adaptive_probe_identity_hold","adaptive_probe_unconfirmed_hold")+tuple("adaptive_unknown_shape%d_hold"%i for i in range(32))
 ck(len(ADAPTIVE_REASONS)==len(set(ADAPTIVE_REASONS)))
 def adaptive_note(reason):
