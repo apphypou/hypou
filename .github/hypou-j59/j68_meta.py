@@ -65,7 +65,7 @@ SAFETY=(
  "NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid IN ('public.item_images'::regclass,'public.item_videos'::regclass,'storage.buckets'::regclass) AND tgenabled IN ('A','O') AND (tgtype::int&16)=16 AND (tgtype::int&1)=0)",
  "NOT EXISTS(SELECT 1 FROM pg_rewrite WHERE ev_class IN ('public.item_images'::regclass,'public.item_videos'::regclass,'storage.buckets'::regclass))",
  shape.trigger("item_images","item_images_require_moderation","item_media_requires_moderation",29),
- shape.trigger("item_videos","item_videos_require_moderation","item_media_requires_moderation",29),
+ shape.trigger("item_videos","item_videos_require_moderation","item_media_requires_moderation",29,("item_id","video_url","thumbnail_url")),
  shape.trigger("item_images","validate_item_image_url","validate_item_media_url",23,("item_id","image_url")),
  shape.trigger("item_videos","validate_item_video_url","validate_item_media_url",23,("item_id","video_url","thumbnail_url")),
 )
