@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-comms20-receipt-prefix-diagnostic' && github.event.before == 'b496dea45a95d92de400da2cb502076f33e0728e' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-comms20-receipt-prefix-diagnostic' && github.event.before == '5626311ea20e75021363f145a7534d08bad19952' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = b496dea45a95d92de400da2cb502076f33e0728e
+          test "$parent" = 5626311ea20e75021363f145a7534d08bad19952
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF" = refs/heads/kmp-native/android-comms20-receipt-prefix-diagnostic
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 52f1e7d3edf38ad6adc2258dab2362e843e26d8d
@@ -41,8 +41,8 @@ jobs:
           test "$(git rev-parse HEAD:native-kmp/qa/android/read-receipt-unit-proof.py)" = c404276a3f9f8ee8cf306c216081f4fe21291687
           test "$(git rev-parse HEAD:native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/AndroidReadReceiptOutcomeTest.kt)" = e6a7c1206be86edb663dd0241855221c3e376d54
           test "$(git rev-parse HEAD:native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouCommsCohortStageListener.kt)" = 1b28b7fc8101ac164b6358edc1e0b6482ed522c7
-          test "$(git rev-parse "$parent:native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt")" = de4f77f3c3e6d10fb833482b025d31269c4b794d
-          expected=$({ printf 'A\t%s\n' '.github/workflows/hypou-android-comms20-receipt-prefix.yml' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouCommsReceiptPrefixListener.kt' 'native-kmp/qa/android/comms20-receipt-prefix/listener-monitor.py' 'native-kmp/qa/android/comms20-receipt-prefix/stock-exit-monitor.py' 'native-kmp/qa/android/comms20-receipt-prefix/receipt-prefix.py' 'native-kmp/qa/android/comms20-receipt-prefix/boot.sh' 'native-kmp/qa/android/comms20-receipt-prefix/inventory.json'; printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt'; } | sort)
+          test "$(git rev-parse "$parent^{tree}")" = 3fc339dc8c4454512cbaadc7c140a8f5bb929f02
+          expected=$(printf 'M\t%s\n' '.github/workflows/hypou-android-comms20-receipt-prefix.yml')
           actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$actual" = "$expected"
           test "$(git rev-parse HEAD:native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidCommsGateway.kt)" = 14e729e8d0e7250dac8d42eac6ceedbe3560832e
