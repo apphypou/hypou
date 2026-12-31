@@ -90,7 +90,7 @@ def wanted_case():
     rr=call("rtrim",col("runtime_settings.value"),text("/"))
     prefix=bop("||",rr,text("/storage/v1/object/public/avatars/"))
     origin=("scalar_read",prefix,"public.runtime_settings",bop("=",col("runtime_settings.name"),text("storage_public_origin")))
-    avat=col("profile_directory.avatar_url")
+    avat=col("avatar_url")
     return ("case",bop("~~",avat,bop("||",origin,text("%"))),avat,nul())
 def view(stage,s):
     ck(type(stage)is int and 188<=stage<=199);p=Parser(s);p.need("SELECT")
@@ -99,9 +99,9 @@ def view(stage,s):
         v=p.expr()
         if n=="avatar_url"and stage>=189:
             ck(v==wanted_case());p.need("AS");p.need("avatar_url")
-        else:ck(v==col("profile_directory."+n))
+        else:ck(v==col(n))
     p.need("FROM");ck(p.name()=="public.profile_directory")
     if stage>=189:
-        p.need("WHERE");ck(p.expr()==("NOT",call("private.users_blocked",uid,col("profile_directory.user_id"))))
+        p.need("WHERE");ck(p.expr()==("NOT",call("private.users_blocked",uid,col("user_id"))))
     p.need(";");p.finish();return True
 def run(*args):raise ValueError("HELD deparse grammar; no runtime")

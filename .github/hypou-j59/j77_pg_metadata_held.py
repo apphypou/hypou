@@ -238,19 +238,33 @@ VIEW_SQL=enc("WITH want(n) AS (VALUES ('profile_directory'),('public_profiles'),
  "(SELECT json_agg(json_build_array(a.attnum,a.attname::text,a.atttypid::bigint,a.atttypmod,a.attcollation::bigint,a.attisdropped,a.attacl IS NULL,"+acl_sql("a.attacl")+","+digest_sql("to_jsonb(a)-'attacl'")+") ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid=r.oid AND a.attnum>0),"
  "CASE WHEN r.relkind='v' THEN (SELECT json_agg(json_build_array(q.oid::bigint,q.rulename::text,q.ev_class::bigint,q.ev_type::text,q.ev_enabled::text,q.is_instead,q.ev_qual::text,q.ev_action::text,"+digest_sql("to_jsonb(q)")+") ORDER BY q.oid) FROM pg_rewrite q WHERE q.ev_class=r.oid) ELSE NULL END,"
  "CASE WHEN r.relkind='v' THEN pg_get_viewdef(r.oid,false) ELSE NULL END) ORDER BY r.relname::text COLLATE \"C\")::text FROM rows r")
+VIEW_TAGS=frozenset({"FRAME","RELATION_LAYOUT","RELATION_ACL","RELATION_OPTIONS","COLUMN_LAYOUT","COLUMN_ACL","REWRITE_METADATA","RAW_AST","DEPARSE","RECEIPT"})
+def record_view_failure(stage,category):
+    import os
+    if os.environ.get("HYPOU_J77_VIEW_CATEGORY")=="1" and type(stage)is int and 188<=stage<=199 and category in VIEW_TAGS:
+        v=("S"+str(stage)+":"+category+"\n").encode("ascii")
+        if os.write(5,v)!=len(v):raise ValueError("J77 category refused")
 def parse_view(b,stage,oids,raw_view,deparse_gate,denial_verified):
+    ctx=["FRAME"]
+    try:return parse_view_parts(b,stage,oids,raw_view,deparse_gate,denial_verified,ctx)
+    except Exception:
+        record_view_failure(stage,ctx[0]);raise
+def parse_view_parts(b,stage,oids,raw_view,deparse_gate,denial_verified,ctx):
     stage_ok(stage);o=name_oid(oids);x=frame(b,CAP);ck(type(x)is list and len(x)==3)
     ck(type(denial_verified)is bool and denial_verified is(stage==199))
     # Full existing private origin relation metadata is retained, never
     # fetched as user-facing view/content; rows remain in local sterile scope.
     cols={};rawrows={}
     for row,n in zip(x,("profile_directory","public_profiles","runtime_settings")):
+        ctx[0]="RELATION_LAYOUT"
         ck(type(row)is list and len(row)==13 and row[0]==n and m.oid(row[1])and row[2]==("v"if n=="public_profiles"else"r")and type(row[3])is int and row[3]==o["owner"])
         ck(row[4]is(n!="public_profiles")and row[5]is False and row[6]is False and m.sha(row[9]))
+        ctx[0]="RELATION_ACL"
         expected=m.VIEW_ACL
         if n=="profile_directory"and stage==199:expected=m.revoke(expected,("PUBLIC","anon","authenticated"))
         if n=="runtime_settings":expected=m.grants(("postgres","service_role"),m.ALL)
         ck(acl(row[7],"t")==expected)
+        ctx[0]="RELATION_OPTIONS"
         opts=("security_barrier=true","security_invoker=true")if stage==188 else (("security_barrier=true","security_invoker=false")if stage==199 else None)
         if n=="public_profiles":
             if opts is None:ck(row[8]is None)
@@ -258,23 +272,30 @@ def parse_view(b,stage,oids,raw_view,deparse_gate,denial_verified):
         else:ck(row[8]is None and row[11]is None and row[12]is None)
         names=("name","value")if n=="runtime_settings"else m.COLS
         tys=(25,25)if n=="runtime_settings"else (2950,2950,25,25,25,25,1184,1184,16)
+        ctx[0]="COLUMN_LAYOUT"
         ck(type(row[10])is list and len(row[10])==len(names));cc=[]
         for i,(col,name,typ)in enumerate(zip(row[10],names,tys),1):
+            ctx[0]="COLUMN_LAYOUT"
             ck(type(col)is list and len(col)==9 and type(col[0])is int and col[0]==i and col[1]==name and type(col[2])is int and col[2]==typ and type(col[3])is int and col[3]==-1 and type(col[4])is int and col[4]==(100 if typ==25 else 0)and col[5]is False and type(col[6])is bool and m.sha(col[8]))
+            ctx[0]="COLUMN_ACL"
             rights=acl(col[7],"t");ck(col[6]is(not rights));ck(all(z[2]in("INSERT","UPDATE","REFERENCES","SELECT")for z in rights))
             # no explicit column privileges created for any these three by
             # historical exact migration sources; fail closed on drift.
             ck(not rights and col[6]is True)
             name_type={25:"text",2950:"uuid",1184:"timestamp with time zone",16:"boolean"}[typ];cc.append(evo.Col(i,name,typ,name_type,-1,col[4]))
         cols[n]=evo.Rel(row[1],n,tuple(cc));rawrows[n]=row
+    ctx[0]="REWRITE_METADATA"
     ck(len({v.oid for v in cols.values()})==3)
     v=rawrows["public_profiles"];d=rawrows["profile_directory"];rule=v[11]
     ck(type(rule)is list and len(rule)==1 and type(rule[0])is list and len(rule[0])==9);q=rule[0]
     ck(m.oid(q[0])and equal(q[1:5],["_RETURN",v[1],"1","O"])and q[5]is True and q[6]=="<>"and type(q[7])is str and m.sha(q[8]))
+    ctx[0]="RAW_AST"
     semantic=raw_view.parse(stage,q[7],cols["profile_directory"],cols["runtime_settings"],o["auth_uid"],o["blocked"])
     # This is the separately approved parser object/function, not an arbitrary
     # “true” callback from user data. Its exact binding is an outer requirement.
+    ctx[0]="DEPARSE"
     ck(type(v[12])is str and 0<len(v[12].encode())<=65536 and deparse_gate(stage,v[12])is True)
+    ctx[0]="RECEIPT"
     column_acl=tuple((r[1],acl(r[7],"t"))for r in d[10])
     view=m.View(v[1],q[0],d[1],m.COLS,opts,semantic,q[8],acl(v[7],"t"),acl(d[7],"t"),column_acl,denial_verified)
     return view,freeze(x)

@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j77-199-sterile' && github.event.before == '1dd7a7346afeb484950eedb3005c70b2a5abe4ae' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j77-199-sterile' && github.event.before == '3e05d779de9ff55977e76709ac98a584bc72c884' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1911,7 +1911,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=1dd7a7346afeb484950eedb3005c70b2a5abe4ae
+          BASE=3e05d779de9ff55977e76709ac98a584bc72c884
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1920,27 +1920,16 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="1dd7a7346afeb484950eedb3005c70b2a5abe4ae"
+          base="3e05d779de9ff55977e76709ac98a584bc72c884"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          if p[-1]!=b"" or len(p)!=31: raise ValueError("unexpected diff")
-          if {(p[i],p[i+1].decode("utf8")) for i in range(0,30,2)}!={
+          if p[-1]!=b"" or len(p)!=9: raise ValueError("unexpected diff")
+          if {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6)}!={
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"A",".github/hypou-j59/j77_assembly_held.py"),
-              (b"A",".github/hypou-j59/j77_catalog_projection_held.py"),
-              (b"A",".github/hypou-j59/j77_control.py"),
-              (b"A",".github/hypou-j59/j77_deparse_held.py"),
-              (b"A",".github/hypou-j59/j77_dependencies_adapter_held.py"),
-              (b"A",".github/hypou-j59/j77_dependency_held.py"),
-              (b"A",".github/hypou-j59/j77_items_policy_held.py"),
-              (b"A",".github/hypou-j59/j77_legacy_invariant_held.py"),
-              (b"A",".github/hypou-j59/j77_new_capture_held.py"),
-              (b"A",".github/hypou-j59/j77_pg_metadata_held.py"),
-              (b"A",".github/hypou-j59/j77_profile_view_held.py"),
-              (b"A",".github/hypou-j59/j77_source_held.py"),
-              (b"A",".github/hypou-j59/j77_typed_held.py"),
+              (b"M",".github/hypou-j59/j77_deparse_held.py"),
+              (b"M",".github/hypou-j59/j77_pg_metadata_held.py"),
               (b"M",".github/workflows/hypou-disposable-backend.yml")}: raise ValueError("unexpected paths")
           PY
-          echo '53dae80cf5a75b86eb51742a5f682b62bd026d67eccb456a25293264c44f23d5  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo 'a1866b2c869dea377829abf9c7ce2233dc2ef4b85f8ab284781f4f60ba3d5c63  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -2255,7 +2244,16 @@ jobs:
            if j77!='J77:188:full:j68_raw_context':raise ValueError()
            raw77=next(v for v in categories if raw==(v+'\n').encode('ascii'))
           except Exception:pass
-          print('Hypou J77 fixed trace: '+j77+' rawContextCall='+raw77+' cleanup='+clean+' original189SqlSent=false original191SqlSent=false original194SqlSent=false ordinal200SqlSent=false')
+          view77='none'
+          try:
+           phase=j77.split(':')
+           if len(phase)!=4 or phase[3]!='j77_view_raw_deparse' or phase[2]not in('base','pre','post','fresh'):raise ValueError()
+           stage=int(phase[1])-int(phase[2]=='pre')
+           if not 188<=stage<=199:raise ValueError()
+           data=read('j77-view-context',42)
+           view77=next(k for k in ('FRAME','RELATION_LAYOUT','RELATION_ACL','RELATION_OPTIONS','COLUMN_LAYOUT','COLUMN_ACL','REWRITE_METADATA','RAW_AST','DEPARSE','RECEIPT')if data==('S'+str(stage)+':'+k+'\n').encode('ascii'))
+          except Exception:pass
+          print('Hypou J77 fixed trace: '+j77+' rawContextCall='+raw77+' cleanup='+clean+' original189SqlSent=false original191SqlSent=false original194SqlSent=false ordinal200SqlSent=false viewFailureCategory='+view77)
           PYDIAG
       - name: Upload verified migration receipt after cleanup
         if: success()
