@@ -28,6 +28,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+/** Internal fixed-stage observation for the synthetic instrumented gateway only.
+ * Production gateways do not implement this interface. The callback contains
+ * no chat data and must not throw or block the existing denial path. */
+internal fun interface CommsReadDenialDiagnostic { fun readDenialCaught() }
+
 @Composable fun CommsScreen() { val fixture=remember{CommsFixture()}; CommsScreen(fixture,fixture=true) }
 @Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null,
     tradeControls:(@Composable (String,()->Boolean)->Unit)?=null,textCheckpoint:AndroidChatTextCheckpoint?=null) {
@@ -227,7 +232,10 @@ import java.util.UUID
             if(!latest())return
             sync(older);if(!older){accessDenied=false;notice=""}
         } catch(e:CancellationException){engine.fail(p);if(durableText && latest()){checkpointReady=false;checkpointFailed=true};throw e}
-        catch(_:ChatReadDenied){denyCurrentRead()}
+        catch(_:ChatReadDenied){
+            (service as? CommsReadDenialDiagnostic)?.readDenialCaught()
+            denyCurrentRead()
+        }
         catch(_:Exception){engine.fail(p);if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}}
     }
     fun openThread(id:String,markOpening:Boolean){

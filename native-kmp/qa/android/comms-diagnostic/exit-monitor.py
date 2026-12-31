@@ -141,6 +141,17 @@ confirm_gone || emit HELD_RECHECK
 # Only an already accepted owned native-crash receipt reaches this reader.
 # No raw capture is retained, sent over ADB, or written anywhere: the bounded
 # logcat stream is consumed by guest awk; only a fixed enum reaches stdout.
+# Extract only the already matched internal EXIT timestamp. Do not use a
+# wildcard shell trim: the literal separator is part of the exact grammar.
+# Never normalize or accept a malformed scalar, never emit it to the host.
+extract_native_stamp() {
+    printf '%s\n' "$1" | awk '
+      NR==1 && /^CRASH_NATIVE[|][0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$/ {
+          line=$0;sub(/^CRASH_NATIVE[|]/,"",line);answer=line;ok=1;next
+      }
+      {bad=1}
+      END {if(!bad && NR==1 && ok) print answer;else exit 1}'
+}
 observe_native() {
     [ "$native_zone" = "+0000" ] && [ "$(date '+%z')" = "+0000" ] || { printf 'NATIVE=HELD|REJECTION=CLOCK_HELD\n'; return; }
     confirm_gone || { printf 'NATIVE=HELD|REJECTION=OWNER_HELD\n'; return; }
@@ -246,10 +257,13 @@ for retry in 1 2 3; do
     }') || emit HELD_DUMP
     case "$reason" in
       CRASH_NATIVE\|*)
-          native_stamp=${reason#*|}
           confirm_gone || emit HELD_RECHECK
           # Existing EXIT classification is independent of optional detail.
           printf 'EXIT=CRASH_NATIVE\n'
+          native_stamp=$(extract_native_stamp "$reason") || {
+              printf 'NATIVE=HELD|REJECTION=RECORD_TIME_HELD|TIME=TIME_SCALAR_GRAMMAR|SCALAR=EXIT_FORMAT\n'
+              exit 0
+          }
           observe_native
           exit 0;;
       HELD_NO_MATCH) [ "$retry" = 3 ] || { sleep 1; continue; }; emit HELD_NO_MATCH;;

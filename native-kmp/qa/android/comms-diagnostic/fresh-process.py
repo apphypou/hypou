@@ -17,13 +17,14 @@ PHASE_PREFIX=["READY","INBOX_LATE_START","INBOX_LATE_MOUNTED","INBOX_LATE_INITIA
               "INBOX_LATE_READ_PENDING","INBOX_LATE_OBSOLETE_SIGNAL","INBOX_LATE_OBSOLETE_CALL_ENTER",
               "INBOX_LATE_SECOND_READ_DENIAL"]
 PHASE_AFTER_CONSTRUCTION=PHASE_PREFIX+["INBOX_LATE_DENIAL_CONSTRUCTED"]
+PHASE_AFTER_CATCH=PHASE_AFTER_CONSTRUCTION+["INBOX_LATE_DENIAL_CAUGHT"]
 def exact_prior_denial_phase(values):
     # The ordinary run has preceding tests. Require the exact existing
-    # current-test suffix up to the denial or construction marker, not a
+    # current-test suffix up to the denial, construction or catch-entry marker, not a
     # generic last tag or an arbitrary intermediate phase.
     if not values or values[0]!="READY":return False
     return any(len(values)>=len(wanted) and values[-len(wanted):]==wanted
-               for wanted in (PHASE_PREFIX[1:],PHASE_AFTER_CONSTRUCTION[1:]))
+               for wanted in (PHASE_PREFIX[1:],PHASE_AFTER_CONSTRUCTION[1:],PHASE_AFTER_CATCH[1:]))
 ENV_NAMES=("ADB_SERVER_SOCKET","ANDROID_ADB_SERVER_ADDRESS","ANDROID_ADB_SERVER_PORT")
 def sha(path):
     with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
@@ -60,7 +61,7 @@ def phases(j,source,run):
     if not bound(j,source,run,"optional-ordinary-comms-crash-diagnostic") or j.get("errors")!=[]:
         return []
     events=j.get("events",[])
-    if not events or len(events)>42: return []
+    if not events or len(events)>43: return []
     values=[]
     for i,e in enumerate(events,1):
         if e.get("sequence")!=i or e.get("category")!="NONE" or type(e.get("phase")) is not str: return []
@@ -209,6 +210,7 @@ def classify(am, ph, native):
         return "HELD_UNBOUND_TEST"
     if native and ph==PHASE_PREFIX:return "ISOLATED_NATIVE_SAME_PHASE"
     if native and ph==PHASE_AFTER_CONSTRUCTION:return "ISOLATED_NATIVE_AFTER_DENIAL_CONSTRUCTION"
+    if native and ph==PHASE_AFTER_CATCH:return "ISOLATED_NATIVE_AFTER_DENIAL_CATCH_ENTRY"
     if native:return "ISOLATED_NATIVE_OTHER_PHASE"
     if am==b"AM_EXACT_ONE_PASS\n" and ph[-1]=="INBOX_LATE_FINAL_VISIBLE":
         return "ISOLATED_EXACT_ONE_COMPLETED"

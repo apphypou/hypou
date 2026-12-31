@@ -115,7 +115,10 @@ class AndroidInboxProof {
         val firstSubscriptionRetired=java.util.concurrent.atomic.AtomicBoolean(false)
         val signals=java.util.concurrent.CopyOnWriteArrayList<()->Unit>()
         val baseline=CommsFixture()
-        val svc=object:CommsGateway by baseline {
+        val svc=object:CommsGateway by baseline, CommsReadDenialDiagnostic {
+            override fun readDenialCaught(){
+                HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENIAL_CAUGHT)
+            }
             override suspend fun acceptedTerms()=true
             override suspend fun messages(thread:String,before:ChatPageKey?):List<CommsMessage> {
                 if(android.os.Looper.myLooper()!==android.os.Looper.getMainLooper())nonMainRead.set(true)
