@@ -25,6 +25,7 @@ import android.os.Bundle
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -318,7 +319,7 @@ internal fun interface AndroidDiagnosticDenialProbe {
         onDispose{own?.application?.unregisterActivityLifecycleCallbacks(observer)}
     }
     DisposableEffect(engine,s.thread,visible,privateEpoch,accessDenied){
-        val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch{if(current() && visible && engine.snapshot().thread==id)refresh()}} else null
+        val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch(Dispatchers.Main){if(current() && visible && engine.snapshot().thread==id)refresh()}} else null
         onDispose{sub?.cancel()}
     }
     if(showBlock && admin!=null)AlertDialog(onDismissRequest={if(!adminBusy)showBlock=false},title={Text("Bloquear este usuário?")},text={Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")},

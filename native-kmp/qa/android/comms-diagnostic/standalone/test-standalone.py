@@ -307,10 +307,38 @@ def test_probe_source(S,screen,inbox,runner,monitor):
     import hashlib
     def sha(x):return hashlib.sha256(x.encode("utf-8")).hexdigest()
     import re
+    old_subscription="        val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch{if(current() && visible && engine.snapshot().thread==id)refresh()}} else null"
+    new_subscription="        val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch(Dispatchers.Main){if(current() && visible && engine.snapshot().thread==id)refresh()}} else null"
+    assert screen.count("import kotlinx.coroutines.Dispatchers\n")==1 and screen.count(new_subscription)==1
+    assert old_subscription not in screen and screen.count("scope.launch(Dispatchers.Main)")==1
+    screen=screen.replace("import kotlinx.coroutines.Dispatchers\n","").replace(new_subscription,old_subscription)
+    assert sha(screen)=="7ec69b64445a7c07823533341a105f160a7a2b7c2fde7f9195644ffdc6524bd0"
     boundaries=re.findall(r"HypouCommsCrashDiagnostic\.preMountBoundary\(HypouCommsCrashDiagnostic\.PreMountBoundary\.([A-Z_]+)\)",inbox)
     assert boundaries==["ALLOCATED","BASELINE_READY","SERVICE_READY","TYPED_READY","TYPED_MOUNT_ENTER","TYPED_BODY_ENTER","LEGACY_MOUNT_ENTER","LEGACY_BODY_ENTER"]
     inbox=re.sub(r"(?m)^ +HypouCommsCrashDiagnostic\.preMountBoundary\(HypouCommsCrashDiagnostic\.PreMountBoundary\.[A-Z_]+\)\n","",inbox)
     inbox=re.sub(r"HypouCommsCrashDiagnostic\.preMountBoundary\(HypouCommsCrashDiagnostic\.PreMountBoundary\.[A-Z_]+\); ","",inbox)
+    expected_sites=[
+        ("DENIAL_WAIT","        waitText(\"Sem acesso. Toque para tentar novamente.\")"),
+        ("DENIAL_MAIN_THREAD","        assertFalse(nonMainRead.get())"),
+        ("RETIRE_WAIT","        ui.waitUntil(6_000){signals.isEmpty()}"),
+        ("RECEIPT_RELEASE","        ui.runOnIdle { oldReceipt.complete(Unit) }"),
+        ("RECEIPT_WAIT","        ui.waitUntil(6_000){completed.get()}"),
+        ("RECEIPT_IDLE","        ui.waitForIdle()"),
+        ("RECEIPT_DENIAL_VISIBLE","        ui.onNodeWithText(\"Sem acesso. Toque para tentar novamente.\").assertExists()"),
+        ("RECEIPT_OLD_ABSENT","        ui.onNodeWithText(\"Mensagem 1\").assertDoesNotExist()"),
+        ("RETRY_CLICK","        ui.onNodeWithText(\"Sem acesso. Toque para tentar novamente.\").performClick()"),
+        ("RETRY_VISIBLE","        waitText(\"Mensagem 3\")"),
+        ("RETRY_SUBSCRIPTION","        ui.waitUntil(6_000){signals.size==1}"),
+        ("OBSOLETE_IGNORED","        ui.waitForIdle();requireOffMain();obsolete();ui.waitForIdle();assertEquals(3,calls.get())"),
+        ("CURRENT_SIGNAL","        ui.waitForIdle();requireOffMain();signals.single()();waitText(\"Mensagem 4\")"),
+        ("FINAL_IDLE","        ui.waitForIdle()"),
+        ("FINAL_VISIBLE","        ui.onNodeWithText(\"Mensagem 4\").assertIsDisplayed()"),
+        ("FINAL_DENIAL_ABSENT","        ui.onNodeWithText(\"Sem acesso. Toque para tentar novamente.\").assertDoesNotExist()"),
+        ("FINAL_COUNTS","        assertEquals(4,calls.get());assertEquals(1,signals.size);assertFalse(nonMainRead.get())")
+    ]
+    site_pattern=r"(?m)^        HypouCommsCrashDiagnostic\.beginAssertionSite\(HypouCommsCrashDiagnostic\.AssertionSite\.([A-Z_]+)\)\n([^\n]+)\n        HypouCommsCrashDiagnostic\.endAssertionSite\(HypouCommsCrashDiagnostic\.AssertionSite\.\1\)\n"
+    assert re.findall(site_pattern,inbox)==expected_sites
+    inbox=re.sub(site_pattern,lambda match:match[2]+"\n",inbox)
     assert sha(inbox)=="ac5e924ddc7ebb214bed4773887fa10cf1452f3bd95461f0eb5a808134c10968"
     a=inbox.index("        if(HypouCommsCrashDiagnostic.typedDifferentialEnabled()){")
     b=inbox.index("        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_MOUNTED)",a)
@@ -421,7 +449,7 @@ def test_pre_mount_listener(S,Monitor,runner):
     for token in ("description.className==","description.methodName==","starts!=1","finishes!=1","result.runCount!=1","result.ignoreCount!=0","result.assumptionFailureCount!=0","result.failureCount==1","result.failureCount>=2","reported=true","preMountKind(failure.exception)"):
         assert token in body
     assert all(token not in body for token in (".message",".stackTrace",".getTrace(",".cause","throw failure","result.failures","System.exit","Log."))
-    assert "preMountBoundarySnapshot()!=fixedBoundary" in body and "boundary!=null && boundary!=stage" in body
+    assert "preMountBoundarySnapshot()!=fixedBoundary" in body and "assertionSiteSnapshot()!=fixedSite" in body and "failures>0 && (boundary!=stage || site!=currentSite)" in body
     assert 'is LinkageError->PreMountKind.LINKAGE_OTHER' in runner
     for java,kind in [("NoClassDefFoundError","NO_CLASS_DEF"),("NoSuchMethodError","NO_SUCH_METHOD"),("NoSuchFieldError","NO_SUCH_FIELD"),
             ("VerifyError","VERIFY_ERROR"),("IllegalAccessError","ILLEGAL_ACCESS_ERROR"),("AbstractMethodError","ABSTRACT_METHOD_ERROR"),
@@ -437,12 +465,69 @@ def test_pre_mount_listener(S,Monitor,runner):
     assert 'PreMountBoundary.LEGACY_BODY_ENTER->if(!typed)PreMountBoundary.LEGACY_MOUNT_ENTER else null' in runner
     assert 'PreMountBoundary.TYPED_BODY_ENTER->if(typed)PreMountBoundary.TYPED_MOUNT_ENTER else null' in runner
     assert S["blank"]("LEGACY")["listenerFailureStage"]=="NONE"
+def test_post_mount_listener(S,Monitor,runner):
+    source="a"*40;run="1";nonce=b"b"*32;target=b"app.hypou.comms.kmp.test"
+    F=S["F"];C=S["listener_post_mount"];am=b"AM_HELD\n";detail="UNEXPECTED_FAILURE_STATUS"
+    def event(i,p,c="NONE"):return {"sequence":i,"phase":p,"category":c,"monotonicNs":i}
+    def bound(events,errors=None):
+        return {"schema":1,"scope":"optional-ordinary-comms-crash-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,
+            "source":source,"runId":run,"runAttempt":"1","events":events,"errors":[] if errors is None else errors}
+    def envelope(ph,kind="ASSERTION",site="DENIAL_WAIT"):
+        return bound([event(i,p) for i,p in enumerate(ph,1)]+[event(len(ph)+1,"POST_MOUNT_FAILURE",kind+"__"+site)])
+    chain=S["POST_TEST_CHAIN"]
+    typed_deny=("INBOX_LATE_SECOND_READ_DENIAL","INBOX_LATE_TYPED_DENIAL_RETURNED")+S["PROBE_CHAIN"]
+    legacy_deny=("INBOX_LATE_SECOND_READ_DENIAL","INBOX_LATE_DENIAL_CONSTRUCTED","INBOX_LATE_DENIAL_CAUGHT")
+    assert set(S["POST_SITE_PHASE"])=={v.decode("ascii") for v in Monitor["POST_MOUNT_SITES"]}
+    for mode,deny in [("TYPED",typed_deny),("LEGACY",legacy_deny)]:
+        for site,(before,after) in S["POST_SITE_PHASE"].items():
+            t=chain.index(before)
+            ph=list(chain[:7])+list(deny)+list(chain[7:t+1])
+            assert after not in ph
+            for kind in S["PRE_MOUNT_FAILURES"]:
+                j=envelope(ph,kind,site)
+                assert C(j,source,run,am,detail,mode)==(kind,site,ph)
+                assert F["phases"](j,source,run)==[]
+                assert S["case_outcome"]("TYPED",b"AM_EXACT_ONE_PASS\n",ph,"EXIT_SELF")!="TYPED_EXACT_ONE_COMPLETED"
+    ph=list(chain[:8]);good=envelope(ph)
+    assert C(good,source,run,am,"UNEXPECTED_FAILURE_STACK_ASSERTION","LEGACY")==("ASSERTION","DENIAL_WAIT",ph)
+    assert C(good,source,run,am,"UNEXPECTED_FAILURE_STACK_COMPOSE_TIMEOUT","LEGACY")==("HELD_LISTENER_AM_UNBOUND","NONE",[])
+    for a,d in [(b"AM_EXACT_ONE_PASS\n","NONE"),(am,"UNEXPECTED_ERROR_STATUS"),(am,"UNEXPECTED_CRASH_CANCELED")]:
+        assert C(good,source,run,a,d,"LEGACY")==("HELD_LISTENER_AM_UNBOUND","NONE",[])
+    bads=[envelope(ph,site="PRIVATE"),envelope(ph,site="RETRY_CLICK"),envelope(ph[:-1]),envelope(ph+[chain[8]]),
+           envelope(ph[:7]+[typed_deny[1],chain[7]]),envelope(ph[:7]+[F["TYPED_CANCEL"][1],chain[7]]),
+           envelope(ph[:7]+[chain[7],chain[9]]),envelope(ph[:7]+[chain[7],chain[7]]),envelope(ph[:7]+[chain[7],"RESTORED_START"])]
+    for k,v in [("source","b"*40),("runId","2"),("runAttempt","2"),("scope","foreign"),("ordinaryGateValidated",True),("errors",["INVALID_ENUM"])]:
+        j=copy.deepcopy(good);j[k]=v;bads.append(j)
+    for k,v in [("sequence",True),("monotonicNs",1),("category","ASSERTION"),("category","ASSERTION__DENIAL_WAIT__EXTRA"),("private","raw")]:
+        j=copy.deepcopy(good);j["events"][-1][k]=v;bads.append(j)
+    for extra in [event(len(ph)+2,"POST_MOUNT_FAILURE","ASSERTION__DENIAL_WAIT"),event(len(ph)+2,chain[8])]:
+        j=copy.deepcopy(good);j["events"].append(extra);bads.append(j)
+    for j in bads:assert C(j,source,run,am,detail,"TYPED")==("HELD_LISTENER_UNBOUND","NONE",[])
+    assert C(bound([event(i,p) for i,p in enumerate(ph,1)]),source,run,am,detail,"LEGACY")==("NONE","NONE",[])
+    def row(p,c=b"NONE",n=nonce,t=target):return b"v1:"+n+b":"+t+b":"+p+b":"+c
+    def pre():
+        o=Monitor["Observer"](nonce)
+        for p in ph:assert o.accept(row(p.encode("ascii")))
+        return o
+    for kindsite in Monitor["POST_MOUNT_ENVELOPES"]:
+        o=pre();assert o.accept(row(b"POST_MOUNT_FAILURE",kindsite)) and len(o.events)==len(ph)+1 and not o.errors
+        assert not o.accept(row(b"POST_MOUNT_FAILURE",kindsite))
+    o=pre();assert not o.accept(row(b"POST_MOUNT_FAILURE",b"ASSERTION__PRIVATE"))
+    o=pre();assert o.accept(row(b"POST_MOUNT_FAILURE",b"ASSERTION__DENIAL_WAIT",n=b"c"*32)) and len(o.events)==len(ph)
+    o=Monitor["Observer"](nonce);assert o.accept(row(b"READY"));assert not o.accept(row(b"POST_MOUNT_FAILURE",b"ASSERTION__DENIAL_WAIT"))
+    o=pre();assert o.accept(row(b"EXCEPTION",b"ASSERTION"));assert not o.accept(row(b"POST_MOUNT_FAILURE",b"ASSERTION__DENIAL_WAIT"))
+    o=pre();assert o.accept(row(b"POST_MOUNT_FAILURE",b"ASSERTION__DENIAL_WAIT"));assert not o.accept(row(b"INBOX_LATE_DENIAL_VISIBLE"))
+    assert 'assertionSite.compareAndSet(0,site.ordinal+1)' in runner and 'assertionSite.compareAndSet(site.ordinal+1,0)' in runner
+    assert 'if(!postMountEligible())return' in runner and 'listenerStage.get()==2' in runner
+    assert 'emit("POST_MOUNT_FAILURE",kind.name+"__"+site.name)' in runner
+    assert 'else if(fixedSite!=null)HypouCommsCrashDiagnostic.recordAssertionSiteFailure(fixed,fixedSite)' in runner
 def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
     test_manifest35(S)
     test_probe_source(S,screen,inbox,runner,monitor)
     test_pid_monitor(P,E,S)
     test_am_rejections(S)
     test_pre_mount_listener(S,Monitor,runner)
+    test_post_mount_listener(S,Monitor,runner)
     test_cleanup(S);test_cleanup_poll(S)
     test_boot_pid(boot)
     bad=boot.replace(' --observe "${args[@]}"', ' --observe "$adb_bin" "$ANDROID_SERIAL" "$pid" "$" "$generation"')

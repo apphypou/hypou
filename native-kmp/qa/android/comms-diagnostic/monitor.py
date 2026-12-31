@@ -44,6 +44,8 @@ PRE_MOUNT_FAILURES = {
 PRE_MOUNT_BOUNDARIES = {b"START_ONLY", b"ALLOCATED", b"BASELINE_READY", b"SERVICE_READY", b"TYPED_READY",
                         b"LEGACY_MOUNT_ENTER", b"TYPED_MOUNT_ENTER", b"LEGACY_BODY_ENTER", b"TYPED_BODY_ENTER"}
 PRE_MOUNT_ENVELOPES = {kind+b"__"+stage for kind in PRE_MOUNT_FAILURES for stage in PRE_MOUNT_BOUNDARIES}
+POST_MOUNT_SITES = {b"DENIAL_WAIT", b"DENIAL_MAIN_THREAD", b"RETIRE_WAIT", b"RECEIPT_RELEASE", b"RECEIPT_WAIT", b"RECEIPT_IDLE", b"RECEIPT_DENIAL_VISIBLE", b"RECEIPT_OLD_ABSENT", b"RETRY_CLICK", b"RETRY_VISIBLE", b"RETRY_SUBSCRIPTION", b"OBSOLETE_IGNORED", b"CURRENT_SIGNAL", b"FINAL_IDLE", b"FINAL_VISIBLE", b"FINAL_DENIAL_ABSENT", b"FINAL_COUNTS"}
+POST_MOUNT_ENVELOPES = {kind+b"__"+site for kind in PRE_MOUNT_FAILURES for site in POST_MOUNT_SITES}
 
 class Observer:
     def __init__(self, nonce):
@@ -56,6 +58,7 @@ class Observer:
         self.phases = set()
         self.exceptions = 0
         self.pre_mount_failure = False
+        self.post_mount_failure = False
 
     def accept(self, row):
         # Other rows (including replayed tag history) cannot carry this run's
@@ -69,6 +72,9 @@ class Observer:
         target, phase, category = fields
         if self.pre_mount_failure:
             self.errors.append("LATE_PRE_MOUNT_MARKER")
+            return False
+        if self.post_mount_failure:
+            self.errors.append("LATE_POST_MOUNT_MARKER")
             return False
         if phase == b"READY":
             if self.target is not None or category != b"NONE":
@@ -88,6 +94,11 @@ class Observer:
                 self.errors.append("UNBOUND_PRE_MOUNT_FAILURE")
                 return False
             self.pre_mount_failure = True
+        elif phase == b"POST_MOUNT_FAILURE" and category in POST_MOUNT_ENVELOPES:
+            if target != b"app.hypou.comms.kmp.test" or not {b"INBOX_LATE_START",b"INBOX_LATE_MOUNTED",b"INBOX_LATE_OBSOLETE_CALL_RETURNED"} <= self.phases or self.exceptions != 0 or not 7<=len(self.events)<44:
+                self.errors.append("UNBOUND_POST_MOUNT_FAILURE")
+                return False
+            self.post_mount_failure = True
         elif phase == b"EXCEPTION" and category in EXCEPTIONS:
             if self.exceptions >= 8:
                 self.errors.append("EXCESS_EXCEPTION")

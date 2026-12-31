@@ -42,6 +42,10 @@ internal object HypouCommsCrashDiagnostic {
     private val exceptionCount=AtomicInteger()
     private val listenerStage=AtomicInteger()
     private val mountBoundary=AtomicInteger()
+    private val assertionSite=AtomicInteger()
+    enum class AssertionSite {
+        DENIAL_WAIT, DENIAL_MAIN_THREAD, RETIRE_WAIT, RECEIPT_RELEASE, RECEIPT_WAIT, RECEIPT_IDLE, RECEIPT_DENIAL_VISIBLE, RECEIPT_OLD_ABSENT, RETRY_CLICK, RETRY_VISIBLE, RETRY_SUBSCRIPTION, OBSOLETE_IGNORED, CURRENT_SIGNAL, FINAL_IDLE, FINAL_VISIBLE, FINAL_DENIAL_ABSENT, FINAL_COUNTS
+    }
     enum class PreMountBoundary { START_ONLY, ALLOCATED, BASELINE_READY, SERVICE_READY, TYPED_READY, LEGACY_MOUNT_ENTER, TYPED_MOUNT_ENTER, LEGACY_BODY_ENTER, TYPED_BODY_ENTER }
     enum class PreMountKind {
         ASSERTION, COMPARISON, COMPOSE_TIMEOUT, COMPOSE_NOT_IDLE, APP_NOT_IDLE, ILLEGAL_STATE,
@@ -56,7 +60,7 @@ internal object HypouCommsCrashDiagnostic {
     private const val MAIN_PACKAGE="app.hypou.comms.kmp"
 
     fun configure(instrumentation:Instrumentation,args:Bundle?){
-        gate=null;exceptionCount.set(0);listenerStage.set(0);mountBoundary.set(0)
+        gate=null;exceptionCount.set(0);listenerStage.set(0);mountBoundary.set(0);assertionSite.set(0)
         try {
             val nonce=args?.getString("hypouOwnedCommsDiagnostic") ?:return
             if(!Regex("[0-9a-f]{32}").matches(nonce) || Build.VERSION.SDK_INT!=35 ||
@@ -151,6 +155,23 @@ internal object HypouCommsCrashDiagnostic {
     }
     fun preMountBoundarySnapshot():PreMountBoundary?=
         if(preMountEligible())PreMountBoundary.entries.getOrNull(mountBoundary.get()) else null
+    /** The exact test call/statement group currently executing after mount.
+     * No phase emission or exception interception; only the opt-in JUnit
+     * listener can publish a terminal fixed failure observation. */
+    private fun postMountEligible():Boolean=preMountListenerEnabled() && listenerStage.get()==2
+    fun beginAssertionSite(site:AssertionSite){
+        if(!postMountEligible())return
+        if(!assertionSite.compareAndSet(0,site.ordinal+1))assertionSite.set(-1)
+    }
+    fun endAssertionSite(site:AssertionSite){
+        if(!postMountEligible())return
+        if(!assertionSite.compareAndSet(site.ordinal+1,0))assertionSite.set(-1)
+    }
+    fun assertionSiteSnapshot():AssertionSite?=
+        if(postMountEligible())AssertionSite.entries.getOrNull(assertionSite.get()-1) else null
+    fun recordAssertionSiteFailure(kind:PreMountKind,site:AssertionSite){
+        if(assertionSiteSnapshot()==site)emit("POST_MOUNT_FAILURE",kind.name+"__"+site.name)
+    }
     /** A fixed class/family only, never exception text, causes or stack data. */
     fun preMountKind(error:Throwable?):PreMountKind {
         return when(error?.javaClass?.name){
@@ -233,6 +254,7 @@ class HypouOwnedCommsPreMountListener:RunListener() {
     private var reported=false
     private var kind:HypouCommsCrashDiagnostic.PreMountKind?=null
     private var boundary:HypouCommsCrashDiagnostic.PreMountBoundary?=null
+    private var site:HypouCommsCrashDiagnostic.AssertionSite?=null
 
     private fun exact(description:Description)=
         description.className=="app.hypou.comms.AndroidInboxProof" &&
@@ -249,11 +271,13 @@ class HypouOwnedCommsPreMountListener:RunListener() {
     override fun testFailure(failure:Failure){
         try{
             if(!enabled())return
-            if(invalid || !exact(failure.description) || starts!=1 || finishes!=0 || reported ||
-                !HypouCommsCrashDiagnostic.preMountEligible()){invalid=true;return}
-            val stage=HypouCommsCrashDiagnostic.preMountBoundarySnapshot() ?:run {invalid=true;return}
-            if(boundary!=null && boundary!=stage){invalid=true;return}
-            boundary=stage
+
+            if(invalid || !exact(failure.description) || starts!=1 || finishes!=0 || reported){invalid=true;return}
+            val stage=HypouCommsCrashDiagnostic.preMountBoundarySnapshot()
+            val currentSite=HypouCommsCrashDiagnostic.assertionSiteSnapshot()
+            if((stage==null)==(currentSite==null)){invalid=true;return}
+            if(failures>0 && (boundary!=stage || site!=currentSite)){invalid=true;return}
+            boundary=stage;site=currentSite
             if(failures<2)failures++
             kind=if(failures==1)HypouCommsCrashDiagnostic.preMountKind(failure.exception)
                 else HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE
@@ -276,14 +300,20 @@ class HypouOwnedCommsPreMountListener:RunListener() {
         try{
             if(!enabled() || reported)return
             reported=true
-            if(invalid || starts!=1 || finishes!=1 || !HypouCommsCrashDiagnostic.preMountEligible() ||
+
+            if(invalid || starts!=1 || finishes!=1 ||
                 result.runCount!=1 || result.ignoreCount!=0 || result.assumptionFailureCount!=0)return
             val fixed=kind ?:return
-            val fixedBoundary=boundary ?:return
-            if(HypouCommsCrashDiagnostic.preMountBoundarySnapshot()!=fixedBoundary)return
+            val fixedBoundary=boundary
+            val fixedSite=site
+            if((fixedBoundary==null)==(fixedSite==null))return
+            if(HypouCommsCrashDiagnostic.preMountBoundarySnapshot()!=fixedBoundary ||
+                HypouCommsCrashDiagnostic.assertionSiteSnapshot()!=fixedSite)return
             if((failures==1 && result.failureCount==1 && fixed!=HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE) ||
-                (failures==2 && result.failureCount>=2 && fixed==HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE))
-                HypouCommsCrashDiagnostic.recordPreMountFailure(fixed,fixedBoundary)
+                (failures==2 && result.failureCount>=2 && fixed==HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE)){
+                if(fixedBoundary!=null)HypouCommsCrashDiagnostic.recordPreMountFailure(fixed,fixedBoundary)
+                else if(fixedSite!=null)HypouCommsCrashDiagnostic.recordAssertionSiteFailure(fixed,fixedSite)
+            }
         }catch(_:Throwable){/* observer cannot alter stock result */}
     }
 }

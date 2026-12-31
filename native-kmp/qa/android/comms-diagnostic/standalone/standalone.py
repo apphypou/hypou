@@ -283,6 +283,62 @@ def listener_pre_mount(j,source,run,am,detail,mode):
         if detail.startswith("UNEXPECTED_FAILURE_STACK_") and kind!="MULTIPLE" and detail.removeprefix("UNEXPECTED_FAILURE_STACK_")!=kind:return "HELD_LISTENER_AM_UNBOUND","NONE",[]
         return kind,stage,prefix
     except (KeyError,TypeError,ValueError,AttributeError):return "HELD_LISTENER_UNBOUND","NONE",[]
+POST_SITE_PHASE={
+    "DENIAL_WAIT":("INBOX_LATE_OBSOLETE_CALL_RETURNED","INBOX_LATE_DENIAL_VISIBLE"),
+    "DENIAL_MAIN_THREAD":("INBOX_LATE_OBSOLETE_CALL_RETURNED","INBOX_LATE_DENIAL_VISIBLE"),
+    "RETIRE_WAIT":("INBOX_LATE_DENIAL_VISIBLE","INBOX_LATE_SUB_RETIRED"),
+    "RECEIPT_RELEASE":("INBOX_LATE_SUB_RETIRED","INBOX_LATE_RECEIPT_RELEASED"),
+    "RECEIPT_WAIT":("INBOX_LATE_RECEIPT_RELEASED","INBOX_LATE_RECEIPT_IGNORED"),
+    "RECEIPT_IDLE":("INBOX_LATE_RECEIPT_RELEASED","INBOX_LATE_RECEIPT_IGNORED"),
+    "RECEIPT_DENIAL_VISIBLE":("INBOX_LATE_RECEIPT_RELEASED","INBOX_LATE_RECEIPT_IGNORED"),
+    "RECEIPT_OLD_ABSENT":("INBOX_LATE_RECEIPT_RELEASED","INBOX_LATE_RECEIPT_IGNORED"),
+    "RETRY_CLICK":("INBOX_LATE_MANUAL_RETRY","INBOX_LATE_REOPENED"),
+    "RETRY_VISIBLE":("INBOX_LATE_MANUAL_RETRY","INBOX_LATE_REOPENED"),
+    "RETRY_SUBSCRIPTION":("INBOX_LATE_MANUAL_RETRY","INBOX_LATE_REOPENED"),
+    "OBSOLETE_IGNORED":("INBOX_LATE_REOPENED","INBOX_LATE_OBSOLETE_IGNORED"),
+    "CURRENT_SIGNAL":("INBOX_LATE_CURRENT_SIGNAL","INBOX_LATE_FINAL_VISIBLE"),
+    "FINAL_IDLE":("INBOX_LATE_CURRENT_SIGNAL","INBOX_LATE_FINAL_VISIBLE"),
+    "FINAL_VISIBLE":("INBOX_LATE_CURRENT_SIGNAL","INBOX_LATE_FINAL_VISIBLE"),
+    "FINAL_DENIAL_ABSENT":("INBOX_LATE_CURRENT_SIGNAL","INBOX_LATE_FINAL_VISIBLE"),
+    "FINAL_COUNTS":("INBOX_LATE_CURRENT_SIGNAL","INBOX_LATE_FINAL_VISIBLE")
+}
+POST_TEST_CHAIN=tuple(F["PHASE_PREFIX"][:7])+("INBOX_LATE_OBSOLETE_CALL_RETURNED","INBOX_LATE_DENIAL_VISIBLE",
+    "INBOX_LATE_SUB_RETIRED","INBOX_LATE_RECEIPT_RELEASED","INBOX_LATE_RECEIPT_IGNORED",
+    "INBOX_LATE_MANUAL_RETRY","INBOX_LATE_REOPENED","INBOX_LATE_OBSOLETE_IGNORED","INBOX_LATE_CURRENT_SIGNAL","INBOX_LATE_FINAL_VISIBLE")
+def listener_post_mount(j,source,run,am,detail,mode):
+    # This terminal event cannot satisfy F.phases or a successful comparison.
+    # Project only an exact, incomplete original test-phase prefix for held
+    # reporting after the same owned invocation's bound JUnit failure.
+    try:
+        events=j.get("events")
+        if type(events) is not list or not any(type(e) is dict and e.get("phase")=="POST_MOUNT_FAILURE" for e in events):return "NONE","NONE",[]
+        if mode not in ("LEGACY","TYPED") or not F["bound"](j,source,run,"optional-ordinary-comms-crash-diagnostic") or j.get("errors")!=[] or not 9<=len(events)<=44:return "HELD_LISTENER_UNBOUND","NONE",[]
+        previous=-1
+        for i,e in enumerate(events,1):
+            if type(e) is not dict or set(e)!={"sequence","phase","category","monotonicNs"} or type(e.get("sequence")) is not int or e["sequence"]!=i:return "HELD_LISTENER_UNBOUND","NONE",[]
+            tick=e["monotonicNs"]
+            if type(tick) is not int or tick<=0 or tick<previous:return "HELD_LISTENER_UNBOUND","NONE",[]
+            previous=tick
+        envelope=events[-1]["category"]
+        if events[-1]["phase"]!="POST_MOUNT_FAILURE" or type(envelope) is not str or envelope.count("__")!=1:return "HELD_LISTENER_UNBOUND","NONE",[]
+        kind,site=envelope.split("__")
+        if kind not in PRE_MOUNT_FAILURES or site not in POST_SITE_PHASE:return "HELD_LISTENER_UNBOUND","NONE",[]
+        ph=F["phases"](dict(j,events=events[:-1]),source,run)
+        allowed=TYPED_PROBE_PHASES if mode=="TYPED" else LEGACY_PHASES
+        before,after=POST_SITE_PHASE[site]
+        at=POST_TEST_CHAIN.index(before)
+        if not ph or ph[:7]!=F["PHASE_PREFIX"][:7] or any(v not in allowed for v in ph) or len(ph)>=len(allowed) or after in ph:return "HELD_LISTENER_UNBOUND","NONE",[]
+        if tuple(v for v in ph if v in POST_TEST_CHAIN)!=POST_TEST_CHAIN[:at+1]:return "HELD_LISTENER_UNBOUND","NONE",[]
+        deny=("INBOX_LATE_SECOND_READ_DENIAL","INBOX_LATE_TYPED_DENIAL_RETURNED")+PROBE_CHAIN if mode=="TYPED" else ("INBOX_LATE_SECOND_READ_DENIAL","INBOX_LATE_DENIAL_CONSTRUCTED","INBOX_LATE_DENIAL_CAUGHT")
+        observed=tuple(v for v in ph if v in deny)
+        cancel=tuple(v for v in ph if v in F["TYPED_CANCEL"])
+        if observed!=deny[:len(observed)] or cancel!=F["TYPED_CANCEL"][:len(cancel)]:return "HELD_LISTENER_UNBOUND","NONE",[]
+        if cancel and not observed:return "HELD_LISTENER_UNBOUND","NONE",[]
+        if mode=="TYPED" and cancel and ("INBOX_LATE_DENY_EPOCH_ADVANCED" not in ph or ph.index("INBOX_LATE_DENY_EPOCH_ADVANCED")>=ph.index(cancel[0])):return "HELD_LISTENER_UNBOUND","NONE",[]
+        if am!=b"AM_HELD\n" or detail not in BOUND_FAILURE_AM:return "HELD_LISTENER_AM_UNBOUND","NONE",[]
+        if detail.startswith("UNEXPECTED_FAILURE_STACK_") and kind!="MULTIPLE" and detail.removeprefix("UNEXPECTED_FAILURE_STACK_")!=kind:return "HELD_LISTENER_AM_UNBOUND","NONE",[]
+        return kind,site,ph
+    except (KeyError,TypeError,ValueError,AttributeError):return "HELD_LISTENER_UNBOUND","NONE",[]
 def case_outcome(mode,am,ph,ex):
     if mode=="TYPED":
         count,_,rejection=typed_phase_summary(ph)
@@ -330,6 +386,8 @@ def run_case(a,apk,sha,mode,nonce,source,run,root):
             phase_receipt=F["load"](root/"comms-observations.json")
             ph=F["phases"](phase_receipt,source,run)
             result["listenerFailureCategory"],result["listenerFailureStage"],listener_prefix=listener_pre_mount(phase_receipt,source,run,am,detail,mode)
+            if result["listenerFailureCategory"]=="NONE":
+                result["listenerFailureCategory"],result["listenerFailureStage"],listener_prefix=listener_post_mount(phase_receipt,source,run,am,detail,mode)
             if listener_prefix:ph=listener_prefix
         except (OSError,ValueError,AttributeError,TypeError):ph=[]
         try:
