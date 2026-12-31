@@ -82,6 +82,11 @@
     "app.hypou.comms.ChatAttachmentSelectionUiProof#typedAttachmentSheetDoesNotLaunchUntilChoiceAndRejectsMismatchedDeclaredMimeBeforeOpening",
     "app.hypou.comms.ChatAttachmentSelectionUiProof#typedPhotoChoiceStagesOnlySelectedMimeAndRequiresExplicitSend",
     "app.hypou.comms.ChatAttachmentSelectionUiProof#typedSheetCancelNeverClaimsOrLaunchesGallery",
-    "app.hypou.comms.ChatPrivatePlaybackUiProof#fullscreenPhotoPinchChangesRealZoomAndKeepsExplicitClose"
+    "app.hypou.comms.ChatPrivatePlaybackUiProof#fullscreenPhotoPinchChangesRealZoomAndKeepsExplicitClose",
+    "app.hypou.comms.AndroidChatWriteAuthorityProof#configuredHostRefreshAdmitsFreshCameraHeadWithoutWideningOldHeadOrAutoSend",
+    "app.hypou.comms.AndroidChatWriteAuthorityProof#configuredHostClosedStatusRetiresPendingCameraAndLateResultIsInert",
+    "app.hypou.comms.AndroidChatWriteAuthorityProof#configuredHostReplacementRetiresOldCaptureAndCannotUseOldVoiceFactory",
+    "app.hypou.comms.AndroidPrivatePlaybackHostProof#typedHostTapSignsExactObjectOnceAndShowsOwnedLocalImageNotRemoteViewer",
+    "app.hypou.comms.AndroidPrivatePlaybackHostProof#routeRetiredDuringBoundedLocalDownloadWipesScratchAndCannotOpenOldViewer"
   ]
 }

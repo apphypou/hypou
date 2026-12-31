@@ -1,5 +1,15 @@
 package app.hypou.comms
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import java.io.File
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -394,5 +404,148 @@ class AndroidChatWriteAuthorityProof {
         assertTrue(checkNotNull(ordinary.localAttachment).valid());assertNull(ordinary.captureWitness)
         try{g.writeAuthority(thread,{true},captureRouteCurrent={throw cancelled});fail("gateway cancellation swallowed")}
         catch(e:kotlinx.coroutines.CancellationException){assertSame(cancelled,e)}
+    }
+
+    /** Exact synthetic same-UID result producer, never an Activity start,
+     * real provider or permission launch. Host still executes the actual
+     * authenticated authority read/refresh and real local JPEG preparation. */
+    private class HostCameraRig:ChatCameraLaunchPort,ChatCameraUiLifecycle {
+        private val app=InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        var launches=0
+        @Volatile private var exact:Uri?=null
+        private var callback:((Boolean)->Unit)?=null
+        private var stop:(()->Unit)?=null
+        private var destroy:(()->Unit)?=null
+        private var registered=false
+        override fun register(key:String,callback:(Boolean)->Unit):ChatCameraLaunchRegistration {
+            check(key.startsWith("hypou-camera-v1-") && !registered)
+            registered=true;this.callback=callback
+            return object:ChatCameraLaunchRegistration{
+                override fun launch(uri:Uri){
+                    check(registered && exact==null && ChatCameraPaths.validUri(app,uri))
+                    check(ChatPhotoTakePicture().createIntent(app,uri).action==MediaStore.ACTION_IMAGE_CAPTURE)
+                    exact=uri;launches++
+                }
+                override fun unregister(){registered=false}
+            }
+        }
+        override fun bind(onStop:()->Unit,onDestroy:()->Unit):()->Unit{
+            check(stop==null && destroy==null)
+            stop=onStop;destroy=onDestroy
+            return {stop=null;destroy=null}
+        }
+        fun background(){checkNotNull(stop).invoke()}
+        fun result(write:Boolean){
+            if(write){
+                check(registered)
+                val bitmap=Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
+                try {
+                    bitmap.eraseColor(0xff245588.toInt())
+                    checkNotNull(app.contentResolver.openOutputStream(checkNotNull(exact),"w")).use{
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG,90,it))
+                    }
+                }finally{bitmap.recycle()}
+            }
+            checkNotNull(callback).invoke(true)
+        }
+        fun removed()=exact?.let{u->!File(File(app.cacheDir,ChatCameraPaths.DIRECTORY),u.pathSegments.last()).exists()}==true
+    }
+    private fun captureHostGateway(status:AtomicReference<String>,signal:AtomicReference<(() -> Unit)?>,
+        calls:CopyOnWriteArrayList<String>)=gateway(onSignal={signal.set(it)},localCredentialCurrent={it=="fixture"}){c->
+            calls.add(c.requestMethod+" "+c.url.path)
+            when(c.url.path){
+                "/rest/v1/rpc/conversation_page"->200 to "[]"
+                "/rest/v1/profiles"->200 to terms()
+                "/rest/v1/messages"->if(c.requestMethod=="PATCH")204 to "" else 200 to "["+message()+"]"
+                "/rest/v1/conversations"->{authorityQuery(c);200 to conv()}
+                "/rest/v1/matches"->{authorityQuery(c);200 to matched(status.get())}
+                else->error("no external media, provider or chat mutation")
+            }
+        }
+    private fun waitCamera(signal:AtomicReference<(() -> Unit)?>){
+        ui.waitUntil(6000){ui.onAllNodesWithText("Tirar foto").fetchSemanticsNodes().any{
+            !it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)
+        } && signal.get()!=null}
+    }
+    @Test fun configuredHostRefreshAdmitsFreshCameraHeadWithoutWideningOldHeadOrAutoSend(){
+        val status=AtomicReference("accepted")
+        val changes=AtomicReference<(() -> Unit)?>()
+        val calls=CopyOnWriteArrayList<String>()
+        val rig=HostCameraRig()
+        val host=ChatCaptureHostConfig(rig,rig)
+        val g=captureHostGateway(status,changes,calls)
+        ui.setContent{CompositionLocalProvider(LocalChatCaptureHost provides host){CommsScreen(g,conversation=thread)}}
+        waitCamera(changes)
+        ui.onNodeWithText("Anexar mídia").assertIsNotEnabled() // no synthetic gallery fixture configured
+        ui.onNodeWithText("Tirar foto").performClick()
+        ui.runOnIdle{assertEquals(1,rig.launches);rig.background();rig.result(write=true)}
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+        ui.runOnIdle{assertFalse(rig.removed());checkNotNull(changes.get()).invoke()}
+        ui.waitUntil(6000){ui.onAllNodesWithText("Foto selecionada. Nada foi enviado.").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("Enviar anexo").assertIsDisplayed()
+        ui.runOnIdle{
+            assertTrue(rig.removed())
+            assertFalse(calls.any{it.contains("/rpc/send_message") || it.contains("/storage/")})
+        }
+    }
+    @Test fun configuredHostClosedStatusRetiresPendingCameraAndLateResultIsInert(){
+        val status=AtomicReference("accepted")
+        val changes=AtomicReference<(() -> Unit)?>()
+        val calls=CopyOnWriteArrayList<String>()
+        val rig=HostCameraRig()
+        val host=ChatCaptureHostConfig(rig,rig)
+        val g=captureHostGateway(status,changes,calls)
+        ui.setContent{CompositionLocalProvider(LocalChatCaptureHost provides host){CommsScreen(g,conversation=thread)}}
+        waitCamera(changes)
+        ui.onNodeWithText("Tirar foto").performClick()
+        ui.runOnIdle{assertEquals(1,rig.launches);rig.background();status.set("cancelled");checkNotNull(changes.get()).invoke()}
+        ui.waitUntil(6000){ui.onAllNodesWithText("Conversa encerrada. Você pode consultar o histórico.").fetchSemanticsNodes().isNotEmpty() && rig.removed()}
+        ui.runOnIdle{rig.result(write=false);assertTrue(rig.removed())}
+        ui.onNodeWithText("Tirar foto").assertIsNotEnabled()
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+        assertFalse(calls.any{it.contains("/rpc/send_message") || it.contains("/storage/")})
+    }
+
+    @Test fun configuredHostReplacementRetiresOldCaptureAndCannotUseOldVoiceFactory(){
+        val status=AtomicReference("accepted")
+        val changes=AtomicReference<(() -> Unit)?>()
+        val calls=CopyOnWriteArrayList<String>()
+        val oldRig=HostCameraRig();val newRig=HostCameraRig()
+        val oldFactory=java.util.concurrent.atomic.AtomicInteger()
+        val newFactory=java.util.concurrent.atomic.AtomicInteger()
+        val started=java.util.concurrent.atomic.AtomicInteger()
+        fun factory(counter:java.util.concurrent.atomic.AtomicInteger):()->BoundVoicePort = {
+            counter.incrementAndGet()
+            object:BoundVoicePort{
+                override fun granted()=true
+                override fun request(result:(Boolean)->Unit)=error("No permission Activity")
+                override fun start(interrupted:()->Unit){started.incrementAndGet()}
+                override fun finish():ByteArray=error("Only cancel in this synthetic test")
+                override fun cleanup()=true
+            }
+        }
+        val old=ChatCaptureHostConfig(oldRig,oldRig,voiceFactory=factory(oldFactory))
+        val replacement=ChatCaptureHostConfig(newRig,newRig,voiceFactory=factory(newFactory))
+        var host by mutableStateOf<ChatCaptureHostConfig?>(old)
+        val g=captureHostGateway(status,changes,calls)
+        ui.setContent{CompositionLocalProvider(LocalChatCaptureHost provides host){CommsScreen(g,conversation=thread)}}
+        waitCamera(changes)
+        ui.onNodeWithText("Tirar foto").performClick()
+        ui.runOnIdle{assertEquals(1,oldRig.launches);host=replacement}
+        waitCamera(changes)
+        ui.runOnIdle{
+            assertTrue(oldRig.removed());oldRig.result(write=false)
+            assertEquals(0,newRig.launches);assertEquals(0,oldFactory.get())
+        }
+        ui.onNodeWithText("Enviar anexo").assertDoesNotExist()
+        ui.onNodeWithText("Gravar áudio").assertIsEnabled().performClick()
+        ui.waitUntil(6000){started.get()==1}
+        assertEquals(0,oldFactory.get());assertEquals(1,newFactory.get())
+        ui.onNodeWithText("Cancelar gravação").performClick()
+        ui.runOnIdle{host=null}
+        ui.onNodeWithText("Tirar foto").assertDoesNotExist()
+        // Do not tap the ordinary legacy recorder; it is not configured for
+        // this synthetic host. No actual microphone/permission is exercised.
+        assertFalse(calls.any{it.contains("/rpc/send_message") || it.contains("/storage/")})
     }
 }
