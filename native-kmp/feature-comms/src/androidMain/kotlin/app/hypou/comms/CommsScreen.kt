@@ -25,6 +25,7 @@ import android.os.Bundle
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -42,6 +43,12 @@ internal sealed interface AndroidDiagnosticReadOutcome<out T> {
 internal fun interface AndroidDiagnosticMessageSource {
     suspend fun messagesOutcome(thread:String,before:ChatPageKey?):AndroidDiagnosticReadOutcome<List<CommsMessage>>
 }
+
+/** Optional Android host navigation only; no authenticated callback in demo/guest. */
+val LocalCommsEmptyDiscovery=staticCompositionLocalOf<(() -> Unit)?>{null}
+
+/** Android-only presentation signal. Reports the rendered child, never a navigation or write action. */
+val LocalAndroidCommsChildChrome=compositionLocalOf<(Boolean)->Unit>{{_ -> }}
 
 @Composable fun CommsScreen() { val fixture=remember{CommsFixture()}; CommsScreen(fixture,fixture=true) }
 @Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null,
@@ -66,12 +73,18 @@ internal fun interface AndroidDiagnosticMessageSource {
     var detailArchivedNotice by remember(engine){mutableStateOf(false)}
     fun clearSelection(){selecting=false;selected=emptySet();confirmArchive=null}
     var historyOpen by remember(engine){mutableStateOf(false)}
+    // A direct host route starts focused only until its existing open attempt settles.
+    // Returning to the inbox must not treat the retained incoming hint as a child.
+    var awaitingDirectRoute by remember(engine,conversation){mutableStateOf(conversation!=null)}
     var previews by remember(engine){mutableStateOf(emptyMap<String,String?>())}
     var hypeTitles by remember(engine){mutableStateOf(emptyMap<String,String?>())}
     var confirmedOpenings by remember(engine){mutableStateOf(emptySet<String>())}
     var pendingOpening by remember(engine){mutableStateOf<String?>(null)}
     var visible by remember(engine){ mutableStateOf(true) }
     var inboxReady by remember(engine,archiveTab){mutableStateOf(false)}
+    // A successful exact empty active head, not the last cached snapshot.
+    var confirmedEmptyHead by remember(engine){mutableStateOf<Long?>(null)}
+    val emptyDiscovery=LocalCommsEmptyDiscovery.current
     var accessDenied by remember(engine,s.thread,archiveTab){mutableStateOf(false)}
     var privateEpoch by remember(engine){mutableIntStateOf(0)}
     // Attachment form identity is independent from the foreground/head epoch:
@@ -94,6 +107,13 @@ internal fun interface AndroidDiagnosticMessageSource {
     var authorityHead by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf<Long?>(null)}
     var localAttachment by remember(engine,s.thread,privateEpoch,stamp){mutableStateOf<ChatLocalAttachmentPermit?>(null)}
     fun current()=guard.currentRoute(stamp)
+    fun emptyDiscoveryCurrent():Boolean {
+        val head=confirmedEmptyHead ?:return false
+        val snapshot=engine.snapshot()
+        return emptyDiscovery!=null && !fixture && current() && guard.currentHead(stamp,head) && visible && !accessDenied &&
+            !archiveTab && !engine.archived && inboxReady && !adminBusy && !selecting && !historyOpen && !awaitingDirectRoute &&
+            snapshot.thread==null && snapshot.threads.isEmpty() && !snapshot.mayLoadThreads
+    }
     // Main-thread decision; only the immutable epoch lease crosses into IO.
     fun writeLease():(()->Boolean)? {
         if(!current() || !visible || accessDenied || engine.snapshot().terms!=true)return null
@@ -102,7 +122,7 @@ internal fun interface AndroidDiagnosticMessageSource {
         if(authority!=ChatWriteAuthority.OPEN || !guard.currentHead(stamp,head))return null
         return {guard.currentHead(stamp,head)}
     }
-    fun invalidate(){guard.invalidate();authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null
+    fun invalidate(){confirmedEmptyHead=null;guard.invalidate();authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null
         busy=false;adminBusy=false;checkpointReady=!durableText;discardText=false;detailArchiveReview=null;clearSelection()}
     val scope=key(engine,s.thread,privateEpoch){rememberCoroutineScope()}
     fun forgetPrivateUi(){
@@ -165,6 +185,7 @@ internal fun interface AndroidDiagnosticMessageSource {
     suspend fun refresh(older:Boolean=false){
         if(!current())return
         val id=engine.snapshot().thread
+        if(id==null)confirmedEmptyHead=null
         val p=(if(id==null) engine.inboxPage(older) else engine.messagePage(older))?:return
         val head=if(older)null else guard.beginHead()
         if(!older && id!=null && textGateway!=null){authority=ChatWriteAuthority.UNKNOWN;authorityHead=null;localAttachment=null}
@@ -206,6 +227,24 @@ internal fun interface AndroidDiagnosticMessageSource {
                         is AndroidDiagnosticReadOutcome.Allowed->outcome.value
                         AndroidDiagnosticReadOutcome.Denied->{denyCurrentRead();return}
                     }
+                }else if(durableText && !older){
+                    // Only a real gateway with the captured durable identity
+                    // and exact current head lease may consume the HTTP outcome.
+                    val outcome=try{
+                        checkNotNull(textGateway).messagesScopedOutcome(id,p.cursor,
+                            checkNotNull(readFence),checkNotNull(identityFence))
+                    }catch(_:ChatReadDenied){
+                        // A throwing adapter/provider error is not the typed
+                        // confirmed HTTP denial. Retain the exact old transient
+                        // failure behavior, including the active head fence.
+                        engine.fail(p)
+                        if(latest()){if(!older && pendingOpening==id)pendingOpening=null;sync();notice="Não foi possível atualizar. Tente novamente."}
+                        return
+                    }
+                    when(outcome){
+                        is AndroidMessageReadOutcome.Allowed->outcome.messages
+                        AndroidMessageReadOutcome.ConfirmedHttpDenied->{denyCurrentRead();return}
+                    }
                 }else if(durableText)checkNotNull(textGateway).messagesScoped(id,p.cursor,readFence,identityFence) else service.messages(id,p.cursor)
                 // A genuine 401/403 on the exact status query has existing
                 // private-route denial semantics. Read authority before consuming
@@ -229,7 +268,12 @@ internal fun interface AndroidDiagnosticMessageSource {
                 if(!older){if(latest())tradeReady=true;sync()
                     // A rejected read-receipt write is not a confirmed read. It does not
                     // retroactively deny the earlier successful authenticated message read.
-                    try{if(durableText)checkNotNull(textGateway).readScoped(id,readFence,identityFence) else service.read(id)}catch(e:CancellationException){throw e}
+                    try{
+                        val confirmed=if(durableText)checkNotNull(textGateway).readReceiptOutcome(id,readFence,identityFence)==AndroidReadReceiptOutcome.CONFIRMED
+                            else if(service is AndroidCommsGateway)service.readReceiptOutcome(id,null,null)==AndroidReadReceiptOutcome.CONFIRMED
+                            else {service.read(id);true}
+                        if(!confirmed){if(latest()){if(pendingOpening==id)pendingOpening=null;accessDenied=false;notice="Não foi possível confirmar a leitura."};return}
+                    }catch(e:CancellationException){throw e}
                     catch(_:Exception){if(latest()){if(pendingOpening==id)pendingOpening=null;accessDenied=false;notice="Não foi possível confirmar a leitura."};return}
                     // Never mark from a mere inbox read, a stale route or an older message page.
                     val gateway=service as? AndroidCommsGateway
@@ -245,7 +289,12 @@ internal fun interface AndroidDiagnosticMessageSource {
                 }
             }
             if(!latest())return
-            sync(older);if(!older){accessDenied=false;notice=""}
+            sync(older);if(!older){
+                accessDenied=false;notice=""
+                val confirmed=engine.snapshot()
+                if(id==null && head!=null && !engine.archived && confirmed.thread==null &&
+                    confirmed.threads.isEmpty() && !confirmed.mayLoadThreads)confirmedEmptyHead=head
+            }
         } catch(e:CancellationException){engine.fail(p);if(durableText && latest()){checkpointReady=false;checkpointFailed=true};throw e}
         catch(_:ChatReadDenied){
             (service as? CommsReadDenialDiagnostic)?.readDenialCaught()
@@ -278,7 +327,7 @@ internal fun interface AndroidDiagnosticMessageSource {
     BackHandler(s.thread!=null){back()}
     BackHandler(s.thread==null && selecting && !historyOpen){if(!adminBusy)clearSelection()}
     // A host-restored route is not proof that the user tapped a known new Hype.
-    LaunchedEffect(engine,conversation){if(conversation!=null)openThread(conversation,false)}
+    LaunchedEffect(engine,conversation){if(conversation!=null)openThread(conversation,false);awaitingDirectRoute=false}
     LaunchedEffect(engine,s.thread,visible,archiveTab){if(visible)refresh()}
     DisposableEffect(engine){onDispose{attachmentGeneration.incrementAndGet();guard.invalidate();engine.logout()}}
     DisposableEffect(engine,context){
@@ -286,7 +335,7 @@ internal fun interface AndroidDiagnosticMessageSource {
         val own=activity(context)
         val observer=object:Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a:Activity){if(a===own && !visible){invalidate();engine.foreground();sync();visible=true}}
-            override fun onActivityStopped(a:Activity){if(a===own){pendingOpening=null;clearSelection();guard.invalidate();visible=false}}
+            override fun onActivityStopped(a:Activity){if(a===own){confirmedEmptyHead=null;pendingOpening=null;clearSelection();guard.invalidate();visible=false}}
             override fun onActivityCreated(a:Activity,b:Bundle?){};override fun onActivityResumed(a:Activity){}
             override fun onActivityPaused(a:Activity){};override fun onActivitySaveInstanceState(a:Activity,b:Bundle){}
             override fun onActivityDestroyed(a:Activity){}
@@ -295,7 +344,7 @@ internal fun interface AndroidDiagnosticMessageSource {
         onDispose{own?.application?.unregisterActivityLifecycleCallbacks(observer)}
     }
     DisposableEffect(engine,s.thread,visible,privateEpoch,accessDenied){
-        val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch{if(current() && visible && engine.snapshot().thread==id)refresh()}} else null
+        val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch(Dispatchers.Main){if(current() && visible && engine.snapshot().thread==id)refresh()}} else null
         onDispose{sub?.cancel()}
     }
     if(showBlock && admin!=null)AlertDialog(onDismissRequest={if(!adminBusy)showBlock=false},title={Text("Bloquear este usuário?")},text={Text("Você não verá mais os itens desta pessoa e ela não poderá interagir com os seus.")},
@@ -392,6 +441,10 @@ internal fun interface AndroidDiagnosticMessageSource {
             },modifier=Modifier.testTag("comms.archive-confirm")){Text("Arquivar")}},
             dismissButton={TextButton(enabled=!adminBusy,onClick={confirmArchive=null}){Text("Cancelar")}})
     }
+    val focusedChild=s.thread!=null || awaitingDirectRoute ||
+        (historyOpen && s.thread==null && historySource!=null && !fixture)
+    val reportChildChrome=LocalAndroidCommsChildChrome.current
+    SideEffect { reportChildChrome(focusedChild) }
     if(historyOpen && s.thread==null && historySource!=null && !fixture){
         AndroidMissedCallHistoryScreen(historySource,visible && !accessDenied,stamp,{current()},{historyOpen=false})
         return
@@ -407,6 +460,8 @@ internal fun interface AndroidDiagnosticMessageSource {
             if(admin!=null)TextButton(enabled=!adminBusy && !selecting,onClick={if(engine.showArchive(!archiveTab)){invalidate();detailArchivedNotice=false;archiveTab=engine.archived;sync()}}){Text(if(archiveTab)"Voltar para conversas" else "Ver arquivadas")}
             if(inboxReady && s.threads.isEmpty() && !accessDenied){
                 Text(if(archiveTab)"Nenhuma conversa arquivada" else "Comece uma conversa por uma troca",style=MaterialTheme.typography.bodyLarge)
+                if(emptyDiscoveryCurrent())Button(onClick={if(emptyDiscoveryCurrent())emptyDiscovery?.invoke()},
+                    modifier=Modifier.testTag("comms.empty.explore")){Text("Explorar itens")}
             }
             val newHypes=if(archiveTab)emptyList() else s.threads.filter{r->
                 hypeTitles[r.id.lowercase()]!=null && r.id.lowercase() !in confirmedOpenings
@@ -509,8 +564,7 @@ internal fun interface AndroidDiagnosticMessageSource {
                 if(s.mayLoadMessages)item(key="older-messages"){TextButton(onClick={scope.launch{refresh(true)}}){Text("Mensagens anteriores")}}
                 items(s.messages,key={it.id}){m->
                     val file=service as? AndroidChatFiles
-                    Column {Text(m.caption(),Modifier.padding(vertical=4.dp))
-                        if(m.readAt!=null && m.sender.equals(service.account,true))Text("Lida",style=MaterialTheme.typography.labelSmall)
+                    ChatMessageBubble(m,service.account) {
                         if(file!=null && !m.deleted && ChatMediaRules().ownedObject(m.mediaRef,m.thread,m.sender)!=null)TextButton(onClick={
                             scope.launch{try{val url=file.playback(m);if(current() && engine.snapshot().thread==m.thread && !accessDenied)play=url to m.kind}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível abrir a mídia."}}
                         }){Text("Abrir mídia")}

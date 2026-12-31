@@ -35,6 +35,7 @@ android {
     namespace = "app.hypou.comms.kmp"
     compileSdk = 35
     defaultConfig { minSdk = 24 }
+    testOptions { targetSdk = 35 }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
     if(voiceSdk)sourceSets.getByName("main").manifest.srcFile("src/voiceAndroid/AndroidManifest.xml")

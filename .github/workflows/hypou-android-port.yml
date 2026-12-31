@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == '2139574e71fe146a5df3be9e1e73b9f5a15d983e' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-port' && github.event.before == 'f21b48020fb49d128759868a9dbc52825f9ebfa3' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -25,8 +25,13 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 2139574e71fe146a5df3be9e1e73b9f5a15d983e
+          test "$parent" = f21b48020fb49d128759868a9dbc52825f9ebfa3
           test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/kmp-native/android-port
+          test "$(git rev-parse "$parent^{tree}")" = 1f73c57203afb883d7a672a42200855b0eb99dd7
+          expected=$({ printf 'M\t%s\n' '.github/workflows/hypou-android-port.yml' 'native-kmp/feature-comms/build.gradle.kts' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidCommsGateway.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt'; printf 'A\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatMessagePresentation.kt'; } | sort)
+          actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
+          test "$actual" = "$expected"
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
@@ -42,10 +47,13 @@ jobs:
           echo 'cd11cad966b7fc877b447e1a5bc5de236ce065f42872c8619d35221565c2e24c  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
           echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
           echo '0d7630bed679fb06e5b95ba4608ddb466f78823d54aea3835a6cfbb1c3bdf456  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
-          echo 'be96cffd6fc9b539efebfa1d4ebf8991a8ef9e5d0f43a149df585b8216eedc1e  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo '621fa78484648cf35d71ce06615cd855a4119a96f5c0d654110f0e7feca2f4f6  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo '82d1d5eef51b81529dad7a295444aa6daffa58b6712e35830895cb2613c59b92  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidCommsGateway.kt' | sha256sum -c -
+          echo '75ad66703664d450124a17c8f504a24b8caa4cb9af1c26d6a524bf6326acd613  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatMessagePresentation.kt' | sha256sum -c -
+          echo 'ecb9fc2f5807ecb4db9d927025b2b7df41e28befecd249399318ad78d2f9d2fb  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidNewHypeProof.kt' | sha256sum -c -
           echo '1d0d738c4b8ab2917767b417f0e220102454710e6278d81e2395141fbc344dce  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
           echo '08362ac162e9adccdf5c947cc54d313721fac7eeedffaf1a012384129dfae530  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
-          echo '194381eba88f230362d277aee81ca986d46e6632369f0f4f24846864edd6a63d  feature-comms/build.gradle.kts' | sha256sum -c -
+          echo '20f53b1696b6524c9714d1773062fbd49a085cb9ea277fffb97d6b2b706c1a2a  feature-comms/build.gradle.kts' | sha256sum -c -
           echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
           echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
           echo '85dd27b46971b1f226cca892f57b9a41593383082435ae1bd6362ddc6a195ed1  feature-explore/build.gradle.kts' | sha256sum -c -
@@ -118,6 +126,24 @@ jobs:
           if not ok: sys.exit("Explore test APK manifest mismatch")
           '
           printf '%s\n' 'Explore test APK manifest verified: expected package and runner, minSdk=24, targetSdk=35.'
+          comms_tests=(feature-comms/build/outputs/apk/androidTest/debug/*.apk)
+          test "${#comms_tests[@]}" -eq 1
+          test -f "${comms_tests[0]}" && test ! -L "${comms_tests[0]}" || exit 1
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "${comms_tests[0]}" | python3 -I -B -c '
+          import sys, xml.etree.ElementTree as ET
+          a = "{http://schemas.android.com/apk/res/android}"
+          m = ET.parse(sys.stdin).getroot()
+          pkg = "app.hypou.comms.kmp.test"
+          sdk = m.findall("uses-sdk")
+          inst = m.findall("instrumentation")
+          ok = (m.tag == "manifest" and m.get("package") == pkg and
+                len(sdk) == 1 and sdk[0].get(a+"minSdkVersion") == "24" and
+                sdk[0].get(a+"targetSdkVersion") == "35" and len(inst) == 1 and
+                inst[0].get(a+"name") == "app.hypou.comms.HypouOwnedCommsTestRunner" and
+                inst[0].get(a+"targetPackage") == pkg)
+          if not ok: sys.exit("Comms test APK manifest mismatch")
+          '
+          printf '%s\n' 'Comms test APK manifest verified: expected package and runner, minSdk=24, targetSdk=35.'
           apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
           test -s "$apk"
           test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
