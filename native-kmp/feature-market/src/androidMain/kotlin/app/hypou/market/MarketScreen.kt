@@ -191,6 +191,12 @@ private fun checkedTradePage(page:MarketTradePage,filter:TradeFilter,before:Mark
     return rows to cursor
 }
 
+/** Optional Android host navigation only; no authenticated callback in demo/guest. */
+val LocalMarketEmptyDiscovery=staticCompositionLocalOf<(() -> Unit)?>{null}
+
+/** Android-only presentation signal, not a route or mutation request. */
+val LocalAndroidMarketChildChrome=compositionLocalOf<(Boolean)->Unit>{{_ -> }}
+
 /** Local-only smoke, not a signed-in production route. */
 @Composable fun MarketScreen() { val fixture=remember { MarketFixture() }; MarketScreen(fixture,{_,_ -> },true) }
 /** stagePhoto puts bytes in the authenticated transport's private upload store, not in navigation/state. */
@@ -203,6 +209,7 @@ private fun checkedTradePage(page:MarketTradePage,filter:TradeFilter,before:Mark
 @Composable private fun MarketContent(service:MarketRepository, stagePhoto:(String,ByteArray)->Unit, fixture:Boolean, offerTarget:String?,expectedSeller:String?,chatResolver:MarketTradeChatResolver?,onOpenChat:(MarketConversationRoute)->Unit,
     onOfferLifecycle:(String,MarketOfferLifecycle)->Boolean,onProfileBack:(()->Unit)?=null) {
     val profileItemsOnly=onProfileBack!=null
+    val emptyDiscovery=LocalMarketEmptyDiscovery.current
     val scope=rememberCoroutineScope()
     val listingRead=remember(service){MarketReadSlot<MarketListing>()}
     val wishRead=remember(service){MarketReadSlot<MarketWish>()}
@@ -236,6 +243,12 @@ private fun checkedTradePage(page:MarketTradePage,filter:TradeFilter,before:Mark
         detailFullReviewed=false;detailReviewedCandidate=null;detailPageReload=false;detailId=id
     }
     var offer by remember(offerTarget) { mutableStateOf(offerTarget!=null) }
+    fun emptyDiscoveryCurrent()=emptyDiscovery!=null && !fixture && !profileItemsOnly && !busy &&
+        !offer && detailId==null && !creating && edit==null && !openWishes && wish==null &&
+        action==null && chosen==null && removalReview==null && pendingRemoval==null && detailNeedsTradeRead.isEmpty() &&
+        filter in setOf(TradeFilter.ALL,TradeFilter.RECEIVED,TradeFilter.SENT) &&
+        tradeRead.fresh && !tradeRead.loading && !tradeRead.appendFailed && tradeRead.next==null &&
+        tradeRead.rows.none(filter::includes)
     fun receivedTrades(latest:List<MarketTrade>){
         detailNeedsTradeRead=detailNeedsTradeRead-latest.groupingBy{it.id}.eachCount().filterValues{it==1}.keys
     }
@@ -287,6 +300,12 @@ private fun checkedTradePage(page:MarketTradePage,filter:TradeFilter,before:Mark
         if(busy) return; busy=true; scope.launch { try { job() } catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Não foi possível atualizar."} finally{busy=false} }
     }
     LaunchedEffect(service,offerTarget) { if(offerTarget==null)refresh() }
+    // Mirror exactly the early-return screens below; a dialog on the root is not a child.
+    val focusedChild=(detailId!=null && service is MarketTradeDetailsSource) ||
+        (openWishes && managedWishes!=null) || creating || edit!=null ||
+        (offer && offerTarget!=null)
+    val reportChildChrome=LocalAndroidMarketChildChrome.current
+    SideEffect { reportChildChrome(focusedChild) }
     if(detailId!=null && service is MarketTradeDetailsSource) {
         val id=requireNotNull(detailId)
         val actionRow=if(pages!=null && detailFullReviewed)detailReviewedCandidate?.takeIf{it.id==id && id !in detailNeedsTradeRead}
@@ -377,6 +396,10 @@ private fun checkedTradePage(page:MarketTradePage,filter:TradeFilter,before:Mark
         val visible=trades.filter(filter::includes)
         item {MarketSectionReadStatus(tradeRead,"Carregando propostas…","Não foi possível carregar as propostas.",
             "Nenhuma proposta nesta aba.",visible.isEmpty(),!busy,"Tentar propostas novamente"){readAgain(tradeRead,::refreshTrades)}}
+        if(emptyDiscoveryCurrent())item {
+            Button(onClick={if(emptyDiscoveryCurrent())emptyDiscovery?.invoke()},
+                modifier=Modifier.testTag("market.empty.explore")){Text("Explorar itens")}
+        }
         visible.forEach { t->item(key="trade-"+t.id) {
             OutlinedCard(modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text(t.title,style=MaterialTheme.typography.titleMedium)

@@ -671,4 +671,60 @@ class HostRouteJourneyTest {
         }
     }
 
+
+    @Test fun confirmedEmptyDiscoveryRequiresExactMemberRouteAndReturnsToOrigin():Unit=runBlocking{
+        withContext(Dispatchers.Main.immediate){
+            val mem=Memory();mem.owner=a;mem.onboarded=true
+            var featureReads=0
+            val g=graph(mem,ApiTransport{featureReads++;error("No feature request from navigation")})
+            g.account.login("fixture@example.invalid","Synthetic-password1")
+            val initial=admit(g,AndroidHostJourney(),a)
+            val member=checkNotNull(initial.member)
+            try{
+                val chat=initial.select(Tab.CHAT)
+                val route=chat.routeGeneration
+                fun current()=g.isCurrentAvatarReadMember(member,a)
+                assertSame(chat,chat.openConfirmedEmptyDiscovery(member,route-1,Tab.CHAT,::current))
+                assertSame(chat,chat.openConfirmedEmptyDiscovery(member,route,Tab.TRADES,::current))
+                assertSame(chat,chat.openConfirmedEmptyDiscovery(member,route,Tab.CHAT){false})
+                val explore=chat.openConfirmedEmptyDiscovery(member,route,Tab.CHAT,::current)
+                assertEquals(Tab.EXPLORE,explore.tab)
+                assertEquals(Tab.CHAT,explore.back().tab)
+                assertSame(explore,explore.openConfirmedEmptyDiscovery(member,route,Tab.CHAT,::current))
+                val trades=explore.select(Tab.TRADES)
+                val fromTrades=trades.openConfirmedEmptyDiscovery(member,trades.routeGeneration,Tab.TRADES,::current)
+                assertEquals(Tab.EXPLORE,fromTrades.tab);assertEquals(Tab.TRADES,fromTrades.back().tab)
+                assertTrue(trades.exposesEmptyDiscovery(member,trades.routeGeneration,Tab.TRADES))
+                assertFalse(trades.exposesEmptyDiscovery(member,trades.routeGeneration-1,Tab.TRADES))
+                assertFalse(trades.exposesEmptyDiscovery(member,trades.routeGeneration,Tab.CHAT))
+                // Chat's incoming hint is not the actual local thread; the renderer
+                // separately proves its current empty inbox after explicit Back.
+                assertTrue(chat.copy(chatConversation=conversation).exposesEmptyDiscovery(member,route,Tab.CHAT))
+                val target=checkNotNull(ProposalTarget.checked(item,b,a))
+                val nested=trades.copy(offer=target,pendingReminder=PendingProposalReminder(target))
+                assertFalse(nested.exposesEmptyDiscovery(member,nested.routeGeneration,Tab.TRADES))
+                assertSame(nested,nested.openConfirmedEmptyDiscovery(member,nested.routeGeneration,Tab.TRADES,::current))
+                val closed=nested.offerLifecycle(member,nested.routeGeneration,target.listingID,MarketOfferLifecycle.CLOSED)
+                assertNull(closed.pendingReminder);assertSame(target,closed.offer)
+                assertFalse(closed.exposesEmptyDiscovery(member,closed.routeGeneration,Tab.TRADES))
+                assertSame(closed,closed.openConfirmedEmptyDiscovery(member,closed.routeGeneration,Tab.TRADES,::current))
+                // Explicit tab navigation (including returning to Trades) retires
+                // the hint; no invented offer-close mutation or host bypass.
+                val clean=closed.select(Tab.EXPLORE).select(Tab.TRADES)
+                assertNull(clean.offer)
+                assertTrue(clean.exposesEmptyDiscovery(member,clean.routeGeneration,Tab.TRADES))
+                assertEquals(Tab.EXPLORE,clean.openConfirmedEmptyDiscovery(member,clean.routeGeneration,Tab.TRADES,::current).tab)
+                g.invalidate()
+                assertFalse(current())
+                assertSame(trades,trades.openConfirmedEmptyDiscovery(member,trades.routeGeneration,Tab.TRADES,::current))
+                val replacement=checkNotNull(g.refresh(a))
+                try{
+                    val sameOwner=trades.copy(member=replacement)
+                    assertSame(sameOwner,sameOwner.openConfirmedEmptyDiscovery(member,sameOwner.routeGeneration,Tab.TRADES){true})
+                }finally{replacement.close()}
+                assertEquals(0,featureReads)
+            }finally{member.close();g.close()}
+        }
+    }
+
 }

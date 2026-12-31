@@ -37,7 +37,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
     social:AndroidSocialFlow?=null,browser:AndroidBrowserSocialFlow?=null,
     callback:AccountCallbackDelivery?=null,callbackConsumed:(AccountCallbackDelivery)->Unit={}) {
     val graph=installation.graph; val jobs=rememberCoroutineScope()
-    val appContext=LocalContext.current.applicationContext
+    val emptyDiscoveryContext=LocalContext.current
+    val appContext=emptyDiscoveryContext.applicationContext
     val reminderStore=remember(graph,appContext){PendingProposalStore(appContext)}
     val avatarJourney=remember(graph){AvatarHostJourneyState(AndroidHostJourney())}
     var journey by avatarJourney
@@ -329,9 +330,27 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                     }
                 }
             }
-        }else HypouScaffold(tab, onTab={dest ->
+        }else HostFocusedChildScaffold(owner=current,route=tradeRoute,selected=tab,
+            initiallyFocused=(tab==Tab.CHAT && journey.chatConversation!=null) ||
+                (tab==Tab.TRADES && (journey.chatTrade!=null || journey.offer!=null)),
+            stillCurrent={journey.member===current && journey.tab==tab && journey.routeGeneration==tradeRoute},
+            onTab={dest ->
             if(dest==tab) refreshBadges++ else journey=journey.select(dest)
         }, chatCount=chatCount, tradeCount=tradeCount) {
+            fun openEmptyDiscovery(source:Tab){
+                val before=journey
+                val next=before.openConfirmedEmptyDiscovery(current,tradeRoute,source){
+                    // Existing synchronous exact-member witness; navigation adds no avatar read.
+                    emptyDiscoveryForeground(emptyDiscoveryContext) && graph.isCurrentAvatarReadMember(current,current.userID)
+                }
+                if(journey===before && next!==before)journey=next
+            }
+            val chatDiscovery:(()->Unit)?=if(journey.exposesEmptyDiscovery(current,tradeRoute,Tab.CHAT))
+                ({openEmptyDiscovery(Tab.CHAT)}) else null
+            val marketDiscovery:(()->Unit)?=if(journey.exposesEmptyDiscovery(current,tradeRoute,Tab.TRADES))
+                ({openEmptyDiscovery(Tab.TRADES)}) else null
+            CompositionLocalProvider(LocalCommsEmptyDiscovery provides chatDiscovery,
+                LocalMarketEmptyDiscovery provides marketDiscovery){
             when(tab){
                 Tab.EXPLORE -> Column(Modifier.fillMaxSize()) {
                     if(reminderNotice.isNotBlank())Text(reminderNotice)
@@ -435,6 +454,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                             journey.routeGeneration==editRoute && journey.profileCommerce==null})
                     }
                 }
+            }
             }
         }
     }

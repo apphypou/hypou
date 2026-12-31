@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.clickable
@@ -67,13 +68,22 @@ import androidx.compose.ui.unit.dp
     var savedCatalogAnchor by remember { mutableStateOf<String?>(null) }
     var matches by remember { mutableStateOf(controller.wishMatches.state) }
     var matchesOpen by remember { mutableStateOf(false) }
-    var useList by remember { mutableStateOf(false) }
+    // A submitted nonblank search has a results list, not a discovery deck.
+    // Keep the ordinary Explore view preference separately; clearing a search restores it.
+    var ordinaryList by remember { mutableStateOf(false) }
+    var searchMounted by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
+    // The same criterion may return after another query; likewise a panel may
+    // close and reopen without changing its criterion. Old UI actions belong
+    // to the exact criterion object and this distinct panel generation.
+    var searchVersion by remember { mutableStateOf(Any()) }
     val focusManager=LocalFocusManager.current
     var state by remember(controller){mutableStateOf(controller.state)}
+    val useList=ordinaryList || state.criteria.term.isNotBlank()
     val context=LocalContext.current
     val prefs=remember(context) { context.getSharedPreferences("hypou.explore.categories-price.v1",0) }
     DisposableEffect(controller) {
+        searchMounted=true
         if (!demo && controller.state.feedPhase==ExplorePhase.IDLE) {
             runCatching { controller.restorePreferences(prefs.getStringSet("categories",emptySet()).orEmpty().toList(),
                 prefs.getString("minimum","").orEmpty(),prefs.getString("maximum","").orEmpty(),"","recent") }
@@ -87,6 +97,7 @@ import androidx.compose.ui.unit.dp
         controller.start()
         controller.savedItems.refresh()
         onDispose {
+            searchMounted=false
             controller.cancelFeedOffer()
             controller.wishMatches.detach()
             controller.savedItems.detach()
@@ -101,7 +112,9 @@ import androidx.compose.ui.unit.dp
                 .putString("maximum",if(q.max<0) "" else ExploreRules.formatCents(q.max)).apply()
         }
     }
-    val feed = rememberLazyListState()
+    // A different applied query owns a different scroll position. Detail/Back
+    // retain the same query and its measured list anchor.
+    val feed = key(state.criteria){rememberLazyListState()}
     val detail = rememberScrollState()
     // A reorder during detail or seller navigation invalidates a saved numeric index.
     LaunchedEffect(controller,state.surface,useList) {
@@ -127,6 +140,26 @@ import androidx.compose.ui.unit.dp
     }
     LaunchedEffect(state,guestPrompt) {
         if(guestPrompt?.second?.let(controller::acceptsGuest)==false)guestPrompt=null
+    }
+    fun searchCurrent(expected:ExploreCriteria,version:Any,allowDeniedClose:Boolean=false):Boolean {
+        val live=controller.state
+        return searchMounted && searchVersion===version &&
+            state.surface==ExploreSurface.FEED && live.surface==ExploreSurface.FEED &&
+            (allowDeniedClose || !state.accessDenied && !live.accessDenied) &&
+            state.criteria===expected && live.criteria===expected &&
+            !catalogOpen && !matchesOpen && !showFilters && loginPrompt==null && guestPrompt==null
+    }
+    fun submitSearch(expected:ExploreCriteria,version:Any) {
+        if(!showSearch || !searchCurrent(expected,version))return
+        controller.search(input)
+        input=controller.state.criteria.term
+        focusManager.clearFocus()
+    }
+    fun clearSearch(expected:ExploreCriteria,version:Any) {
+        if(expected.term.isBlank() || !searchCurrent(expected,version))return
+        controller.search("")
+        input=""
+        focusManager.clearFocus()
     }
     val view=LocalView.current
     var focused by remember(view){mutableStateOf(view.hasWindowFocus())}
@@ -171,6 +204,7 @@ import androidx.compose.ui.unit.dp
         return !demo && onGuestAction==null &&
             state.surface==ExploreSurface.FEED && live.surface==ExploreSurface.FEED &&
             !state.accessDenied && !live.accessDenied &&
+            state.criteria.term.isBlank() && live.criteria.term.isBlank() &&
             state.feedPhase==ExplorePhase.READY && live.feedPhase==ExplorePhase.READY &&
             state.offerPhase!=ExplorePhase.LOADING && live.offerPhase!=ExplorePhase.LOADING &&
             !catalogOpen && !matchesOpen && !showSearch && !showFilters &&
@@ -202,17 +236,41 @@ import androidx.compose.ui.unit.dp
                         else if(matchAction.refreshOnOpen)controller.wishMatches.open()
                     },modifier=Modifier.testTag("explore.matches.open")) { Text(matchAction.title) }
                 if(demo) Text("Dados de demonstração",style=MaterialTheme.typography.labelMedium)
+                val applied=state.criteria
+                val panelVersion=searchVersion
+                val panelOpen=showSearch
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick={controller.cancelFeedOffer();useList=!useList},modifier=Modifier.testTag("explore.viewMode")) {
-                        Text(if(useList)"Ver cartão" else "Ver lista")
+                    if(applied.term.isBlank())TextButton(enabled=!state.accessDenied,onClick={
+                        if(searchCurrent(applied,panelVersion) && applied.term.isBlank()){
+                            controller.cancelFeedOffer();ordinaryList=!ordinaryList
+                        }
+                    },modifier=Modifier.testTag("explore.viewMode")) {
+                        Text(if(ordinaryList)"Ver cartão" else "Ver lista")
                     }
-                    TextButton(onClick={controller.cancelFeedOffer();showSearch=!showSearch}) {Text(if(showSearch)"Fechar busca" else "Busca")}
+                    TextButton(enabled=!state.accessDenied || panelOpen,onClick={
+                        if(panelOpen && showSearch && searchCurrent(applied,panelVersion,allowDeniedClose=true)){
+                            // Closing an unapplied draft cannot change the submitted query.
+                            input=applied.term;showSearch=false;searchVersion=Any();focusManager.clearFocus()
+                        }else if(!panelOpen && !showSearch && searchCurrent(applied,panelVersion)){
+                            controller.cancelFeedOffer();input=applied.term;showSearch=true;searchVersion=Any()
+                        }
+                    }) {Text(if(panelOpen)"Fechar busca" else "Busca")}
                     TextButton(onClick={controller.cancelFeedOffer();showFilters=true}){Text("Filtros")}
                 }
-                if(showSearch) OutlinedTextField(input,{input=it},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
-                    keyboardActions=KeyboardActions(onSearch={controller.search(input);focusManager.clearFocus()}),
+                if(showSearch) OutlinedTextField(input,{input=it},enabled=!state.accessDenied,singleLine=true,
+                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
+                    keyboardActions=KeyboardActions(onSearch={submitSearch(applied,panelVersion)}),
                     label={Text("Buscar anúncios")},modifier=Modifier.fillMaxWidth().testTag("explore.search"))
-                if(showSearch) TextButton(onClick={controller.search(input);focusManager.clearFocus()}){Text("Buscar")}
+                if(showSearch) TextButton(enabled=!state.accessDenied,onClick={submitSearch(applied,panelVersion)},
+                    modifier=Modifier.testTag("explore.search.submit")){Text("Buscar")}
+                if(applied.term.isNotBlank()){
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                        Text("Busca aplicada: "+applied.term,Modifier.weight(1f).testTag("explore.search.applied"),
+                            style=MaterialTheme.typography.bodyMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        TextButton(enabled=!state.accessDenied,onClick={clearSearch(applied,panelVersion)},
+                            modifier=Modifier.testTag("explore.search.clear")){Text("Limpar busca")}
+                    }
+                }
                 ExploreFeedStatus(state,onRetry={controller.retry()},onFilters={showFilters=true},
                     onClear={input="";controller.filters("",emptyList(),"","","","recent")},onRefresh={controller.refresh()})
                 // The slot owns its inline rendering; the live predicate also

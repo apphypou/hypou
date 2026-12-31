@@ -7,11 +7,14 @@ internal sealed interface NavCount {
     data object Unavailable : NavCount
 }
 
-internal enum class NavPresentation { BAR, RAIL, HIDDEN_FOR_IME }
+internal enum class NavPresentation { BAR, RAIL, HIDDEN_FOR_IME, HIDDEN_FOR_CHILD }
 
 /** Actual available layout bounds, not device model/orientation. Compact-height windows stay
  * on the bar; while editing there, leave the bottom edge to the keyboard. */
-internal fun navPresentation(widthDp:Float,heightDp:Float,imeVisible:Boolean):NavPresentation = when {
+internal fun navPresentation(widthDp:Float,heightDp:Float,imeVisible:Boolean,focusedChild:Boolean=false):NavPresentation = when {
+    // A focused full-screen child also hides an expanded rail: tab switching
+    // cannot bypass its existing local Back / unsaved-form review.
+    focusedChild -> NavPresentation.HIDDEN_FOR_CHILD
     widthDp >= 600f && heightDp >= 480f -> NavPresentation.RAIL
     imeVisible -> NavPresentation.HIDDEN_FOR_IME
     else -> NavPresentation.BAR
