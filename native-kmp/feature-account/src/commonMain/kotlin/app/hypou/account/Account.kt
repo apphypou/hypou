@@ -268,6 +268,79 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(_:Exception){false}
     }
+    /**
+     * Explicit staged Android owner-metadata read only; no other caller yet.
+     * Never acquire or refresh a credential, mutate the vault, expose a bearer,
+     * call a provider, sign media, or accept an arbitrary method/path/query.
+     *
+     * The caller's immutable process-local epoch must retire synchronously
+     * before an observed vault store/clear and never be reused. Both callbacks
+     * are local, non-suspending and must not acquire this service's mutex or
+     * recurse into it. Route/owner/foreground/form/installation admission is
+     * independently checked by the host before this method is called.
+     *
+     * Keep credentials private for this exact read. Release the account mutex
+     * during AccountWire I/O so logout/refresh is not blocked by metadata.
+     * AccountHttp has request timeouts, not a response allocation byte cap.
+     * The post-response length check only bounds publication, not transport.
+     * A real caller stays held until a separately verified bounded reader.
+     * Revalidate exact raw and epoch under mutex before returning. A GET
+     * already admitted for dispatch is not reversible; a retired or rotated
+     * credential must never publish a late observation.
+     */
+    suspend fun readOwnedListingVideoMetadataWithoutRefresh(
+        expectedOwner:String, item:String, expectedEpoch:Any,
+        credentialEpoch:()->Any?, stillCurrent:()->Boolean
+    ):app.hypou.shared.ApiResponse? {
+        if(!userID.matches(expectedOwner) || expectedOwner!=expectedOwner.lowercase() ||
+            !userID.matches(item) || item!=item.lowercase())return null
+        fun routeCurrent() = try {
+            credentialEpoch()===expectedEpoch && stillCurrent() && credentialEpoch()===expectedEpoch
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+          catch(_:Exception){false}
+        fun freshEnough(session:Session):Boolean = try {
+            val now=life.nowEpochSeconds()
+            now>=0L && now<=Long.MAX_VALUE-60L && session.expires>now+60L
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+          catch(_:Exception){false}
+        fun localCurrent(snapshot:String,session:Session):Boolean = try {
+            routeCurrent() && session.account.userId==expectedOwner &&
+                session.access.isNotBlank() && session.access.none { it.isWhitespace() || it.isISOControl() } &&
+                freshEnough(session) && vault.load()==snapshot && routeCurrent()
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+          catch(_:Exception){false}
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val exact=mutex.withLock {
+            if(!routeCurrent())return@withLock null
+            try {
+                val snapshot=vault.load() ?:return@withLock null
+                val local=decode(snapshot)
+                if(!localCurrent(snapshot,local))return@withLock null
+                snapshot to local
+            } catch(e:kotlinx.coroutines.CancellationException){throw e}
+              catch(_:Exception){null}
+        } ?:return null
+        val (snapshot,session)=exact
+        // The shared-vault epoch is required in addition to raw equality:
+        // replacing and restoring the same bytes must never rearm this read.
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if(!routeCurrent() || !freshEnough(session) || !routeCurrent())return null
+        val reply=try {
+            wire.send(AccountRequest("GET","rest/v1/items",mapOf(
+                "id" to "eq."+item, "user_id" to "eq."+expectedOwner,
+                "select" to "id,user_id,status,deleted_at,item_videos(id,user_id,item_id,video_url,thumbnail_url)",
+                "deleted_at" to "is.null", "status" to "neq.deleted"
+            ),null,session.access))
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+          catch(_:Exception){null}
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val valid=mutex.withLock { localCurrent(snapshot,session) }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if(!valid || !routeCurrent() || !freshEnough(session) || !routeCurrent() ||
+            reply?.status!=200 || reply.json.length !in 1..65536 || reply.json.isBlank())return null
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        return app.hypou.shared.ApiResponse(reply.status,reply.json)
+    }
     // Device settings never authorize a remote operation or return a token.
     internal suspend fun <T> localSetting(expected:String, work:()->T):T = mutex.withLock {
         val session=saved() ?: fail(AccountIssue.UNAUTHORIZED)
