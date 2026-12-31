@@ -21,6 +21,10 @@
     "app.hypou.comms.ChatCameraSelectionCoordinatorProof#routeRetirementAfterActualPreparationWipesUnpublishedBytes",
     "app.hypou.comms.ChatCameraSelectionCoordinatorProof#publicationRefusalWipesPreparedBytesAfterRawDeletion",
     "app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationCleanupHoldCannotPrepareOrAcceptAnotherLaunch",
-    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationTimeUnexpectedResultNeverLaunchesOrPublishes"
+    "app.hypou.comms.ChatCameraSelectionCoordinatorProof#registrationTimeUnexpectedResultNeverLaunchesOrPublishes",
+    "app.hypou.comms.ChatAttachmentNativeMetadataProof#silentAudioReadsOnceAndPreservesExactPayload",
+    "app.hypou.comms.ChatAttachmentNativeMetadataProof#silentColorVideoReadsOnceAndPreservesExactPayload",
+    "app.hypou.comms.ChatAttachmentNativeMetadataProof#audioDeclaredAsVideoIsNotPublished",
+    "app.hypou.comms.ChatAttachmentNativeMetadataProof#videoDeclaredAsAudioIsNotPublished"
   ]
 }

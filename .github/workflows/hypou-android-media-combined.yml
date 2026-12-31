@@ -1,16 +1,16 @@
-name: Hypou Android · validação isolada combinada de mídia
+name: Hypou Android · metadados nativos de áudio e vídeo
 on:
   push:
-    branches: [kmp-native/android-media-combined-validation]
+    branches: [kmp-native/android-media-native-metadata]
     paths: ['.github/workflows/hypou-android-media-combined.yml']
 permissions:
   contents: read
 concurrency:
-  group: hypou-native-android-media-combined
+  group: hypou-native-android-media-native-metadata
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-media-combined-validation' && github.event.before == 'f21b48020fb49d128759868a9dbc52825f9ebfa3' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-media-native-metadata' && github.event.before == '9c11f51abd264a2379b3a9d81a5d85f95c417276' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -25,9 +25,9 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = f21b48020fb49d128759868a9dbc52825f9ebfa3
+          test "$parent" = 9c11f51abd264a2379b3a9d81a5d85f95c417276
           test "$GITHUB_RUN_ATTEMPT" = 1
-          test "$GITHUB_REF" = refs/heads/kmp-native/android-media-combined-validation
+          test "$GITHUB_REF" = refs/heads/kmp-native/android-media-native-metadata
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 52f1e7d3edf38ad6adc2258dab2362e843e26d8d
           test "$(git rev-parse HEAD:native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AndroidNativeSocialFlow.kt)" = 2d8ae8048ace41653de258803efaa181f5747bfd
           test "$(git rev-parse HEAD:native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AndroidSocialPolicy.kt)" = cd62854185535e4118c4b48c757af42cae765eff
@@ -37,7 +37,7 @@ jobs:
           test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/MainActivity.kt)" = ea1b28cd6b7959187b5e374b11c823ed638f67f4
           test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AndroidHostJourney.kt)" = 07586692f4155470e826a1fa50e6016bdd9cab40
           test "$(git rev-parse HEAD:native-kmp/bridge/src/fcmAndroid/AndroidManifest.xml)" = 38899575291c382c86395446b233750571d95354
-          expected=$({ printf 'A\t%s\n' '.github/workflows/hypou-android-media-combined.yml' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidChatAttachmentMetadataSource.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentLocalPrepare.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentLocalRead.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentMetadataBytes.kt' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentLocalReadTest.kt' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentMetadataBytesTest.kt' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentPrepareTest.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatCameraLocalCallerProof.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraCaptureGate.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraOutputStore.kt' 'native-kmp/feature-comms/src/androidMain/res/xml/hypou_chat_camera_paths.xml' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatCameraCaptureGateTest.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatAttachmentSelectionUiProof.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraSelectionCoordinator.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatCameraSelectionCoordinatorProof.kt' 'native-kmp/qa/android/camera-compiled-proof.py' 'native-kmp/qa/android/media-combined.py' 'native-kmp/qa/android/media-combined-inventory.json' 'native-kmp/qa/android/emulator-media-combined.sh'; printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/FilePicker.kt' 'native-kmp/feature-comms/build.gradle.kts' 'native-kmp/feature-comms/src/androidMain/AndroidManifest.xml' 'native-kmp/feature-comms/src/voiceAndroid/AndroidManifest.xml'; } | sort)
+          expected=$({ printf 'A\t%s\n' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatAttachmentNativeMetadataProof.kt'; printf 'M\t%s\n' 'native-kmp/qa/android/media-combined.py' 'native-kmp/qa/android/media-combined-inventory.json' '.github/workflows/hypou-android-media-combined.yml'; } | sort)
           actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$actual" = "$expected"
           test "$(git rev-parse HEAD:native-kmp/qa/android/verify-instrumentation.py)" = 4bddfe1788bfc02386cb75aee8d66648e4c1c64b
@@ -51,6 +51,7 @@ jobs:
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           mkdir -m 700 "$RUNNER_TEMP/hypou-media-combined-proof"
           cd native-kmp
+          echo '0a235112340278aadbbd02241fb31e84d4544cb5875652c4ab33a723731decdb  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatAttachmentNativeMetadataProof.kt' | sha256sum -c -
           echo '340b13f8ad9da2f8202e4c14b29e036d8269433fda00069d0e7f4d7518846d86  androidApp/build.gradle.kts' | sha256sum -c -
           echo 'fcfa4592abd5940c14ea865fbde5ca250587786fe5de8dc2157c0277d34bab4d  androidApp/src/androidTest/java/app/hypou/nativepreview/HostRouteJourneyTest.kt' | sha256sum -c -
           echo 'cbb7a637ced6b4c67b8d955c644598a4a6d17f3e9e93873944aeb002bdea7bf4  androidApp/src/main/AndroidManifest.xml' | sha256sum -c -
@@ -118,8 +119,8 @@ jobs:
           echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -
           echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
           echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
-          echo '9ee7829d847b65bd817389b5d19f2e3eb8dfd4bbe657683d3643aa1cae4dd603  qa/android/media-combined-inventory.json' | sha256sum -c -
-          echo 'c858f47f2045e4eddccda94e15ed02e66a74f577bd85f3bd6f067ec0afb6a0b1  qa/android/media-combined.py' | sha256sum -c -
+          echo '357a0ce9f55a9e408bfb5664364d3f3f9f04c422a59b0166eee7a33510103c52  qa/android/media-combined-inventory.json' | sha256sum -c -
+          echo '5aa648a803e866ce38f3bed8c716903f9cfd96f44a4a6d0cc456ec443ecd4e64  qa/android/media-combined.py' | sha256sum -c -
           echo 'f6f4da3ef240046f5e64ba93befe683c33d0a37800df0e46f5251a0216952ce8  qa/android/ordinary-off/ordinary-off-proof.py' | sha256sum -c -
           echo 'c73e028b618ea367a3aa743b36a2d33a25d8ae496003d924c21374e19daf2587  qa/android/ordinary-off/ordinary-off-provenance.init.gradle' | sha256sum -c -
           echo '24471a5314856cc6f3abdd77e5ea3baa7928c8588cfa0f91115b6a9677ac5fc4  qa/android/ordinary-off/test-ordinary-off-proof.py' | sha256sum -c -
@@ -209,7 +210,7 @@ jobs:
           host_rc=0
           bash gradlew --console=plain --no-build-cache "${flags[@]}" :feature-comms:testDebugUnitTest --tests app.hypou.comms.ChatAttachmentLocalReadTest --tests app.hypou.comms.ChatAttachmentMetadataBytesTest --tests app.hypou.comms.ChatAttachmentPrepareTest --tests app.hypou.comms.ChatCameraCaptureGateTest || host_rc=1
           python3 -I -B qa/android/media-combined.py host-finish "$host_rc"
-      - name: Run exact 22 synthetic media cases on owned offline API35 emulator
+      - name: Run exact 26 synthetic media and native A/V metadata cases on owned offline API35 emulator
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' && steps.host.outcome == 'success' }}
         timeout-minutes: 30
         run: |
@@ -245,7 +246,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-native-android-media-combined-results
+          name: hypou-native-android-media-native-metadata-results
           path: |
             ${{ runner.temp }}/hypou-media-combined-proof/*.json
           if-no-files-found: warn
