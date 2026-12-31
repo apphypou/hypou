@@ -10,7 +10,7 @@ import io.ktor.http.*
 
 /** Supply A1's Darwin/Android engine. Owns its client; never follows 30x with credentials. */
 interface AccountAuthorizationURL { fun authorizationURL(provider:SocialProvider,challenge:String):String }
-class AccountHttp(engine: HttpClientEngine, origin: String, private val publishableKey: String): AccountWire, AccountAuthorizationURL, AvatarPort {
+class AccountHttp(engine: HttpClientEngine, origin: String, private val publishableKey: String): AccountWire, AccountAuthorizationURL, AvatarPort, ListingVideoMetadataWire {
     private val base=Url(origin)
     init {
         require(base.protocol==URLProtocol.HTTPS && base.host.isNotBlank() && base.user==null && base.password==null &&
@@ -30,6 +30,10 @@ class AccountHttp(engine: HttpClientEngine, origin: String, private val publisha
         }
         return AccountReply(response.status.value,response.bodyAsText())
     }
+    /** Dedicated held owner-video capability. Existing send() is untouched;
+     * no AccountService or host caller is wired to this capability yet. */
+    override suspend fun readOwnedListingVideoMetadata(owner:String,item:String,bearer:String):AccountReply? =
+        readBoundedListingVideoMetadata(http,base,publishableKey,owner,item,bearer)
     override fun authorizationURL(provider:SocialProvider,challenge:String):String=URLBuilder(base).apply {
         appendPathSegments("auth","v1","authorize");parameters.append("provider",provider.wire)
         parameters.append("redirect_to",NativePreviewRedirect.url("explorar"));parameters.append("code_challenge_method","s256");parameters.append("code_challenge",challenge)
