@@ -1,0 +1,310 @@
+name: Hypou Android · foto de perfil nativa
+on:
+  push:
+    branches: [kmp-native/android-account-avatar-diagnostic]
+    paths: ['.github/workflows/hypou-android-account-avatar.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-native-android-account-avatar
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-account-avatar-diagnostic' && github.event.before == '47fd81774a7418f496277c0a8107f14e0a287e96' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: |
+            native-kmp
+      - name: Verify exact isolated source, unchanged ordinary gate and Gradle wrapper
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 47fd81774a7418f496277c0a8107f14e0a287e96
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/kmp-native/android-account-avatar-diagnostic
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 52f1e7d3edf38ad6adc2258dab2362e843e26d8d
+          test "$(git rev-parse HEAD:native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AndroidNativeSocialFlow.kt)" = 2d8ae8048ace41653de258803efaa181f5747bfd
+          test "$(git rev-parse HEAD:native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AndroidSocialPolicy.kt)" = cd62854185535e4118c4b48c757af42cae765eff
+          test "$(git rev-parse HEAD:native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountEmailLinks.kt)" = 71a976d62e8bc22b2cfadef63b176a2f1c773233
+          test "$(git rev-parse HEAD:native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt)" = aa4e2a1d1499b7e3494df0e64a13f3e322719daa
+          test "$(git rev-parse HEAD:native-kmp/bridge/build.gradle.kts)" = e4f2c86cdf7179d8ce330f16d1c83f4ad5478a82
+          test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/MainActivity.kt)" = ea1b28cd6b7959187b5e374b11c823ed638f67f4
+          test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AndroidHostJourney.kt)" = 07586692f4155470e826a1fa50e6016bdd9cab40
+          test "$(git rev-parse HEAD:native-kmp/bridge/src/fcmAndroid/AndroidManifest.xml)" = 38899575291c382c86395446b233750571d95354
+          test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/OwnedListingVideoReader.kt)" = 9af466e8a769459663e7044088db1f7c9ce6200b
+          test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoContract.kt)" = c76e9041bc2fab7337e7ca9f883f3ba689bc2db0
+          test "$(git rev-parse HEAD:native-kmp/qa/android/verify-instrumentation.py)" = 4bddfe1788bfc02386cb75aee8d66648e4c1c64b
+          test "$(git rev-parse HEAD:native-kmp/feature-account/build.gradle.kts)" = 60246de4ad42f55bd7fe445f45be78d8f3ed887e
+          test "$(git rev-parse HEAD:native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountTest.kt)" = 4b1c0594d69f53598b571c3f84ca0a1b37698408
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-listing-staged-host-unit.yml)" = 7ff2a20eafa7a557750becf82412112dca8ca2b8
+          expected=$({ printf 'A\t%s\n' '.github/workflows/hypou-android-account-avatar.yml' 'native-kmp/feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidProfileAvatarUiProof.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AndroidAvatarPickerField.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AndroidAvatarDraft.kt' 'native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AndroidProfileAvatarTest.kt' 'native-kmp/qa/android/account-avatar-ui-inventory.json' 'native-kmp/qa/android/account-avatar-ui.py' 'native-kmp/qa/android/account-avatar-unit.py' 'native-kmp/qa/android/emulator-account-avatar-ui.sh'; printf 'M\t%s\n' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountSettingsPanel.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/Account.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt'; } | sort)
+          actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
+          test "$actual" = "$expected"
+          test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/MainActivity.kt)" = ea1b28cd6b7959187b5e374b11c823ed638f67f4
+          grep -Fx '    verifiedLocalReadPort:ListingVideoHostReadPort?=null,' native-kmp/androidApp/src/main/java/app/hypou/nativepreview/ListingVideoHostLease.kt
+          grep -Fx '        val listingVideoAccess=rememberListingVideoHostAccess(installation,current,listingVideoTicket,market)' native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt
+          if grep -E 'member\.(api|accessToken)' native-kmp/androidApp/src/main/java/app/hypou/nativepreview/ListingVideoHostLease.kt; then exit 1; fi
+          [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test "$(git grep -l 'LocalAndroidRegionLookup' HEAD -- native-kmp/feature-account/src/androidMain | wc -l)" = 2
+          test "$(git grep -l 'searchCityOrNeighborhood' HEAD -- native-kmp/feature-account/src/androidMain | wc -l)" = 1
+          if git grep -n 'LocalAndroidRegionLookup provides' HEAD -- native-kmp/androidApp/src/main native-kmp/feature-account/src/androidMain; then exit 1; fi
+          if git grep -n 'updateAvatarOnly' HEAD -- native-kmp/feature-account/src/androidMain native-kmp/androidApp/src/main; then exit 1; fi
+          if git grep -n 'LocalAndroidAvatarImageFixture provides' HEAD -- native-kmp/feature-account/src/androidMain native-kmp/androidApp/src/main; then exit 1; fi
+          test "$(git grep -l 'LocalAndroidAvatarMemberAdmission provides' HEAD -- native-kmp/androidApp/src/main | wc -l)" = 1
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          mkdir -m 700 "$RUNNER_TEMP/hypou-android-account-avatar-proof"
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-listing-video-nonrefresh-unit.yml)" = 3246a1f6a09477d31fa8b474b914b91a8dd50fa9
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-listing-video-bounded-wire-unit.yml)" = 8b3182e984c5c1a9bfc4dde39395a60b33872459
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-listing-video-bounded-account-unit.yml)" = 13d06c4ab4ea689d78ab9eaecae3147358af50d1
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-listing-video-bound-host-unit.yml)" = 6558909f0d1085045662c6ba08171a043034efe8
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-listing-video-typed-market-host-unit.yml)" = 1ff4841edf81721658a9f4bf1227fe504ee1c0a4
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-account-deletion-schedule.yml)" = 29dea51ca76950cd9e3a3fbf9bf54163d7069133
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-account-logout-parity.yml)" = 3fca699c8023275238c5fda61e69c33b063aeb09
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-account-region.yml)" = 43c41d20951be796a3eb0b4444389b5010ae0960
+          cd native-kmp
+          echo 'e2cbb36b6634e8dc5c288d3a0f109be720863fb6dc453855e23eb452f00a3b6c  qa/android/emulator-account-region-ui.sh' | sha256sum -c -
+          echo '0e46b5e87859ba120617b05d2b59680cc1ad251606faa7bfc95a5b9b91518af0  qa/android/account-region-ui-inventory.json' | sha256sum -c -
+          echo 'bf9c14879e1418301a30a3561c47bd05a99a54ca99349c07b7ee24fbc9265d61  qa/android/account-region-ui.py' | sha256sum -c -
+          echo '77098814c2f1fd3b34704754022349ce73bf4b7368e99a89b93e21d65fdf133b  qa/android/account-region-unit.py' | sha256sum -c -
+          echo '727b6b14911f36a032a244e9778d6ea5b0effce55f3ebb8d888deaa81091d39f  qa/android/account-avatar-unit.py' | sha256sum -c -
+          echo 'dc3ff99d5856c5f5002652e4095aeacded60ad83eb8f7035ece24003f4090c88  qa/android/account-avatar-ui-inventory.json' | sha256sum -c -
+          echo 'f3543e7187ac1d0b54086df1f62c9d37d646b9d5765828c9e95c5ee117d6a513  qa/android/account-avatar-ui.py' | sha256sum -c -
+          echo 'a1cff2a6ff5015bc5db6528e09184a40474cfce17acd35858a10a78f3a9d303e  qa/android/emulator-account-avatar-ui.sh' | sha256sum -c -
+          echo '44253ffa1f4ba56f6a27c86aa197b9f73445caf8617579319f03fc29ab566f3b  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidAvatarDraft.kt' | sha256sum -c -
+          echo '3d0ed7880aa60b9c76bcdb88b16b6ba7d5f36a97a663c916450875d7f78bb55c  feature-account/src/androidMain/kotlin/app/hypou/account/AccountSettingsPanel.kt' | sha256sum -c -
+          echo 'fa0648eb6ec0cedcb026c91953cdc0db24e6ca0c248c500f79ddd673bbaf1c2e  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidAvatarPickerField.kt' | sha256sum -c -
+          echo '263a6cbba4b145b7682e9b7c40d1d46e0f67ab0203aeb7c6c8f18e4d5ec64fef  feature-account/src/commonTest/kotlin/app/hypou/account/AndroidProfileAvatarTest.kt' | sha256sum -c -
+          echo '47ac4e9c385d65190c06846c619f89e5576f586c540947c0e88399779d8fa806  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidProfileAvatarUiProof.kt' | sha256sum -c -
+          echo '5fb338c7fa8bcc43c5c917571f00904c33d4591e8b49c6364915f7f67fd2c92f  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidOnboardingFinalChoiceTest.kt' | sha256sum -c -
+          echo '4b66f3a51c43659bad286dcf91a03dc549f76dc65e2a3b6be80bccfa4e2d3023  feature-account/src/commonTest/kotlin/app/hypou/account/AndroidProfileLocationEditTest.kt' | sha256sum -c -
+          echo '995d919090c773838f85be7e4b012f12988fca27b2900e6657f17f3ab8167310  qa/android/account-logout-parity-unit.py' | sha256sum -c -
+          echo '0251b5d9c9c46c9e56e5a14528204febcc0fa9e65c90967ab57310e33c073a8c  qa/android/account-logout-parity-ui-inventory.json' | sha256sum -c -
+          echo '9fa1faee9b9e2c3c3b359de169fcb48b9f03824e9e9a032f7a74ea9eb34e96f1  qa/android/account-logout-parity-ui.py' | sha256sum -c -
+          echo '6fbed4bdfc172aea664194ddd06963874fb02771fcb49a9f7e2784ab01ba66c0  qa/android/emulator-account-logout-parity-ui.sh' | sha256sum -c -
+          echo 'e6ccc845a07ededea6d81d613db67076d976a716f1b531fbce4ca433078f8726  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidApproximateRegion.kt' | sha256sum -c -
+          echo '707ae3de19e857f7623b6e1d3ebc1d874622b933d51b93e77208fbe3e529efb7  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidRegionLocationField.kt' | sha256sum -c -
+          echo 'cfaf59018e22147711ba4aadc79704bd4c2390b9fe901dafae2d1c8c195c18a6  feature-account/src/commonTest/kotlin/app/hypou/account/AndroidTypedRegionProfileTest.kt' | sha256sum -c -
+          echo '6a720a3fa75e4197a0df5d629c0ae0567b016918eea1bd11c292c092470d92ed  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidTypedRegionUiProof.kt' | sha256sum -c -
+          echo '1208783189232abd600ec578fd1880dc10952cb8e51048e7ce72be914a467a39  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidLogoutReceipt.kt' | sha256sum -c -
+          echo 'de1fc331b9531637dc65fce952c5d32fac39050f9e9042c893d0a5bebf959331  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidLogoutNetworkPolicy.kt' | sha256sum -c -
+          echo '4fa7bd73558179031692f3a501a598f16aef2fad12d9817d04407ce5b3dc75ec  feature-account/src/androidUnitTest/kotlin/app/hypou/account/AndroidLogoutParityTest.kt' | sha256sum -c -
+          echo '9476f28df4b280051bfc0133b0959f871c440a3ec94c22ac71f2ff92bfd804c8  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidLogoutParityUiProof.kt' | sha256sum -c -
+          echo 'dcc61d31c992816b7d5d05d6e595a647cf47643006462d8a1f35aae72615fc00  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/NativeAccountFlowTest.kt' | sha256sum -c -
+          echo 'ddee155b2775dedbd42d15905775d9a8301f48bc95916a96d49e3be0e8d31436  qa/android/account-deletion-schedule-unit.py' | sha256sum -c -
+          echo '67a7384849ea407f451bcd8b43a560dcb2b348e75dc846ad5178e7ff27e58120  qa/android/account-deletion-schedule-ui.py' | sha256sum -c -
+          echo '7a644dc0b8e76ff5cc287405f8975cabbec2f95b263ccf6a88496494a1109263  qa/android/account-deletion-schedule-ui-inventory.json' | sha256sum -c -
+          echo 'a4da08c325431b6401b45eedce9f586a8ab5991ff66f004b8e272e8e96dbba3a  qa/android/emulator-account-deletion-schedule-ui.sh' | sha256sum -c -
+          echo '2b1c55744e774e475185e5e0c04dedc93f9b2df0cff1a676187c0a5baa0f3c81  feature-account/src/commonTest/kotlin/app/hypou/account/AccountWorkflowIsolationTest.kt' | sha256sum -c -
+          echo '2dbe7da3193771f5eb32dd495ab16560834157a9bba57149ec35159d238ea033  feature-account/src/androidMain/kotlin/app/hypou/account/AccountFormPolicy.kt' | sha256sum -c -
+          echo 'ac6ff8ae8e12fec49a17a1d76984b1d6a7e3c12a8fd620568895d9e517ab00a2  feature-account/build.gradle.kts' | sha256sum -c -
+          echo '2d21cf02a0464bee0103133c2f571288333f214962497301de69ef3e7b4b9778  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidDeletionReceipt.kt' | sha256sum -c -
+          echo '1e652b4942e7c2e5dba7f166ca2d3ba7229332f5a94659346bb6e106e0b66633  feature-account/src/commonTest/kotlin/app/hypou/account/AndroidScheduledDeletionTest.kt' | sha256sum -c -
+          echo '2eebf9a29e18c08e124df219bdb7880552832ae0623ec916c6c4848b1a706140  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidScheduledDeletionUiProof.kt' | sha256sum -c -
+          echo '25b121dbd0c0d7858268e14081806d6f6c9add7dbb210a7ad82c0c9f4ab61450  qa/android/listing-video-bound-host-unit.py' | sha256sum -c -
+          echo '5e8a82b942332f936e9ee173d53909dc862b4f41cf6cb7294420d94c87eccade  feature-market/src/androidMain/kotlin/app/hypou/market/ListingVideoBoundReadFence.kt' | sha256sum -c -
+          echo '89fe581e6590662cc7292718ea6ba494ed6daae601188b8d3420449a7c6c61bf  feature-market/src/androidUnitTest/kotlin/app/hypou/market/ListingVideoBoundOwnerReadFenceTest.kt' | sha256sum -c -
+          echo '2b5cc8c713c3d95dca864349f69baf4a46981fbd866751cc874ccf9281e77015  qa/android/listing-video-bounded-account-unit.py' | sha256sum -c -
+          echo '0aeb8d4174ead59960b44064bcb09dbbb2f2c0c2cfcfdba537e4645174665758  bridge/src/androidMain/kotlin/app/hypou/bridge/AndroidListingVideoBoundRead.kt' | sha256sum -c -
+          echo '1d131a9f9a6736fc7b8ca93268e339c16b98d8b10f101f5d73b6adbf748a5b74  bridge/src/androidUnitTest/kotlin/app/hypou/bridge/AndroidListingVideoBoundReadTest.kt' | sha256sum -c -
+          echo '36a2f720a2bfb19684ae54ba6a682ffdd1eb46d3de60331f6d573c25a36a1bde  bridge/build.gradle.kts' | sha256sum -c -
+          echo '975e3ae829e131f71623e0681d9b2430589cfa9311078fe40ed05b1151d94b05  qa/android/listing-video-bounded-wire-unit.py' | sha256sum -c -
+          echo '84470393eaf2331ecd3caa9ebeb884fe2ae88eb0015fdf98143d9159c0936dfc  qa/android/listing-video-nonrefresh-unit.py' | sha256sum -c -
+          echo '009722a2ec20490362ec7e0f552133dbf10b41e5c373159b7663cac6d1eb5e0c  feature-account/src/commonMain/kotlin/app/hypou/account/ListingVideoMetadataWire.kt' | sha256sum -c -
+          echo '5dec368553548e42ef08a586b9f7613bbcdb96205dce684c4373a965d8e72a7d  feature-account/src/commonTest/kotlin/app/hypou/account/ListingVideoMetadataWireTest.kt' | sha256sum -c -
+          echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -
+          echo 'ce69bc1f77d1cd1889e22493c920b45ef8a4753585232e8d71fb94b7a841095d  qa/android/emulator-smoke.sh' | sha256sum -c -
+          echo '12ba467e7272f58da8dafb74bb97a1e7ca24bbffbf1d014a8348b573541a26ac  qa/android/comms-diagnostic/fresh-process.py' | sha256sum -c -
+          echo 'cd11cad966b7fc877b447e1a5bc5de236ce065f42872c8619d35221565c2e24c  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
+          echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
+          echo '0d7630bed679fb06e5b95ba4608ddb466f78823d54aea3835a6cfbb1c3bdf456  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatTextRecoveryProof.kt' | sha256sum -c -
+          echo 'be96cffd6fc9b539efebfa1d4ebf8991a8ef9e5d0f43a149df585b8216eedc1e  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo '1d0d738c4b8ab2917767b417f0e220102454710e6278d81e2395141fbc344dce  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
+          echo '08362ac162e9adccdf5c947cc54d313721fac7eeedffaf1a012384129dfae530  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
+          echo '194381eba88f230362d277aee81ca986d46e6632369f0f4f24846864edd6a63d  feature-comms/build.gradle.kts' | sha256sum -c -
+          echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
+          echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
+          echo '85dd27b46971b1f226cca892f57b9a41593383082435ae1bd6362ddc6a195ed1  feature-explore/build.gradle.kts' | sha256sum -c -
+          echo 'f37c94bfbd3f6f6ba5a718f3be21da11b55fde03a140dbd101e35251bb88a89f  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreScreen.kt' | sha256sum -c -
+          echo 'b45ce334b8b3959d77bd9c8e8940fce4d775ddd5deea9bd608d080f4fe2f779c  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExploreFilterDialogUiTest.kt' | sha256sum -c -
+          echo '36a66ff67c7947a29a9675fe8c086a24e85d79f617d0c6b914748867be4dc6b1  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' | sha256sum -c -
+          echo 'fcfa4592abd5940c14ea865fbde5ca250587786fe5de8dc2157c0277d34bab4d  androidApp/src/androidTest/java/app/hypou/nativepreview/HostRouteJourneyTest.kt' | sha256sum -c -
+          echo '0e2de07686b3dc8a1966980277a394bd601b822d9dd999ce99e4f6fa29544f7f  androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' | sha256sum -c -
+          echo 'dcf2b6824faea2795a281b85011dcded7f42722e051b88c5aa184d8d9032c23b  androidApp/src/main/java/app/hypou/nativepreview/AvatarHostJourneyState.kt' | sha256sum -c -
+          echo '8f03e6634a3d78974132f9e5c949929565c277791543e128a2e9c85eb350ec7d  bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt' | sha256sum -c -
+          echo 'f69937c6f45482dc3ea72e1b9e4e11c1ae24199ed14c31ef92651e55d8df2497  bridge/src/commonMain/kotlin/app/hypou/bridge/HostPolicy.kt' | sha256sum -c -
+          echo '5bcd113308733316ccd6f3d77569263d58dfe486aaf474f0a74e0bd9d2241ff7  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidProfileAvatarHomeProof.kt' | sha256sum -c -
+          echo '6dd39661b9ea2d44fc1ec34f31d5eabd733b55c120c5ffab23dc1488f17940ec  feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' | sha256sum -c -
+          echo '5a12bf72fc9cec67213cd9882b0709136aaf394c29810a7ebecd57aa10627f3f  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidProfileAvatarHome.kt' | sha256sum -c -
+          echo '10a6b73fdeedd52d3fbf594c1c5ea0ad1c1fd4f9770b62413d89614594b42ec2  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/OwnProfileAvatarMediaProof.kt' | sha256sum -c -
+          echo 'e0acb0f290cdac2d59103172f0a9c762e441f519223cdfa8277d5fedba581ebd  feature-explore/src/androidMain/kotlin/app/hypou/explore/AndroidOwnProfileAvatar.kt' | sha256sum -c -
+          echo '2a4f5a6fc1f44809b3e89350097351c16afbc9b0742bafa71e9ca832176ad5ce  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExplorePublicImageFetch.kt' | sha256sum -c -
+          echo '3d42db2f13bdb68f90c01d43b4a7f54ac6ddb627576bf0c5c6075bb11f07b093  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreThumbnail.kt' | sha256sum -c -
+          echo 'fdd959f2d61bbbad6d8332081b93409959289ced6f043ff0389bf1e609d7a020  feature-explore/src/commonMain/kotlin/app/hypou/explore/OwnProfileAvatarReader.kt' | sha256sum -c -
+          echo 'b832646f315296d6653daf185a7cc3df4c4cae59e99a501a6a2a362898a565ba  feature-explore/src/commonTest/kotlin/app/hypou/explore/OwnProfileAvatarReaderTest.kt' | sha256sum -c -
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'f6f4da3ef240046f5e64ba93befe683c33d0a37800df0e46f5251a0216952ce8  qa/android/ordinary-off/ordinary-off-proof.py' | sha256sum -c -
+          echo 'c73e028b618ea367a3aa743b36a2d33a25d8ae496003d924c21374e19daf2587  qa/android/ordinary-off/ordinary-off-provenance.init.gradle' | sha256sum -c -
+          echo '24471a5314856cc6f3abdd77e5ea3baa7928c8588cfa0f91115b6a9677ac5fc4  qa/android/ordinary-off/test-ordinary-off-proof.py' | sha256sum -c -
+          echo '005f010f6f6e2754ef81417312ecb9101190b7978966d436d2a85f701ba8bfbc  androidApp/build.gradle.kts' | sha256sum -c -
+          echo '7e602315ffe6b4ec6b0f1ece7876a2bb68afd46b1891a74e6b56587871f65fb2  build.gradle.kts' | sha256sum -c -
+          echo 'a6c1c5903eb523f6fe88425c39fbd66016f38a8aa6a0d51bdcc8bcec5fe0f79b  settings.gradle.kts' | sha256sum -c -
+          echo 'b45984271213cd178917f8d83c861eedeb127e118b37170c0c978d646d9e6fe2  gradle.properties' | sha256sum -c -
+          echo 'bfe369789566f9daa03ff5c13d76b600837d78b5af813c7e0780f7ec04906846  gradle/libs.versions.toml' | sha256sum -c -
+          echo '586de8ab73e9445d517d71ff2649ea75a1e04e53e07a5d11b3d5d48b2bcffd9d  gradle/wrapper/gradle-wrapper.properties' | sha256sum -c -
+          echo 'b9bd250551006422423a33e562f1b5ea0301b29a352404fa56fcc0de5bb9ad0e  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidNativeSocialFlow.kt' | sha256sum -c -
+          echo 'd30e16edd7c8b5d500c4790d8d1f6da1dfceb14118322fb59670e4eae55f8c2a  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidSocialPolicy.kt' | sha256sum -c -
+          echo '685efb94a3b1e5ac1e6f0c11c58a37bc2cfef5776526f8711d01ef45b03d952b  feature-account/src/commonMain/kotlin/app/hypou/account/AccountEmailLinks.kt' | sha256sum -c -
+          echo 'c714ed4e22c0091034ae32035abc60c5dd755661159167b946047adb303e1574  feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt' | sha256sum -c -
+          echo 'f62c127a0cf3c11fbcdc12f996918dc7b8852fc47ea732b698ee728f9d9789a5  feature-market/build.gradle.kts' | sha256sum -c -
+          echo 'f9310d313ff144c88a1858c94375008cd2466d89430cab7261308bcdc31d8955  feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/ListingFormVideoStatusProof.kt' | sha256sum -c -
+          echo '3ae7419fc4035b864906b8bf047d6e1a09f4519beba627cc16291d037f82be0b  feature-market/src/androidMain/kotlin/app/hypou/market/ListingFormVideoStatus.kt' | sha256sum -c -
+          echo '4e48efa3f069760d27ec0c67724d84c3f3340cbbd8e8dffe5081e8b442fa20e9  feature-market/src/androidMain/kotlin/app/hypou/market/MarketScreen.kt' | sha256sum -c -
+          echo '19a3f002cbf69cd4ae6150439ca2a7e83a7f4727a6e6aa0d5db5941ea6f75df9  feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoOwnerStatus.kt' | sha256sum -c -
+          echo '312ebfc52cf0480f65cbf7ce864bf9dc4481014f19aac8e5971233d49adcd31c  feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoOwnerStatusTest.kt' | sha256sum -c -
+          echo 'e7c67b2cec7b929b45c10fc5bd3b3895a59cd2e17ec05d106d182530549b3bb0  qa/android/emulator-listing-video-status.sh' | sha256sum -c -
+          echo '408322dc294b7143c0078d43af2ac7d87a9e95f39a068e3bbf14ea16f7f53123  qa/android/listing-video-status-inventory.json' | sha256sum -c -
+          echo 'a461cc205ded6732eca9aeb6952b771e284b6dd76b7f9e546d74ab4dd283cc75  qa/android/listing-video-status.py' | sha256sum -c -
+          echo '365243c18a7fa37b46e94a7e2bee1423de5fdad3e0d25de1cf6f9c95a0fe5c8b  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoHostRouteTicketProof.kt' | sha256sum -c -
+          echo 'db3901fee034d5e10308f238f3ddbdf8e425366315e347202701a2e48c1307d4  androidApp/src/main/java/app/hypou/nativepreview/ListingVideoHostLease.kt' | sha256sum -c -
+          echo '3ede4c45e01f35eea5532312d8990bbb771e614e7e67038dc81bbef318dc9aef  bridge/src/androidMain/kotlin/app/hypou/bridge/AndroidHosts.kt' | sha256sum -c -
+          echo '479e37486a271cea1d4972a44cffbd309699f3c88f034bb46aa6d20812ff1592  bridge/src/androidMain/kotlin/app/hypou/bridge/AndroidListingVideoCredentialVault.kt' | sha256sum -c -
+          echo 'cb047bd07a65a67a1eb9cd1cb24eac1a3120c1c5c48c095321ac954937f7d23a  bridge/src/androidUnitTest/kotlin/app/hypou/bridge/AndroidListingVideoCredentialVaultTest.kt' | sha256sum -c -
+          echo 'd75d2dfe788f789cc47189415b06b0c2f8a180d27b90ff92923ab1f3520ef148  bridge/src/commonMain/kotlin/app/hypou/bridge/InstalledHost.kt' | sha256sum -c -
+          echo '4cde945bf5eb84f07b6cc609915908e0d7bddb786322d80646534ffa38e7699a  feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/ListingVideoStagedHostBindingProof.kt' | sha256sum -c -
+          echo '964bcd4d65e7895d73ff66c540436726946a604de7d7716ca078bd075212eef6  feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoStatusAccess.kt' | sha256sum -c -
+          echo 'bd3c2090bfa9345858600a5cbea095c16f8710312f2f8ef1ff61524a516c9830  feature-market/src/androidMain/kotlin/app/hypou/market/ListingVideoOwnerReadFence.kt' | sha256sum -c -
+          echo '09512ee879bb3c15aa0bf3c7cdc516e6b13d437fb628e64bee76a023c5909a49  feature-market/src/androidUnitTest/kotlin/app/hypou/market/ListingVideoOwnerReadFenceTest.kt' | sha256sum -c -
+          echo '9c2c1edb0564c6f821824c5094ee460ded6fbd5f6f95482efc75e20284570264  qa/android/listing-staged-host-unit.py' | sha256sum -c -
+          echo '531c1f59c965f7df67267e89a3300bd8a53d6c5eb178fb4458209ae1f67921ec  feature-account/src/commonMain/kotlin/app/hypou/account/AccountBridge.kt' | sha256sum -c -
+          echo '5dd5cacd800de533a7c448f7df1723aa29f0a57249923015a815760b0dd99d03  feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt' | sha256sum -c -
+          echo 'b7d99f4c472b16fa547e24a4b7b8e0b63e930540b09476530770c3c3e8176319  feature-account/src/commonMain/kotlin/app/hypou/account/AccountSettings.kt' | sha256sum -c -
+          echo '1e01217cecbd98bebb545567d14cdb1e1c3b58d105776f0a6a6689ab56de62aa  shared/src/commonMain/kotlin/app/hypou/shared/Api.kt' | sha256sum -c -
+          echo '2d0afceb1262f6fafe7dbd0f92af5e7959082ace09592441cc617db73ab7c92d  feature-account/src/commonMain/kotlin/app/hypou/account/InterestDraft.kt' | sha256sum -c -
+          echo '1bcafe636030eb35d47978d513138e92b9f69a9c8b5712f8209fb3146e761e8f  feature-account/src/commonMain/kotlin/app/hypou/account/OwnPublicProfileShare.kt' | sha256sum -c -
+          echo '829ffc96acebf696c5d1a1dce0b6910bb15f44bd6d8ad401319ba0ad15fbf1dd  feature-account/src/commonMain/kotlin/app/hypou/account/ProfileStats.kt' | sha256sum -c -
+          echo '7aff308934bc08bc914db4c1e25d4e21ccf403e23e2232f848f283f90e254fc6  feature-account/src/commonMain/kotlin/app/hypou/account/SettingsBridge.kt' | sha256sum -c -
+          echo '7f39e1dc09b1e4ff4579cd07d3fcc5a5ac02b8365695f793b0206ced616008d4  feature-account/src/commonMain/kotlin/app/hypou/account/StrictAndroidOnboardingRows.kt' | sha256sum -c -
+          echo 'e4b058a6e3295b7e81a622eabfe2619d4e80c13525c25e7086ef4f9b8131f799  feature-account/src/commonMain/kotlin/app/hypou/account/Account.kt' | sha256sum -c -
+          echo '88bc00cb25960a4a85dcaa7660979a208122e1f875b959091517941af6294b56  feature-account/src/commonTest/kotlin/app/hypou/account/ListingVideoNonRefreshAccountReadTest.kt' | sha256sum -c -
+          echo 'b2dba8aa8698b624dff7e11b89ce403f4f691f4d580500b47a05fa1b187809ce  qa/android/listing-video-typed-market-host-unit.py' | sha256sum -c -
+          echo '2cc6369c43b2faa773ddb5b274ad35fdf954008785a28106eaa3e66e68f04028  feature-account/src/commonTest/kotlin/app/hypou/account/AccountTest.kt' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+      - name: Assemble OFF app and exact account test APK
+        id: assemble
+        working-directory: native-kmp
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          python3 -I -B qa/android/ordinary-off/test-ordinary-off-proof.py
+          mkdir -m 700 "$RUNNER_TEMP/hypou-account-avatar-off"
+          export HYPOU_ORDINARY_OFF_RECEIPT="$RUNNER_TEMP/hypou-account-avatar-off/resolved.json"
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.androidListingVideoStatus=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          bash gradlew --console=plain "${flags[@]}" -I "$PWD/qa/android/ordinary-off/ordinary-off-provenance.init.gradle" :androidApp:assembleDebug :feature-account:assembleDebugAndroidTest :androidApp:hypouOrdinaryOffArtifacts
+          apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          test -s "$apk"
+          test "$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = app.hypou.nativepreview
+          unzip -tqq "$apk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/hypou-account-avatar-off/packaged-manifest.xml"
+          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/BuildConfig.java')
+          cfg_count=0
+          if [[ -n "$cfg" ]]; then cfg_count=$(printf '%s\n' "$cfg" | wc -l); fi
+          if [[ "$cfg_count" != 1 || ! -f "$cfg" ]]; then
+            printf 'Ordinary OFF proof: expected one app BuildConfig.java; matched %s\n' "$cfg_count" >&2
+            exit 1
+          fi
+          python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$RUNNER_TEMP/hypou-account-avatar-off/packaged-manifest.xml" "$HYPOU_ORDINARY_OFF_RECEIPT" "$cfg" "$apk" > "$RUNNER_TEMP/hypou-android-account-avatar-proof/ordinary-off.json"
+      - name: Run 11 avatar +94 prior region and account regression unit cases
+        id: units
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        working-directory: native-kmp
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/hypou-android-account-avatar-proof/ordinary-off.json"
+          test ! -e "$RUNNER_TEMP/hypou-android-account-avatar-proof/account-avatar-unit.json"
+          test ! -L "$RUNNER_TEMP/hypou-android-account-avatar-proof/account-avatar-unit.json"
+          xml_dir="feature-account/build/test-results/testDebugUnitTest"
+          test ! -L "$xml_dir"
+          if [[ -d "$xml_dir" ]]; then
+            test -z "$(find "$xml_dir" -maxdepth 1 -name 'TEST-*.xml' -print -quit)"
+          fi
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.androidListingVideoStatus=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          test_rc=0
+          bash gradlew --console=plain --no-build-cache "${flags[@]}" :feature-account:testDebugUnitTest --tests app.hypou.account.AndroidLogoutParityTest --tests app.hypou.account.AccountTest --tests app.hypou.account.AndroidScheduledDeletionTest --tests app.hypou.account.AccountWorkflowIsolationTest --tests app.hypou.account.AndroidTypedRegionProfileTest --tests app.hypou.account.AndroidProfileLocationEditTest --tests app.hypou.account.AndroidProfileAvatarTest || test_rc=1
+          python3 -I -B qa/android/account-avatar-unit.py "$test_rc"
+      - name: Run seven new avatar + six prior region + seven exact ordinary account Compose tests on owned offline API35
+        id: avatar_ui
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          ( cd native-kmp; python3 -I -B qa/android/account-avatar-ui.py bind-apks )
+          bash native-kmp/qa/android/emulator-account-avatar-ui.sh
+      - name: Verify exact isolated avatar UI results and cleanup
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        working-directory: native-kmp
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3 -I -B qa/android/account-avatar-ui.py verify
+      - name: Preserve fixed avatar unit and UI receipts only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-native-android-account-avatar-results
+          path: |
+            ${{ runner.temp }}/hypou-android-account-avatar-proof/*.json
+          if-no-files-found: warn
+          retention-days: 3

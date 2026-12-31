@@ -1,6 +1,7 @@
 package app.hypou.account
 
 import app.hypou.shared.AccessTokenProvider
+import io.ktor.http.encodedPath
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
@@ -101,6 +102,16 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         val bio:String,val location:String,val changed:Boolean,val region:AndroidApproximateRegion?,
         val mode:AndroidProfileMutationMode)
     private var androidProfileEditAttempt:AndroidProfileEditAttempt?=null
+    private enum class AndroidAvatarPhase { UPLOAD_DISPATCHED, UPLOAD_CONFIRMED, PROFILE_PATCH_DISPATCHED }
+    private class AndroidAvatarAttempt(val owner:String,val session:String,val objectId:String,val selection:Any,
+        val established:Boolean,val url:String,var phase:AndroidAvatarPhase)
+    private var androidAvatarAttempt:AndroidAvatarAttempt?=null
+    private class AndroidInitialProfileProof(val profile:AccountProfile,val raw:String)
+    private var androidInitialProfileProof:AndroidInitialProfileProof?=null
+    // Object IDs only, never image bytes, URI or provider metadata. A single
+    // Android identity cannot dispatch the same storage object twice.
+    private val androidAvatarUsedIds=mutableSetOf<String>()
+
     // A distinct per-project Keychain slot, installed by the staging host before auth UI.
     private var pushVault: AccountVault? = null
     @Throws(Exception::class)
@@ -233,6 +244,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
         }
         if (next == null || old != next.account.userId) { vault.store(null); whileCurrent(null){life.clearPrivateData(old)} }
         vault.store(next?.wire); androidOnboardingPending=null;androidOnboardingCategoryAttempt=null;androidProfileEditAttempt=null
+        androidAvatarAttempt=null;androidAvatarUsedIds.clear();androidInitialProfileProof=null
         recovery = null;recoveryOwner=null;links?.forget()
     }
     private fun saved() = vault.load()?.let(::decode)
@@ -641,6 +653,104 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             s.access,mapOf("on_conflict" to "user_id"),"resolution=merge-duplicates,return=representation"),s.account.userId).singleOrNull()
         if(r==null || r.name != name.trim() || r.bio != bio || r.location != location) fail(AccountIssue.UNCONFIRMED_WRITE); r
     }
+    internal suspend fun matchesAndroidInitialProfileReceipt(expected:String,profile:AccountProfile):Boolean=mutex.withLock{
+        val proof=androidInitialProfileProof ?:return@withLock false
+        proof.profile===profile && profile.userId==expected && !profile.onboarded &&
+            vault.load()==proof.raw && saved()?.account?.userId==expected
+    }
+    internal fun supportsAndroidProfileAvatar():Boolean=wire is AndroidAvatarUploadWire
+    /** Android explicit save, exact owner/session/form, no arbitrary URL or
+     * generic avatar transport fallback. Only the immutable selected object
+     * can continue an uncertain attempt, and after PATCH dispatch it may
+     * read back but can never send a second mutation. */
+    internal suspend fun saveAndroidProfileAvatarFor(expected:String,draft:AndroidAvatarDraft,
+        established:Boolean,stillCurrent:()->Boolean):String=mutex.withLock {
+        val port=wire as? AndroidAvatarUploadWire ?:fail(AccountIssue.UNAVAILABLE)
+        fun admitted(){
+            if(!stillCurrent() || !userID.matches(expected) || expected!=expected.lowercase() ||
+                !userID.matches(draft.objectId) || draft.objectId!=draft.objectId.lowercase())fail(AccountIssue.UNAUTHORIZED)
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive();admitted()
+        if(!established && androidInitialProfileProof?.let{it.profile.userId==expected && !it.profile.onboarded && it.raw==vault.load()}!=true)
+            fail(AccountIssue.UNAUTHORIZED)
+        val s=activeAndroidSecurityFor(expected,::admitted)
+        val exact=vault.load() ?:fail(AccountIssue.UNAUTHORIZED)
+        fun current(){
+            admitted()
+            if(!established && androidInitialProfileProof?.let{it.profile.userId==expected && !it.profile.onboarded && it.raw==exact}!=true)
+                fail(AccountIssue.UNAUTHORIZED)
+            val installed=decode(exact)
+            if(vault.load()!=exact || installed.account.userId!=expected || installed.access!=s.access ||
+                installed.expires<=life.nowEpochSeconds())fail(AccountIssue.UNAUTHORIZED)
+        }
+        current()
+        val expectedUrl=port.expectedAndroidAvatarUrl(expected,draft.objectId)
+        val parsedUrl=runCatching{io.ktor.http.Url(expectedUrl)}.getOrNull() ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+        if(parsedUrl.protocol!=io.ktor.http.URLProtocol.HTTPS || parsedUrl.host.isBlank() || parsedUrl.user!=null ||
+            parsedUrl.password!=null || parsedUrl.fragment.isNotEmpty() || !parsedUrl.parameters.isEmpty() ||
+            parsedUrl.encodedPath!="/storage/v1/object/public/avatars/$expected/avatar-"+draft.objectId+".jpg")
+            fail(AccountIssue.UNCONFIRMED_WRITE)
+        var attempt=androidAvatarAttempt
+        val same=attempt?.let{it.owner==expected && it.session==exact && it.objectId==draft.objectId &&
+            it.selection===draft.selection && it.established==established && it.url==expectedUrl}==true
+        if(attempt!=null && !same){
+            // A new explicitly chosen object may replace an unfinished storage
+            // attempt only if no profile mutation was ever dispatched. Never
+            // change an uncertain profile write into a second mutation.
+            if(attempt.owner!=expected || attempt.session!=exact || attempt.phase==AndroidAvatarPhase.PROFILE_PATCH_DISPATCHED ||
+                attempt.objectId==draft.objectId)fail(AccountIssue.UNCONFIRMED_WRITE)
+            attempt=null
+        }
+        if(attempt==null){
+            if(androidAvatarUsedIds.size>=32 || draft.objectId in androidAvatarUsedIds)fail(AccountIssue.UNCONFIRMED_WRITE)
+            val jpeg=draft.copyPayload() ?:fail(AccountIssue.UNCONFIRMED_WRITE)
+            try{
+                current()
+                attempt=AndroidAvatarAttempt(expected,exact,draft.objectId,draft.selection,established,expectedUrl,AndroidAvatarPhase.UPLOAD_DISPATCHED)
+                androidAvatarAttempt=attempt;androidAvatarUsedIds+=draft.objectId
+                val returned=whileCurrent(exact){port.uploadAndroidAvatar(expected,draft.objectId,jpeg,s.access)}
+                if(returned!=expectedUrl)fail(AccountIssue.UNCONFIRMED_WRITE)
+                // Record the confirmed object without admitting a retired UI
+                // to dispatch the next mutation. No image bytes retained.
+                attempt.phase=AndroidAvatarPhase.UPLOAD_CONFIRMED
+            }finally{jpeg.fill(0)}
+        }
+        val bound=checkNotNull(attempt)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive();current()
+        if(bound.phase==AndroidAvatarPhase.UPLOAD_DISPATCHED)fail(AccountIssue.UNCONFIRMED_WRITE)
+        val query=mapOf("user_id" to "eq.$expected","onboarding_completed" to "eq.$established",
+            "select" to "user_id,avatar_url,onboarding_completed")
+        fun receipt(raw:String):Boolean{
+            val row=runCatching{StrictAndroidOnboardingRows(raw).decode().single()}.getOrNull() ?:return false
+            return row.keys==setOf("user_id","avatar_url","onboarding_completed") &&
+                row["user_id"]==JsonPrimitive(expected) && row["avatar_url"]==JsonPrimitive(expectedUrl) &&
+                row["onboarding_completed"]==JsonPrimitive(established)
+        }
+        fun confirmed():String{
+            current()
+            if(androidAvatarAttempt!==bound)fail(AccountIssue.UNCONFIRMED_WRITE)
+            androidAvatarAttempt=null;return expectedUrl
+        }
+        if(bound.phase==AndroidAvatarPhase.UPLOAD_CONFIRMED){
+            current();bound.phase=AndroidAvatarPhase.PROFILE_PATCH_DISPATCHED
+            val result=try{whileCurrent(exact){wire.send(AccountRequest("PATCH","rest/v1/profiles",query,
+                obj("avatar_url" to expectedUrl).toString(),s.access,"return=representation"))}}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:AccountProblem){throw e}
+            catch(_:Exception){AccountReply(0,"")}
+            kotlinx.coroutines.currentCoroutineContext().ensureActive();current()
+            if(result.status==401 || result.status==403)fail(AccountIssue.UNAUTHORIZED)
+            if(result.status==429)fail(AccountIssue.RATE_LIMIT)
+            if(result.status==200 && receipt(result.json))return@withLock confirmed()
+            if(result.status!=0 && result.status!=200 && result.status !in 500..599)fail(AccountIssue.UNCONFIRMED_WRITE)
+        }
+        current()
+        val verified=whileCurrent(exact){wire.send(AccountRequest("GET","rest/v1/profiles",query+("limit" to "2"),null,s.access))}
+        kotlinx.coroutines.currentCoroutineContext().ensureActive();current()
+        if(verified.status!=200 || !receipt(verified.json))fail(AccountIssue.UNCONFIRMED_WRITE)
+        confirmed()
+    }
+
     /** Native Android established-profile edit. An unchanged text label does not
      * touch location or either coordinate. A changed free-text label explicitly
      * clears both; this client has not selected a verified approximate region.
@@ -732,6 +842,7 @@ class AccountService(private val wire: AccountWire, private val vault: AccountVa
             current()
             if(androidProfileEditAttempt!==attempt)fail(AccountIssue.UNCONFIRMED_WRITE)
             androidProfileEditAttempt=null
+            if(!established)androidInitialProfileProof=AndroidInitialProfileProof(profile,exact)
             return profile
         }
         if(held==null){

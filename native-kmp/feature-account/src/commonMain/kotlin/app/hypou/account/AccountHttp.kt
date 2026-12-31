@@ -14,7 +14,7 @@ import io.ktor.utils.io.*
 
 /** Supply A1's Darwin/Android engine. Owns its client; never follows 30x with credentials. */
 interface AccountAuthorizationURL { fun authorizationURL(provider:SocialProvider,challenge:String):String }
-class AccountHttp(engine: HttpClientEngine, origin: String, private val publishableKey: String): AccountWire, AccountAuthorizationURL, AvatarPort, ListingVideoMetadataWire {
+class AccountHttp(engine: HttpClientEngine, origin: String, private val publishableKey: String): AccountWire, AccountAuthorizationURL, AvatarPort, ListingVideoMetadataWire, AndroidAvatarUploadWire {
     private val base=Url(origin)
     init {
         require(base.protocol==URLProtocol.HTTPS && base.host.isNotBlank() && base.user==null && base.password==null &&
@@ -79,6 +79,61 @@ class AccountHttp(engine: HttpClientEngine, origin: String, private val publisha
         appendPathSegments("auth","v1","authorize");parameters.append("provider",provider.wire)
         parameters.append("redirect_to",NativePreviewRedirect.url("explorar"));parameters.append("code_challenge_method","s256");parameters.append("code_challenge",challenge)
     }.buildString()
+    override fun expectedAndroidAvatarUrl(owner:String,id:String):String {
+        require(userID.matches(owner) && owner==owner.lowercase() && userID.matches(id) && id==id.lowercase())
+        return URLBuilder(base).apply{appendPathSegments("storage","v1","object","public","avatars",owner,"avatar-"+id+".jpg")}.buildString()
+    }
+    /** Exact new Android avatar object only, no upsert, no blind retry or
+     * inferred success after an unknown response. Storage v1.112.34's
+     * createObject contract returns Key (and optional Id/version). */
+    override suspend fun uploadAndroidAvatar(owner:String,id:String,jpeg:ByteArray,bearer:String):String {
+        val url=expectedAndroidAvatarUrl(owner,id)
+        require(jpeg.size in 16..3*1024*1024 && bearer.isNotBlank() && bearer.none{it.isWhitespace() || it.isISOControl()})
+        val filename="avatar-"+id+".jpg"
+        currentCoroutineContext().ensureActive()
+        val receipt=http.prepareRequest {
+            method=HttpMethod.Post
+            url{takeFrom(base);appendPathSegments("storage","v1","object","avatars",owner,filename)}
+            header("apikey",publishableKey);header(HttpHeaders.CacheControl,"no-store")
+            header(HttpHeaders.AcceptEncoding,"identity");header("x-upsert","false")
+            bearerAuth(bearer);contentType(ContentType.Image.JPEG);setBody(jpeg)
+            timeout{requestTimeoutMillis=30_000}
+        }.execute{response->
+            val channel=response.bodyAsChannel()
+            val bytes=ByteArray(8193)
+            try{
+                if(response.status.value !in setOf(200,201))return@execute false
+                val enc=response.headers.getAll(HttpHeaders.ContentEncoding)
+                if(enc!=null && (enc.size!=1 || !enc.single().equals("identity",true)))return@execute false
+                val types=response.headers.getAll(HttpHeaders.ContentType)
+                if(types?.size!=1)return@execute false
+                val media=ContentType.parse(types.single())
+                if(!media.contentType.equals("application",true) || !media.contentSubtype.equals("json",true) ||
+                    media.parameters.size>1 || media.parameters.any{!it.name.equals("charset",true) || !it.value.equals("utf-8",true)})return@execute false
+                val lengths=response.headers.getAll(HttpHeaders.ContentLength)
+                val declared=if(lengths==null)null else lengths.singleOrNull()?.takeIf{Regex("[1-9][0-9]{0,3}").matches(it)}
+                    ?.toIntOrNull()?.takeIf{it in 1..8192} ?:return@execute false
+                var used=0
+                while(used<bytes.size){
+                    currentCoroutineContext().ensureActive()
+                    val count=channel.readAvailable(bytes,used,bytes.size-used)
+                    if(count<0)break
+                    if(count==0 || count>bytes.size-used)return@execute false
+                    used+=count
+                }
+                if(used !in 1..8192 || channel.closedCause!=null || (declared!=null && declared!=used))return@execute false
+                val raw=bytes.decodeToString(0,used,throwOnInvalidSequence=true)
+                val row=uniqueBoundedRegionJson(raw) as? kotlinx.serialization.json.JsonObject ?:return@execute false
+                row.keys.all{it in setOf("Key","Id","version")} &&
+                    row["Key"]==kotlinx.serialization.json.JsonPrimitive("avatars/$owner/$filename") &&
+                    listOf("Id","version").all{k->row[k]?.let{it is kotlinx.serialization.json.JsonPrimitive && it.isString &&
+                        it.content.isNotBlank() && it.content.length<=128 && it.content.none{c->c.isISOControl()}} ?:true}
+            }finally{bytes.fill(0);channel.cancel()}
+        }
+        currentCoroutineContext().ensureActive()
+        if(!receipt)fail(AccountIssue.UNCONFIRMED_WRITE)
+        return url
+    }
     override suspend fun upload(owner:String,id:String,jpeg:ByteArray,token:String):String {
         require(userID.matches(owner) && userID.matches(id));val filename="avatar-"+id+".jpg"
         val target=URLBuilder(base).apply{appendPathSegments("storage","v1","object","avatars",owner,filename)}.build()

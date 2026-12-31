@@ -11,6 +11,7 @@ class AccountFields(val email:String="", val password:String="", val confirm:Str
 class AccountSnapshot(val page:AccountPage, val email:String, val profile:AccountProfile?, val status:String, val userId:String?, val needsApple:Boolean=false,val resendConfirmed:Boolean=false)
 internal class AndroidOnboardingPreparedResult(val snapshot:AccountSnapshot,val preparation:AndroidOnboardingPreparation?)
 internal class AndroidOnboardingFinishedResult(val snapshot:AccountSnapshot,val completion:AndroidOnboardingCompletion?)
+internal class AndroidAvatarSaveResult(val confirmed:Boolean,val status:String)
 class AccountController(private val service:AccountService) {
     private val guard=Mutex()
     private var page=AccountPage.LOGIN
@@ -154,6 +155,39 @@ class AccountController(private val service:AccountService) {
         finally{guard.unlock()}
     }
 
+    internal fun supportsAndroidProfileAvatar():Boolean=service.supportsAndroidProfileAvatar()
+    /** HOME member or just-confirmed incomplete onboarding profile only.
+     * No mutable global identity, stale form, generic transport or optimistic
+     * confirmation. The UI owns the explicit selected draft and save tap. */
+    internal suspend fun saveAndroidAvatar(expected:String,draft:AndroidAvatarDraft,established:Boolean,
+        stillCurrent:()->Boolean):AndroidAvatarSaveResult{
+        if(!guard.tryLock())return AndroidAvatarSaveResult(false,"Aguarde a operação em andamento.")
+        try{
+            val baseline=profile
+            val expectedPage=if(established)AccountPage.HOME else AccountPage.INTERESTS
+            fun current()=page==expectedPage && owner?.userId==expected && profile===baseline &&
+                baseline?.userId==expected && baseline.onboarded==established && stillCurrent()
+            if(!current())return AndroidAvatarSaveResult(false,"A conta ou tela mudou.")
+            service.saveAndroidProfileAvatarFor(expected,draft,established,::current)
+            if(!current())return AndroidAvatarSaveResult(false,"A conta ou tela mudou.")
+            return AndroidAvatarSaveResult(true,"Foto de perfil atualizada.")
+        }catch(e:CancellationException){throw e}
+        catch(_:Exception){return AndroidAvatarSaveResult(false,"Não foi possível confirmar a foto de perfil.")}
+        finally{guard.unlock()}
+    }
+    /** A confirmed initial profile can advance independently of its optional
+     * avatar. A retired photo response cannot publish a success, but it must
+     * not strand the already-confirmed profile on a stale form. Local owner
+     * observation only, no refresh or network. */
+    internal suspend fun reconcileAndroidInitialProfile(expected:String):AccountSnapshot?{
+        if(!guard.tryLock())return null
+        try{
+            val baseline=profile ?:return null
+            if(page!=AccountPage.INTERESTS || owner?.userId!=expected || baseline.userId!=expected ||
+                baseline.onboarded || !service.matchesAndroidInitialProfileReceipt(expected,baseline))return null
+            return snapshot()
+        }finally{guard.unlock()}
+    }
     /** Android initial profile: optional explicit typed region only. The
      * manual-text UI retains its label/coordinate semantics but uses an exact
      * scoped write and can never bypass a held typed mutation. The owner/profile route remains exact. */

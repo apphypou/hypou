@@ -24,6 +24,7 @@ import app.hypou.explore.ExploreScreen
 import app.hypou.explore.ExploreScreenWithRootNotice
 import app.hypou.explore.AndroidOwnProfileAvatar
 import app.hypou.account.LocalAndroidProfileAvatar
+import app.hypou.account.LocalAndroidAvatarMemberAdmission
 import app.hypou.account.AndroidProfileAvatarHome
 import app.hypou.explore.ProfileSavedCatalogReader
 import app.hypou.explore.ProfileSavedCatalogScreen
@@ -435,7 +436,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                                 memberCurrent={graph.isCurrentAvatarReadMember(current,home.owner)})
                         }
                     }
-                    CompositionLocalProvider(LocalAndroidProfileAvatar provides avatarSurface){
+                    CompositionLocalProvider(LocalAndroidProfileAvatar provides avatarSurface,
+                        LocalAndroidAvatarMemberAdmission provides { owner ->
+                            owner==current.userID && avatarRoute?.invoke()==true &&
+                                journey.member===current && journey.tab==Tab.PROFILE &&
+                                journey.routeGeneration==editRoute && journey.profileCommerce==null &&
+                                graph.isCurrentAvatarReadMember(current,owner)
+                        }){
                         AccountScreen(controller=graph.accountController,
                         onIdentityChanged={owner->if(journey.member===current)accountChanged(owner)},settings=settings,social=social,browser=browser,
                         profileStats=current.profileStats,onOpenCommerce={owner,destination->
