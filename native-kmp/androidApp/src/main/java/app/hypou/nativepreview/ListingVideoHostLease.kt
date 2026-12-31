@@ -13,6 +13,7 @@ import app.hypou.bridge.InstalledHost
 import app.hypou.bridge.readBoundListingVideoMetadata
 import app.hypou.market.AndroidListingVideoStatusAccess
 import app.hypou.market.AndroidMarketSession
+import app.hypou.market.MarketRepository
 import app.hypou.market.ListingVideoBoundReadPort
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -108,19 +109,32 @@ internal class ListingVideoHostReadPort private constructor(
     if(!BuildConfig.DEBUG || !BuildConfig.HYPOU_STAGING_ENABLED || !BuildConfig.HYPOU_ANDROID_LISTING_VIDEO_STATUS ||
         route==null || route.member!==member)return null
     val port=verifiedLocalReadPort ?:return null
+    return rememberListingVideoBoundAccess(installation,member,route,market.service,port)
+}
+
+/** Exact typed rendering shared by the compile-time guarded wrapper above and
+ * Android instrumentation's synthetic-only fixture. No new production caller.
+ * The production entry point remains default-null and checks all BuildConfig
+ * flags before reaching this helper.
+ */
+@Composable internal fun rememberListingVideoBoundAccess(
+    installation:InstalledHost,member:HostMember,route:HostListingVideoRouteTicket,
+    repository:MarketRepository,port:ListingVideoHostReadPort,
+):AndroidListingVideoStatusAccess? {
+    if(!BuildConfig.DEBUG)return null
     if(port.installation!==installation || port.member!==member || port.route!==route)return null
     val revisions=installation.androidListingVideoCredentialRevision ?:return null
     val activity=componentActivity(LocalContext.current) ?:return null
     val foreground=foregroundListingVideoTicket(activity)
     val epoch by revisions.collectAsState()
-    val access=remember(member,route,foreground,epoch,market,port){
+    val access=remember(member,route,foreground,epoch,repository,port){
         val witness=epoch
         val screen=foreground
         if(witness==null || port.epoch!==witness || screen==null || !route.lifetime.current() || !screen.current())null
         else {
             fun active()=route.lifetime.current() && screen.current() && revisions.value===witness &&
                 installation.graph.isCurrentAvatarReadMember(member,member.userID)
-            AndroidListingVideoStatusAccess.bounded(market.service,member.userID,member.config.origin,
+            AndroidListingVideoStatusAccess.bounded(repository,member.userID,member.config.origin,
                 ListingVideoBoundReadPort(port::read),isCurrent=::active,explicitStagingOptIn=true)
         }
     }
