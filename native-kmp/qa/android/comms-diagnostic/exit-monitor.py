@@ -171,7 +171,8 @@ observe_native() {
     # Independent final egress grammar. Reject even one extra line/value.
     fixed=$(printf '%s\n' "$category" | awk '
         NR==1 && /^NATIVE=(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE)\|REJECTION=NONE$/ {a=$0}
-        NR==1 && /^NATIVE=HELD\|REJECTION=(CLOCK_HELD|OWNER_HELD|CAPTURE_HELD|INPUT_GATE_HELD|RECORD_LIMIT_HELD|RECORD_BOUNDARY_HELD|PREFIX_HELD|RECORD_TIME_HELD|RECORD_IDENTITY_HELD|FRAME_SEQUENCE_HELD|UNSUPPORTED_HELD|INCOMPLETE_HELD|OUTPUT_HELD)$/ {a=$0}
+        NR==1 && /^NATIVE=HELD\|REJECTION=(CLOCK_HELD|OWNER_HELD|CAPTURE_HELD|INPUT_GATE_HELD|RECORD_LIMIT_HELD|RECORD_BOUNDARY_HELD|PREFIX_HELD|RECORD_IDENTITY_HELD|FRAME_SEQUENCE_HELD|UNSUPPORTED_HELD|INCOMPLETE_HELD|OUTPUT_HELD)$/ {a=$0}
+        NR==1 && /^NATIVE=HELD\|REJECTION=RECORD_TIME_HELD\|TIME=(TIME_SCALAR_GRAMMAR|TIME_WATCH_REVERSED|TIME_WATCH_SPAN|TIME_EXIT_WINDOW|TIME_HEADER_BEFORE_READY|TIME_HEADER_AFTER_END|TIME_LINE_ORDER|TIME_LINE_AFTER_END|TIME_STAMP_GRAMMAR|TIME_STAMP_BEFORE_READY|TIME_STAMP_AFTER_HEADER|TIME_STAMP_HEADER_SPAN|TIME_STAMP_AFTER_EXIT|TIME_STAMP_EXIT_SPAN|TIME_HEADER_AFTER_EXIT)$/ {a=$0}
         END {if(NR==1 && a!="") print a; else print "NATIVE=HELD|REJECTION=OUTPUT_HELD"}') || fixed='NATIVE=HELD|REJECTION=OUTPUT_HELD'
     printf '%s\n' "$fixed"
 }
@@ -268,7 +269,7 @@ HELD_START HELD_START_CHANGED HELD_TIME HELD_TIMEOUT HELD_DUMP HELD_OVERSIZE HEL
 
 NATIVE_AWK = r"""# Pure checker: consumes bounded, complete guest-local DEBUG:F capture on stdin only.
 # Inputs are fixed monitor-derived private scalars. Outputs never include input text.
-function fail(kind){if(!bad) rejection=kind;bad=1}
+function fail(kind,detail){if(!bad){rejection=kind;time_detail=detail};bad=1}
 function leap(y){return y%4==0 && (y%100!=0 || y%400==0)}
 function ms(s, y,m,d,h,n,c,k,i,t,z){
     if(s !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$/) return -1
@@ -296,7 +297,10 @@ BEGIN{
        (owner!="app.hypou.comms.kmp" && owner!="app.hypou.comms.kmp.test") ||
        victim !~ /^[1-9][0-9]{0,8}$/) fail("INPUT_GATE_HELD")
     startms=ms(start);endms=ms(end);exitms=ms(exitstamp)
-    if(startms<0 || endms<startms || endms-startms>181000 || exitms<=startms || exitms>endms) fail("RECORD_TIME_HELD")
+    if(startms<0 || endms<0 || exitms<0) fail("RECORD_TIME_HELD","TIME_SCALAR_GRAMMAR")
+    else if(endms<startms) fail("RECORD_TIME_HELD","TIME_WATCH_REVERSED")
+    else if(endms-startms>181000) fail("RECORD_TIME_HELD","TIME_WATCH_SPAN")
+    else if(exitms<=startms || exitms>endms) fail("RECORD_TIME_HELD","TIME_EXIT_WINDOW")
     delim="*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***"
     f[1]="NONE";f[2]="NONE";f[3]="NONE"
 }
@@ -314,19 +318,26 @@ BEGIN{
     if(!sub(/^[0-9-]+ [0-9:.]+ +[0-9]+ +[0-9]+ F DEBUG(   )?: /,"",msg)){fail("PREFIX_HELD");next}
     if(msg==delim){
         if(++header!=1){fail("RECORD_BOUNDARY_HELD");next}
-        if(tm<=startms || tm>endms){fail("RECORD_TIME_HELD");next}
+        if(tm<=startms){fail("RECORD_TIME_HELD","TIME_HEADER_BEFORE_READY");next}
+        if(tm>endms){fail("RECORD_TIME_HELD","TIME_HEADER_AFTER_END");next}
         dumper=$3 ":" $4;first=tm;last=tm;next
     }
     if(header!=1){fail("RECORD_BOUNDARY_HELD");next}
     if($3 ":" $4 != dumper){fail("RECORD_IDENTITY_HELD");next}
-    if(tm<last || tm>endms){fail("RECORD_TIME_HELD");next}
+    if(tm<last){fail("RECORD_TIME_HELD","TIME_LINE_ORDER");next}
+    if(tm>endms){fail("RECORD_TIME_HELD","TIME_LINE_AFTER_END");next}
     last=tm
     if(msg ~ /^Timestamp: /){
         if(++timestamps!=1 || stage!=0){fail("RECORD_BOUNDARY_HELD");next}
         stamp=substr(msg,12)
-        if(stamp !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}\+0000$/){fail("RECORD_TIME_HELD");next}
+        if(stamp !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}\+0000$/){fail("RECORD_TIME_HELD","TIME_STAMP_GRAMMAR");next}
         crashms=ms(substr(stamp,1,23))
-        if(crashms<=startms || crashms>first || first-crashms>15000 || crashms>exitms || exitms-crashms>15000){fail("RECORD_TIME_HELD");next}
+        if(crashms<0){fail("RECORD_TIME_HELD","TIME_STAMP_GRAMMAR");next}
+        if(crashms<=startms){fail("RECORD_TIME_HELD","TIME_STAMP_BEFORE_READY");next}
+        if(crashms>first){fail("RECORD_TIME_HELD","TIME_STAMP_AFTER_HEADER");next}
+        if(first-crashms>15000){fail("RECORD_TIME_HELD","TIME_STAMP_HEADER_SPAN");next}
+        if(crashms>exitms){fail("RECORD_TIME_HELD","TIME_STAMP_AFTER_EXIT");next}
+        if(exitms-crashms>15000){fail("RECORD_TIME_HELD","TIME_STAMP_EXIT_SPAN");next}
         next
     }
     if(msg ~ /^Cmdline: /){
@@ -381,8 +392,11 @@ BEGIN{
 END{
     if(!bad && sentinel!=1) fail("RECORD_BOUNDARY_HELD")
     if(!bad && (header!=1 || timestamps!=1 || stage!=6 || frames!=total || !sig || !code)) fail("INCOMPLETE_HELD")
-    if(!bad && first>exitms) fail("RECORD_TIME_HELD")
-    if(bad) print "NATIVE=HELD|REJECTION=" rejection
+    if(!bad && first>exitms) fail("RECORD_TIME_HELD","TIME_HEADER_AFTER_EXIT")
+    if(bad){
+        if(rejection=="RECORD_TIME_HELD") print "NATIVE=HELD|REJECTION=RECORD_TIME_HELD|TIME=" time_detail
+        else print "NATIVE=HELD|REJECTION=" rejection
+    }
     else print "NATIVE=" sig ":" code ":" f[1] ":" f[2] ":" f[3] "|REJECTION=NONE"
 }
 """
@@ -411,27 +425,33 @@ REJECTIONS=frozenset("""CLOCK_HELD OWNER_HELD CAPTURE_HELD INPUT_GATE_HELD RECOR
 RECORD_BOUNDARY_HELD PREFIX_HELD RECORD_TIME_HELD RECORD_IDENTITY_HELD FRAME_SEQUENCE_HELD
 UNSUPPORTED_HELD INCOMPLETE_HELD OUTPUT_HELD""".split())
 
+TIME_REJECTIONS=frozenset("""TIME_SCALAR_GRAMMAR TIME_WATCH_REVERSED TIME_WATCH_SPAN TIME_EXIT_WINDOW TIME_HEADER_BEFORE_READY TIME_HEADER_AFTER_END TIME_LINE_ORDER TIME_LINE_AFTER_END TIME_STAMP_GRAMMAR TIME_STAMP_BEFORE_READY TIME_STAMP_AFTER_HEADER TIME_STAMP_HEADER_SPAN TIME_STAMP_AFTER_EXIT TIME_STAMP_EXIT_SPAN TIME_HEADER_AFTER_EXIT""".split())
+
 def classify_observations(payload):
-    # Preserve the original independent EXIT. Only a native EXIT may have a
-    # second line, and only fixed native status plus one fixed rejection export.
+    # Preserve independent EXIT, native tuple and prior rejection category.
+    # Only RECORD_TIME_HELD can additionally export a fixed checker subcategory.
     if type(payload) is not bytes or len(payload)>160:
-        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD"
+        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD", "NONE"
     lines=payload.splitlines(keepends=True)
     if len(lines)==1:
-        return classify(payload), HELD, "INCOMPLETE_HELD"
+        return classify(payload), HELD, "INCOMPLETE_HELD", "NONE"
     if len(lines)!=2 or classify(lines[0])!="CRASH_NATIVE":
-        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD"
-    m=re.fullmatch(rb"([A-Z_= :]+)\|REJECTION=([A-Z_]+)\r?\n",lines[1])
+        return "HELD_GUEST_OUTPUT", HELD, "OUTPUT_HELD", "NONE"
+    m=re.fullmatch(rb"([A-Z_= :]+)\|REJECTION=([A-Z_]+)(?:\|TIME=([A-Z_]+))?\r?\n",lines[1])
     if not m:
-        return "CRASH_NATIVE", HELD, "OUTPUT_HELD"
+        return "CRASH_NATIVE", HELD, "OUTPUT_HELD", "NONE"
     raw=m[1]+b"\n"
     rejection=m[2].decode("ascii")
+    detail=m[3].decode("ascii") if m[3] else None
     native=classify_native(raw,"CRASH_NATIVE")
     if raw==b"NATIVE=HELD\n" and rejection in REJECTIONS:
-        return "CRASH_NATIVE", HELD, rejection
-    if native!=HELD and rejection=="NONE":
-        return "CRASH_NATIVE", native, "NONE"
-    return "CRASH_NATIVE", HELD, "OUTPUT_HELD"
+        if rejection=="RECORD_TIME_HELD" and detail in TIME_REJECTIONS:
+            return "CRASH_NATIVE", HELD, rejection, detail
+        if rejection!="RECORD_TIME_HELD" and detail is None:
+            return "CRASH_NATIVE", HELD, rejection, "NONE"
+    if native!=HELD and rejection=="NONE" and detail is None:
+        return "CRASH_NATIVE", native, "NONE", "NONE"
+    return "CRASH_NATIVE", HELD, "OUTPUT_HELD", "NONE"
 
 def main():
     adb, serial, out = sys.argv[1:]
@@ -458,6 +478,7 @@ def main():
     reason="HELD_UNAVAILABLE"
     native=HELD
     rejection="INCOMPLETE_HELD"
+    time_rejection="NONE"
     try:
         with subprocess.Popen([adb,"-s",serial,"shell",script],stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as p:
@@ -468,7 +489,7 @@ def main():
                 if p.poll() is not None:
                     payload=p.stdout.read(161)
                     if p.returncode==0:
-                        reason,native,rejection=classify_observations(payload)
+                        reason,native,rejection,time_rejection=classify_observations(payload)
                 else:
                     reason="HELD_WATCH_STOPPED" if stop else "HELD_TIMEOUT"
             finally:
@@ -497,7 +518,8 @@ def main():
                     json.dump({"schema":1,"scope":"optional-ordinary-comms-guest-native-category",
                                "diagnosticOnly":True,"ordinaryGateValidated":False,"source":source,
                                "runId":run,"runAttempt":attempt,"exitReason":reason,
-                               "nativeCategory":native,"rejectionCategory":rejection},f,separators=(",",":"));f.write("\n")
+                               "nativeCategory":native,"rejectionCategory":rejection,
+                               "timeRejectionCategory":time_rejection},f,separators=(",",":"));f.write("\n")
             except OSError:
                 pass
     return 0 if reason in VALUES and not reason.startswith("HELD_") and reason!="NO_READY" else 1

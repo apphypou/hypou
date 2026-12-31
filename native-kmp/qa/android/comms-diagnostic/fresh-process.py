@@ -74,14 +74,14 @@ set -o pipefail || exit 1
 export LC_ALL=C
 raw=$(pm path --user 0 app.hypou.comms.kmp.test; rc=$?; printf '|%s' "$rc")
 if [ "$raw" = '|1' ]; then printf 'APK_ABSENT\n'; exit; fi
-[ "$(printf '%s' "$raw" | wc -c)" -le 512 ] || { printf 'APK_HELD\n'; exit; }
+[ "$(printf '%s' "$raw" | wc -c)" -le 512 ] || { printf 'APK_PATH_HELD\n'; exit; }
 path=$(printf '%s' "$raw" | awk '
  NR==1 && /^package:\/data\/app\/[A-Za-z0-9_~.\/=-]+\/base\.apk$/ && $0 !~ /\/\.\.?(\/|$)/ {p=substr($0,9);next}
  NR==2 && $0=="|0" {ok=1;next}
  {bad=1}
- END {if(bad || NR!=2 || !ok || p=="")exit 1;print p}') || { printf 'APK_HELD\n'; exit; }
-sum=$(toybox sha256sum "$path") || { printf 'APK_HELD\n'; exit; }
-[ "$sum" = "__APK_SHA__  $path" ] || { printf 'APK_HELD\n'; exit; }
+ END {if(bad || NR!=2 || !ok || p=="")exit 1;print p}') || { printf 'APK_PATH_HELD\n'; exit; }
+sum=$(toybox sha256sum "$path") || { printf 'APK_HASH_HELD\n'; exit; }
+[ "$sum" = "__APK_SHA__  $path" ] || { printf 'APK_HASH_HELD\n'; exit; }
 printf 'APK_EXACT\n'
 """
 # Isolated instrumentation's stdout is intentionally never exported; the
@@ -128,6 +128,10 @@ fixed=$(
 ) || fixed=AM_HELD
 case "$fixed" in AM_EXACT_ONE_PASS|AM_HELD) printf '%s\n' "$fixed";; *) printf 'AM_HELD\n';; esac
 """
+def apk_hold(state):
+    return {b"APK_PATH_HELD\n":"HELD_INSTALLED_PATH",
+            b"APK_HASH_HELD\n":"HELD_INSTALLED_HASH",
+            b"APK_ABSENT\n":"HELD_TEST_APK_ABSENT"}.get(state,"HELD_INSTALLED_TRANSPORT")
 def fixed_command(argv,timeout=10,maximum=65536):
     # These callers either inspect the owned daemon/device identity or accept
     # fixed guest enums; do not print payload/error text.
@@ -136,26 +140,56 @@ def fixed_command(argv,timeout=10,maximum=65536):
         if p.returncode or len(p.stdout)>maximum:return b""
         return p.stdout
     except (OSError,subprocess.SubprocessError): return b""
-def owner(adb, serial, emulator_pid, shell_pid):
-    if serial!="emulator-5556" or os.environ.get("ANDROID_SERIAL")!=serial or any(os.environ.get(k) for k in ENV_NAMES): return False
+LAUNCH_ARGS=("-avd","hypou_native_qa","-port","5556","-accel","on","-no-window","-no-audio",
+             "-no-snapshot","-gpu","swiftshader_indirect","-no-boot-anim","-camera-back","none","-camera-front","none")
+HOST_HELDS=frozenset(("HELD_HOST_BIND_TRANSPORT","HELD_HOST_PROC","HELD_HOST_PARENT",
+                       "HELD_HOST_ENGINE","HELD_HOST_ARGV","HELD_HOST_GENERATION"))
+def host_snapshot(fields,exe,cmdline,root,shell_pid):
+    # Pure check of the exact launched host process. The Android launcher
+    # rewrites argv[0] to the selected engine then execs the same argv.
+    # -no-window selects the SDK's canonical -headless engine.
+    if len(fields)<20 or fields[1]!=str(shell_pid):return "HELD_HOST_PARENT"
+    generation=fields[19]
+    if not re.fullmatch(r"[1-9][0-9]{0,18}",generation):return "HELD_HOST_GENERATION"
+    if exe not in (root/"emulator",root/"qemu/linux-x86_64/qemu-system-x86_64",
+                   root/"qemu/linux-x86_64/qemu-system-x86_64-headless"):
+        return "HELD_HOST_ENGINE"
+    if not cmdline.endswith(b"\0") or len(cmdline)>4096:return "HELD_HOST_ARGV"
+    args=cmdline[:-1].split(b"\0")
+    # Exact absolute program identity as well as the complete launch flags.
+    if not args or args[0]!=os.fsencode(str(exe)) or tuple(args[1:])!=tuple(map(os.fsencode,LAUNCH_ARGS)):
+        return "HELD_HOST_ARGV"
+    return generation
+def host_binding(emulator_pid,shell_pid):
     try:
         os.kill(emulator_pid,0)
-        # Exact parent shell owns the emulator PID from $!; reject a reused PID.
         proc=Path("/proc")/str(emulator_pid)
         stat=(proc/"stat").read_text(encoding="ascii")
+        if not stat.startswith(str(emulator_pid)+" (") or ") " not in stat:return "HELD_HOST_PROC"
         fields=stat[stat.rfind(") ")+2:].split()
-        if len(fields)<20 or int(fields[1])!=shell_pid:return False
         exe=(proc/"exe").resolve(strict=True)
         root=Path(os.environ["ANDROID_HOME"]).resolve(strict=True)/"emulator"
-        if exe not in (root/"emulator",root/"qemu/linux-x86_64/qemu-system-x86_64"):return False
-    except (OSError,ValueError,KeyError):return False
+        with (proc/"cmdline").open("rb") as f:cmdline=f.read(4097)
+        return host_snapshot(fields,exe,cmdline,root,shell_pid)
+    except (OSError,ValueError,KeyError):return "HELD_HOST_PROC"
+def owner(adb, serial, emulator_pid, shell_pid, generation):
+    if serial!="emulator-5556" or os.environ.get("ANDROID_SERIAL")!=serial or any(os.environ.get(k) for k in ENV_NAMES):
+        return "HELD_LOCAL_ADB"
+    if generation in HOST_HELDS:return generation
+    if not re.fullmatch(r"[1-9][0-9]{0,18}",generation):return "HELD_HOST_GENERATION"
+    current=host_binding(emulator_pid,shell_pid)
+    if current in HOST_HELDS:return current
+    if current!=generation:return "HELD_HOST_GENERATION"
     devices=fixed_command([adb,"devices"],maximum=128).replace(b"\r",b"")
-    if devices!=b"List of devices attached\nemulator-5556\tdevice\n\n": return False
+    if devices!=b"List of devices attached\nemulator-5556\tdevice\n\n":return "HELD_DEVICE_LIST"
     def get(*args): return fixed_command([adb,"-s",serial,"shell",*args],maximum=64).replace(b"\r",b"")
-    if get("getprop","ro.build.version.sdk")!=b"35\n" or get("getprop","sys.boot_completed")!=b"1\n" or get("settings","get","global","airplane_mode_on")!=b"1\n" or get("am","get-current-user")!=b"0\n":return False
+    if get("getprop","ro.build.version.sdk")!=b"35\n" or get("getprop","sys.boot_completed")!=b"1\n":return "HELD_GUEST_BOOT_API"
+    if get("settings","get","global","airplane_mode_on")!=b"1\n" or get("am","get-current-user")!=b"0\n":return "HELD_GUEST_OFFLINE_USER"
     avd=[get("getprop",k) for k in ("ro.boot.qemu.avd_name","ro.kernel.qemu.avd_name")]
     qemu=[get("getprop",k) for k in ("ro.boot.qemu","ro.kernel.qemu")]
-    return all(x in (b"\n",b"hypou_native_qa\n") for x in avd) and b"hypou_native_qa\n" in avd and all(x in (b"\n",b"1\n") for x in qemu) and b"1\n" in qemu
+    if not (all(x in (b"\n",b"hypou_native_qa\n") for x in avd) and b"hypou_native_qa\n" in avd):return "HELD_GUEST_AVD"
+    if not (all(x in (b"\n",b"1\n") for x in qemu) and b"1\n" in qemu):return "HELD_GUEST_QEMU"
+    return "OWNER_EXACT"
 def stop(p):
     if p is None:return
     if p.poll() is None:
@@ -172,7 +206,7 @@ def classify(am, ph, native):
     if ph[-1]=="INBOX_LATE_FINAL_VISIBLE":return "ISOLATED_BODY_COMPLETED_AM_HELD"
     return "HELD_INCOMPLETE"
 def main():
-    adb,serial,emulator_pid,shell_pid,pre_sha,proof=sys.argv[1:]
+    adb,serial,emulator_pid,shell_pid,generation,pre_sha,proof=sys.argv[1:]
     source=os.environ.get("GITHUB_SHA","");run=os.environ.get("GITHUB_RUN_ID","")
     if not re.fullmatch(r"[0-9a-f]{40}",source) or not re.fullmatch(r"[1-9][0-9]{0,20}",run) or os.environ.get("GITHUB_RUN_ATTEMPT")!="1":return
     if not Path(adb).is_absolute() or not re.fullmatch(r"[1-9][0-9]{0,8}",emulator_pid) or not re.fullmatch(r"[1-9][0-9]{0,8}",shell_pid) or not re.fullmatch(r"[0-9a-f]{64}",pre_sha):return
@@ -184,21 +218,31 @@ def main():
     old=phases(load(proof/"comms-observations.json"),source,run)
     if not old or old[-1]!="INBOX_LATE_SECOND_READ_DENIAL":return
     receipt_sha=sha(receipt); result="HELD_PREFLIGHT"; absent=False; fresh=False; installed=False
-    if owner(adb,serial,int(emulator_pid),int(shell_pid)):
+    def current_owner():return owner(adb,serial,int(emulator_pid),int(shell_pid),generation)
+    result=current_owner()
+    if result=="OWNER_EXACT":
+        result="HELD_TEST_APK_FILE"
         paths=list(Path("feature-comms/build/outputs/apk/androidTest/debug").glob("*.apk"))
-        if len(paths)==1 and not paths[0].is_symlink() and paths[0].is_file() and sha(paths[0])==pre_sha:
+        if len(paths)==1 and not paths[0].is_symlink() and paths[0].is_file():result="HELD_TEST_APK_SHA"
+        if result=="HELD_TEST_APK_SHA" and sha(paths[0])==pre_sha:
+            result="HELD_APK_MANIFEST"
             apk=paths[0]; analyzer=Path(os.environ["ANDROID_HOME"])/"cmdline-tools/latest/bin/apkanalyzer"
             if manifest_ok(fixed_command([str(analyzer),"manifest","print",str(apk)])):
                 check=lambda:fixed_command([adb,"-s",serial,"shell",APK_GUEST.replace("__APK_SHA__",pre_sha)],timeout=20,maximum=32)
-                state=check()
-                if state==b"APK_ABSENT\n" and owner(adb,serial,int(emulator_pid),int(shell_pid)):
+                state=check();result=apk_hold(state)
+                if state==b"APK_ABSENT\n":
+                    result=current_owner()
+                if state==b"APK_ABSENT\n" and result=="OWNER_EXACT":
+                    result="HELD_APK_INSTALL"
                     # Existing APK only, installed into the same owned synthetic AVD.
                     try:
                         p=subprocess.run([adb,"-s",serial,"install","-t","--user","0",str(apk)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=45)
-                        if p.returncode==0:installed=True;state=check()
+                        if p.returncode==0:state=check();installed=state==b"APK_EXACT\n";result=apk_hold(state)
                         else:state=b""
                     except (OSError,subprocess.SubprocessError):state=b""
-                if state==b"APK_EXACT\n" and owner(adb,serial,int(emulator_pid),int(shell_pid)):
+                if state==b"APK_EXACT\n":result=current_owner()
+                if state==b"APK_EXACT\n" and result=="OWNER_EXACT":
+                    result="HELD_MONITOR_START"
                     nonce=secrets.token_hex(16); env=dict(os.environ,HYPOU_COMMS_DIAGNOSTIC_NONCE=nonce)
                     with tempfile.TemporaryDirectory(prefix="hypou-comms-isolated-",dir=os.environ["RUNNER_TEMP"]) as temp:
                         root=Path(temp); p=q=None
@@ -209,7 +253,9 @@ def main():
                                 if name=="phase":p=v
                                 else:q=v
                             time.sleep(1)
-                            if p.poll() is None and q.poll() is None and owner(adb,serial,int(emulator_pid),int(shell_pid)):
+                            if p.poll() is None and q.poll() is None:
+                                result=current_owner()
+                            if p.poll() is None and q.poll() is None and result=="OWNER_EXACT":
                                 am=fixed_command([adb,"-s",serial,"shell",TEST_GUEST.replace("__NONCE__",nonce)],timeout=130,maximum=64)
                                 # Any output other than pre-live hold was generated only after exact absence.
                                 absent=am in (b"AM_EXACT_ONE_PASS\n",b"AM_HELD\n")
@@ -222,10 +268,11 @@ def main():
                                     try:native=exact_native(load(root/"comms-exit-observations.json"),source,run)
                                     except (OSError,ValueError):native=False
                                     fresh=ph[:2]==PHASE_PREFIX[:2]
-                                    if owner(adb,serial,int(emulator_pid),int(shell_pid)):
-                                        result=classify(am,ph,native)
-                                    else:result="HELD_AVD_IDENTITY_CHANGED"
+                                    result=current_owner()
+                                    if result=="OWNER_EXACT":result=classify(am,ph,native)
                                 else:result="HELD_PRELIVE_OR_TRANSPORT"
+                            if result=="OWNER_EXACT":result="HELD_MONITOR_START"
+                        except (OSError,subprocess.SubprocessError):result="HELD_MONITOR_START"
                         finally:stop(p);stop(q)
     if sha(receipt)!=receipt_sha:result="HELD_ORDINARY_RECEIPT_CHANGED"
     with target.open("x",encoding="utf-8") as f:
@@ -238,5 +285,10 @@ if __name__=="__main__":
     def terminate(signum, frame):raise InterruptedError("diagnostic stopped")
     signal.signal(signal.SIGTERM,terminate)
     signal.signal(signal.SIGINT,terminate)
-    try:main()
+    try:
+        if len(sys.argv)==4 and sys.argv[1]=="--bind":
+            if not all(re.fullmatch(r"[1-9][0-9]{0,8}",x) for x in sys.argv[2:]):
+                print("HELD_HOST_BIND_TRANSPORT")
+            else:print(host_binding(int(sys.argv[2]),int(sys.argv[3])))
+        else:main()
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):pass
