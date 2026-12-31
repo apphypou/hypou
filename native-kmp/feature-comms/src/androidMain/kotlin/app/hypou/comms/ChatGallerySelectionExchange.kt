@@ -75,15 +75,20 @@ internal class ChatGallerySelectionExchange(
         if(!registrationKnown || !launchMayHaveOccurred){premature=true;return}
         if(resultObserved)return
         resultObserved=true
-        val accept=try{live()}catch(e:CancellationException){
-            try{retiredResult()}finally{throw e}
-        }
+        val accept:Boolean=try{live()}catch(e:CancellationException){retireAndRethrow(e)}
         // Exact old registration/arbiter callback. URI is deliberately ignored
         // when the form predicate is false/unknown; no persistable grant/read.
         if(!accept){retiredResult();return}
         try{result(value?.takeIf{it.scheme=="content"})}
-        catch(e:CancellationException){retired=true;try{retiredResult()}finally{throw e}}
+        catch(e:CancellationException){retireAndRethrow(e)}
         catch(_:Exception){retired=true;retiredResult()}
+    }
+    private fun retireAndRethrow(error:CancellationException):Nothing {
+        retired=true
+        // Preserve the original cancellation regardless of exact cleanup result.
+        // A failed cleanup retains its claim; no permission is inferred.
+        try{retiredResult()}catch(_:Exception){}
+        throw error
     }
     /** True is exact cleanup evidence; false must hold the process claim.
      * The caller must retain this exchange until a late result retries cleanup.

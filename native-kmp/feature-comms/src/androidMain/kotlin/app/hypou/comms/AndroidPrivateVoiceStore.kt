@@ -98,7 +98,7 @@ internal class AndroidPrivateVoiceOutput internal constructor(
                 Os.close(descriptor);fd=null
             }
             val live=exactPathNow()
-            if(live!=null){Os.unlink(output.path);check(exactRootNow() && statOrMissing(output)==null)}
+            if(live!=null){check(output.delete());check(exactRootNow() && statOrMissing(output)==null)}
             if(!complete())return@synchronized false
             disposed=true;true
         }catch(e:java.util.concurrent.CancellationException){throw e}
@@ -143,7 +143,7 @@ internal class AndroidPrivateVoiceStore(context:Context) {
                 }
                 for((entry,prior) in inspected){
                     check(exactRoot(root,cache,rId) && statOrMissing(entry)?.let{regular(it) && prior.same(it)}==true)
-                    Os.unlink(entry.path)
+                    check(entry.delete())
                     check(exactRoot(root,cache,rId) && statOrMissing(entry)==null)
                 }
                 swept[root.path]=rId
@@ -174,7 +174,7 @@ internal class AndroidPrivateVoiceStore(context:Context) {
                     else -> {
                         val now=checkNotNull(statOrMissing(file))
                         if(!regular(now) || !identity(s).same(now))false
-                        else {Os.unlink(file.path);exactRoot(root,cache,rId) && statOrMissing(file)==null}
+                        else {file.delete() && exactRoot(root,cache,rId) && statOrMissing(file)==null}
                     }
                 }
             }catch(_:Exception){false}

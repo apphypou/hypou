@@ -3,8 +3,8 @@ import hashlib, json, os, re, runpy, subprocess, sys, time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-PARENT="304ad2a1199ba4e1ef7a8a4f547649b2d3efc95c"
-BRANCH="refs/heads/kmp-native/android-media-private-capture-readiness"
+PARENT="bd9049e753f83407bfe7855ee473ac796d31a328"
+BRANCH="refs/heads/kmp-native/android-media-private-capture-public-sdk"
 FULL_SHA="251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8"
 TARGET_SHA="c970da723c08f6af63a2360241079f175e47a7826c7d5a554c49cd9d9d79f9e6"
 FULL_COUNTS={"androidApp":33,"feature-account":32,"feature-comms":49,"feature-explore":55,"feature-market":78}

@@ -78,7 +78,7 @@ class AndroidPrivateVoiceReadinessProof {
         val store=AndroidPrivateVoiceStore(f.context)
         val owned=store.allocate();val path=f.single();write(owned,byteArrayOf(7))
         val moved=File(f.cache,"owned-original")
-        Os.rename(path.path,moved.path)
+        assertTrue(path.renameTo(moved))
         path.writeBytes(byteArrayOf(4,5,6))
         try {
             try{owned.readCompleted();fail("replacement read")}catch(_:IllegalStateException){}
@@ -88,7 +88,7 @@ class AndroidPrivateVoiceReadinessProof {
             try{store.allocate();fail("old unresolved reservation released")}catch(_:VoiceOutputAllocationProblem){}
         }finally{
             // Only the test itself may remove its deliberately introduced paths.
-            Os.unlink(path.path);Os.unlink(moved.path)
+            assertTrue(path.delete());assertTrue(moved.delete())
             assertTrue(owned.discard())
         }
     }
@@ -123,7 +123,7 @@ class AndroidPrivateVoiceReadinessProof {
             try{AndroidPrivateVoiceStore(f.context).allocate();fail("symlink accepted")}catch(_:VoiceOutputAllocationProblem){}
             assertTrue(OsConstants.S_ISLNK(Os.lstat(link.path).st_mode))
             assertArrayEquals(byteArrayOf(10,11),target.readBytes())
-        }finally{Os.unlink(link.path)}
+        }finally{assertTrue(link.delete());assertTrue(absent(link));assertArrayEquals(byteArrayOf(10,11),target.readBytes())}
     }
 
     private class Registry:ActivityResultRegistry(){
