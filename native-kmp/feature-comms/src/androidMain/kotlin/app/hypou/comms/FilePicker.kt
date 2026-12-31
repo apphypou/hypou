@@ -100,13 +100,25 @@ private suspend fun prepare(context:Context,uri:Uri,permit:()->Boolean,local:Cha
             }
         })
 
+/** Synthetic local selection fixture only. Ordinary callers leave this null.
+ * The fixture is captured once per picker form; it can emit the same opaque
+ * callback as DocumentsUI, but must not invoke provider/network/codec work in
+ * launch/input/transform factory methods. The real local prepare core, exact
+ * credential/route checks and explicit send action remain authoritative. */
+internal interface ChatAttachmentSelectionFixture {
+    fun launch(generation:Long,deliver:(Uri?)->Unit)
+    fun input(uri:Uri):ChatAttachmentPrepareInput
+    fun transform(uri:Uri):ChatAttachmentPrepareTransform
+}
+
 @Composable internal fun FilePicker(context:Context,thread:String,account:String,service:AndroidChatFiles,enabled:Boolean,visible:Boolean,voice:VoiceSource?=null,permission:VoicePermissionPort?=null,
     verifyEnabled:Boolean=enabled,writeLease:()->(()->Boolean)? = { { true } },readLease:()->(()->Boolean)? = { { true } },
     authorityHead:Long?=null,
     localPreparationLease:()->ChatLocalAttachmentPermit? = {
         if(service is AndroidCommsGateway)null else ChatLocalAttachmentPermit{true}
     },
-    identityCurrent:((ChatIdentity)->Boolean)?=null,pickerCurrent:()->Boolean={true},refresh:suspend ()->Unit) {
+    identityCurrent:((ChatIdentity)->Boolean)?=null,pickerCurrent:()->Boolean={true},
+    selectionFixture:ChatAttachmentSelectionFixture?=null,refresh:suspend ()->Unit) {
     val scope=rememberCoroutineScope();var attempt by remember(thread){mutableStateOf<ChatMediaAttempt?>(null)}
     var bytes by remember(thread){mutableStateOf<ByteArray?>(null)};var busy by remember(thread){mutableStateOf(false)}
     var note by remember(thread){mutableStateOf("")}
@@ -115,17 +127,22 @@ private suspend fun prepare(context:Context,uri:Uri,permit:()->Boolean,local:Cha
     val latestEnabled by rememberUpdatedState(enabled)
     val latestVisible by rememberUpdatedState(visible)
     val picker=remember(account,thread){ChatAttachmentPickerGate<Uri>(pickerCurrent)}
+    val admittedFixture=remember(picker){selectionFixture}
     var pickerView by remember(picker){mutableStateOf(picker.view)}
     fun updatePicker(){pickerView=picker.view}
     DisposableEffect(picker){onDispose{picker.retire()}}
     pickerView.request?.let{request->key(picker,request){
-        val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        val deliver:(Uri?)->Unit={uri->
             picker.receive(request,uri?.takeIf{it.scheme=="content"});updatePicker()
         }
+        val launchSelection:()->Unit=if(admittedFixture==null){
+            val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(),deliver)
+            ({pick.launch(arrayOf("image/*","video/*","audio/*"))})
+        }else ({admittedFixture.launch(request,deliver)})
         LaunchedEffect(request){
             val eligible=latestEnabled && latestVisible && activeWriteLease()?.invoke()==true
             val claimed=picker.claimLaunch(request,eligible);updatePicker()
-            if(claimed)try{pick.launch(arrayOf("image/*","video/*","audio/*"))}
+            if(claimed)try{launchSelection()}
                 catch(e:CancellationException){picker.launchFailed(request);updatePicker();throw e}
                 catch(_:RuntimeException){picker.launchFailed(request);updatePicker();note="Não foi possível abrir o seletor. Volte e tente novamente."}
         }
@@ -150,7 +167,10 @@ private suspend fun prepare(context:Context,uri:Uri,permit:()->Boolean,local:Cha
                 scope.launch(Dispatchers.Main){
                     var unpublished:ByteArray?=null
                     try {
-                        val (mime,content)=prepare(context,uri,{permit() && pickerCurrent()},local)
+                        val (mime,content)=if(admittedFixture==null)
+                            prepare(context,uri,{permit() && pickerCurrent()},local)
+                        else prepareChatAttachmentLocal(uri.scheme=="content",{permit() && pickerCurrent()},local::valid,
+                            admittedFixture.input(uri),admittedFixture.transform(uri))
                         unpublished=content
                         if(!permit() || !pickerCurrent() || !local.valid() || !permit() || !latestEnabled || !latestVisible)return@launch
                         val f=requireNotNull(ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),mime,content.size.toLong()))
