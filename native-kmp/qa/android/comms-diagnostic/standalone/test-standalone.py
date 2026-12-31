@@ -1,5 +1,5 @@
 """Pure source fixtures; no emulator, ADB, provider, SQL, network or writes."""
-import copy,json,runpy,sys,subprocess
+import copy,json,runpy,sys,subprocess,os,time
 from pathlib import Path
 def test_boot_pid(boot):
     def one(prefix):
@@ -8,7 +8,7 @@ def test_boot_pid(boot):
         return rows[0]
     selected=[one('generation="$(python3 '),one('[[ "$generation" =~ '),one('args=('),
               one('strict_stop() '),one('python3 -I -B qa/android/comms-diagnostic/standalone/standalone.py --observe '),
-              one('python3 -I -B qa/android/comms-diagnostic/standalone/standalone.py --cleanup ')]
+              one('python3 -I -B qa/android/comms-diagnostic/standalone/standalone.py --cleanup '),one('case "$cleanup_rc" ')]
     assert selected[0].endswith(' --bind "$pid" "$$")" || exit 2')
     assert selected[2]=='args=("$adb_bin" "$ANDROID_SERIAL" "$pid" "$$" "$generation")'
     assert boot.count('"$$"')==2
@@ -16,7 +16,7 @@ def test_boot_pid(boot):
 set -euo pipefail
 [[ "$$" =~ ^[1-9][0-9]*$ ]]
 pid=65432; adb_bin=/sdk/adb; ANDROID_SERIAL=emulator-5556
-observe_rc=0; cleanup_rc=0; observed=0; cleaned=0
+observe_rc=0; cleanup_rc=0; observed=0; cleaned=0; cleanup_mock_rc=0
 python3() {
   [[ "$1" == -I && "$2" == -B ]] || return 99
   case "$4" in
@@ -26,7 +26,7 @@ python3() {
     --observe|--cleanup)
       [[ "$#" == 9 && "$3" == qa/android/comms-diagnostic/standalone/standalone.py &&
          "$5" == "$adb_bin" && "$6" == "$ANDROID_SERIAL" && "$7" == "$pid" && "$8" == "$$" && "$9" == "$generation" ]] || return 99
-      if [[ "$4" == --observe ]]; then observed=1; else cleaned=1; fi;;
+      if [[ "$4" == --observe ]]; then observed=1; else cleaned=1; return "$cleanup_mock_rc"; fi;;
     *) return 99;;
   esac
 }
@@ -37,8 +37,73 @@ cleaned=0
 strict_stop
 [[ "$cleaned" == 1 ]]
 """
-    subprocess.run(["bash","-c",stub+"\n"+"\n".join(selected)+"\n"+verify],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    matrix=r"""
+for c in 2 3 4 5 6 7 99; do
+  cleanup_mock_rc=$c;cleanup_rc=0
+"""+selected[-2]+"\n"+selected[-1]+r"""
+  case "$c" in 2|3|4|5|6) [[ "$cleanup_rc" == "$c" ]];; *) [[ "$cleanup_rc" == 7 ]];; esac
+done
+"""
+    subprocess.run(["bash","-c",stub+"\n"+"\n".join(selected)+"\n"+verify+"\n"+matrix],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+def test_am_rejections(S):
+    F=S["F"]
+    cl,te=F["CLASS"],F["METHOD"]
+    def block(code,stream):
+        return f"INSTRUMENTATION_STATUS: class={cl}\nINSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS: numtests=1\nINSTRUMENTATION_STATUS: stream={stream}\nINSTRUMENTATION_STATUS: test={te}\nINSTRUMENTATION_STATUS_CODE: {code}\n"
+    valid=block(1,"\n"+cl+":")+block(0,".")+"INSTRUMENTATION_RESULT: stream=\n\nTime: 1.2\n\nOK (1 test)\n\nINSTRUMENTATION_CODE: -1\n"
+    stub=r"""
+pidof(){ [[ "$*" == app.hypou.comms.kmp.test ]] || return 99; printf '%s' "$PID_OUT"; return "$PID_RC"; }
+toybox(){ [[ "$1" == timeout ]] || return 99; printf '%s' "$AM_OUT"; return "$AM_RC"; }
+"""
+    old=F["TEST_GUEST"].replace("__NONCE__","a"*32)
+    new=S["test_script"]("TYPED","a"*32)
+    def run(s,out,rc=0,pidout="",pidrc=1):
+        p=subprocess.run(["bash","-c",stub+s],env=dict(os.environ,AM_OUT=out,AM_RC=str(rc),PID_OUT=pidout,PID_RC=str(pidrc)),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True)
+        return p.stdout
+    assert run(old,valid)==run(new,valid)==b"AM_EXACT_ONE_PASS\n"
+    seen=set()
+    for out,rc in [(x,0) for x in (valid[:-1],valid.replace(cl,"foreign"),valid.replace(te,"foreign"),valid.replace("numtests=1","numtests=2"),valid.replace("INSTRUMENTATION_STATUS_CODE: 0","INSTRUMENTATION_STATUS_CODE: -2"),valid+valid,valid+"private\n",valid.replace("OK (1 test)","OK (2 tests)"),valid.replace("INSTRUMENTATION_CODE: -1","INSTRUMENTATION_CODE: 0"),valid.replace("current=1","current=2"),valid+"__END_HYPOU_ISOLATED__\n",valid.replace("INSTRUMENTATION_STATUS: current=1\n","INSTRUMENTATION_STATUS: current=1\nINSTRUMENTATION_STATUS: current=1\n",1),valid.replace("INSTRUMENTATION_STATUS: current=1\n","",1),block(1,"\n"+cl+":")+block(0,"."),valid+"x"*5000+"\n")]+[(valid,124)]:
+        assert run(old,out,rc)==b"AM_HELD\n"
+        am,detail=S["normalize_am"]("TYPED",run(new,out,rc))
+        assert am==b"AM_HELD\n" and detail in S["AM_REJECTIONS"]
+        seen.add(detail)
+    assert {"AFTER_SENTINEL","AFTER_FINAL","OUTPUT_BOUND","STATUS_DUPLICATE","STATUS_FIELDS","UNEXPECTED_RECORD","FINAL_MISSING","PIPE"}<=seen
+    for pidout,pidrc in [("1234\n",0),("",2),("\n",1)]:
+        assert run(old,valid,pidout=pidout,pidrc=pidrc)==run(new,valid,pidout=pidout,pidrc=pidrc)==b"PRE_LIVE_OR_HELD\n"
+    for raw in (b"AM_HELD_PRIVATE\n",b"AM_HELD_PIPE\nextra",b"AM_HELD\n",b"AM_HELD_PIPE\r\n"):
+        assert S["normalize_am"]("TYPED",raw)==(b"","TRANSPORT_HELD")
+    assert S["normalize_am"]("LEGACY",b"AM_HELD_PIPE\n")==S["normalize_am"]("OTHER",b"AM_EXACT_ONE_PASS\n")== (b"","TRANSPORT_HELD")
+def test_cleanup(S):
+    g=S["cleanup"].__globals__;F=g["F"];old=(g["owner"],g["Path"],F["host_binding"],F["fixed_command"],subprocess.run,os.kill,time.monotonic)
+    state={};calls=[]
+    class Proc:
+        def __truediv__(self,v):return self
+        def exists(self):return state["present"]
+    def fake_run(argv,**kwargs):
+        assert argv==["/sdk/adb","-s","emulator-5556","emu","kill"];calls.append("emu")
+    def fake_kill(pid,sig):
+        assert pid==123 and sig==15;calls.append("signal")
+        if state["signalError"]:raise OSError("synthetic")
+        if state["signalGone"]:state["present"]=False
+    def devices(argv,**kwargs):
+        assert argv==["/sdk/adb","devices"];calls.append("list");return state["devices"]
+    def clock():
+        state["clock"]+=10;return state["clock"]
+    try:
+        g["owner"]=lambda a:state["owner"];g["Path"]=lambda p:Proc();F["host_binding"]=lambda p,q:state["generation"];F["fixed_command"]=devices
+        subprocess.run=fake_run;os.kill=fake_kill;time.monotonic=clock
+        base=dict(owner=True,present=False,generation="456",signalError=False,signalGone=False,devices=b"List of devices attached\n\n",clock=0)
+        for changes,rc,want in [
+            (dict(owner=False),2,[]),({},0,["emu","list"]),(dict(devices=b"List of devices attached\nemulator-5556\toffline\n\n"),6,["emu","list"]),(dict(devices=b""),6,["emu","list"]),
+            (dict(present=True,generation="other"),3,["emu"]),(dict(present=True,signalError=True),4,["emu","signal"]),(dict(present=True),5,["emu","signal"]),
+            (dict(present=True,signalGone=True),0,["emu","signal","list"])]:
+            state.clear();state.update(base);state.update(changes);calls.clear()
+            assert S["cleanup"](("/sdk/adb","emulator-5556",123,321,"456"))==rc and calls==want
+    finally:
+        g["owner"],g["Path"],F["host_binding"],F["fixed_command"],subprocess.run,os.kill,time.monotonic=old
 def exercise(S,e,i,boot):
+    test_am_rejections(S)
+    test_cleanup(S)
     test_boot_pid(boot)
     bad=boot.replace(' --observe "${args[@]}"', ' --observe "$adb_bin" "$ANDROID_SERIAL" "$pid" "$" "$generation"')
     assert bad!=boot
@@ -61,7 +126,8 @@ def exercise(S,e,i,boot):
     assert "-e hypouOwnedCommsTypedDiagnostic" not in l
     assert t.count("-e hypouOwnedCommsTypedDiagnostic '"+("b"*32)+"'")==1
     assert l.count("-e hypouOwnedCommsDiagnostic '"+("a"*32)+"'")==1
-    assert t.replace("b"*32,"a"*32).replace(" -e hypouOwnedCommsTypedDiagnostic '"+("a"*32)+"'","")==l
+    assert l==S["F"]["TEST_GUEST"].replace(" -e hypouOwnedCommsTypedDiagnostic '__NONCE__'","").replace("__NONCE__","a"*32)
+    assert t==S["typed_am_script"](S["F"]["TEST_GUEST"]).replace("__NONCE__","b"*32)
     for m,n in [("legacy","a"*32),("TYPED","a"*31),("TYPED","A"*32),("OTHER","a"*32)]:
         try:S["test_script"](m,n)
         except ValueError:pass
@@ -82,8 +148,24 @@ def exercise(S,e,i,boot):
     legacy=S["blank"]("LEGACY");typed=S["blank"]("TYPED")
     for x in (legacy,typed):
         x.update(am="HELD",preAbsent=True,freshBound=True,postAbsent=True,postApk="EXACT",ownerVerified=True)
-    legacy["outcome"]="LEGACY_NATIVE_EXACT";typed["outcome"]="TYPED_EXACT_ONE_COMPLETED";typed["am"]="EXACT_ONE_PASS"
+    legacy.update(outcome="LEGACY_NATIVE_EXACT",exit="NATIVE_CRASH",processGenerationProof="VERIFIED");typed.update(outcome="TYPED_EXACT_ONE_COMPLETED",am="EXACT_ONE_PASS",exit="EXIT_SELF",processGenerationProof="VERIFIED")
     assert S["final_result"](legacy,typed)=="COMPARATIVE_TYPED_COMPLETED"
+    for k,v in [("am","EXACT_ONE_PASS"),("exit","HELD"),("processGenerationProof","HELD")]:
+        b=legacy.copy();b[k]=v;assert not S["can_compare"](b) and S["final_result"](b,typed)=="HELD_TYPED_NOT_EXECUTED"
+    for k,v in [("am","HELD"),("exit","HELD"),("processGenerationProof","HELD")]:
+        b=typed.copy();b[k]=v;assert S["final_result"](legacy,b)=="TYPED_NOT_COMPLETED"
+    assert S["typed_phase_summary"](ph)==(21,"INBOX_LATE_FINAL_VISIBLE","NONE")
+    assert S["typed_phase_summary"](ph[:-1])==(20,ph[-2],"PHASE_COUNT")
+    assert S["typed_phase_summary"](ph[:2]+["PRIVATE_TEXT"])==(0,"NONE","PHASE_RECEIPT_UNBOUND")
+    assert S["typed_phase_summary"]([])==(0,"NONE","PHASE_RECEIPT_UNBOUND")
+    malformed=ph.copy();malformed[2],malformed[3]=malformed[3],malformed[2]
+    assert S["typed_phase_summary"](malformed)[2]=="PHASE_CHAIN_ORDER"
+    malformed=ph.copy();malformed.remove(F["TYPED_RETURN"]);malformed.insert(malformed.index("INBOX_LATE_SUB_RETIRED"),F["TYPED_RETURN"])
+    assert S["typed_phase_summary"](malformed)[2]=="PHASE_CALLBACK_ORDER"
+    malformed=ph.copy();q,r=map(malformed.index,F["TYPED_CANCEL"]);malformed[q],malformed[r]=malformed[r],malformed[q]
+    assert S["typed_phase_summary"](malformed)[2]=="PHASE_CANCEL_ORDER"
+    x=json.loads(e["raw"][3]);assert S["exit_rejection"](x,e["current"]["source"],e["current"]["run"])=="HELD_PID_POLL_AMBIGUOUS"
+    x["reason"]="PRIVATE";assert S["exit_rejection"](x,e["current"]["source"],e["current"]["run"])=="EXIT_RECEIPT_HELD"
     for k in ("preAbsent","freshBound","postAbsent","ownerVerified"):
         b=legacy.copy();b[k]=False;assert not S["can_try_typed"](b) and S["final_result"](b,typed)=="HELD_TYPED_NOT_EXECUTED"
         b=typed.copy();b[k]=False;assert S["final_result"](legacy,b)=="TYPED_NOT_COMPLETED"

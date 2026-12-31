@@ -274,7 +274,8 @@ trap strict_stop EXIT
 observe_rc=0
 python3 -I -B qa/android/comms-diagnostic/standalone/standalone.py --observe "${args[@]}" || observe_rc=2
 cleanup_rc=0
-python3 -I -B qa/android/comms-diagnostic/standalone/standalone.py --cleanup "${args[@]}" || cleanup_rc=2
+python3 -I -B qa/android/comms-diagnostic/standalone/standalone.py --cleanup "${args[@]}" || cleanup_rc=$?
+case "$cleanup_rc" in 0|2|3|4|5|6) ;; *) cleanup_rc=7;; esac
 # Cleanup is now owned by the stricter generation-bound handler, never call
 # the ordinary fallback after a held/mismatched owner.
 trap - EXIT

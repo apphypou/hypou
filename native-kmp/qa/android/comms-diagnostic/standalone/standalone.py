@@ -84,11 +84,63 @@ def ensure_apk(a,apk,sha):
         except (OSError,subprocess.SubprocessError):return False
         state=check()
     return state==b"APK_EXACT\n" and F["sha"](apk)==sha and exact_absent(a)
+AM_REJECTIONS=frozenset("""AFTER_SENTINEL OUTPUT_BOUND AFTER_FINAL STATUS_DUPLICATE STATUS_FIELDS
+UNEXPECTED_RECORD NO_END FINAL_MISSING PIPE FIXED_OUTPUT""".split())
+def typed_am_script(s):
+    # Identical pass grammar and bounds. Only the first rejection is labelled.
+    replacements=(
+        ('function fail(){bad=1}','function fail(kind){if(!bad)detail=kind;bad=1}',1),
+        ('if(sentinel){fail();next}','if(sentinel){fail("AFTER_SENTINEL");next}',1),
+        ('|| $0 ~ /[[:cntrl:]]/){fail();next}','|| $0 ~ /[[:cntrl:]]/){fail("OUTPUT_BOUND");next}',1),
+        ('if(final){fail();next}','if(final){fail("AFTER_FINAL");next}',1),
+        ('!=1)fail();next}', '!=1)fail("STATUS_DUPLICATE");next}',6),
+        ('if(c!=1 || t!=1 || n!=1 || u!=1 || id!=1 || s!=1)fail()','if(c!=1 || t!=1 || n!=1 || u!=1 || id!=1 || s!=1)fail("STATUS_FIELDS")',1),
+        ('     fail()\n','     fail("UNEXPECTED_RECORD")\n',1),
+        ('END{if(!bad && sentinel==1 && final==1 && stage==2)print "AM_EXACT_ONE_PASS";else print "AM_HELD"}',
+         'END{if(!bad && sentinel==1 && final==1 && stage==2)print "AM_EXACT_ONE_PASS";else if(bad)print "AM_HELD_" detail;else if(!sentinel)print "AM_HELD_NO_END";else print "AM_HELD_FINAL_MISSING"}',1),
+        (') || fixed=AM_HELD\n',') || fixed=AM_HELD_PIPE\n',1),
+        ('case "$fixed" in AM_EXACT_ONE_PASS|AM_HELD) printf \'%s\\n\' "$fixed";; *) printf \'AM_HELD\\n\';; esac',
+         'case "$fixed" in AM_EXACT_ONE_PASS|'+'|'.join("AM_HELD_"+x for x in sorted(AM_REJECTIONS))+') printf \'%s\\n\' "$fixed";; *) printf \'AM_HELD_FIXED_OUTPUT\\n\';; esac',1),
+    )
+    for a,b,n in replacements:
+        if s.count(a)!=n:raise ValueError("typed AM detail anchor")
+        s=s.replace(a,b)
+    return s
+def normalize_am(mode,raw):
+    if mode not in ("LEGACY","TYPED"):return b"","TRANSPORT_HELD"
+    if raw==b"AM_EXACT_ONE_PASS\n":return raw,"NONE"
+    if mode=="LEGACY" and raw==b"AM_HELD\n":return raw,"NOT_CLASSIFIED"
+    if mode=="TYPED":
+        for detail in AM_REJECTIONS:
+            if raw==("AM_HELD_"+detail+"\n").encode("ascii"):return b"AM_HELD\n",detail
+    return b"","TRANSPORT_HELD"
+EXIT_REJECTIONS=frozenset("""HELD_UNKNOWN HELD_HEADER HELD_PACKAGE HELD_RECORD HELD_TIMESTAMP HELD_PROCESS
+HELD_MATCH_REASON HELD_MULTIPLE HELD_CLOCK HELD_UNKNOWN_OUTPUT HELD_NO_MATCH HELD_READY NO_READY
+HELD_PID_INITIAL_ABSENT HELD_PID_INITIAL_AMBIGUOUS HELD_PID_POLL_AMBIGUOUS HELD_PID_CHANGED HELD_START
+HELD_START_CHANGED HELD_TIME HELD_TIMEOUT HELD_DUMP HELD_OVERSIZE HELD_RECHECK HELD_UNAVAILABLE
+HELD_WATCH_STOPPED HELD_GUEST_OUTPUT""".split())
+def exit_rejection(j,source,run):
+    if not F["bound"](j,source,run,"optional-ordinary-comms-guest-exit-reason"):return "EXIT_RECEIPT_HELD"
+    if F["exit_category"](j,source,run)!="HELD":return "NONE"
+    reason=j.get("reason")
+    return reason if type(reason) is str and reason in EXIT_REJECTIONS else "EXIT_RECEIPT_HELD"
+def typed_phase_summary(ph):
+    if not ph or ph[:2]!=F["PHASE_PREFIX"][:2] or any(x not in F["TYPED_PHASES"] for x in ph) or len(ph)>21 or len(set(ph))!=len(ph):
+        return 0,"NONE","PHASE_RECEIPT_UNBOUND"
+    if len(ph)!=21:return len(ph),ph[-1],"PHASE_COUNT"
+    if set(ph)!=F["TYPED_PHASES"]:return len(ph),ph[-1],"PHASE_SET"
+    index={v:i for i,v in enumerate(ph)}
+    def ordered(*v):return all(index[a]<index[b] for a,b in zip(v,v[1:]))
+    if not ordered(*F["TYPED_CHAIN"]):return len(ph),ph[-1],"PHASE_CHAIN_ORDER"
+    if not ordered("INBOX_LATE_OBSOLETE_CALL_ENTER",F["TYPED_RETURN"],"INBOX_LATE_DENIAL_VISIBLE"):return len(ph),ph[-1],"PHASE_CALLBACK_ORDER"
+    if not ordered("INBOX_LATE_TYPED_DENIAL_RETURNED",*F["TYPED_CANCEL"],"INBOX_LATE_SUB_RETIRED"):return len(ph),ph[-1],"PHASE_CANCEL_ORDER"
+    return len(ph),ph[-1],"NONE"
 def test_script(mode,nonce):
     if mode not in ("LEGACY","TYPED") or not re.fullmatch(r"[0-9a-f]{32}",nonce):raise ValueError("mode")
     s=F["TEST_GUEST"]; anchor=" -e hypouOwnedCommsTypedDiagnostic '__NONCE__'"
     if s.count(anchor)!=1:raise ValueError("anchor")
     if mode=="LEGACY":s=s.replace(anchor,"")
+    else:s=typed_am_script(s)
     return s.replace("__NONCE__",nonce)
 AM={b"AM_EXACT_ONE_PASS\n":"EXACT_ONE_PASS",b"AM_HELD\n":"HELD"}
 def case_outcome(mode,am,ph,ex):
@@ -97,16 +149,16 @@ def case_outcome(mode,am,ph,ex):
     if ph[:2]==F["PHASE_PREFIX"][:2] and am in AM:return "LEGACY_NOT_EXACT_OR_HELD"
     return "HELD_UNBOUND_TEST"
 def can_compare(legacy):
-    return legacy["outcome"]=="LEGACY_NATIVE_EXACT"
+    return (legacy["outcome"]=="LEGACY_NATIVE_EXACT" and legacy["am"]=="HELD" and legacy["exit"]=="NATIVE_CRASH" and legacy["processGenerationProof"]=="VERIFIED")
 def can_try_typed(legacy):
-    return legacy["preAbsent"] and legacy["freshBound"] and legacy["postAbsent"] and legacy["ownerVerified"] and legacy["postApk"] in ("EXACT","ABSENT") and legacy["am"] in AM.values()
+    return (legacy["outcome"]!="LEGACY_NATIVE_EXACT" or can_compare(legacy)) and legacy["preAbsent"] and legacy["freshBound"] and legacy["postAbsent"] and legacy["ownerVerified"] and legacy["postApk"] in ("EXACT","ABSENT") and legacy["am"] in AM.values()
 def final_result(legacy,typed):
     if not can_try_typed(legacy) or typed["outcome"]=="NOT_EXECUTED":return "HELD_TYPED_NOT_EXECUTED"
-    if typed["outcome"]=="TYPED_EXACT_ONE_COMPLETED" and typed["preAbsent"] and typed["freshBound"] and typed["ownerVerified"] and typed["postAbsent"] and typed["postApk"]=="EXACT":
+    if typed["outcome"]=="TYPED_EXACT_ONE_COMPLETED" and typed["am"]=="EXACT_ONE_PASS" and typed["exit"]=="EXIT_SELF" and typed["processGenerationProof"]=="VERIFIED" and typed["preAbsent"] and typed["freshBound"] and typed["ownerVerified"] and typed["postAbsent"] and typed["postApk"]=="EXACT":
         return "COMPARATIVE_TYPED_COMPLETED" if can_compare(legacy) else "EXPLORATORY_TYPED_COMPLETED"
     return "TYPED_NOT_COMPLETED"
 def blank(mode,outcome="NOT_EXECUTED"):
-    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False}
+    return {"mode":mode,"outcome":outcome,"am":"NOT_OBSERVED","exit":"HELD","processGenerationProof":"HELD","preAbsent":False,"freshBound":False,"postAbsent":False,"postApk":"HELD","ownerVerified":False,"amRejection":"NOT_OBSERVED","exitRejection":"NOT_OBSERVED","phaseCount":0,"lastPhase":"NONE","phaseRejection":"NOT_OBSERVED"}
 def run_case(a,apk,sha,mode,nonce,source,run,root):
     result=blank(mode,"HELD_PREFLIGHT")
     if not ensure_apk(a,apk,sha):return result
@@ -120,16 +172,20 @@ def run_case(a,apk,sha,mode,nonce,source,run,root):
             else:q=v
         time.sleep(1)
         if p.poll() is not None or q.poll() is not None or not owner(a) or not exact_absent(a) or F["sha"](apk)!=sha:return result
-        am=adb_fixed(a,test_script(mode,nonce),timeout=130,maximum=64)
+        raw_am=adb_fixed(a,test_script(mode,nonce),timeout=130,maximum=64)
+        am,detail=normalize_am(mode,raw_am);result["amRejection"]=detail
         if am not in AM:return result
         result["preAbsent"]=True;result["am"]=AM[am]
         deadline=time.monotonic()+8
         while q.poll() is None and time.monotonic()<deadline:time.sleep(.2)
         F["stop"](p);F["stop"](q)
         try:ph=F["phases"](F["load"](root/"comms-observations.json"),source,run)
-        except (OSError,ValueError):ph=[]
-        try:ex=F["exit_category"](F["load"](root/"comms-exit-observations.json"),source,run)
-        except (OSError,ValueError):ex="HELD"
+        except (OSError,ValueError,AttributeError,TypeError):ph=[]
+        try:
+            ex_receipt=F["load"](root/"comms-exit-observations.json")
+            ex=F["exit_category"](ex_receipt,source,run);result["exitRejection"]=exit_rejection(ex_receipt,source,run)
+        except (OSError,ValueError,AttributeError,TypeError):ex="HELD";result["exitRejection"]="EXIT_RECEIPT_HELD"
+        if mode=="TYPED":result["phaseCount"],result["lastPhase"],result["phaseRejection"]=typed_phase_summary(ph)
         result["exit"]=ex;result["processGenerationProof"]="VERIFIED" if ex in ("NATIVE_CRASH","EXIT_SELF","OTHER_FIXED_EXIT") else "HELD"
         result["freshBound"]=ph[:2]==F["PHASE_PREFIX"][:2]
         result["ownerVerified"]=owner(a)
@@ -186,21 +242,27 @@ def cleanup(a):
     p=Path("/proc")/str(a[2]);deadline=time.monotonic()+8
     while p.exists() and time.monotonic()<deadline:time.sleep(.2)
     if p.exists():
-        if F["host_binding"](a[2],a[3])!=a[4]:return 2
+        if F["host_binding"](a[2],a[3])!=a[4]:return 3
         try:os.kill(a[2],signal.SIGTERM)
-        except OSError:return 2
+        except OSError:return 4
         deadline=time.monotonic()+8
         while p.exists() and time.monotonic()<deadline:time.sleep(.2)
-    if p.exists():return 2
-    return 0 if F["fixed_command"]([a[0],"devices"],maximum=128).replace(b"\r",b"")==b"List of devices attached\n\n" else 2
+    if p.exists():return 5
+    return 0 if F["fixed_command"]([a[0],"devices"],maximum=128).replace(b"\r",b"")==b"List of devices attached\n\n" else 6
+CLEANUP_CATEGORIES={"0":"CLEANUP_VERIFIED","2":"CLEANUP_OWNER_HELD","3":"CLEANUP_GENERATION_HELD","4":"CLEANUP_SIGNAL_HELD","5":"CLEANUP_PROCESS_HELD","6":"CLEANUP_DEVICE_LIST_HELD","7":"CLEANUP_UNCLASSIFIED_HELD"}
 def finish(cleaned,rc):
     source,run=source_run()
-    if cleaned not in ("0","2") or rc not in ("0","2"):return 2
+    if cleaned not in CLEANUP_CATEGORIES or rc not in ("0","2"):return 2
     out=Path(os.environ["RUNNER_TEMP"])/"hypou-standalone-receipt.json"
     try:r=F["load"](private_dir()/"observation.json")
     except (OSError,ValueError):
         r={"schema":1,"scope":"optional-standalone-comms-typed-result","source":source,"runId":run,"runAttempt":"1","diagnosticOnly":True,"ordinaryGateValidated":False,"production":False,"provider":False,"physical":False,"trancheBAllowed":False,"result":"HELD_NO_OBSERVATION"}
     if r.get("source")!=source or r.get("runId")!=run or r.get("ordinaryGateValidated") is not False or r.get("trancheBAllowed") is not False:return 2
+    if r.get("result") in ("COMPARATIVE_TYPED_COMPLETED","EXPLORATORY_TYPED_COMPLETED"):
+        try:consistent=final_result(r["legacy"],r["typed"])==r["result"] and r.get("sameOwnedAvdVerified") is True and r.get("distinctNonceInvocationsVerified") is True
+        except (KeyError,TypeError):consistent=False
+        if not consistent:r["result"]="HELD_RECEIPT_CONSISTENCY"
+    r["cleanupCategory"]=CLEANUP_CATEGORIES[cleaned]
     r["cleanupVerified"]=cleaned=="0"
     if cleaned!="0":r["result"]="HELD_CLEANUP"
     write(out,r)
@@ -211,7 +273,7 @@ def main(argv):
         a=owner_args(argv[1:])
         return observe(a) if argv[0]=="--observe" else cleanup(a)
     if len(argv)==3 and argv[0]=="--finish":return finish(*argv[1:])
-    return 2
+    return 7 if argv[:1]==["--cleanup"] else 2
 if __name__=="__main__":
     try:sys.exit(main(sys.argv[1:]))
-    except (OSError,ValueError,KeyError,AttributeError,TypeError,subprocess.SubprocessError):sys.exit(2)
+    except (OSError,ValueError,KeyError,AttributeError,TypeError,subprocess.SubprocessError):sys.exit(7 if sys.argv[1:2]==["--cleanup"] else 2)
