@@ -21,6 +21,9 @@ kotlin {
             implementation(libs.ktor.mock)
             
         }
+        getByName("androidUnitTest").dependencies {
+            implementation(kotlin("test")); implementation(libs.coroutines.test); implementation(libs.ktor.mock)
+        }
         androidMain.dependencies {
             implementation(project.dependencies.platform(libs.compose.bom))
             implementation(libs.compose.material)
@@ -47,6 +50,7 @@ kotlin.sourceSets.getByName("androidInstrumentedTest").dependencies {
     implementation("androidx.compose.ui:ui-test-junit4")
     implementation("androidx.test.ext:junit:1.2.1")
     implementation("androidx.test:runner:1.6.2")
+    implementation(libs.ktor.mock)
 }
 dependencies {
     add("debugImplementation",platform(libs.compose.bom))

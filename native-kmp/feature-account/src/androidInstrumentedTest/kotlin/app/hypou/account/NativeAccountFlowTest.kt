@@ -17,7 +17,18 @@ class NativeAccountFlowTest {
     private fun profile(id:String,done:Boolean=true)="""[{"user_id":"$id","display_name":"QA","location":"","bio":"","onboarding_completed":$done}]"""
     private class F:AccountWire,AccountVault,AccountLifecycle {
         @Volatile var raw:String?=null;val responses=ConcurrentLinkedQueue<String>();val requests=ConcurrentLinkedQueue<AccountRequest>()
-        override suspend fun send(request:AccountRequest):AccountReply {requests+=request;return AccountReply(200,checkNotNull(responses.poll()))}
+        override suspend fun send(request:AccountRequest):AccountReply {
+            requests+=request;val body=checkNotNull(responses.poll())
+            if(request.path=="auth/v1/logout"){check(body.isEmpty());return AccountReply(204,body)}
+            if(request.path=="rest/v1/profiles" && request.method=="PATCH"){
+                val payload=kotlinx.serialization.json.Json.parseToJsonElement(checkNotNull(request.payload)) as kotlinx.serialization.json.JsonObject
+                if("display_name" in payload){
+                    check(payload.keys==setOf("display_name","bio") && request.query["onboarding_completed"]=="eq.false" &&
+                        request.query.keys==setOf("user_id","onboarding_completed","select") && request.prefer=="return=representation")
+                }
+            }
+            return AccountReply(200,body)
+        }
         override fun load()=raw;override fun store(session:String?){raw=session};override fun nowEpochSeconds()=1000L
         override suspend fun devicePushToken():String?=null;override suspend fun forgetDevicePushToken(){};override suspend fun clearPrivateData(previousUserId:String?){}
         val svc=AccountService(this,this,this);val controller=AccountController(svc)
@@ -29,7 +40,7 @@ class NativeAccountFlowTest {
     @Test fun loginAndLogoutEraseCredentialsAndProfile(){
         val f=F();start(f);text("email","qa@example.invalid");text("password","fixturepass123")
         f.responses+=token(a);f.responses+=profile(a);submit();ui.onNodeWithText("Minha conta").assertExists()
-        f.responses+="{}";click("Sair");ui.onNodeWithText("Entre no Hypou").assertExists();ui.onNodeWithText("QA").assertDoesNotExist()
+        f.responses+="";click("Sair");ui.onNodeWithText("Entre no Hypou").assertExists();ui.onNodeWithText("QA").assertDoesNotExist()
         assertEquals("",ui.onNodeWithTag("account.password").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text);assertNull(f.raw)
     }
     @Test fun recoveryRequiresOtpThenConfirmedPasswordBeforeShowingProfile(){
@@ -71,7 +82,7 @@ class NativeAccountFlowTest {
         f.responses+="null";f.responses+=profile(a);f.responses+=profile(a)
         submit();ui.onNodeWithText("Minha conta").assertExists()
         assertEquals(listOf(null,a),seen)
-        assertEquals(listOf("GET","POST","POST","PATCH","GET"),f.requests.map{it.method})
+        assertEquals(listOf("GET","PATCH","POST","PATCH","GET"),f.requests.map{it.method})
         assertTrue(f.responses.isEmpty())
     }
     @Test fun offlinePreviewCanBrowseWithoutCollectingCredentials(){
@@ -140,7 +151,7 @@ class NativeAccountFlowTest {
             onGuestAuthCancelled={events.add("cancel")})}}
         ui.onNodeWithText("Seu perfil").assertExists()
         ui.runOnIdle{assertEquals(listOf("owner:"+a,"ready:null"),events)}
-        f.responses+="{}";click("Sair")
+        f.responses+="";click("Sair")
         ui.onNodeWithText("Entre no Hypou").assertExists();assertNull(f.raw)
         ui.runOnIdle{assertEquals(listOf("owner:"+a,"ready:null","cancel","owner:null"),events)}
     }

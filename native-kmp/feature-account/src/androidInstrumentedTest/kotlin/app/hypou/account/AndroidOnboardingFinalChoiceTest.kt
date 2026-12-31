@@ -18,7 +18,7 @@ class AndroidOnboardingFinalChoiceTest {
         var raw:String?="""{"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_at":9000,"user":{"id":"$owner","email":"fixture@example.com","identities":[{"provider":"email"}]}}"""
         var done=false;var categories=emptySet<String>()
         var finalUnknown=false
-        var patches=0;var categoryWrites=0
+        var patches=0;var profileWrites=0;var categoryWrites=0
         val controller=AccountController(AccountService(this,this,this))
         override fun load()=raw
         override fun store(session:String?){raw=session}
@@ -32,9 +32,17 @@ class AndroidOnboardingFinalChoiceTest {
             return when(request.path){
                 "rest/v1/profiles"->{
                     if(request.method=="PATCH"){
-                        patches++
-                        if(finalUnknown)return AccountReply(503,"")
-                        done=true
+                        val payload=Json.parseToJsonElement(checkNotNull(request.payload)).jsonObject
+                        if("display_name" in payload){
+                            check(++profileWrites==1 && payload.keys==setOf("display_name","bio") &&
+                                request.query==mapOf("user_id" to "eq.$owner","onboarding_completed" to "eq.false",
+                                    "select" to "user_id,display_name,location,bio,onboarding_completed") &&
+                                request.prefer=="return=representation" && !done)
+                        }else{
+                            patches++
+                            if(finalUnknown)return AccountReply(503,"")
+                            done=true
+                        }
                     }
                     AccountReply(if(request.method=="POST")201 else 200,profile())
                 }

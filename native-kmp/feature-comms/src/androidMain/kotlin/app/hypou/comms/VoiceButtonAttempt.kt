@@ -99,11 +99,13 @@ internal class VoiceButtonAttempt(
     fun finishRecording(): ByteArray? {
         val a = attempt ?: return null
         if (phase != Phase.RECORDING) return null
-        if (!live(a)) { complete(a);return null }
         val p = a.port as? BoundVoicePort ?: return null
         phase = Phase.FINALIZING
         var owned: ByteArray? = null
         try {
+            // Even an exception/cancellation from the route comparator must
+            // retire the exact recorder before this gesture returns.
+            if (!live(a)) return null
             owned = p.finish()
             val candidate = owned
             val publishable = attempt === a && phase == Phase.FINALIZING &&
@@ -112,7 +114,10 @@ internal class VoiceButtonAttempt(
             if (!publishable || !cleaned || retired || phase != Phase.IDLE || !routeCurrent()) return null
             owned = null
             return candidate
-        } catch (e: java.util.concurrent.CancellationException) { throw e }
+        } catch (e: java.util.concurrent.CancellationException) {
+            try { if (attempt === a && phase == Phase.FINALIZING) complete(a) }
+            finally { throw e }
+          }
           catch (_: Exception) { return null }
           finally {
               owned?.fill(0)

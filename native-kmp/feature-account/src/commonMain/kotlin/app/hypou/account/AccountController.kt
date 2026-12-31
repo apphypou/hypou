@@ -127,6 +127,10 @@ class AccountController(private val service:AccountService) {
 
     /** Android-only authenticated edit; no location mutation on stale Profile route. */
     internal suspend fun saveAndroidProfileEdit(expected:String,fields:AccountFields,
+        stillCurrent:()->Boolean):AccountSnapshot=saveAndroidEstablishedProfile(expected,fields,null,stillCurrent)
+    internal suspend fun saveAndroidRegionProfileEdit(expected:String,fields:AccountFields,region:AndroidApproximateRegion,
+        stillCurrent:()->Boolean):AccountSnapshot=saveAndroidEstablishedProfile(expected,fields,region,stillCurrent)
+    private suspend fun saveAndroidEstablishedProfile(expected:String,fields:AccountFields,region:AndroidApproximateRegion?,
         stillCurrent:()->Boolean):AccountSnapshot{
         if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
         try{
@@ -134,10 +138,38 @@ class AccountController(private val service:AccountService) {
             fun current()=page==AccountPage.EDIT_PROFILE && owner?.userId==expected &&
                 profile===baseline && baseline?.userId==expected && baseline?.onboarded==true && stillCurrent()
             if(!current())return snapshot("A conta ou tela mudou.")
-            val edited=service.saveAndroidProfileEditFor(fields.name,fields.bio,fields.location,
+            if(region!=null && region.label!=fields.location)return snapshot("Selecione a região novamente.")
+            val edited=if(region==null)service.saveAndroidProfileEditFor(fields.name,fields.bio,fields.location,
                 checkNotNull(baseline).location,expected,::current)
+                else service.saveAndroidTypedRegionFor(fields.name,fields.bio,region,expected,true,true,::current)
             if(!current() || edited.userId!=expected || !edited.onboarded)return snapshot("A conta ou tela mudou.")
             profile=edited;page=AccountPage.HOME
+            return snapshot()
+        }catch(e:CancellationException){throw e}
+        catch(e:AccountProblem){
+            if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()!=owner?.userId)cleared()
+            return snapshot(if(e.issue==AccountIssue.UNCONFIRMED_WRITE)
+                "Não foi possível confirmar a alteração. Confira os mesmos dados antes de editar novamente." else message(e))
+        }catch(_:Exception){return snapshot("Não foi possível confirmar a alteração. Confira os mesmos dados antes de editar novamente.")}
+        finally{guard.unlock()}
+    }
+
+    /** Android initial profile: optional explicit typed region only. The
+     * manual-text UI retains its label/coordinate semantics but uses an exact
+     * scoped write and can never bypass a held typed mutation. The owner/profile route remains exact. */
+    internal suspend fun saveAndroidInitialProfile(expected:String,fields:AccountFields,region:AndroidApproximateRegion?,
+        stillCurrent:()->Boolean):AccountSnapshot{
+        if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
+        try{
+            val baseline=profile
+            fun current()=page==AccountPage.EDIT_PROFILE && owner?.userId==expected && profile===baseline &&
+                (baseline==null || (baseline.userId==expected && !baseline.onboarded)) && stillCurrent()
+            if(!current() || (region!=null && region.label!=fields.location))return snapshot("A conta ou tela mudou.")
+            val saved=if(region!=null)service.saveAndroidTypedRegionFor(fields.name,fields.bio,region,expected,false,baseline!=null,::current)
+                else service.saveAndroidInitialTextProfileFor(fields.name,fields.bio,fields.location,
+                    baseline?.location.orEmpty(),expected,baseline!=null,::current)
+            if(!current() || saved.userId!=expected || saved.onboarded)return snapshot("A conta ou tela mudou.")
+            profile=saved;page=AccountPage.INTERESTS
             return snapshot()
         }catch(e:CancellationException){throw e}
         catch(e:AccountProblem){
@@ -155,6 +187,55 @@ class AccountController(private val service:AccountService) {
     suspend fun confirmDeletion(expectedOwner:String,accepted:Boolean,appleCode:String?):AccountSnapshot =
         performInternal(AccountAction.SUBMIT,AccountFields(accepted=accepted,appleCode=appleCode),null,expectedOwner)
     /** Android-only confirm path; all existing Swift/legacy callers keep strict Apple code flow. */
+    internal companion object {
+        const val ANDROID_LOCAL_CLEAR_UNCONFIRMED="Sessão local encerrada. Não foi possível confirmar a limpeza dos dados locais."
+    }
+    /** Caller holds the controller guard. Never clear a replacement installed
+     * identity; this is observation only, not a refresh or remote retry. */
+    private suspend fun clearAndroidAuthoritativeLocalOwner(expectedOwner:String):Boolean {
+        if(owner?.userId!=null && owner?.userId!=expectedOwner)return false
+        val empty=try{service.currentOwner()==null}
+          catch(e:CancellationException){throw e}
+          catch(_:Exception){false}
+        if(!empty)return false
+        cleared()
+        return true
+    }
+    /** Android-only explicit home logout, scoped to the exact foreground UI member. */
+    internal suspend fun confirmAndroidLogout(expectedOwner:String,expectedPage:AccountPage,stillCurrent:()->Boolean,
+        retryableNetwork:(Exception)->Boolean):AccountSnapshot {
+        if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
+        try {
+            fun current()=page==expectedPage && owner?.userId==expectedOwner && stillCurrent() && when(page){
+                AccountPage.HOME,AccountPage.LOAD_PROFILE->true
+                AccountPage.EDIT_PROFILE,AccountPage.INTERESTS->profile?.onboarded!=true
+                else->false
+            }
+            if(!current())return snapshot("A conta ou tela mudou. Confirme novamente.")
+            val result=service.logoutAndroidFor(expectedOwner,::current,retryableNetwork)
+            cleared()
+            return snapshot(androidLogoutConfirmation(result))
+        }catch(e:CancellationException){throw e}
+         catch(e:AccountProblem){
+            if(clearAndroidAuthoritativeLocalOwner(expectedOwner))return snapshot(ANDROID_LOCAL_CLEAR_UNCONFIRMED)
+            if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()!=owner?.userId)cleared()
+            return snapshot("Não foi possível confirmar a saída.")
+         }catch(_:Exception){
+            if(clearAndroidAuthoritativeLocalOwner(expectedOwner))return snapshot(ANDROID_LOCAL_CLEAR_UNCONFIRMED)
+            return snapshot("Não foi possível confirmar a saída.")
+         }finally{guard.unlock()}
+    }
+    /** A local clear may commit before suspended cleanup finishes. A retired
+     * Android action must not publish its receipt, but an empty authoritative
+     * vault must not leave private HOME or delete-form content visible.
+     * Never refresh, restore, or affect a replacement installed owner. */
+    internal suspend fun reconcileAndroidLocalClear(expectedOwner:String):AccountSnapshot? {
+        if(!guard.tryLock())return null
+        try {
+            if(!clearAndroidAuthoritativeLocalOwner(expectedOwner))return null
+            return snapshot()
+        } finally {guard.unlock()}
+    }
     internal suspend fun confirmAndroidDeletion(expectedOwner:String,accepted:Boolean,stillCurrent:()->Boolean):AccountSnapshot {
         if(!guard.tryLock())return snapshot("Aguarde a operação em andamento.")
         try {
@@ -165,10 +246,13 @@ class AccountController(private val service:AccountService) {
             return snapshot(androidDeletionConfirmation(scheduled))
         }catch(e:CancellationException){throw e}
          catch(e:AccountProblem){
+            if(clearAndroidAuthoritativeLocalOwner(expectedOwner))return snapshot(ANDROID_LOCAL_CLEAR_UNCONFIRMED)
             if(e.issue==AccountIssue.UNAUTHORIZED && owner!=null && service.currentOwner()!=owner?.userId)cleared()
             return snapshot(ANDROID_DELETION_UNCONFIRMED)
-         }catch(_:Exception){return snapshot(ANDROID_DELETION_UNCONFIRMED)}
-        finally{guard.unlock()}
+         }catch(_:Exception){
+            if(clearAndroidAuthoritativeLocalOwner(expectedOwner))return snapshot(ANDROID_LOCAL_CLEAR_UNCONFIRMED)
+            return snapshot(ANDROID_DELETION_UNCONFIRMED)
+         }finally{guard.unlock()}
     }
     private suspend fun performInternal(action:AccountAction,fields:AccountFields,expectedSettingsOwner:String?,deletionOwner:String?=null):AccountSnapshot {
         if(!guard.tryLock()) return snapshot("Aguarde a operação em andamento.")

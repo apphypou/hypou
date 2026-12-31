@@ -5,12 +5,12 @@ import org.junit.Test
 
 class BoundVoiceFinishTest {
     private class Port(val bytes:ByteArray=byteArrayOf(1,2,3)):BoundVoicePort {
-        var cleanOk=true;var cleanCalls=0;var finishCalls=0;var atFinish:()->Unit={}
+        var cleanOk=true;var cleanCalls=0;var finishCalls=0;var atFinish:()->Unit={};var atCleanup:()->Unit={}
         override fun granted()=true
         override fun request(result:(Boolean)->Unit)=error("permission already granted")
         override fun start(interrupted:()->Unit)=Unit
         override fun finish():ByteArray {finishCalls++;atFinish();return bytes}
-        override fun cleanup():Boolean {cleanCalls++;return cleanOk}
+        override fun cleanup():Boolean {cleanCalls++;atCleanup();return cleanOk}
     }
     @Test fun finishHandsExactBytesOnlyAfterCleanupAndMakesNewCaptureAvailable(){
         val a=ChatCaptureArbiter();val scope=a.newScope();val p=Port()
@@ -52,5 +52,26 @@ class BoundVoiceFinishTest {
         val c=VoiceButtonAttempt(a,s){++currentChecks<3}
         assertTrue(c.begin(p));assertEquals(VoiceButtonAttempt.Phase.IDLE,c.phase)
         assertEquals(1,p.cleanCalls);assertNotNull(a.claim(a.newScope(),ChatCaptureArbiter.Kind.GALLERY){true})
+    }
+
+    @Test fun throwingRouteAtExplicitFinishCleansExactRecorderWithoutReturningBytes(){
+        val a=ChatCaptureArbiter();val s=a.newScope();val p=Port();var refuse=false
+        val c=VoiceButtonAttempt(a,s){if(refuse)error("synthetic route failure");true}
+        assertTrue(c.begin(p));refuse=true
+        assertNull(c.finishRecording());assertEquals(0,p.finishCalls);assertEquals(1,p.cleanCalls)
+        assertEquals(VoiceButtonAttempt.Phase.IDLE,c.phase)
+        assertNotNull(a.claim(a.newScope(),ChatCaptureArbiter.Kind.CAMERA){true})
+    }
+    @Test fun cancelledRouteAtExplicitFinishRetainsFailedCleanupAndOriginalCancellation(){
+        val a=ChatCaptureArbiter();val s=a.newScope();val p=Port();var refuse=false
+        val err=java.util.concurrent.CancellationException("synthetic route canceled")
+        val c=VoiceButtonAttempt(a,s){if(refuse)throw err;true}
+        assertTrue(c.begin(p));refuse=true
+        p.atCleanup={throw java.util.concurrent.CancellationException("secondary cleanup cancellation")}
+        try{c.finishRecording();fail("cancellation lost")}catch(e:java.util.concurrent.CancellationException){assertSame(err,e)}
+        assertEquals(0,p.finishCalls);assertEquals(1,p.cleanCalls)
+        assertEquals(VoiceButtonAttempt.Phase.CLEANUP_HELD,c.phase)
+        assertNull(a.claim(a.newScope(),ChatCaptureArbiter.Kind.GALLERY){true})
+        p.atCleanup={};assertTrue(c.stop());assertNotNull(a.claim(a.newScope(),ChatCaptureArbiter.Kind.CAMERA){true})
     }
 }

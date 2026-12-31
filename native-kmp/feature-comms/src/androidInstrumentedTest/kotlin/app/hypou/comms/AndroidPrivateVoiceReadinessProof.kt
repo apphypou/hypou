@@ -162,4 +162,75 @@ class AndroidPrivateVoiceReadinessProof {
             }finally{fresh.cleanup()}
         }
     }
+
+    // Repeat exact locally generated data from ChatAttachmentNativeMetadataProof (never a user clip).
+    private val audio = "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAAAGG1kYXQBGCAHARggBwEYIAcBGCAHAAADDm1vb3YAAABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAAAAyAAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAI5dHJhawAAAFx0a2hkAAAAAwAAAAAAAAAAAAAAAQAAAAAAAAAyAAAAAAAAAAAAAAABAQAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAJGVkdHMAAAAcZWxzdAAAAAAAAAABAAAAMgAABAAAAQAAAAABsW1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAArEQAAAydVcQAAAAAAC1oZGxyAAAAAAAAAABzb3VuAAAAAAAAAAAAAAAAU291bmRIYW5kbGVyAAAAAVxtaW5mAAAAEHNtaGQAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAASBzdGJsAAAAfnN0c2QAAAAAAAAAAQAAAG5tcDRhAAAAAAAAAAEAAAAAAAAAAAABABAAAAAArEQAAAAAADZlc2RzAAAAAAOAgIAlAAEABICAgBdAFQAAAAAAfQAAAAbUBYCAgAUSCFblAAaAgIABAgAAABRidHJ0AAAAAAAAfQAAAAbUAAAAIHN0dHMAAAAAAAAAAgAAAAMAAAQAAAAAAQAAAJ0AAAAcc3RzYwAAAAAAAAABAAAAAQAAAAQAAAABAAAAFHN0c3oAAAAAAAAABAAAAAQAAAAUc3RjbwAAAAAAAAABAAAALAAAABpzZ3BkAQAAAHJvbGwAAAACAAAAAf//AAAAHHNiZ3AAAAAAcm9sbAAAAAEAAAAEAAAAAQAAAGF1ZHRhAAAAWW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjEuNy4xMDM="
+    private val video = "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAAASW1kYXQAAAGzABAHAAABthYRGFRtgbQjG237AADIRhUbYG0Ixtt+AAABtl8IIYwqNsDaEQxtt+8AAMgGMKjbA2hEMbbfvwAAA0ttb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAD6AABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACdnRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAD6AAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAIAAAACAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAA+gAAAAAAAEAAAAAAe5tZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAEAAAABAAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAGZbWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABWXN0YmwAAADZc3RzZAAAAAAAAAABAAAAyW1wNHYAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAIAAgAEgAAABIAAAAAAAAAAEKTGF2YyBtcGVnNAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY//8AAABPZXNkcwAAAAADgICAPgABAASAgIAwIBEAAAAAAw1AAAACCAWAgIAeAAABsAEAAAG1iRMAAAEAAAABIADEjYgAFQEEBBRDBoCAgAECAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAADDUAAAAIIAAAAGHN0dHMAAAAAAAAAAQAAAAIAACAAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAIAAAABAAAAHHN0c3oAAAAAAAAAAAAAAAIAAAAiAAAAHwAAABRzdGNvAAAAAAAAAAEAAAAsAAAAYXVkdGEAAABZbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAsaWxzdAAAACSpdG9vAAAAHGRhdGEAAAABAAAAAExhdmY2MS43LjEwMw=="
+    private val audioHash = "f557cfa657bf236fc1abf064602efbd0936509ee4d7411dc7507886d84ace6ba"
+    private val videoHash = "e40270204e6fe0d9bd1b14203c4ca601c693e68565e69136fc8038057b40f4ed"
+    private fun metadataFixture(encoded:String, hash:String, expectAudio:Boolean)=fixture{f->
+        val generated=android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP)
+        val output=AndroidPrivateVoiceStore(f.context).allocate();val path=f.single()
+        val exactLedger=VoiceCaptureCleanupLedger()
+        exactLedger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.TEMPORARY_FILE,output::discard)
+        var returned:ByteArray?=null
+        try {
+            assertEquals(hash,java.security.MessageDigest.getInstance("SHA-256").digest(generated).joinToString(""){"%02x".format(it)})
+            write(output,generated)
+            if(expectAudio){
+                returned=readVerifiedVoiceRecording(output,exactLedger)
+                assertNotSame(generated,returned);assertArrayEquals(generated,returned)
+            }else{
+                val rejected=runCatching{readVerifiedVoiceRecording(output,exactLedger)}
+                returned=rejected.getOrNull()
+                assertNull("silent video must never become an audio draft",returned)
+                assertTrue(rejected.exceptionOrNull() is IllegalArgumentException)
+            }
+        }finally {
+            generated.fill(0);returned?.fill(0)
+            assertTrue(exactLedger.clean());assertTrue(absent(path))
+        }
+    }
+    @Test fun exactCompletedAacAudioMetadataReturnsOnlySamePrivateBytes()=metadataFixture(audio,audioHash,true)
+    @Test fun exactCompletedVideoMetadataCannotPublishVoiceDraft()=metadataFixture(video,videoHash,false)
+    @Test fun oversizedPrivateVoiceCannotReachNativeMetadataReaders()=fixture{f->
+        val output=AndroidPrivateVoiceStore(f.context).allocate();val path=f.single()
+        val ledger=VoiceCaptureCleanupLedger()
+        ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.TEMPORARY_FILE,output::discard)
+        try{
+            Os.ftruncate(output.borrowDescriptor(),PrivateVoicePaths.CAP.toLong()+1L)
+            try{readVerifiedVoiceRecording(output,ledger);fail("oversized voice metadata accepted")}
+            catch(_:IllegalArgumentException){}
+            // Metadata acquisition must not have been registered. Reserve both now.
+            ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.METADATA_RETRIEVER){true}
+            ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.MEDIA_EXTRACTOR){true}
+        }finally{assertTrue(ledger.clean());assertTrue(absent(path))}
+    }
+
+    @Test fun twoRealAacTracksCannotBePublishedAsSingleVoiceRecording()=fixture{f->
+        val generated=android.util.Base64.decode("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",android.util.Base64.NO_WRAP)
+        assertEquals("37b03edca98caaf61344fb17ab2e536f70ce6114dbb3ca972e5fd244e75b5c5d",java.security.MessageDigest.getInstance("SHA-256").digest(generated).joinToString(""){"%02x".format(it)})
+        val output=AndroidPrivateVoiceStore(f.context).allocate();val path=f.single()
+        val ledger=VoiceCaptureCleanupLedger()
+        ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.TEMPORARY_FILE,output::discard)
+        try{
+            write(output,generated)
+            val reference=android.media.MediaExtractor()
+            try{
+                reference.setDataSource(output.borrowDescriptor())
+                assertEquals(2,reference.trackCount)
+                for(i in 0 until reference.trackCount)
+                    assertEquals(android.media.MediaFormat.MIMETYPE_AUDIO_AAC,reference.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME))
+            }finally{reference.release()}
+            val rejected=runCatching{readVerifiedVoiceRecording(output,ledger)}
+            try{assertNull(rejected.getOrNull());assertTrue(rejected.exceptionOrNull() is IllegalArgumentException)}
+            finally{rejected.getOrNull()?.fill(0)}
+            // The exact helper must have reached its actual MediaExtractor; not
+            // merely failed the earlier container metadata gate.
+            try{ledger.beforeAcquire(VoiceCaptureCleanupLedger.Resource.MEDIA_EXTRACTOR){true};fail("not the track gate")}
+            catch(_:IllegalStateException){}
+        }finally{
+            generated.fill(0);assertTrue(ledger.clean());assertTrue(absent(path))
+        }
+    }
 }

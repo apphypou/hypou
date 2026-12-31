@@ -41,7 +41,9 @@ import kotlinx.coroutines.CancellationException
                         if(latestVisible && latestEnabled && latestForm()){
                             latestReceive(bytes);transferred=true;note=""
                         }
-                    }finally{if(!transferred)bytes.fill(0)}
+                    }catch(e:CancellationException){throw e}
+                    catch(_:Exception){note="Não foi possível concluir a gravação."}
+                    finally{if(!transferred)bytes.fill(0)}
                 }
             }){Text("Concluir gravação")}
             TextButton(onClick={controller.stop();note=""}){Text("Cancelar gravação")}

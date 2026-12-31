@@ -101,4 +101,19 @@ class ChatCaptureArbiterTest {
         try{l.clean();fail()}catch(e:CancellationException){assertSame(err,e)}
         assertTrue(l.clean());assertEquals(listOf("permission","recorder","file","permission"),calls)
     }
+
+    @Test fun unconfirmedExtractorReleaseRetainsExactFileAndArbiterUntilRetry() {
+        val a=ChatCaptureArbiter();val scope=a.newScope();val l=VoiceCaptureCleanupLedger()
+        val calls=mutableListOf<String>();var released=false
+        val p=a.claim(scope,Kind.VOICE,l::clean)!!
+        l.beforeAcquire(Resource.TEMPORARY_FILE){calls.add("file");true}
+        l.beforeAcquire(Resource.RECORDER){calls.add("recorder");true}
+        l.beforeAcquire(Resource.METADATA_RETRIEVER){calls.add("metadata");true}
+        l.beforeAcquire(Resource.MEDIA_EXTRACTOR){calls.add("extractor");released}
+        assertFalse(a.finish(p));assertEquals(listOf("recorder","metadata","extractor"),calls)
+        assertNull(a.claim(a.newScope(),Kind.CAMERA){true})
+        released=true;assertTrue(a.finish(p))
+        assertEquals(listOf("recorder","metadata","extractor","extractor","file"),calls)
+        assertNotNull(a.claim(a.newScope(),Kind.GALLERY){true})
+    }
 }
