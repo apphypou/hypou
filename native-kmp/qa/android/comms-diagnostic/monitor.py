@@ -34,9 +34,16 @@ EXCEPTIONS = {
 
 PRE_MOUNT_FAILURES = {
     b"ASSERTION", b"COMPARISON", b"COMPOSE_TIMEOUT", b"COMPOSE_NOT_IDLE", b"APP_NOT_IDLE", b"ILLEGAL_STATE",
-    b"ILLEGAL_ARGUMENT", b"NULL_POINTER", b"SECURITY", b"LINKAGE_FAMILY", b"CANCELLATION_FAMILY", b"OUT_OF_MEMORY",
+    b"ILLEGAL_ARGUMENT", b"NULL_POINTER", b"SECURITY", b"LINKAGE_OTHER", b"NO_CLASS_DEF", b"NO_SUCH_METHOD", b"NO_SUCH_FIELD",
+    b"VERIFY_ERROR", b"ILLEGAL_ACCESS_ERROR", b"ABSTRACT_METHOD_ERROR", b"INCOMPATIBLE_CLASS_CHANGE", b"INITIALIZER_ERROR",
+    b"BOOTSTRAP_METHOD_ERROR", b"CLASS_CIRCULARITY", b"CLASS_FORMAT_ERROR", b"UNSUPPORTED_CLASS_VERSION", b"UNSATISFIED_LINK",
+    b"CANCELLATION_FAMILY", b"OUT_OF_MEMORY",
     b"RUNTIME_FAMILY", b"ERROR_FAMILY", b"CHAT_READ_DENIED", b"OTHER", b"MULTIPLE",
 }
+
+PRE_MOUNT_BOUNDARIES = {b"START_ONLY", b"ALLOCATED", b"BASELINE_READY", b"SERVICE_READY", b"TYPED_READY",
+                        b"LEGACY_MOUNT_ENTER", b"TYPED_MOUNT_ENTER", b"LEGACY_BODY_ENTER", b"TYPED_BODY_ENTER"}
+PRE_MOUNT_ENVELOPES = {kind+b"__"+stage for kind in PRE_MOUNT_FAILURES for stage in PRE_MOUNT_BOUNDARIES}
 
 class Observer:
     def __init__(self, nonce):
@@ -76,7 +83,7 @@ class Observer:
                 self.errors.append("DUPLICATE_PHASE")
                 return False
             self.phases.add(phase)
-        elif phase == b"PRE_MOUNT_FAILURE" and category in PRE_MOUNT_FAILURES:
+        elif phase == b"PRE_MOUNT_FAILURE" and category in PRE_MOUNT_ENVELOPES:
             if target != b"app.hypou.comms.kmp.test" or self.phases != {b"INBOX_LATE_START"} or self.exceptions != 0 or len(self.events)!=2:
                 self.errors.append("UNBOUND_PRE_MOUNT_FAILURE")
                 return False

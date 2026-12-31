@@ -41,9 +41,14 @@ internal object HypouCommsCrashDiagnostic {
     @Volatile private var gate:Gate?=null
     private val exceptionCount=AtomicInteger()
     private val listenerStage=AtomicInteger()
+    private val mountBoundary=AtomicInteger()
+    enum class PreMountBoundary { START_ONLY, ALLOCATED, BASELINE_READY, SERVICE_READY, TYPED_READY, LEGACY_MOUNT_ENTER, TYPED_MOUNT_ENTER, LEGACY_BODY_ENTER, TYPED_BODY_ENTER }
     enum class PreMountKind {
         ASSERTION, COMPARISON, COMPOSE_TIMEOUT, COMPOSE_NOT_IDLE, APP_NOT_IDLE, ILLEGAL_STATE,
-        ILLEGAL_ARGUMENT, NULL_POINTER, SECURITY, LINKAGE_FAMILY, CANCELLATION_FAMILY, OUT_OF_MEMORY,
+        ILLEGAL_ARGUMENT, NULL_POINTER, SECURITY, LINKAGE_OTHER, NO_CLASS_DEF, NO_SUCH_METHOD, NO_SUCH_FIELD,
+        VERIFY_ERROR, ILLEGAL_ACCESS_ERROR, ABSTRACT_METHOD_ERROR, INCOMPATIBLE_CLASS_CHANGE, INITIALIZER_ERROR,
+        BOOTSTRAP_METHOD_ERROR, CLASS_CIRCULARITY, CLASS_FORMAT_ERROR, UNSUPPORTED_CLASS_VERSION, UNSATISFIED_LINK,
+        CANCELLATION_FAMILY, OUT_OF_MEMORY,
         RUNTIME_FAMILY, ERROR_FAMILY, CHAT_READ_DENIED, OTHER, MULTIPLE
     }
     private const val TAG="HypouCommsCrashDiag"
@@ -51,7 +56,7 @@ internal object HypouCommsCrashDiagnostic {
     private const val MAIN_PACKAGE="app.hypou.comms.kmp"
 
     fun configure(instrumentation:Instrumentation,args:Bundle?){
-        gate=null;exceptionCount.set(0);listenerStage.set(0)
+        gate=null;exceptionCount.set(0);listenerStage.set(0);mountBoundary.set(0)
         try {
             val nonce=args?.getString("hypouOwnedCommsDiagnostic") ?:return
             if(!Regex("[0-9a-f]{32}").matches(nonce) || Build.VERSION.SDK_INT!=35 ||
@@ -120,6 +125,32 @@ internal object HypouCommsCrashDiagnostic {
     }
     fun preMountListenerEnabled():Boolean=gate?.preMountListener==true
     fun preMountEligible():Boolean=preMountListenerEnabled() && listenerStage.get()==1
+    /** Monotonic exact source boundaries in the standalone test only. Repeated
+     * body invocation may legitimately recompose; no other transition repeats.
+     * Never emits an extra phase, and records nothing after MOUNTED. */
+    fun preMountBoundary(boundary:PreMountBoundary){
+        if(!preMountEligible())return
+        try{
+            val typed=gate?.typedDifferential==true
+            val previous=when(boundary){
+                PreMountBoundary.ALLOCATED->PreMountBoundary.START_ONLY
+                PreMountBoundary.BASELINE_READY->PreMountBoundary.ALLOCATED
+                PreMountBoundary.SERVICE_READY->PreMountBoundary.BASELINE_READY
+                PreMountBoundary.TYPED_READY->if(typed)PreMountBoundary.SERVICE_READY else null
+                PreMountBoundary.LEGACY_MOUNT_ENTER->if(!typed)PreMountBoundary.SERVICE_READY else null
+                PreMountBoundary.TYPED_MOUNT_ENTER->if(typed)PreMountBoundary.TYPED_READY else null
+                PreMountBoundary.LEGACY_BODY_ENTER->if(!typed)PreMountBoundary.LEGACY_MOUNT_ENTER else null
+                PreMountBoundary.TYPED_BODY_ENTER->if(typed)PreMountBoundary.TYPED_MOUNT_ENTER else null
+                PreMountBoundary.START_ONLY->null
+            }
+            if(previous==null){mountBoundary.set(-1);return}
+            if(!mountBoundary.compareAndSet(previous.ordinal,boundary.ordinal) &&
+                !(boundary in setOf(PreMountBoundary.LEGACY_BODY_ENTER,PreMountBoundary.TYPED_BODY_ENTER) &&
+                  mountBoundary.get()==boundary.ordinal))mountBoundary.set(-1)
+        }catch(_:Throwable){mountBoundary.set(-1)}
+    }
+    fun preMountBoundarySnapshot():PreMountBoundary?=
+        if(preMountEligible())PreMountBoundary.entries.getOrNull(mountBoundary.get()) else null
     /** A fixed class/family only, never exception text, causes or stack data. */
     fun preMountKind(error:Throwable?):PreMountKind {
         return when(error?.javaClass?.name){
@@ -133,18 +164,31 @@ internal object HypouCommsCrashDiagnostic {
             "java.lang.NullPointerException"->PreMountKind.NULL_POINTER
             "java.lang.SecurityException"->PreMountKind.SECURITY
             "java.lang.OutOfMemoryError"->PreMountKind.OUT_OF_MEMORY
+            "java.lang.NoClassDefFoundError"->PreMountKind.NO_CLASS_DEF
+            "java.lang.NoSuchMethodError"->PreMountKind.NO_SUCH_METHOD
+            "java.lang.NoSuchFieldError"->PreMountKind.NO_SUCH_FIELD
+            "java.lang.VerifyError"->PreMountKind.VERIFY_ERROR
+            "java.lang.IllegalAccessError"->PreMountKind.ILLEGAL_ACCESS_ERROR
+            "java.lang.AbstractMethodError"->PreMountKind.ABSTRACT_METHOD_ERROR
+            "java.lang.IncompatibleClassChangeError"->PreMountKind.INCOMPATIBLE_CLASS_CHANGE
+            "java.lang.ExceptionInInitializerError"->PreMountKind.INITIALIZER_ERROR
+            "java.lang.BootstrapMethodError"->PreMountKind.BOOTSTRAP_METHOD_ERROR
+            "java.lang.ClassCircularityError"->PreMountKind.CLASS_CIRCULARITY
+            "java.lang.ClassFormatError"->PreMountKind.CLASS_FORMAT_ERROR
+            "java.lang.UnsupportedClassVersionError"->PreMountKind.UNSUPPORTED_CLASS_VERSION
+            "java.lang.UnsatisfiedLinkError"->PreMountKind.UNSATISFIED_LINK
             else->when(error){
                 is ChatReadDenied->PreMountKind.CHAT_READ_DENIED
                 is CancellationException->PreMountKind.CANCELLATION_FAMILY
-                is LinkageError->PreMountKind.LINKAGE_FAMILY
+                is LinkageError->PreMountKind.LINKAGE_OTHER
                 is RuntimeException->PreMountKind.RUNTIME_FAMILY
                 is Error->PreMountKind.ERROR_FAMILY
                 else->PreMountKind.OTHER
             }
         }
     }
-    fun recordPreMountFailure(kind:PreMountKind){
-        if(preMountEligible())emit("PRE_MOUNT_FAILURE",kind.name)
+    fun recordPreMountFailure(kind:PreMountKind,boundary:PreMountBoundary){
+        if(preMountBoundarySnapshot()==boundary)emit("PRE_MOUNT_FAILURE",kind.name+"__"+boundary.name)
     }
     fun exception(error:Throwable?){
         if(gate==null || exceptionCount.incrementAndGet()>8)return
@@ -188,6 +232,7 @@ class HypouOwnedCommsPreMountListener:RunListener() {
     private var invalid=false
     private var reported=false
     private var kind:HypouCommsCrashDiagnostic.PreMountKind?=null
+    private var boundary:HypouCommsCrashDiagnostic.PreMountBoundary?=null
 
     private fun exact(description:Description)=
         description.className=="app.hypou.comms.AndroidInboxProof" &&
@@ -206,6 +251,9 @@ class HypouOwnedCommsPreMountListener:RunListener() {
             if(!enabled())return
             if(invalid || !exact(failure.description) || starts!=1 || finishes!=0 || reported ||
                 !HypouCommsCrashDiagnostic.preMountEligible()){invalid=true;return}
+            val stage=HypouCommsCrashDiagnostic.preMountBoundarySnapshot() ?:run {invalid=true;return}
+            if(boundary!=null && boundary!=stage){invalid=true;return}
+            boundary=stage
             if(failures<2)failures++
             kind=if(failures==1)HypouCommsCrashDiagnostic.preMountKind(failure.exception)
                 else HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE
@@ -231,9 +279,11 @@ class HypouOwnedCommsPreMountListener:RunListener() {
             if(invalid || starts!=1 || finishes!=1 || !HypouCommsCrashDiagnostic.preMountEligible() ||
                 result.runCount!=1 || result.ignoreCount!=0 || result.assumptionFailureCount!=0)return
             val fixed=kind ?:return
+            val fixedBoundary=boundary ?:return
+            if(HypouCommsCrashDiagnostic.preMountBoundarySnapshot()!=fixedBoundary)return
             if((failures==1 && result.failureCount==1 && fixed!=HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE) ||
                 (failures==2 && result.failureCount>=2 && fixed==HypouCommsCrashDiagnostic.PreMountKind.MULTIPLE))
-                HypouCommsCrashDiagnostic.recordPreMountFailure(fixed)
+                HypouCommsCrashDiagnostic.recordPreMountFailure(fixed,fixedBoundary)
         }catch(_:Throwable){/* observer cannot alter stock result */}
     }
 }

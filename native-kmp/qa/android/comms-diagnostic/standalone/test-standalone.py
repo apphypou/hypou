@@ -306,6 +306,12 @@ def test_probe_budget(S,Monitor,ph):
 def test_probe_source(S,screen,inbox,runner,monitor):
     import hashlib
     def sha(x):return hashlib.sha256(x.encode("utf-8")).hexdigest()
+    import re
+    boundaries=re.findall(r"HypouCommsCrashDiagnostic\.preMountBoundary\(HypouCommsCrashDiagnostic\.PreMountBoundary\.([A-Z_]+)\)",inbox)
+    assert boundaries==["ALLOCATED","BASELINE_READY","SERVICE_READY","TYPED_READY","TYPED_MOUNT_ENTER","TYPED_BODY_ENTER","LEGACY_MOUNT_ENTER","LEGACY_BODY_ENTER"]
+    inbox=re.sub(r"(?m)^ +HypouCommsCrashDiagnostic\.preMountBoundary\(HypouCommsCrashDiagnostic\.PreMountBoundary\.[A-Z_]+\)\n","",inbox)
+    inbox=re.sub(r"HypouCommsCrashDiagnostic\.preMountBoundary\(HypouCommsCrashDiagnostic\.PreMountBoundary\.[A-Z_]+\); ","",inbox)
+    assert sha(inbox)=="ac5e924ddc7ebb214bed4773887fa10cf1452f3bd95461f0eb5a808134c10968"
     a=inbox.index("        if(HypouCommsCrashDiagnostic.typedDifferentialEnabled()){")
     b=inbox.index("        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_MOUNTED)",a)
     assert sha(inbox[:a])=="62c1de1cb596df9c95383e04f7bf8c37fb31931d802fea09c44f21f4fdc9c9f7"
@@ -336,6 +342,7 @@ def test_manifest35(S):
     assert S["F"]["manifest_ok"](raw.replace(b'targetSdkVersion="35"',b'targetSdkVersion="24"'))
 def test_pre_mount_listener(S,Monitor,runner):
     C=S["listener_pre_mount"];F=S["F"]
+    def check(j,source,run,am,detail,mode="LEGACY"):return C(j,source,run,am,detail,mode)
     source="a"*40;run="1";nonce=b"b"*32;target=b"app.hypou.comms.kmp.test"
     def bound(events,errors=None):
         return {"schema":1,"scope":"optional-ordinary-comms-crash-diagnostic","diagnosticOnly":True,"ordinaryGateValidated":False,
@@ -345,47 +352,57 @@ def test_pre_mount_listener(S,Monitor,runner):
     prefix=[event(1,"READY"),event(2,"INBOX_LATE_START")]
     am=b"AM_HELD\n";detail="UNEXPECTED_FAILURE_STATUS"
     assert S["PRE_MOUNT_FAILURES"]==frozenset(x.decode("ascii") for x in Monitor["PRE_MOUNT_FAILURES"])
-    assert C(bound(prefix),source,run,am,detail)==("NONE",[])
-    for kind in S["PRE_MOUNT_FAILURES"]:
-        j=bound(prefix+[event(3,"PRE_MOUNT_FAILURE",kind)])
-        assert C(j,source,run,am,detail)==(kind,F["PHASE_PREFIX"][:2])
-        assert F["phases"](j,source,run)==[]
-        assert S["case_outcome"]("TYPED",b"AM_EXACT_ONE_PASS\n",F["PHASE_PREFIX"][:2],"EXIT_SELF")!="TYPED_EXACT_ONE_COMPLETED"
-    good=bound(prefix+[event(3,"PRE_MOUNT_FAILURE","ASSERTION")])
-    assert C(good,source,run,am,"UNEXPECTED_FAILURE_STACK_ASSERTION")==("ASSERTION",F["PHASE_PREFIX"][:2])
-    assert C(good,source,run,am,"UNEXPECTED_FAILURE_STACK_COMPOSE_TIMEOUT")==("HELD_LISTENER_AM_UNBOUND",[])
+    assert check(bound(prefix),source,run,am,detail)==("NONE","NONE",[])
+    for mode,allowed in [("LEGACY",S["PRE_MOUNT_LEGACY"]),("TYPED",S["PRE_MOUNT_TYPED"])]:
+        for kind in S["PRE_MOUNT_FAILURES"]:
+            for stage in allowed:
+                j=bound(prefix+[event(3,"PRE_MOUNT_FAILURE",kind+"__"+stage)])
+                assert check(j,source,run,am,detail,mode)==(kind,stage,F["PHASE_PREFIX"][:2])
+                assert F["phases"](j,source,run)==[]
+                assert S["case_outcome"]("TYPED",b"AM_EXACT_ONE_PASS\n",F["PHASE_PREFIX"][:2],"EXIT_SELF")!="TYPED_EXACT_ONE_COMPLETED"
+    assert S["PRE_MOUNT_LEGACY"]|S["PRE_MOUNT_TYPED"]==frozenset(x.decode("ascii") for x in Monitor["PRE_MOUNT_BOUNDARIES"])
+    good=bound(prefix+[event(3,"PRE_MOUNT_FAILURE","ASSERTION__START_ONLY")])
+    assert check(good,source,run,am,"UNEXPECTED_FAILURE_STACK_ASSERTION")==("ASSERTION","START_ONLY",F["PHASE_PREFIX"][:2])
+    assert check(good,source,run,am,"UNEXPECTED_FAILURE_STACK_COMPOSE_TIMEOUT")==("HELD_LISTENER_AM_UNBOUND","NONE",[])
     for a,d in [(b"AM_EXACT_ONE_PASS\n","NONE"),(am,"UNEXPECTED_ERROR_STATUS"),(am,"PIPE"),(am,"UNEXPECTED_CRASH_CANCELED")]:
-        assert C(good,source,run,a,d)==("HELD_LISTENER_AM_UNBOUND",[])
+        assert check(good,source,run,a,d)==("HELD_LISTENER_AM_UNBOUND","NONE",[])
+    for stage,mode in [("TYPED_READY","LEGACY"),("TYPED_BODY_ENTER","LEGACY"),("LEGACY_MOUNT_ENTER","TYPED"),("LEGACY_BODY_ENTER","TYPED"),("START_ONLY","FOREIGN")]:
+        j=bound(prefix+[event(3,"PRE_MOUNT_FAILURE","VERIFY_ERROR__"+stage)])
+        assert check(j,source,run,am,detail,mode)==("HELD_LISTENER_UNBOUND","NONE",[])
     bads=[]
     for k,v in [("source","b"*40),("runId","2"),("runAttempt","2"),("scope","foreign"),("diagnosticOnly",False),("ordinaryGateValidated",True),("errors",["INVALID_ENUM"])]:
         j=copy.deepcopy(good);j[k]=v;bads.append(j)
     for es in [
-        [event(1,"PRE_MOUNT_FAILURE","ASSERTION")],
+        [event(1,"PRE_MOUNT_FAILURE","ASSERTION__START_ONLY")],
         prefix+[event(3,"PRE_MOUNT_FAILURE","PRIVATE")],
-        prefix+[event(3,"PRE_MOUNT_FAILURE","ASSERTION"),event(4,"PRE_MOUNT_FAILURE","OTHER")],
-        prefix+[event(3,"INBOX_LATE_MOUNTED"),event(4,"PRE_MOUNT_FAILURE","ASSERTION")],
-        prefix+[event(3,"PRE_MOUNT_FAILURE","ASSERTION"),event(4,"INBOX_LATE_MOUNTED")],
-        [event(1,"READY"),event(2,"RESTORED_START"),event(3,"PRE_MOUNT_FAILURE","ASSERTION")],
-        [event(1,"READY"),event(2,"EXCEPTION","ASSERTION"),event(3,"PRE_MOUNT_FAILURE","ASSERTION")],
+        prefix+[event(3,"PRE_MOUNT_FAILURE","VERIFY_ERROR")],
+        prefix+[event(3,"PRE_MOUNT_FAILURE","LINKAGE_FAMILY__START_ONLY")],
+        prefix+[event(3,"PRE_MOUNT_FAILURE","VERIFY_ERROR__PRIVATE")],
+        prefix+[event(3,"PRE_MOUNT_FAILURE","VERIFY_ERROR__START_ONLY__EXTRA")],
+        prefix+[event(3,"PRE_MOUNT_FAILURE","ASSERTION__START_ONLY"),event(4,"PRE_MOUNT_FAILURE","OTHER__START_ONLY")],
+        prefix+[event(3,"INBOX_LATE_MOUNTED"),event(4,"PRE_MOUNT_FAILURE","ASSERTION__START_ONLY")],
+        prefix+[event(3,"PRE_MOUNT_FAILURE","ASSERTION__START_ONLY"),event(4,"INBOX_LATE_MOUNTED")],
+        [event(1,"READY"),event(2,"RESTORED_START"),event(3,"PRE_MOUNT_FAILURE","ASSERTION__START_ONLY")],
+        [event(1,"READY"),event(2,"EXCEPTION","ASSERTION"),event(3,"PRE_MOUNT_FAILURE","ASSERTION__START_ONLY")],
     ]:bads.append(bound(es))
     for k,v in [("sequence",True),("sequence",2),("monotonicNs",True),("monotonicNs",1),("raw","private")]:
         j=copy.deepcopy(good);j["events"][2][k]=v;bads.append(j)
-    for j in bads:assert C(j,source,run,am,detail)==("HELD_LISTENER_UNBOUND",[])
+    for j in bads:assert check(j,source,run,am,detail)==("HELD_LISTENER_UNBOUND","NONE",[])
     def row(p,c=b"NONE",n=nonce,t=target):return b"v1:"+n+b":"+t+b":"+p+b":"+c
     def pre():
         o=Monitor["Observer"](nonce)
         assert o.accept(row(b"READY")) and o.accept(row(b"INBOX_LATE_START"))
         return o
-    for k in Monitor["PRE_MOUNT_FAILURES"]:
+    for k in Monitor["PRE_MOUNT_ENVELOPES"]:
         o=pre();assert o.accept(row(b"PRE_MOUNT_FAILURE",k)) and len(o.events)==3 and not o.errors
         assert not o.accept(row(b"PRE_MOUNT_FAILURE",k))
-    o=pre();assert o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION",n=b"c"*32)) and len(o.events)==2
-    for finish in [row(b"PRE_MOUNT_FAILURE",b"PRIVATE"),row(b"PRE_MOUNT_FAILURE",b"ASSERTION",t=b"app.hypou.comms.kmp")]:
+    o=pre();assert o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION__START_ONLY",n=b"c"*32)) and len(o.events)==2
+    for finish in [row(b"PRE_MOUNT_FAILURE",b"PRIVATE"),row(b"PRE_MOUNT_FAILURE",b"ASSERTION__START_ONLY",t=b"app.hypou.comms.kmp")]:
         o=pre();assert not o.accept(finish)
-    o=Monitor["Observer"](nonce);assert o.accept(row(b"READY"));assert not o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION"))
-    o=pre();assert o.accept(row(b"INBOX_LATE_MOUNTED"));assert not o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION"))
-    o=pre();assert o.accept(row(b"EXCEPTION",b"ASSERTION"));assert not o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION"))
-    o=pre();assert o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION"));assert not o.accept(row(b"INBOX_LATE_MOUNTED"))
+    o=Monitor["Observer"](nonce);assert o.accept(row(b"READY"));assert not o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION__START_ONLY"))
+    o=pre();assert o.accept(row(b"INBOX_LATE_MOUNTED"));assert not o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION__START_ONLY"))
+    o=pre();assert o.accept(row(b"EXCEPTION",b"ASSERTION"));assert not o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION__START_ONLY"))
+    o=pre();assert o.accept(row(b"PRE_MOUNT_FAILURE",b"ASSERTION__START_ONLY"));assert not o.accept(row(b"INBOX_LATE_MOUNTED"))
     # Exact source-only listener gate and no raw/exception mutation: JUnit
     # runtime remains an Android build/run gate, not claimed by these fixtures.
     assert 'class HypouOwnedCommsPreMountListener:RunListener()' in runner
@@ -397,6 +414,22 @@ def test_pre_mount_listener(S,Monitor,runner):
     for token in ("description.className==","description.methodName==","starts!=1","finishes!=1","result.runCount!=1","result.ignoreCount!=0","result.assumptionFailureCount!=0","result.failureCount==1","result.failureCount>=2","reported=true","preMountKind(failure.exception)"):
         assert token in body
     assert all(token not in body for token in (".message",".stackTrace",".getTrace(",".cause","throw failure","result.failures","System.exit","Log."))
+    assert "preMountBoundarySnapshot()!=fixedBoundary" in body and "boundary!=null && boundary!=stage" in body
+    assert 'is LinkageError->PreMountKind.LINKAGE_OTHER' in runner
+    for java,kind in [("NoClassDefFoundError","NO_CLASS_DEF"),("NoSuchMethodError","NO_SUCH_METHOD"),("NoSuchFieldError","NO_SUCH_FIELD"),
+            ("VerifyError","VERIFY_ERROR"),("IllegalAccessError","ILLEGAL_ACCESS_ERROR"),("AbstractMethodError","ABSTRACT_METHOD_ERROR"),
+            ("IncompatibleClassChangeError","INCOMPATIBLE_CLASS_CHANGE"),("ExceptionInInitializerError","INITIALIZER_ERROR"),
+            ("BootstrapMethodError","BOOTSTRAP_METHOD_ERROR"),("ClassCircularityError","CLASS_CIRCULARITY"),("ClassFormatError","CLASS_FORMAT_ERROR"),
+            ("UnsupportedClassVersionError","UNSUPPORTED_CLASS_VERSION"),("UnsatisfiedLinkError","UNSATISFIED_LINK")]:
+        assert '"java.lang.'+java+'"->PreMountKind.'+kind in runner
+    assert 'mountBoundary.compareAndSet(previous.ordinal,boundary.ordinal)' in runner
+    assert 'if(!preMountEligible())return' in runner
+    assert 'PreMountBoundary.TYPED_READY->if(typed)PreMountBoundary.SERVICE_READY else null' in runner
+    assert 'PreMountBoundary.LEGACY_MOUNT_ENTER->if(!typed)PreMountBoundary.SERVICE_READY else null' in runner
+    assert 'PreMountBoundary.TYPED_MOUNT_ENTER->if(typed)PreMountBoundary.TYPED_READY else null' in runner
+    assert 'PreMountBoundary.LEGACY_BODY_ENTER->if(!typed)PreMountBoundary.LEGACY_MOUNT_ENTER else null' in runner
+    assert 'PreMountBoundary.TYPED_BODY_ENTER->if(typed)PreMountBoundary.TYPED_MOUNT_ENTER else null' in runner
+    assert S["blank"]("LEGACY")["listenerFailureStage"]=="NONE"
 def exercise(S,e,i,boot,P,E,Monitor,screen,inbox,runner,monitor):
     test_manifest35(S)
     test_probe_source(S,screen,inbox,runner,monitor)

@@ -114,7 +114,9 @@ class AndroidInboxProof {
         val subscriptionCount=AtomicInteger()
         val firstSubscriptionRetired=java.util.concurrent.atomic.AtomicBoolean(false)
         val signals=java.util.concurrent.CopyOnWriteArrayList<()->Unit>()
+        HypouCommsCrashDiagnostic.preMountBoundary(HypouCommsCrashDiagnostic.PreMountBoundary.ALLOCATED)
         val baseline=CommsFixture()
+        HypouCommsCrashDiagnostic.preMountBoundary(HypouCommsCrashDiagnostic.PreMountBoundary.BASELINE_READY)
         val svc=object:CommsGateway by baseline, CommsReadDenialDiagnostic {
             override fun readDenialCaught(){
                 HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_DENIAL_CAUGHT)
@@ -146,6 +148,7 @@ class AndroidInboxProof {
                 }
             }
         }
+        HypouCommsCrashDiagnostic.preMountBoundary(HypouCommsCrashDiagnostic.PreMountBoundary.SERVICE_READY)
         if(HypouCommsCrashDiagnostic.typedDifferentialEnabled()){
             val typed=object:CommsGateway by svc, CommsReadDenialDiagnostic by svc, AndroidDiagnosticMessageSource, AndroidDiagnosticDenialProbe {
                 override fun denialPhase(stage:AndroidDiagnosticDenialStage){
@@ -175,9 +178,12 @@ class AndroidInboxProof {
                     return AndroidDiagnosticReadOutcome.Allowed(listOf(CommsMessage(message,thread,peer,stamp,"Mensagem $n","text",false,null)))
                 }
             }
-            ui.setContent { CommsScreen(typed,conversation=thread) }
+            HypouCommsCrashDiagnostic.preMountBoundary(HypouCommsCrashDiagnostic.PreMountBoundary.TYPED_READY)
+            HypouCommsCrashDiagnostic.preMountBoundary(HypouCommsCrashDiagnostic.PreMountBoundary.TYPED_MOUNT_ENTER)
+            ui.setContent { HypouCommsCrashDiagnostic.preMountBoundary(HypouCommsCrashDiagnostic.PreMountBoundary.TYPED_BODY_ENTER); CommsScreen(typed,conversation=thread) }
         }else{
-            ui.setContent { CommsScreen(svc,conversation=thread) }
+            HypouCommsCrashDiagnostic.preMountBoundary(HypouCommsCrashDiagnostic.PreMountBoundary.LEGACY_MOUNT_ENTER)
+            ui.setContent { HypouCommsCrashDiagnostic.preMountBoundary(HypouCommsCrashDiagnostic.PreMountBoundary.LEGACY_BODY_ENTER); CommsScreen(svc,conversation=thread) }
         }
         HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.INBOX_LATE_MOUNTED)
         waitText("Mensagem 1")
