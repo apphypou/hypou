@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-account-avatar-diagnostic' && github.event.before == '47fd81774a7418f496277c0a8107f14e0a287e96' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-account-avatar-diagnostic' && github.event.before == '41face30ecf7220fa7235b86cc3627c84f534bdb' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 47fd81774a7418f496277c0a8107f14e0a287e96
+          test "$parent" = 41face30ecf7220fa7235b86cc3627c84f534bdb
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF" = refs/heads/kmp-native/android-account-avatar-diagnostic
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 52f1e7d3edf38ad6adc2258dab2362e843e26d8d
@@ -44,7 +44,7 @@ jobs:
           test "$(git rev-parse HEAD:native-kmp/feature-account/build.gradle.kts)" = 60246de4ad42f55bd7fe445f45be78d8f3ed887e
           test "$(git rev-parse HEAD:native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AccountTest.kt)" = 4b1c0594d69f53598b571c3f84ca0a1b37698408
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-listing-staged-host-unit.yml)" = 7ff2a20eafa7a557750becf82412112dca8ca2b8
-          expected=$({ printf 'A\t%s\n' '.github/workflows/hypou-android-account-avatar.yml' 'native-kmp/feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidProfileAvatarUiProof.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AndroidAvatarPickerField.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AndroidAvatarDraft.kt' 'native-kmp/feature-account/src/commonTest/kotlin/app/hypou/account/AndroidProfileAvatarTest.kt' 'native-kmp/qa/android/account-avatar-ui-inventory.json' 'native-kmp/qa/android/account-avatar-ui.py' 'native-kmp/qa/android/account-avatar-unit.py' 'native-kmp/qa/android/emulator-account-avatar-ui.sh'; printf 'M\t%s\n' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountSettingsPanel.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/Account.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt'; } | sort)
+          expected=$(printf 'M\t%s\n' '.github/workflows/hypou-android-account-avatar.yml' 'native-kmp/qa/android/account-avatar-unit.py' 'native-kmp/qa/android/account-avatar-ui.py' | sort)
           actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$actual" = "$expected"
           test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/MainActivity.kt)" = ea1b28cd6b7959187b5e374b11c823ed638f67f4
@@ -78,9 +78,9 @@ jobs:
           echo '0e46b5e87859ba120617b05d2b59680cc1ad251606faa7bfc95a5b9b91518af0  qa/android/account-region-ui-inventory.json' | sha256sum -c -
           echo 'bf9c14879e1418301a30a3561c47bd05a99a54ca99349c07b7ee24fbc9265d61  qa/android/account-region-ui.py' | sha256sum -c -
           echo '77098814c2f1fd3b34704754022349ce73bf4b7368e99a89b93e21d65fdf133b  qa/android/account-region-unit.py' | sha256sum -c -
-          echo '727b6b14911f36a032a244e9778d6ea5b0effce55f3ebb8d888deaa81091d39f  qa/android/account-avatar-unit.py' | sha256sum -c -
+          echo 'c2df5810fa503811e5a00b5d2eba2568476f2f5e65272c44b44e43a6301c8716  qa/android/account-avatar-unit.py' | sha256sum -c -
           echo 'dc3ff99d5856c5f5002652e4095aeacded60ad83eb8f7035ece24003f4090c88  qa/android/account-avatar-ui-inventory.json' | sha256sum -c -
-          echo 'f3543e7187ac1d0b54086df1f62c9d37d646b9d5765828c9e95c5ee117d6a513  qa/android/account-avatar-ui.py' | sha256sum -c -
+          echo 'fcc5903dae00cdff0ea4d38f8bc5bab00396317f7b51a32dcec6c448429e40d1  qa/android/account-avatar-ui.py' | sha256sum -c -
           echo 'a1cff2a6ff5015bc5db6528e09184a40474cfce17acd35858a10a78f3a9d303e  qa/android/emulator-account-avatar-ui.sh' | sha256sum -c -
           echo '44253ffa1f4ba56f6a27c86aa197b9f73445caf8617579319f03fc29ab566f3b  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidAvatarDraft.kt' | sha256sum -c -
           echo '3d0ed7880aa60b9c76bcdb88b16b6ba7d5f36a97a663c916450875d7f78bb55c  feature-account/src/androidMain/kotlin/app/hypou/account/AccountSettingsPanel.kt' | sha256sum -c -
