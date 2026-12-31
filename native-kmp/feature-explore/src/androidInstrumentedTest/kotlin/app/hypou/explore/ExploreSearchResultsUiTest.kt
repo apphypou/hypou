@@ -3,7 +3,6 @@ package app.hypou.explore
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -170,15 +169,23 @@ class ExploreSearchResultsUiTest {
     }
 
     @Test fun staleSearchActionsCannotReviveAcrossEqualCriteriaOrAReopenedPanel(){
-        val p=Port();val c=ExploreController(p);mount(c)
+        val p=Port();val c=ExploreController(p)
+        var observed:ExploreSearchActionSnapshot?=null
+        ui.setContent{MaterialTheme{ExploreScreenWithSearchActionObserver(c){observed=it}}}
         ui.runOnIdle{p.complete(0,listOf(p.ad("root")))}
-        fun action(node:SemanticsNodeInteraction)=checkNotNull(node.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-        val oldMode=action(mode())
+        // Compose's cached semantics action calls its mutable node's current
+        // onClick. Capture the actual app lambda used by the rendered button.
+        fun actions()=ui.runOnIdle{checkNotNull(observed)}
+        mode().assertIsDisplayed()
+        val oldMode=checkNotNull(actions().mode)
         openSearch();draft("alfa");submit();applied("alfa")
         var firstAlfa:ExploreCriteria?=null
         ui.runOnIdle{p.complete(1,listOf(p.ad("alfa")));firstAlfa=c.state.criteria}
-        val oldSubmit=action(ui.onNodeWithTag("explore.search.submit"))
-        val oldClose=action(ui.onNodeWithText("Fechar busca",substring=false))
+        ui.onNodeWithTag("explore.search.submit").assertIsEnabled()
+        ui.onNodeWithText("Fechar busca",substring=false).assertIsEnabled()
+        val oldAlfa=actions()
+        val oldSubmit=checkNotNull(oldAlfa.submit)
+        val oldClose=oldAlfa.toggle
         // No panel close here: equality of criteria alone would revive the old
         // actions after alfa -> beta -> alfa within the same panel generation.
         draft("beta");submit();draft("alfa");submit()
@@ -187,12 +194,17 @@ class ExploreSearchResultsUiTest {
             p.complete(2,listOf(p.ad("old-beta")));p.complete(3,listOf(p.ad("new-alfa")))
         }
         draft("rascunho atual")
+        val currentAlfa=actions()
+        assertNotSame(oldSubmit,currentAlfa.submit);assertNotSame(oldClose,currentAlfa.toggle)
         ui.runOnIdle{oldSubmit();oldClose();assertEquals(4,p.requests.size)}
         applied("alfa");exactInput("rascunho atual")
-        val sameCriterionClose=action(ui.onNodeWithText("Fechar busca",substring=false))
-        val sameCriterionSubmit=action(ui.onNodeWithTag("explore.search.submit"))
+        val sameCriterion=actions()
+        val sameCriterionClose=sameCriterion.toggle
+        val sameCriterionSubmit=checkNotNull(sameCriterion.submit)
         closeSearch();openSearch();draft("rascunho mais novo")
         // Criteria identity has not changed, but the panel generation has.
+        val reopened=actions()
+        assertNotSame(sameCriterionClose,reopened.toggle);assertNotSame(sameCriterionSubmit,reopened.submit)
         ui.runOnIdle{
             sameCriterionClose();sameCriterionSubmit()
             assertEquals(4,p.requests.size)
@@ -202,6 +214,7 @@ class ExploreSearchResultsUiTest {
             assertEquals(ExploreCriteria(),p.requests[4].query)
             p.complete(4,listOf(p.ad("root-restored")))
         }
+        assertNotSame(oldMode,actions().mode)
         ui.runOnIdle{oldMode();assertEquals(5,p.requests.size)}
         ui.onNodeWithTag("explore.deck.root-restored").assertIsDisplayed()
         mode().assertTextContains("Ver lista").performClick()
@@ -211,7 +224,8 @@ class ExploreSearchResultsUiTest {
     @Test fun sameControllerRemountRetainsAppliedTermButRetiredOwnerCannotSubmitOrRevealOldResults(){
         val a=Port();val b=Port();val first=ExploreController(a);val second=ExploreController(b)
         var controller by mutableStateOf<ExploreController?>(first)
-        ui.setContent{MaterialTheme{controller?.let{ExploreScreen(it,demo=true,photo={})}}}
+        var observed:ExploreSearchActionSnapshot?=null
+        ui.setContent{MaterialTheme{controller?.let{ExploreScreenWithSearchActionObserver(it){actions->observed=actions}}}}
         ui.runOnIdle{a.complete(0,listOf(a.ad("first-root")))}
         openSearch();draft("primeira");submit();closeSearch()
         ui.runOnIdle{a.complete(1,listOf(a.ad("first-result")));controller=null}
@@ -220,7 +234,11 @@ class ExploreSearchResultsUiTest {
         ui.onNodeWithTag("explore.open.first-result").assertIsDisplayed()
         ui.runOnIdle{assertEquals(2,a.requests.size)}
         openSearch();exactInput("primeira");draft("pendente");submit()
-        val retired=checkNotNull(ui.onNodeWithTag("explore.search.submit").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        // The retired callback would dispatch this different, valid draft if
+        // it incorrectly remained live (an equal submitted term is a no-op).
+        draft("rascunho de dono retirado");exactInput("rascunho de dono retirado")
+        ui.onNodeWithTag("explore.search.submit").assertIsEnabled()
+        val retired=ui.runOnIdle{checkNotNull(observed?.submit)}
         ui.runOnIdle{
             assertEquals(3,a.requests.size);controller=second
         }

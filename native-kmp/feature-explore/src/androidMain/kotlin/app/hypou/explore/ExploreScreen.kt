@@ -59,9 +59,20 @@ import androidx.compose.ui.unit.dp
     key(controller) { ExploreSurfaceContent(controller,false,{ExploreThumbnail(it)},null,null,onOffer,onSellerBlocked,null,rootNotice,onProfileSavedBack) }
 }
 
+/** Direct app callback identities for instrumentation, before Compose's mutable
+ * click-semantics node can retarget them. Only the internal test entry supplies
+ * an observer; shipped entry points use the same surface with no observer. */
+internal class ExploreSearchActionSnapshot(val mode:(()->Unit)?,val toggle:()->Unit,val submit:(()->Unit)?)
+
+@Composable internal fun ExploreScreenWithSearchActionObserver(controller:ExploreController,
+    observe:(ExploreSearchActionSnapshot)->Unit) {
+    key(controller) { ExploreSurfaceContent(controller,true,{},null,null,null,null,null,null,null,observe) }
+}
+
 @Composable private fun ExploreSurfaceContent(controller:ExploreController, demo:Boolean,
     photo:@Composable (String)->Unit, onGuestSeller:((ExploreAd)->Unit)?, onGuestOffer:((ExploreAd)->Unit)?, onOffer:((ExploreAd)->Unit)?,onSellerBlocked:((String)->Unit)?,onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit)?,
-    rootNotice:(@Composable (()->Boolean)->Unit)?,onProfileSavedBack:(()->Unit)?) {
+    rootNotice:(@Composable (()->Boolean)->Unit)?,onProfileSavedBack:(()->Unit)?,
+    observeSearchActions:((ExploreSearchActionSnapshot)->Unit)?=null) {
     var saved by remember { mutableStateOf(controller.savedItems.state) }
     var catalogOpen by remember { mutableStateOf(false) }
     var returnToCatalog by remember { mutableStateOf<String?>(null) }
@@ -239,29 +250,37 @@ import androidx.compose.ui.unit.dp
                 val applied=state.criteria
                 val panelVersion=searchVersion
                 val panelOpen=showSearch
+                val modeAction:()->Unit={
+                    if(searchCurrent(applied,panelVersion) && applied.term.isBlank()){
+                        controller.cancelFeedOffer();ordinaryList=!ordinaryList
+                    }
+                }
+                val toggleAction:()->Unit={
+                    if(panelOpen && showSearch && searchCurrent(applied,panelVersion,allowDeniedClose=true)){
+                        // Closing an unapplied draft cannot change the submitted query.
+                        input=applied.term;showSearch=false;searchVersion=Any();focusManager.clearFocus()
+                    }else if(!panelOpen && !showSearch && searchCurrent(applied,panelVersion)){
+                        controller.cancelFeedOffer();input=applied.term;showSearch=true;searchVersion=Any()
+                    }
+                }
+                val submitAction:()->Unit={submitSearch(applied,panelVersion)}
+                if(observeSearchActions!=null) SideEffect {
+                    observeSearchActions(ExploreSearchActionSnapshot(
+                        modeAction.takeIf{applied.term.isBlank()},toggleAction,submitAction.takeIf{panelOpen}))
+                }
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                    if(applied.term.isBlank())TextButton(enabled=!state.accessDenied,onClick={
-                        if(searchCurrent(applied,panelVersion) && applied.term.isBlank()){
-                            controller.cancelFeedOffer();ordinaryList=!ordinaryList
-                        }
-                    },modifier=Modifier.testTag("explore.viewMode")) {
+                    if(applied.term.isBlank())TextButton(enabled=!state.accessDenied,onClick=modeAction,
+                        modifier=Modifier.testTag("explore.viewMode")) {
                         Text(if(ordinaryList)"Ver cartão" else "Ver lista")
                     }
-                    TextButton(enabled=!state.accessDenied || panelOpen,onClick={
-                        if(panelOpen && showSearch && searchCurrent(applied,panelVersion,allowDeniedClose=true)){
-                            // Closing an unapplied draft cannot change the submitted query.
-                            input=applied.term;showSearch=false;searchVersion=Any();focusManager.clearFocus()
-                        }else if(!panelOpen && !showSearch && searchCurrent(applied,panelVersion)){
-                            controller.cancelFeedOffer();input=applied.term;showSearch=true;searchVersion=Any()
-                        }
-                    }) {Text(if(panelOpen)"Fechar busca" else "Busca")}
+                    TextButton(enabled=!state.accessDenied || panelOpen,onClick=toggleAction) {Text(if(panelOpen)"Fechar busca" else "Busca")}
                     TextButton(onClick={controller.cancelFeedOffer();showFilters=true}){Text("Filtros")}
                 }
                 if(showSearch) OutlinedTextField(input,{input=it},enabled=!state.accessDenied,singleLine=true,
                     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
                     keyboardActions=KeyboardActions(onSearch={submitSearch(applied,panelVersion)}),
                     label={Text("Buscar anúncios")},modifier=Modifier.fillMaxWidth().testTag("explore.search"))
-                if(showSearch) TextButton(enabled=!state.accessDenied,onClick={submitSearch(applied,panelVersion)},
+                if(showSearch) TextButton(enabled=!state.accessDenied,onClick=submitAction,
                     modifier=Modifier.testTag("explore.search.submit")){Text("Buscar")}
                 if(applied.term.isNotBlank()){
                     Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){

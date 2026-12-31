@@ -1,5 +1,5 @@
 """One isolated optional Android feature subset. Never validates ordinary 860/878."""
-import hashlib, json, os, re, runpy, subprocess, sys
+import hashlib, json, os, re, runpy, subprocess, sys, time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -172,9 +172,32 @@ def host_state(args):
     if not (Path("/proc")/str(pid)).exists():return "HOST_ABSENT"
     return "HOST_EXACT" if owner_lib()["host_binding"](pid,shell)==generation else "HOST_HELD"
 
-def local_empty(adb):
-    require(Path(adb).is_absolute() and not any(os.environ.get(k) for k in ("ADB_SERVER_SOCKET","ANDROID_ADB_SERVER_ADDRESS","ANDROID_ADB_SERVER_PORT")))
-    return fixed_capture([adb,"devices"],timeout=10,limit=128).replace(b"\r",b"")==b"List of devices attached\n\n"
+# Host ADB retires its transport asynchronously after the owned emulator exits.
+# Only the exact old singleton may still be retiring; no additional emulator
+# or device command, no new signal, and never accept a nonempty list.
+_EMPTY_DEVICES=b"List of devices attached\n\n"
+_RETIRING_OWNED_DEVICES=frozenset((b"List of devices attached\nemulator-5556\tdevice\n\n",
+                                    b"List of devices attached\nemulator-5556\toffline\n\n"))
+def confirm_empty_after_owned_exit(a,p,F):
+    deadline=time.monotonic()+4
+    for attempt in range(4):
+        if p.exists():return 5
+        remaining=deadline-time.monotonic()
+        if remaining<=0:return 6
+        devices=F["fixed_command"]([a[0],"devices"],timeout=min(1.0,remaining),maximum=128).replace(b"\r",b"")
+        if p.exists():return 5
+        if time.monotonic()>deadline:return 6
+        if devices==_EMPTY_DEVICES:return 0
+        if devices not in _RETIRING_OWNED_DEVICES or attempt==3:return 6
+        remaining=deadline-time.monotonic()
+        if remaining<=0:return 6
+        time.sleep(min(.2,remaining))
+    return 6
+CLEANUP_CATEGORIES={0:"VERIFIED",5:"HELD_PROCESS",6:"HELD_DEVICE_LIST",7:"HELD_TRANSPORT"}
+def cleanup_list(args):
+    a=owner_args(*args)
+    require(os.environ.get("ANDROID_SERIAL")==a[1] and not any(os.environ.get(k) for k in ("ADB_SERVER_SOCKET","ANDROID_ADB_SERVER_ADDRESS","ANDROID_ADB_SERVER_PORT")))
+    return CLEANUP_CATEGORIES[confirm_empty_after_owned_exit(a,Path("/proc")/str(a[2]),owner_lib())]
 
 def xml_paths(module):
     root=Path(module)/"build/outputs/androidTest-results/connected"
@@ -234,9 +257,11 @@ def verify(identity,proof):
     statuses={m:{"state":"NOT_RUN_AFTER_HOLD","gradleExit":None} for m in ORDER}
     if runs.is_file() and not runs.is_symlink():
         j=load(runs);require(identity_matches(j,identity) and j.get("inventorySha256")==TARGET_SHA and set(j.get("states",{}))==set(ORDER));statuses=j["states"]
-    clean=False
+    clean=False;cleanup_category="HELD_NO_RECEIPT"
     if cleanup.is_file() and not cleanup.is_symlink():
-        j=load(cleanup);require(identity_matches(j,identity));clean=j.get("cleanupVerified") is True
+        j=load(cleanup);require(identity_matches(j,identity) and j.get("cleanupCategory") in CLEANUP_CATEGORIES.values())
+        require(type(j.get("cleanupVerified")) is bool and j["cleanupVerified"]==(j["cleanupCategory"]=="VERIFIED"))
+        clean=j["cleanupVerified"];cleanup_category=j["cleanupCategory"]
     # A missing build gate is a held result, not a success.
     apks=False
     try:check_apks(identity,proof);apks=True
@@ -272,7 +297,7 @@ def verify(identity,proof):
             "deviceApi":35 if any(v["ownerBeforeAfterVerified"] for v in modules.values()) else None,"ownedApi35BeforeAfterAll":owner_all,
             "selected":116,"addedExpected":18,"inheritedExpected":98,"nonselectedInherited":149,
             "knownLegacyCaseNotSelected":True,"nonselectedCases":excluded,"added":groups["added"],"inherited":groups["inherited"],"selectedCasesPassed":groups["added"]["passed"]+groups["inherited"]["passed"],
-            "apksBound":apks,"cleanupVerified":clean,"valid":bool(ok),"modules":modules,"rawXmlSha256":hashes}
+            "apksBound":apks,"cleanupVerified":clean,"cleanupCategory":cleanup_category,"valid":bool(ok),"modules":modules,"rawXmlSha256":hashes}
     write(proof/"feature-subset-observation.json",report)
     print("Optional Android feature subset raw passes:",report["selectedCasesPassed"],"/116; subset gate result:",("PASS" if ok else "HOLD"),"; ordinary gate unchanged.")
     return 0 if ok else 1
@@ -282,10 +307,10 @@ def main():
     if mode=="bind-apks" and len(sys.argv)==2:bind_apks(identity,proof);return 0
     if mode=="owner" and len(sys.argv)==7:return 0 if owner_checked(sys.argv[2:]) else 1
     if mode=="host" and len(sys.argv)==7:print(host_state(sys.argv[2:]));return 0
-    if mode=="local-empty" and len(sys.argv)==3:return 0 if local_empty(sys.argv[2]) else 1
+    if mode=="cleanup-list" and len(sys.argv)==7:print(cleanup_list(sys.argv[2:]));return 0
     if mode=="run" and len(sys.argv)==7:return execute(identity,proof,sys.argv[2:])
     if mode=="cleanup" and len(sys.argv)==3:
-        require(sys.argv[2] in ("VERIFIED","HELD"));write(proof/"feature-cleanup.json",{**identity,"cleanupVerified":sys.argv[2]=="VERIFIED"});return 0
+        require(sys.argv[2] in CLEANUP_CATEGORIES.values());write(proof/"feature-cleanup.json",{**identity,"cleanupCategory":sys.argv[2],"cleanupVerified":sys.argv[2]=="VERIFIED"});return 0
     if mode=="verify" and len(sys.argv)==2:return verify(identity,proof)
     return 1
 

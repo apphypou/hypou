@@ -273,7 +273,7 @@ target_args=("$adb_bin" "$ANDROID_SERIAL" "$pid" "$$" "$generation")
 target_helper=qa/android/feature-targeted116.py
 timeout --kill-after=2s 35s python3 -I -B "$target_helper" owner "${target_args[@]}"
 targeted_stop() {
-  local previous=$? host=HOST_HELD cleanup=HELD i
+  local previous=$? host=HOST_HELD cleanup=HELD_PROCESS i
   trap - EXIT
   set +e
   # No emulator console operation without still-exact host and guest owner.
@@ -289,9 +289,10 @@ targeted_stop() {
   done
   if [[ "$host" == HOST_ABSENT ]]; then
     wait "$pid" 2>/dev/null || true
-    if timeout --kill-after=1s 12s python3 -I -B "$target_helper" local-empty "$adb_bin"; then cleanup=VERIFIED; fi
+    cleanup="$(timeout --kill-after=1s 6s python3 -I -B "$target_helper" cleanup-list "${target_args[@]}" 2>/dev/null)" || cleanup=HELD_TRANSPORT
+    case "$cleanup" in VERIFIED|HELD_PROCESS|HELD_DEVICE_LIST|HELD_TRANSPORT) ;; *) cleanup=HELD_TRANSPORT ;; esac
   fi
-  if ! python3 -I -B "$target_helper" cleanup "$cleanup"; then cleanup=HELD; fi
+  if ! python3 -I -B "$target_helper" cleanup "$cleanup"; then cleanup=HELD_TRANSPORT; fi
   if [[ "$cleanup" != VERIFIED && "$previous" == 0 ]]; then previous=1; fi
   exit "$previous"
 }

@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-feature-validation' && github.event.before == 'f21b48020fb49d128759868a9dbc52825f9ebfa3' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-feature-validation' && github.event.before == 'f4e05381a7e30cddf92e004fe1f9b822049096ec' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = f21b48020fb49d128759868a9dbc52825f9ebfa3
+          test "$parent" = f4e05381a7e30cddf92e004fe1f9b822049096ec
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF" = refs/heads/kmp-native/android-feature-validation
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 52f1e7d3edf38ad6adc2258dab2362e843e26d8d
@@ -51,7 +51,7 @@ jobs:
           echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
           echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
           echo '85dd27b46971b1f226cca892f57b9a41593383082435ae1bd6362ddc6a195ed1  feature-explore/build.gradle.kts' | sha256sum -c -
-          echo 'e0465e307bbd110d630a29d8dfa67b41971c7796dc1d60afd7dfeb1baa1ba484  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreScreen.kt' | sha256sum -c -
+          echo '2c1eefb2f46e46f8b43607bcfe54bf38f105db9d2ba02dac0993ff0be65ecad3  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreScreen.kt' | sha256sum -c -
           echo 'b45ce334b8b3959d77bd9c8e8940fce4d775ddd5deea9bd608d080f4fe2f779c  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExploreFilterDialogUiTest.kt' | sha256sum -c -
           echo '36a66ff67c7947a29a9675fe8c086a24e85d79f617d0c6b914748867be4dc6b1  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExplorePendingNoticeRootSlotTest.kt' | sha256sum -c -
           echo 'f117037abcd4194d641351b041e24f44a9caf8e5804cad71d20444f5f42d2d8a  androidApp/src/androidTest/java/app/hypou/nativepreview/HostRouteJourneyTest.kt' | sha256sum -c -
@@ -75,7 +75,7 @@ jobs:
           echo '7afdd4cab98bfaca9489f8a30d181bc8e817d754528ebbe75e70ace1f70f97e7  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxEmptyDiscoveryTest.kt' | sha256sum -c -
           echo '1292e91a1706721572297efebaa921ecac533511e5be4623579259dc6b46847f  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatMessageReadabilityUiTest.kt' | sha256sum -c -
           echo '75ad66703664d450124a17c8f504a24b8caa4cb9af1c26d6a524bf6326acd613  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatMessagePresentation.kt' | sha256sum -c -
-          echo '104feb680ef5a6dfdadaaa793ad26eb2f58a02fe3bfbbd611316a6254343a4fb  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExploreSearchResultsUiTest.kt' | sha256sum -c -
+          echo '483680a16eed87f5ad97bc6f1b2ee805c687791c3ef2868b8cdeb2a447e40542  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExploreSearchResultsUiTest.kt' | sha256sum -c -
           echo 'dd7a3a334ec0ab5ad1da6ef6c52268c2475eab386a4dca899afa3a525c01a5fc  feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidMarketEmptyDiscoveryTest.kt' | sha256sum -c -
           echo 'f8973348faee3a2303cd9bbf785c224b2f26912e2de66ee7baa63c217675d2ec  feature-market/src/androidMain/kotlin/app/hypou/market/MarketScreen.kt' | sha256sum -c -
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
@@ -105,8 +105,8 @@ jobs:
           echo '24471a5314856cc6f3abdd77e5ea3baa7928c8588cfa0f91115b6a9677ac5fc4  qa/android/ordinary-off/test-ordinary-off-proof.py' | sha256sum -c -
           echo '340b13f8ad9da2f8202e4c14b29e036d8269433fda00069d0e7f4d7518846d86  androidApp/build.gradle.kts' | sha256sum -c -
           echo '0b27ffb94b9cc9b7ca714d57d6545224f1ee1302667c002899fc2cabd72f4b2f  feature-market/build.gradle.kts' | sha256sum -c -
-          echo 'd77fbf23ec3586ce2592f4742e176dd09cd285ce2f2f7c4be485d520a0a2c1b2  qa/android/feature-targeted116.py' | sha256sum -c -
-          echo '7b03eb1d3b5ce91f69605bf1a58c0ae6eaa66d7236cd1d3f335a9361d0ddf461  qa/android/emulator-feature-targeted116.sh' | sha256sum -c -
+          echo '5cb189dec197f31db4368616224bfe20972c00a7ce33179685cacb954cfe3e27  qa/android/feature-targeted116.py' | sha256sum -c -
+          echo 'a54dc83abbe18cecd32f45ccdf2551ce909daec82c1bd0825a8f6fb1e89e3d82  qa/android/emulator-feature-targeted116.sh' | sha256sum -c -
           echo '4067efdb0d71458baba9e9ef863c3f08487d42eb927bb8cc610d70aa9482305e  qa/android/feature-targeted116-inventory.json' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
       - name: Assemble offline debug APK and instrumentation
