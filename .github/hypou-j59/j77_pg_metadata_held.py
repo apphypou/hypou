@@ -153,7 +153,7 @@ def run(*args):raise ValueError("HELD J77 physical ACL adapter; no actual188 or 
 # Exact physical scope for private.signup_limits, not a row-content dump.
 PRIVATE_SQL=enc("WITH n AS (SELECT * FROM pg_namespace WHERE nspname='private'), t AS (SELECT c.* FROM pg_class c JOIN n ON c.relnamespace=n.oid WHERE c.relname='signup_limits' AND c.relkind='r') "
  "SELECT json_build_array("
- "json_build_array(n.oid::bigint,n.nspowner::bigint,n.nspacl IS NULL,"+acl_sql("n.nspacl")+","+digest_sql("to_jsonb(n)") +"),"
+ "json_build_array(n.oid::bigint,n.nspowner::bigint,n.nspacl IS NULL,"+acl_sql("n.nspacl")+","+digest_sql("to_jsonb(n)")+","+digest_sql("jsonb_build_array(to_jsonb(n),NULL::jsonb,NULL::jsonb)") +"),"
  "json_build_array(t.oid::bigint,t.relowner::bigint,t.reltype::bigint,t.reltoastrelid::bigint,t.relkind::text,t.relpersistence::text,t.relrowsecurity,t.relforcerowsecurity,t.relispartition,t.relacl IS NULL,"+acl_sql("t.relacl")+",t.reloptions,t.relam::bigint,t.relreplident::text,"+digest_sql("to_jsonb(t)") +"),"
  "(SELECT json_agg(json_build_array(a.attnum,a.attname::text,a.atttypid::bigint,a.atttypmod,a.attcollation::bigint,a.attnotnull,a.attidentity::text,a.attgenerated::text,a.attisdropped,a.attacl IS NULL,a.attlen,a.attbyval,a.attalign::text,a.attstorage::text,a.attcompression::text,a.attndims,pg_get_expr(d.adbin,d.adrelid),d.adbin::text,"+digest_sql("to_jsonb(a)")+") ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=t.oid AND a.attnum>0),"
  "(SELECT json_agg(json_build_array(c.oid::bigint,c.conname::text,c.contype::text,c.conrelid::bigint,c.conindid::bigint,c.conkey::smallint[],c.condeferrable,c.condeferred,c.convalidated,c.confrelid::bigint,c.conparentid::bigint,c.conbin::text,c.conislocal,c.coninhcount,"+digest_sql("to_jsonb(c)")+") ORDER BY c.oid) FROM pg_constraint c WHERE c.conrelid=t.oid),"
@@ -179,7 +179,7 @@ def freeze(x):
 def parse_private(b,stage,oids,routines):
     stage_ok(stage);ck(stage>=189);o=name_oid(oids);x=frame(b);ck(type(x)is list and len(x)==11 and o["private"]is not None)
     n,t,columns,cons,index,relations,fns,types,toast,counts,rows=x;owner=o["owner"]
-    ck(type(n)is list and len(n)==5 and type(n[0])is int and n[0]==o["private"]and type(n[1])is int and n[1]==owner and n[2]is False and m.sha(n[4]))
+    ck(type(n)is list and len(n)==6 and type(n[0])is int and n[0]==o["private"]and type(n[1])is int and n[1]==owner and n[2]is False and m.sha(n[4])and m.sha(n[5]))
     sn=m.grant(N_DEFAULT,m.grants(("anon","authenticated","service_role"),("USAGE",)));ck(acl(n[3],"n")==sn)
     ck(type(t)is list and len(t)==15 and all(m.oid(t[k])for k in(0,1,2,3))and t[1]==owner and t[4:6]==["r","p"]and t[6]is False and t[7]is False and t[8]is False and t[9]is False and t[11]is None and type(t[12])is int and t[12]==2 and t[13]=="d"and m.sha(t[14]))
     ta=acl(t[10],"t");ck(ta==T_DEFAULT)

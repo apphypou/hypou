@@ -1,5 +1,5 @@
 """HELD #189–199 assembly. No callable SQL controller; no production, clients or providers."""
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 import hashlib,json
 import j77_typed_held as typed
 import j77_legacy_invariant_held as legacy
@@ -86,9 +86,29 @@ def combine(s,stage,leg,a,emit):
     return Observation(leg,z,d)
 def capture(s,stage,readonly,a,emit):
     leg=legacy.capture(s,stage,readonly,emit);return combine(s,stage,leg,a,emit)
+def legacy_pair(i,b,a):
+    # J64 inventories all namespaces (not just the extension schema). Build
+    # the exact expected snapshot from the verified predecessor, never by
+    # removing rows from the measured successor or trusting its reported hash.
+    if i!=189:return legacy.unchanged(b.legacy,a.legacy)
+    ck(b.legacy.stage==b.new.stage==188 and a.legacy.stage==a.new.stage==189)
+    ck(b.new.private is None and b.new.private_raw is None and b.new.identities[2] is None)
+    z=a.new;scope=z.private;ck(type(scope)is typed.PrivateScope and type(z.private_raw)is tuple and len(z.private_raw)==11)
+    ns=z.private_raw[0];ck(type(ns)is tuple and len(ns)==6)
+    owner,pub,oid=z.identities[:3];ck(typed.oid(owner)and typed.oid(pub)and typed.oid(oid)and pub!=oid)
+    rights=typed.grant(physical.N_DEFAULT,typed.grants(("anon","authenticated","service_role"),("USAGE",)))
+    ck(typed.oid(ns[0])and ns[0]==oid==scope.schema and typed.oid(ns[1])and ns[1]==owner and ns[2]is False)
+    ck(ns[3]==scope.schema_acl==rights and typed.sha(ns[4])and typed.sha(ns[5]))
+    k=("namespace",oid);old=b.legacy.ext_snap;ck(type(old)is dict and type(a.legacy.ext_snap)is dict and k not in old)
+    # Independent private capture hashes [the verified pg_namespace row,
+    # null, null]; an ordinary outgoing dependency or any initial privilege
+    # in the actual global snapshot necessarily yields a different digest.
+    post=a.legacy.ext_snap.get(k)
+    ck(type(post)is tuple and len(post)==2 and post[0]==ns[5]and post[1]is False)
+    return legacy.unchanged(replace(b.legacy,ext_snap={**old,k:(ns[5],False)}),a.legacy)
 def typed_delta(i,b,a,context):
     ck(type(i)is int and i in typed.ORDINALS and type(a)is Observation and type(b)is Observation and type(context)is Anchor)
-    ck(legacy.unchanged(b.legacy,a.legacy)and new.raw_delta(i,b.new,a.new))
+    ck(legacy_pair(i,b,a)and new.raw_delta(i,b.new,a.new))
     ck(maps.catalog_delta(i,b.legacy.catalog,a.legacy.catalog)and maps.directory(i,b.legacy.directory,a.legacy.directory,b.typed,a.typed))
     ck(maps.policy_delta(i,b.legacy.policies,a.legacy.policies,b.typed,a.typed,context.relations["items"],a.new.identities[5],a.new.identities[6]))
     ck(typed.transition(i,b.typed,a.typed,physical.PRIVATE_DEFAULTS,physical.PRIVATE_PIN))
