@@ -3,7 +3,7 @@ No SQL execution, client data, function calls, external provider, or production.
 Requires actual raw199 predecessor and independent preserved full J77/inherited
 catalog closure; never use this isolated adapter as whole-schema admission.
 """
-import hashlib,json
+import hashlib,json,re
 from dataclasses import dataclass
 import j77_typed_held as m
 import j77_pg_metadata_held as ph
@@ -42,7 +42,7 @@ def sql(s):return ph.enc(s)
 def table_sql():
     return sql("WITH t AS (SELECT * FROM pg_class WHERE oid='public.messages'::regclass) SELECT json_build_array("
       "json_build_array(t.oid::bigint,t.reltype::bigint,t.relowner::bigint,t.relnatts,t.relkind::text,t.relrowsecurity,t.relforcerowsecurity,t.relacl IS NULL,"+ph.acl_sql("t.relacl")+","+ph.digest_sql("to_jsonb(t)-'relnatts'")+"),"
-      "(SELECT json_agg(json_build_array(a.attnum,a.attname::text,a.atttypid::bigint,a.atttypmod,a.attcollation::bigint,a.attlen,a.attbyval,a.attalign::text,a.attstorage::text,a.attcompression::text,a.attnotnull,a.atthasdef,a.atthasmissing,a.attidentity::text,a.attgenerated::text,a.attisdropped,a.attislocal,a.attinhcount,a.attstattarget,a.attndims,a.attacl IS NULL,"+ph.acl_sql("a.attacl")+",a.attoptions IS NULL,a.attfdwoptions IS NULL,a.attmissingval IS NULL,"+ph.digest_sql("to_jsonb(a)")+") ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid=t.oid AND a.attnum>0),"
+      "(SELECT json_agg(json_build_array(a.attnum,a.attname::text,a.atttypid::bigint,a.atttypmod,a.attcollation::bigint,a.attlen,a.attbyval,a.attalign::text,a.attstorage::text,a.attcompression::text,a.attnotnull,a.atthasdef,a.atthasmissing,a.attidentity::text,a.attgenerated::text,a.attisdropped,a.attislocal,a.attinhcount,a.attstattarget,a.attndims,a.attacl IS NULL,"+ph.acl_sql("a.attacl")+",a.attoptions IS NULL,a.attfdwoptions IS NULL,a.attmissingval IS NULL,"+ph.digest_sql("to_jsonb(a)")+",a.attoptions) ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid=t.oid AND a.attnum>0),"
       "(SELECT json_agg(json_build_array(c.relname::text,c.oid::bigint,"+ph.digest_sql("to_jsonb(c)")+","+ph.digest_sql("to_jsonb(i)")+") ORDER BY c.relname::text COLLATE \"C\") FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid=t.oid),"
       "(SELECT count(*) FROM public.messages))::text FROM t")
 def stock_sql():
@@ -64,22 +64,35 @@ def parse_stock(b):
 @dataclass(frozen=True)
 class Table:
     header:tuple;columns:tuple;indexes:tuple
+def attribute_version(options,exact):
+    # PostgreSQL REL_17_12 reserves pg_attver and assigns positive WAL LSNs.
+    # Existing options remain in every byte-identical row fingerprint; the
+    # newly added attribute must have only the internally created version.
+    ck(type(exact)is bool and type(options)is list and 1<=len(options)<=16 and all(type(v)is str and 1<=len(v)<=256 for v in options) and len(set(options))==len(options))
+    versions=[v[10:]for v in options if v.startswith("pg_attver=")]
+    ck(len(versions)==1 and (not exact or len(options)==1))
+    v=versions[0];ck(re.fullmatch(r"[1-9][0-9]{0,19}",v)is not None)
+    n=int(v);ck(0<n<=18446744073709551615)
+    return n
 def parse_table(b,stage,st,table_oid,type_oid):
     stage_ok(stage);ck(type(st)is Stock and m.oid(table_oid)and m.oid(type_oid))
     x=ph.frame(b,131072);ck(type(x)is list and len(x)==4 and type(x[3])is int and x[3]==0)
     t=x[0];ck(type(t)is list and len(t)==10 and ph.equal(t[:3],[table_oid,type_oid,st.owner])and type(t[3])is int and 5<=t[3]<=128 and ph.equal(t[4:8],["r",True,False,False])and ph.acl(t[8],"t")==MESSAGE_ACL and m.sha(t[9]))
-    a=x[1];ck(type(a)is list and len(a)==t[3])
+    a=x[1];ck(type(a)is list and len(a)==t[3]);versions=[]
     for i,q in enumerate(a,1):
-        ck(type(q)is list and len(q)==26 and type(q[0])is int and q[0]==i and type(q[1])is str and 1<=len(q[1])<=128 and type(q[2])is int and 0<=q[2]<=4294967295 and type(q[3])is int and type(q[4])is int and type(q[5])is int)
+        ck(type(q)is list and len(q)==27 and type(q[0])is int and q[0]==i and type(q[1])is str and 1<=len(q[1])<=128 and type(q[2])is int and 0<=q[2]<=4294967295 and type(q[3])is int and type(q[4])is int and type(q[5])is int)
         ck(all(type(q[j])is bool for j in (6,10,11,12,15,16,20,22,23,24)) and all(type(q[j])is str for j in (7,8,9,13,14)) and type(q[17])is int and (q[18] is None or type(q[18])is int)and type(q[19])is int and m.sha(q[25]))
         rights=ph.acl(q[21],"t");ck(q[20] is (not rights))
+        ck(q[22]is False);versions.append(attribute_version(q[26],stage>=200 and i==len(a)))
+    ck(versions==sorted(versions))
     names=[q[1]for q in a];ck(len(set(names))==len(names) and all(n in names for n in ("id","conversation_id","sender_id","content")))
     for n in ("conversation_id","sender_id"):
         q=a[names.index(n)];ck(q[2]==2950 and q[15]is False)
     if stage==199:ck("request_id"not in names)
     else:
         ck(names[-1]=="request_id")
-        ck(ph.equal(a[-1][1:25],["request_id",2950,-1,0,16,False,"c","p","",False,False,False,"","",False,True,0,None,0,True,[],True,True,True]))
+        ck(ph.equal(a[-1][1:25],["request_id",2950,-1,0,16,False,"c","p","",False,False,False,"","",False,True,0,None,0,True,[],False,True,True]))
+        ck(len(versions)>1 and versions[-1]>max(versions[:-1]))
     z=x[2];ck(type(z)is list and 1<=len(z)<=128 and all(type(v)is list and len(v)==4 and type(v[0])is str and 1<=len(v[0])<=128 and m.oid(v[1])and m.sha(v[2])and m.sha(v[3])for v in z))
     ck(len({v[0]for v in z})==len(z)and len({v[1]for v in z})==len(z)and z==sorted(z,key=lambda v:v[0]))
     ck((NEW_INDEX in {v[0]for v in z})is(stage>=200))
