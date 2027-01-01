@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j78-201-sterile' && github.event.before == '922d148e94a46a557686c68d776549e9525a8dce' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j78-201-sterile' && github.event.before == 'cb776e3cf0f7b62433c62400aed122ecce8c2457' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1920,7 +1920,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=922d148e94a46a557686c68d776549e9525a8dce
+          BASE=cb776e3cf0f7b62433c62400aed122ecce8c2457
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1929,7 +1929,7 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="922d148e94a46a557686c68d776549e9525a8dce"
+          base="cb776e3cf0f7b62433c62400aed122ecce8c2457"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
           if p[-1]!=b"" or len(p)!=7: raise ValueError("unexpected diff")
           if {(p[i],p[i+1].decode("utf8")) for i in (0,2,4)}!={
@@ -1937,7 +1937,7 @@ jobs:
               (b"M",".github/hypou-j59/j78_200_201_held.py"),
               (b"M",".github/workflows/hypou-disposable-backend.yml")}: raise ValueError("unexpected paths")
           PY
-          echo '736fe9320406cb3fc6479e0cbb1084710b33ab51019445e02ec018fbce5e6e73  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '08c81e4600d37125e43131326efa4f5455b85ad0c3c90596faa2dfc2e19dd2ae  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()

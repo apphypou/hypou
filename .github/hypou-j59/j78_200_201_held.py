@@ -109,7 +109,9 @@ def index_sql(stage):
       "(SELECT count(*) FROM pg_shdepend d JOIN pg_attribute a ON a.attrelid='public.messages'::regclass AND a.attname='request_id' WHERE d.classid=1259 AND d.objid=a.attrelid AND d.objsubid=a.attnum AND d.dbid=(SELECT oid FROM pg_database WHERE datname=current_database())))::text")
 def nulltest(rawtext,attnum):
     ck(type(rawtext)is str and 0<len(rawtext)<=4096)
-    n=p.parse_node("{DEFAULTLIST :args "+rawtext+"}");ck(p.fieldset(n)=={"args"});v,=evo.listof(p.field(n,"args"))
+    # PG17.12 index.c stores make_ands_explicit(ii_Predicate), not a list.
+    # Exactly one predicate means the actual root is a NULLTEST Node.
+    v=p.parse_node(rawtext)
     d=raw.start_fields(v,"NULLTEST","arg nulltesttype argisrow location")
     ck({k:v for k,v in d.items()if k!="arg"}=={"nulltesttype":"1","argisrow":"false","location":"@source-offset"})
     evo.var(d["arg"],1,evo.Col(attnum,"request_id",2950,"uuid",-1,0))
