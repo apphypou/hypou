@@ -18,6 +18,8 @@ import java.net.ProtocolException
 import java.security.cert.Certificate
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
@@ -32,7 +34,7 @@ class AndroidNewHypeProof {
     private val stamp="2026-12-29T05:10:00.000001+00:00"
     private val marker="/rest/v1/conversation_hype_states"
     private val match="00000000-0000-4000-8000-000000000008"
-    private class Local(url:URL,val reply:(Local)->Pair<Int,String>,val onOutput:(Local)->Unit):HttpsURLConnection(url) {
+    private class Local(url:URL,val reply:(Local)->Pair<Int,String>,val onOutput:(Local)->Unit,val onDisconnect:(Local)->Unit):HttpsURLConnection(url) {
         val sent=ByteArrayOutputStream();private val response by lazy{reply(this)}
         override fun setRequestMethod(value:String){if(value=="PATCH"){if(connected)throw ProtocolException("Already connected");method=value}else super.setRequestMethod(value)}
         fun query()=url.query.orEmpty().split('&').filter{it.isNotEmpty()}.associate{
@@ -41,7 +43,7 @@ class AndroidNewHypeProof {
         override fun getResponseCode()=response.first
         override fun getInputStream()=ByteArrayInputStream(response.second.toByteArray())
         override fun getOutputStream():ByteArrayOutputStream{onOutput(this);return sent}
-        override fun disconnect(){}
+        override fun disconnect(){onDisconnect(this)}
         override fun connect(){}
         override fun usingProxy()=false
         override fun getCipherSuite()="fixture"
@@ -49,9 +51,9 @@ class AndroidNewHypeProof {
         override fun getLocalCertificates():Array<Certificate>?=null
         override fun getServerCertificates():Array<Certificate> = emptyArray()
     }
-    private fun gateway(active:AtomicBoolean=AtomicBoolean(true),onOpen:(URL)->Unit={},onOutput:(Local)->Unit={},reply:(Local)->Pair<Int,String>)=
+    private fun gateway(active:AtomicBoolean=AtomicBoolean(true),onOpen:(URL)->Unit={},onOutput:(Local)->Unit={},onDisconnect:(Local)->Unit={},reply:(Local)->Pair<Int,String>)=
         AndroidCommsGateway("https://fixture.example.invalid","test",me,{ChatIdentity(if(active.get())me else peer,"fixture")},
-            {_,_->CommsSubscription{}},{url->onOpen(url);Local(url,reply,onOutput)})
+            {_,_->CommsSubscription{}},{url->onOpen(url);Local(url,reply,onOutput,onDisconnect)})
     private fun conversation(status:String="accepted",owner:String=me)=JSONArray().put(JSONObject().put("id",thread)
         .put("matches",JSONObject().put("user_a_id",owner).put("user_b_id",peer).put("status",status))).toString()
     /** Separate status authority reads are not Hype opening/marker operations. */
@@ -196,30 +198,53 @@ class AndroidNewHypeProof {
         assertTrue(calls.contains("GET /rest/v1/matches [authority]"))
     }
     @Test fun backDuringHeldMembershipCannotDispatchMarker(){
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_FIXTURE)
         val entered=AtomicBoolean(false);val returned=AtomicBoolean(false);val release=CountDownLatch(1)
+        // The reply flag alone precedes requestOutcome's finally. Observe only
+        // the exact held mock connection reaching disconnect; no coroutine or process claim.
+        val heldConnection=AtomicReference<Local?>(null);val heldDisconnects=AtomicInteger(0)
         val calls=CopyOnWriteArrayList<String>()
-        val g=gateway{c->
+        val g=gateway(onDisconnect={c->if(heldConnection.get()===c)heldDisconnects.incrementAndGet()}){c->
             statusReply(c)?.let{answer->calls.add(c.requestMethod+" "+c.url.path+" [authority]");return@gateway answer}
             calls.add(c.requestMethod+" "+c.url.path)
             when(c.url.path){
                 "/rest/v1/rpc/conversation_page"->200 to JSONArray().put(entry()).toString()
                 "/rest/v1/profiles"->200 to JSONArray().put(JSONObject().put("user_id",me).put("chat_terms_accepted_at",stamp)).toString()
                 "/rest/v1/messages"->if(c.requestMethod=="PATCH")204 to "" else 200 to "[]"
-                "/rest/v1/conversations"->{entered.set(true);check(release.await(10,TimeUnit.SECONDS));returned.set(true);200 to conversation()}
+                "/rest/v1/conversations"->{check(heldConnection.compareAndSet(null,c));entered.set(true);check(release.await(10,TimeUnit.SECONDS));returned.set(true);200 to conversation()}
                 else->error("Retired route must not dispatch marker")
             }
         }
         try{
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_MOUNT)
             ui.setContent{CommsScreen(g)}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_INBOX)
             ui.waitUntil(6000){ui.onAllNodesWithTag("comms.new-hype."+thread).fetchSemanticsNodes().isNotEmpty()}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_OPEN)
             ui.onNodeWithTag("comms.new-hype."+thread).performClick()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_ENTERED)
             ui.waitUntil(6000){entered.get()}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_NAVIGATE)
             ui.onNodeWithText("Voltar").performClick()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_RELEASE)
             release.countDown()
-            ui.waitUntil(6000){returned.get() && calls.count{it=="POST /rest/v1/rpc/conversation_page"}>=2}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_RETURN_AND_DISCONNECT)
+            ui.waitUntil(6000){returned.get() && calls.count{it=="POST /rest/v1/rpc/conversation_page"}>=2 && heldDisconnects.get()==1}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_DISCONNECT_ACK)
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_IDLE)
             ui.waitForIdle()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_NO_DISPATCH)
             assertTrue(calls.none{it.endsWith(marker)})
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_INBOX_RESTORED)
             ui.onNodeWithTag("comms.new-hype."+thread).assertExists()
+            assertEquals(1,heldDisconnects.get())
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_DONE)
+        } catch(original:Throwable){
+            try{
+                HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.NEW_HYPE_BACK_THROWN)
+                HypouCommsCrashDiagnostic.exception(original)
+            }catch(_:Throwable){ /* Diagnostic cannot replace the original failure. */ }
+            throw original
         } finally{release.countDown()}
     }
     @Test fun failedReadReceiptDoesNotMarkOrImplicitlyRetryOpening(){
