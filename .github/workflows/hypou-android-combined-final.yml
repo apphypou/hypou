@@ -1,4 +1,4 @@
-name: Hypou Android · release candidate offline 1213 casos
+name: Hypou Android · release candidate offline 1213 casos · Comms primeiro
 on:
   push:
     branches: [kmp-native/android-final-integrated-diagnostic]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-final-integrated-diagnostic' && github.event.before == '784964036e26e1d51fda08a3ae1a08f24fe46ea2' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-final-integrated-diagnostic' && github.event.before == '8807854c375855ad696d7343ab0e06b1e2ae6492' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -18,7 +18,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 5
+          fetch-depth: 7
           sparse-checkout: |
             native-kmp
       - name: Verify exact donor source union and prior immutable inventories
@@ -26,9 +26,15 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 784964036e26e1d51fda08a3ae1a08f24fe46ea2
-          test "$(git rev-parse "$parent^{tree}")" = f6d70184169e11aa44cd23376361c93ef43dfb84
-          cohort_base=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 8807854c375855ad696d7343ab0e06b1e2ae6492
+          test "$(git rev-parse "$parent^{tree}")" = 2120055afcc6e33ae8e8a9264b05aaea085aaf15
+          focus_base=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$focus_base" = b9cc69c23b58441c2bc7921153ebaf079c08595b
+          test "$(git rev-parse "$focus_base^{tree}")" = 0c5af537391a75e41fb67a00faa74d1b6dc8a770
+          timeline_base=$(git cat-file -p "$focus_base" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$timeline_base" = 784964036e26e1d51fda08a3ae1a08f24fe46ea2
+          test "$(git rev-parse "$timeline_base^{tree}")" = f6d70184169e11aa44cd23376361c93ef43dfb84
+          cohort_base=$(git cat-file -p "$timeline_base" | awk 'NF==0{exit} /^parent /{print $2}')
           test "$cohort_base" = 5e484af632bd89e242680302a2f3eb0f1107abaf
           test "$(git rev-parse "$cohort_base^{tree}")" = 5e253f88dcd743238df67373a95f9d98bc87e765
           retry_base=$(git cat-file -p "$cohort_base" | awk 'NF==0{exit} /^parent /{print $2}')
@@ -47,9 +53,16 @@ jobs:
           retry_actual=$(git diff --no-renames --name-status "$retry_base" "$cohort_base" | sort)
           test "$retry_actual" = "$retry_expected"
           cohort_expected=$(printf 'M\t%s\n' 'native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingStockQuantityField.kt' 'native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingStockQuantityTest.kt' 'native-kmp/qa/android/combined-final.py' '.github/workflows/hypou-android-combined-final.yml' | sort)
-          cohort_actual=$(git diff --no-renames --name-status "$cohort_base" "$parent" | sort)
+          cohort_actual=$(git diff --no-renames --name-status "$cohort_base" "$timeline_base" | sort)
           test "$cohort_actual" = "$cohort_expected"
-          expected=$(printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineUiTest.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' 'native-kmp/qa/android/final-comms-phase-monitor.py' '.github/workflows/hypou-android-combined-final.yml' 'native-kmp/qa/android/combined-final.py' | sort)
+          timeline_expected=$(printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineUiTest.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' 'native-kmp/qa/android/final-comms-phase-monitor.py' '.github/workflows/hypou-android-combined-final.yml' 'native-kmp/qa/android/combined-final.py' | sort)
+          timeline_actual=$(git diff --no-renames --name-status "$timeline_base" "$focus_base" | sort)
+          test "$timeline_actual" = "$timeline_expected"
+          focus_expected=$(printf 'A\t%s\n' 'native-kmp/qa/android/timeline-focus.py' 'native-kmp/qa/android/emulator-timeline-focus.sh' '.github/workflows/hypou-android-timeline-focus.yml' | sort)
+          focus_actual=$(git diff --no-renames --name-status "$focus_base" "$parent" | sort)
+          test "$focus_actual" = "$focus_expected"
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-timeline-focus.yml)" = 21936398d6e9b75a4eba0c8a4f48739da36c32f1
+          expected=$(printf 'M\t%s\n' '.github/workflows/hypou-android-combined-final.yml' 'native-kmp/qa/android/combined-final.py' | sort)
           actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$actual" = "$expected"
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
@@ -61,6 +74,8 @@ jobs:
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           mkdir -m 700 "$RUNNER_TEMP/hypou-combined-final-proof"
           cd native-kmp
+          echo 'af5a888a8d8981eebcd8403763e0ec7a00162f425e6eca328f06f0588dad9f67  qa/android/emulator-timeline-focus.sh' | sha256sum -c -
+          echo '1e149a6f1b172de8ba9de186016f92899821b4c089df64754fa9752c56f619db  qa/android/timeline-focus.py' | sha256sum -c -
           echo '10a4bed82fd478022d90d3f3f7c235c880620ddd4df8eaf6cfd93b7bb2f04c23  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineUiTest.kt' | sha256sum -c -
           echo '6894557cc8ce1cee81da54843c7d0660a48e8fd192b3d9869bbbfd263b26df57  androidApp/build.gradle.kts' | sha256sum -c -
           echo 'dd831db971184ff116f51e2b9fc8fd49b45b86cc04a9e9e0ebc869bf90561dec  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoHostRouteTicketProof.kt' | sha256sum -c -
@@ -178,7 +193,7 @@ jobs:
           echo '129fe2591ee296776877fb8ddd33e68e7d658a44233b0d7e74b274f65c93d103  qa/android/camera-compiled-proof.py' | sha256sum -c -
           echo '83b812f818aec8f882dc2bae2b3f659c4d74a072d341044821c590f48058cfbe  qa/android/combined-final-api-inventory.json' | sha256sum -c -
           echo '41e62b20ecac0619e52412b5bf350d145a34e3d594eb3626bf2fcdb33a9782d5  qa/android/combined-final-inventory.json' | sha256sum -c -
-          echo 'db78f52c511a5e44015cfffbb549ca07eff6a4df3ff1f1c499e52dac3cb926d3  qa/android/combined-final.py' | sha256sum -c -
+          echo 'f3f83fff645714edb192c2ef3957d3d81e0e134edcb7ee98338bd4d5eb23be70  qa/android/combined-final.py' | sha256sum -c -
           echo '6f64a2b070c847822c71a5e9a53f3007c430a521340b8c5c4ef9ad684b7108f2  qa/android/combined-supplemental-inventory.json' | sha256sum -c -
           echo '08510fcf0c06802a78ccb496f826df4b62378241558de374ebd939670d4c4e0b  qa/android/combined-supplemental.py' | sha256sum -c -
           echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
@@ -249,7 +264,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I -B qa/android/combined-final.py host-run
-      - name: Run exact 373 API35 tests across five owned offline modules including nine fresh Comms cohorts
+      - name: Run exact 373 API35 tests across five owned offline modules, Comms first including nine fresh cohorts
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' && steps.host.outcome == 'success' }}
         timeout-minutes: 240
         run: |

@@ -3,7 +3,8 @@ import hashlib,json,os,re,runpy,secrets,shutil,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="784964036e26e1d51fda08a3ae1a08f24fe46ea2"
+PARENT="8807854c375855ad696d7343ab0e06b1e2ae6492"
+PREVIOUS_SHARDED="784964036e26e1d51fda08a3ae1a08f24fe46ea2"
 PREVIOUS_COPROCESS="5e484af632bd89e242680302a2f3eb0f1107abaf"
 PRIOR_FIRST_FINAL_SOURCE="64b5dbe75b8d5f6ac54eb59a26b76a2f3e8e087c"
 SUPPLEMENTAL_SOURCE="e7c15a80bb08421b047174be0c1e65c53d40fa26"
@@ -17,6 +18,7 @@ TARGET_SHA="41e62b20ecac0619e52412b5bf350d145a34e3d594eb3626bf2fcdb33a9782d5"
 API_SHA="83b812f818aec8f882dc2bae2b3f659c4d74a072d341044821c590f48058cfbe"
 FULL_SHA="251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8"
 ORDER=("feature-explore","androidApp","feature-account","feature-comms","feature-market")
+EXECUTION_ORDER=("feature-comms","feature-explore","androidApp","feature-account","feature-market")
 API_COUNTS={"androidApp":40,"feature-account":46,"feature-comms":139,"feature-explore":55,"feature-market":93}
 HOST_COUNTS={"bridge:jvmTest":24,"feature-account:jvmTest":177,"feature-comms:jvmTest":45,"feature-comms:testDebugUnitTest":157,"feature-explore:jvmTest":114,"feature-market:jvmTest":184,"feature-market:testDebugUnitTest":97,"shared:jvmTest":10,"bridge:testDebugUnitTest":13,"feature-account:testDebugUnitTest":19}
 FULL_COUNTS={"androidApp":33,"feature-account":32,"feature-comms":49,"feature-explore":55,"feature-market":78}
@@ -52,7 +54,7 @@ def identity():
     s=os.environ.get("GITHUB_SHA","");r=os.environ.get("GITHUB_RUN_ID","")
     require(re.fullmatch("[0-9a-f]{40}",s) and s!=PARENT and re.fullmatch("[1-9][0-9]{0,20}",r) and os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and os.environ.get("GITHUB_REPOSITORY")=="apphypou/hypou" and os.environ.get("GITHUB_REF")==BRANCH)
     return {"schema":1,"source":s,"parent":PARENT,"runId":r,"runAttempt":"1","scope":SCOPE,"diagnosticOnly":True,"releaseCandidateValidation":True,"ordinaryGateValidated":False,"production":False,"provider":False,"staging":False,"physical":False,
-            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PRIOR_FIRST_FINAL_SOURCE,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True,"priorCoprocessSource":PREVIOUS_COPROCESS,"priorCoprocessRun":"53043760070","priorCoprocessZipSha256":"cabb181164d2344b1791a1d562390b7d2b29710c870a63ddb45b29e3f7c99bc3","priorCoprocess1115Of1213Held":True,"commsFreshCohorts":True,"priorShardedSource":PARENT,"priorShardedRun":"53046761989","priorShardedZipSha256":"bbc08726b864555841c08590eb7e268dbc8c7dfbe3559d06398dd0785d3ef206","priorSharded1196Of1213Held":True}
+            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PRIOR_FIRST_FINAL_SOURCE,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True,"priorCoprocessSource":PREVIOUS_COPROCESS,"priorCoprocessRun":"53043760070","priorCoprocessZipSha256":"cabb181164d2344b1791a1d562390b7d2b29710c870a63ddb45b29e3f7c99bc3","priorCoprocess1115Of1213Held":True,"commsFreshCohorts":True,"priorShardedSource":PREVIOUS_SHARDED,"priorShardedRun":"53046761989","priorShardedZipSha256":"bbc08726b864555841c08590eb7e268dbc8c7dfbe3559d06398dd0785d3ef206","priorSharded1196Of1213Held":True,"priorTimelineV4Source":"b9cc69c23b58441c2bc7921153ebaf079c08595b","priorTimelineV4Run":"53196460640","priorTimelineV4ZipSha256":"aa6170e04df7c99ee8fbc6c6655ef6c24f468a93659b084333ccc1275ae2f7d5","priorTimelineV4_1196Of1213Held":True,"priorFocusedSource":PARENT,"priorFocusedRun":"53201888449","priorFocusedZipSha256":"468b82899ebac5ad43ef85e08e47864e33a5599dc6edfbbf8bb4eccc2a17a5db","priorFocusedOneOnlyValidated":True,"commsFirstControlledComparison":True}
 def proof():
     p=Path(os.environ["RUNNER_TEMP"])/"hypou-combined-final-proof"
     require(p.is_absolute() and p.is_dir() and not p.is_symlink());return p
@@ -517,7 +519,8 @@ def verify_comms_cohorts(ids):
 def execute(args):
     target=plan()["api"];check_apks();require(host_verified());require(not any(xml_paths(m) for m in FULL_COUNTS))
     states={m:{"state":"NOT_RUN_AFTER_HOLD","gradleExit":None} for m in ORDER};stop=False
-    for m in ORDER:
+    require(len(EXECUTION_ORDER)==len(ORDER) and set(EXECUTION_ORDER)==set(ORDER))
+    for m in EXECUTION_ORDER:
         if stop:continue
         try:require(owner_checked(args));check_apks();require(not xml_paths(m))
         except (ValueError,OSError,subprocess.SubprocessError,KeyError):
