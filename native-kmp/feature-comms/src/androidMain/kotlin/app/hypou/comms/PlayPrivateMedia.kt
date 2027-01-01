@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -44,9 +45,13 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
 }
 
 /** Local viewer only. Feature caller owns exact route and local credential.
- * User must explicitly press Play for audio/video. Nothing plays or signs
- * in the background; closing/dismounting retires the exact local payload. */
-@Composable internal fun PlayPrivateMedia(media:ChatPrivatePlayback,close:()->Unit) {
+ * Modal playback requires an explicit Play control; inline audio can consume
+ * the exact one-shot original Play tap after native preparation. No signed
+ * prefetch, background play, invented audio waveform or duration. */
+@Composable internal fun PlayPrivateMedia(media:ChatPrivatePlayback,
+    inlineAudioStart:ChatInlineAudioStart?=null,close:()->Unit) {
+    val inlineAudio=inlineAudioStart!=null && media.kind=="audio"
+    require(inlineAudioStart==null || inlineAudio)
     val active=remember(media){AtomicBoolean(true)}
     val scope=rememberCoroutineScope()
     val latestClose by rememberUpdatedState(close)
@@ -58,6 +63,7 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
     var ready by remember(media){mutableStateOf(false)}
     var playing by remember(media){mutableStateOf(false)}
     var commandState by remember(media){mutableStateOf("Preparando mídia")}
+    var inlineStarting by remember(media,inlineAudioStart){mutableStateOf(inlineAudio)}
     var durationMs by remember(media){mutableIntStateOf(0)}
     var positionMs by remember(media){mutableIntStateOf(0)}
     var videoDimensions by remember(media){mutableStateOf<Pair<Int,Int>?>(null)}
@@ -70,8 +76,8 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
         return if(aspect in (1.0/64.0)..64.0)width to height else null
     }
     fun current()=active.get() && media.current()
-    fun closeNow(){if(active.compareAndSet(true,false)){media.retire();latestClose()}}
-    fun retireOnly(){active.set(false);media.retire()}
+    fun closeNow(){if(active.compareAndSet(true,false)){inlineAudioStart?.retire();media.retire();latestClose()}}
+    fun retireOnly(){active.set(false);inlineAudioStart?.retire();media.retire()}
     DisposableEffect(media){onDispose{
         retireOnly()
         bitmap?.recycle();bitmap=null
@@ -164,12 +170,30 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
                                 videoDimensions=dimensions?.let{(w,h)->saneDimensions(w,h)}
                             }
                             ready=true;commandState="Reprodução pronta"
+                            if(inlineAudio){
+                                if(inlineAudioStart?.consume(media)==true){
+                                    commandState="Comando de reprodução recebido"
+                                    scope.launch{
+                                        try{
+                                            if(!current() || player!==prepared || !ready || !media.valid() ||
+                                                !current() || player!==prepared || !ready){
+                                                if(current() && player===prepared)commandState="Comando indisponível"
+                                                return@launch
+                                            }
+                                            prepared.start()
+                                            playing=true;commandState="Reprodução iniciada"
+                                        }catch(e:CancellationException){throw e}
+                                        catch(_:Exception){if(current() && player===prepared){failure=true;commandState="Falha na reprodução"}}
+                                        finally{if(player===prepared)inlineStarting=false}
+                                    }
+                                }else inlineStarting=false
+                            }
                         }else done.complete(Unit)
                     }
                     mp.setOnCompletionListener { completed->if(player===completed){playing=false;positionMs=durationMs;commandState="Reprodução concluída"} }
                     mp.setOnVideoSizeChangedListener { changed,width,height->if(current() && player===changed)videoDimensions=saneDimensions(width,height) }
                     mp.setOnErrorListener { failed,_,_->
-                        if(player===failed && current()){failure=true;commandState="Falha na reprodução"}
+                        if(player===failed && current()){failure=true;inlineStarting=false;commandState="Falha na reprodução"}
                         done.complete(Unit);true
                     }
                     if(target!=null)mp.setSurface(target)
@@ -198,6 +222,7 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
         }
     }
     fun toggle(){
+        if(inlineStarting)return
         val exact=player ?:return
         commandState="Comando de reprodução recebido"
         scope.launch{
@@ -220,7 +245,7 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
             if(durationMs>0){
                 Text("${clock(positionMs)} / ${clock(durationMs)}",color=if(dark)Color.White else MaterialTheme.colorScheme.onSurface)
             }
-            TextButton(enabled=ready,onClick=::toggle,modifier=Modifier.testTag("comms.media.playback-control").semantics{stateDescription=commandState},
+            TextButton(enabled=ready && !inlineStarting,onClick=::toggle,modifier=Modifier.testTag("comms.media.playback-control").semantics{stateDescription=commandState},
                 colors=if(dark)ButtonDefaults.textButtonColors(contentColor=Color.White,disabledContentColor=Color.Gray)
                 else ButtonDefaults.textButtonColors()){
                 Text(if(playing)"Pausar" else "Reproduzir")
@@ -236,7 +261,20 @@ internal class ChatPlaybackDataSource(private val local:ChatAttachmentMetadataBy
             })}
         },modifier=modifier)
     }
-    if(media.kind=="audio") AlertDialog(onDismissRequest=::closeNow,
+    if(inlineAudio)Surface(
+        modifier=Modifier.fillMaxWidth().padding(top=6.dp).testTag("comms.media.inline-audio"),
+        shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surface
+    ){
+        Column(Modifier.padding(horizontal=8.dp,vertical=4.dp)){
+            if(failure)Text("Não foi possível abrir a mídia.")
+            else{
+                if(!ready || inlineStarting)LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=6.dp))
+                Controls(false)
+            }
+            TextButton(onClick=::closeNow){Text("Fechar áudio")}
+        }
+    }
+    else if(media.kind=="audio") AlertDialog(onDismissRequest=::closeNow,
         confirmButton={TextButton(onClick=::closeNow){Text("Fechar")}},
         title={Text("Áudio")},text={
             Column{

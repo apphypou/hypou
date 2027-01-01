@@ -88,23 +88,11 @@ interface AndroidSocialFlow {
         }else if(force || result.hostOwner()!=previous)notifyOwner(result.hostOwner())
     }
     val avatarMemberAdmission=LocalAndroidAvatarMemberAdmission.current
-    var settingsOpen by remember(controller,state.userId){mutableStateOf(false)}
-    if(settingsOpen && settings!=null && state.userId!=null){
-        val settingsOwner=checkNotNull(state.userId)
-        val settingsRoute=onAndroidProfileEditCurrent
-        val settingsActivity=remember(context){accountActivity(context) as? LifecycleOwner}
-        key(settings,settingsOwner){
-            val editor:(@Composable ()->Unit)?=if(controller?.supportsAndroidProfileAvatar()==true && settingsRoute!=null && avatarMemberAdmission?.invoke(settingsOwner)==true){
-                {
-                    AndroidSettingsAvatarEditor(controller,settingsOwner,settingsActivity,
-                        routeCurrent={settingsOpen && state.page==AccountPage.HOME && state.hostOwner()==settingsOwner && restored &&
-                            callbackUrl==null && settingsRoute.invoke() && avatarMemberAdmission?.invoke(settingsOwner)==true},onConfirmed={retireAvatar()})
-                }
-            }else null
-            AccountSettingsPanel(settings,settingsOwner,editor){settingsOpen=false}
-        }
-        return
-    }
+    var settingsOpen by remember(controller,state.userId,settings){mutableStateOf(false)}
+    var settingsVisit by remember(controller,state.userId,settings){mutableStateOf<Any?>(null)}
+    var settingsTransfer by remember(controller,state.userId,settings){mutableStateOf<AndroidSettingsSecurityTransfer?>(null)}
+    fun closeSettings(){settingsVisit=null;settingsOpen=false}
+    val latestSettingsRoute by rememberUpdatedState(onAndroidProfileEditCurrent)
     val page=state.page
     var email by remember(page,controller,state.userId){mutableStateOf(state.email)}
     var pw by remember(page,controller,state.userId){mutableStateOf(TextFieldValue(""))};var confirm by remember(page,controller,state.userId){mutableStateOf(TextFieldValue(""))}
@@ -195,7 +183,7 @@ interface AndroidSocialFlow {
         }
     }
     val fields=AccountFields(email,pw.text,confirm.text,code,accepted,name,location,bio,interests,null)
-    val run:(AccountAction)->Unit=actionRun@{ action ->
+    fun run(action:AccountAction,transfer:AndroidSettingsSecurityTransfer?=null){
         if(controller==null) {
             val target=when(action) {
                 AccountAction.REGISTER->AccountPage.REGISTER
@@ -205,7 +193,11 @@ interface AndroidSocialFlow {
             }
             if(target!=null) state=AccountSnapshot(target,"",null,"",null)
         } else if(restored && !busy) {
-            if(page==AccountPage.EDIT_PROFILE && action==AccountAction.SUBMIT && avatarSelectionPending)return@actionRun
+            val transferTicket=if(transfer==null)null else logoutForm.capture()
+            fun transferredCurrent()=transfer==null || (state.hostOwner()==transfer.owner &&
+                logoutForm.current(transferTicket) && transfer.current())
+            if(!transferredCurrent())return
+            if(page==AccountPage.EDIT_PROFILE && action==AccountAction.SUBMIT && avatarSelectionPending)return
             if(page==AccountPage.HOME)retireAvatar()
             if(action==AccountAction.LOGOUT)cancelGuestAuth() // explicit cancellation, irrespective of RPC outcome
             // The tap owns this exact origin route callback; never consult a newer
@@ -224,6 +216,7 @@ interface AndroidSocialFlow {
             val logoutOwner=state.userId
             visibility.hide();shareRoute.retire();busy=true
             scope.launch { try {
+                if(!transferredCurrent())return@launch
                 val owner=state.userId
                 if(splitOnboarding && page==AccountPage.INTERESTS && owner!=null){
                     if(action==AccountAction.BACK && prepared!=null){
@@ -297,7 +290,7 @@ interface AndroidSocialFlow {
                     action==AccountAction.LOGOUT && owner!=null -> {
                         fun current()=logoutForm.current(logoutTicket) && state.page==logoutPage &&
                             owner==logoutOwner && state.userId==owner && restored && foreground() &&
-                            !settingsOpen && latestCallback==null
+                            !settingsOpen && latestCallback==null && transferredCurrent()
                         if(!current())return@launch
                         val signedOut=controller.confirmAndroidLogout(owner,logoutPage,::current,::isRetryableAndroidLogoutNetworkFailure)
                         if(current())accept(signedOut)
@@ -311,11 +304,14 @@ interface AndroidSocialFlow {
                     }
                     page==AccountPage.HOME && owner!=null &&
                         action in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.REQUEST_DELETE) ->
-                            controller.performSettings(action,owner)
+                            if(transfer!=null)controller.performAndroidSettingsNavigation(action,transfer.owner,::transferredCurrent)
+                            else controller.performSettings(action,owner)
                     else -> controller.perform(action,fields)
                 }
-                accept(result)
-            } catch(e:CancellationException){throw e} catch(_:Exception){state=AccountSnapshot(state.page,state.email,state.profile,"Operação indisponível.",state.userId,state.needsApple)} finally {busy=false} }
+                if(transferredCurrent())accept(result)
+            } catch(e:CancellationException){throw e}
+              catch(_:Exception){if(transferredCurrent())state=AccountSnapshot(state.page,state.email,state.profile,"Operação indisponível.",state.userId,state.needsApple)}
+              finally {if(transfer!=null && settingsTransfer===transfer)settingsTransfer=null;busy=false} }
         }
     }
     LaunchedEffect(controller,callbackUrl) {
@@ -323,6 +319,7 @@ interface AndroidSocialFlow {
             if(state.page==AccountPage.HOME)retireAvatar()
             visibility.hide();shareRoute.retire();busy=true
             try {
+                if(callbackUrl!=null){settingsTransfer=null;closeSettings()}
                 val selected=initial;initial=AccountEntry.LOGIN
                 val result=if(callbackUrl!=null)controller.callback(callbackUrl) else
                     initialAccountEntry(controller,controller.perform(AccountAction.RESTORE,AccountFields()),selected)
@@ -333,6 +330,63 @@ interface AndroidSocialFlow {
     }
     BackHandler(enabled=restored && !busy && page !in setOf(AccountPage.HOME,AccountPage.LOGIN,AccountPage.LOAD_PROFILE)) {run(AccountAction.BACK)}
     val active=restored && !busy && !preview
+    val observedTransfer=settingsTransfer
+    val transferWitness=observedTransfer?.current()!=false
+    SideEffect {
+        if(observedTransfer!=null && settingsTransfer===observedTransfer && !transferWitness)settingsTransfer=null
+    }
+    if(settingsOpen && settings!=null && state.hostOwner()!=null && page==AccountPage.HOME){
+        val settingsOwner=checkNotNull(state.hostOwner())
+        val visit=checkNotNull(settingsVisit)
+        val settingsRoute=onAndroidProfileEditCurrent
+        val settingsActions=remember(settings,controller,settingsOwner,visit,activityOwner){AndroidAccountActionFormLease()}
+        var settingsActionEpoch by remember(settingsActions){mutableIntStateOf(0)}
+        DisposableEffect(activityOwner,settingsActions){
+            val observer=LifecycleEventObserver{_,event->
+                if(event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
+                    if(event==Lifecycle.Event.ON_DESTROY)settingsActions.retire() else settingsActions.advance()
+                    settingsActionEpoch++
+                }
+            }
+            activityOwner?.lifecycle?.addObserver(observer)
+            onDispose{activityOwner?.lifecycle?.removeObserver(observer);settingsActions.retire()}
+        }
+        val actionTicket=remember(settingsActions,settingsActionEpoch){settingsActions.capture()}
+        fun sameVisit()=settingsOpen && settingsVisit===visit && state.page==AccountPage.HOME &&
+            state.hostOwner()==settingsOwner && settingsActions.current(actionTicket)
+        fun securityCurrent()=sameVisit() && controller!=null && restored && !busy && foreground() &&
+            latestCallback==null && settingsRoute!=null && latestSettingsRoute===settingsRoute && settingsRoute.invoke()
+        key(settings,settingsOwner,visit){
+            val editor:(@Composable ()->Unit)?=if(controller?.supportsAndroidProfileAvatar()==true && settingsRoute!=null && avatarMemberAdmission?.invoke(settingsOwner)==true){
+                {
+                    AndroidSettingsAvatarEditor(controller,settingsOwner,activityOwner,
+                        routeCurrent={settingsOpen && settingsVisit===visit && state.page==AccountPage.HOME &&
+                            state.hostOwner()==settingsOwner && restored && latestCallback==null &&
+                            latestSettingsRoute===settingsRoute && settingsRoute.invoke() && avatarMemberAdmission?.invoke(settingsOwner)==true},
+                        onConfirmed={if(settingsOpen && settingsVisit===visit)retireAvatar()})
+                }
+            }else null
+            AccountSettingsPanel(settings,settingsOwner,editor,
+                accountActionsEnabled=avatarForeground && securityCurrent(),onAccountAction={action->
+                    if(action in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.LOGOUT,AccountAction.REQUEST_DELETE) &&
+                        securityCurrent()){
+                        // Transfer this exact explicit tap to the existing AccountForm dispatcher.
+                        // Its Android logout path retains the existing lifecycle/owner/receipt guard;
+                        // deletion only opens the same separate explicit-consent page.
+                        val handoff=Any()
+                        val transfer=AndroidSettingsSecurityTransfer(settingsOwner,handoff){
+                            settingsTransfer?.token===handoff && !settingsOpen && state.page==AccountPage.HOME &&
+                                state.hostOwner()==settingsOwner && restored && foreground() && latestCallback==null &&
+                                latestSettingsRoute===settingsRoute && settingsRoute?.invoke()==true
+                        }
+                        settingsTransfer=transfer
+                        closeSettings()
+                        run(action,transfer)
+                    }
+                }){if(settingsOpen && settingsVisit===visit)closeSettings()}
+        }
+        return
+    }
     AccountCanvas(page) {
         if(preview) Text("Prévia offline. Nenhuma credencial é coletada ou enviada.", modifier=Modifier.testTag("account.preview"))
         val finalOnboarding=page==AccountPage.INTERESTS && splitOnboarding && prepared!=null
@@ -479,7 +533,11 @@ interface AndroidSocialFlow {
                     }
                 }
             }
-            if(settings!=null)TextButton({retireAvatar();shareRoute.retire();settingsOpen=true}){Text("Preferências e bloqueios")}
+            if(settings!=null && readyOwner!=null)TextButton({
+                if(active && foreground() && latestCallback==null && state.hostOwner()==readyOwner){
+                    retireAvatar();shareRoute.retire();visibility.hide();settingsTransfer=null;settingsVisit=Any();settingsOpen=true
+                }
+            },enabled=active && avatarForeground){Text("Preferências e bloqueios")}
         }
         if(state.status.isNotEmpty())Text(state.status,Modifier.semantics { liveRegion=LiveRegionMode.Polite })
         if(state.status==ANDROID_APPLE_DELETION_SCHEDULED)TextButton({uri.openUri("https://support.apple.com/pt-br/102571")}){Text("Como remover o acesso da Apple")}
@@ -501,6 +559,9 @@ interface AndroidSocialFlow {
         }
     }
 }
+/** One explicit settings tap, transferred into the existing dispatcher. No new API. */
+private class AndroidSettingsSecurityTransfer(val owner:String,val token:Any,val current:()->Boolean)
+
 /** Ephemeral presentation-only state; no rememberSaveable, storage or credential changes. */
 private class AccountPasswordVisibility {
     var password by mutableStateOf(false)

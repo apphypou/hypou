@@ -17,6 +17,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
+internal fun voiceTerminationLabel(state:ForegroundVoiceState):String =
+    if(state.incoming && state.phase==CallPhase.RINGING)"Recusar" else "Encerrar"
+
 /** Only instantiated for an authenticated, enabled staging conversation. Explicit tap requests
  * Android's real permission; no pre-grant, no automatic launch, no notification-triggered call. */
 @Composable fun ForegroundVoicePanel(call:AndroidForegroundVoice,thread:String,
@@ -79,7 +82,7 @@ import kotlinx.coroutines.*
                 else->"Verificando chamada"
             })
             if(state.incoming && state.phase==CallPhase.RINGING)Button(enabled=foreground&&pending==null,onClick={request("accept")}){Text("Atender")}
-            TextButton(onClick={scope.launch{call.hangUp()}}){Text("Encerrar")}
+            TextButton(onClick={scope.launch{call.hangUp()}}){Text(voiceTerminationLabel(state))}
         }
         if(permissionDenied)Text("Permita o microfone para conversar.")
         if(state.notice.isNotEmpty())Text(state.notice)

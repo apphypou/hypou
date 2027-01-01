@@ -7,10 +7,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
-@Composable internal fun AccountSettingsPanel(bridge:SettingsBridge,owner:String,avatarEditor:(@Composable ()->Unit)?=null,close:()->Unit) {
+@Composable internal fun AccountSettingsPanel(bridge:SettingsBridge,owner:String,avatarEditor:(@Composable ()->Unit)?=null,
+    accountActionsEnabled:Boolean=false,onAccountAction:((AccountAction)->Unit)?=null,close:()->Unit) {
     // Each resource has its own result. A failed blocked-user read must not prevent an
     // interest edit, local reminder or avatar action; no success based on another endpoint.
     var blocked by remember(bridge,owner){mutableStateOf<SettingsResult?>(null)}
@@ -29,10 +31,9 @@ import kotlinx.coroutines.*
     BackHandler { close() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Configurações",style=MaterialTheme.typography.headlineMedium);TextButton(close){Text("Voltar")}
-        AccountDeviceReminder(bridge,owner)
-        AccountInterestSettings(bridge,owner)
-        if(avatarEditor!=null)avatarEditor()
-        else OutlinedButton(close){Text("Escolher foto de perfil")}
+        Text("Conta",style=MaterialTheme.typography.titleMedium)
+        if(onAccountAction!=null)TextButton({onAccountAction(AccountAction.CHANGE_PASSWORD)},
+            enabled=accountActionsEnabled,modifier=Modifier.testTag("settings.security.password")){Text("Alterar senha")}
         Text("Pessoas bloqueadas",style=MaterialTheme.typography.titleMedium)
         val r=blocked
         if(blockedBusy)CircularProgressIndicator()
@@ -43,7 +44,21 @@ import kotlinx.coroutines.*
             if(r!=null)Text(r.status)
             TextButton({blockedAction {bridge.blockedPeople(owner)}}){Text(if(r==null)"Ver pessoas bloqueadas" else "Atualizar pessoas bloqueadas")}
         }
+        HorizontalDivider()
+        Text("Preferências",style=MaterialTheme.typography.titleMedium)
+        AccountDeviceReminder(bridge,owner)
+        AccountInterestSettings(bridge,owner)
+        if(avatarEditor!=null)avatarEditor()
+        else OutlinedButton(close){Text("Escolher foto de perfil")}
+        HorizontalDivider()
         key(bridge,owner){AccountInformationSettings()}
+        if(onAccountAction!=null){
+            OutlinedButton({onAccountAction(AccountAction.LOGOUT)},enabled=accountActionsEnabled,
+                modifier=Modifier.fillMaxWidth().testTag("settings.security.logout")){Text("Sair da conta")}
+            TextButton({onAccountAction(AccountAction.REQUEST_DELETE)},enabled=accountActionsEnabled,
+                modifier=Modifier.testTag("settings.security.delete"),
+                colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Excluir conta")}
+        }
     }
     unblock?.let {user->AlertDialog(onDismissRequest={unblock=null},title={Text("Desbloquear "+user.name+"?")},
         confirmButton={TextButton({unblock=null;blockedAction {bridge.confirmUnblock(owner,user.id)}},enabled=!blockedBusy){Text("Desbloquear")}},

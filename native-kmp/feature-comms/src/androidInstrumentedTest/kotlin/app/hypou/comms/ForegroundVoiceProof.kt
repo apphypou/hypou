@@ -117,4 +117,15 @@ class ForegroundVoiceProof {
         f.call.close();f.callback!!(VoiceRoomEvent.Peer(b));assertFalse(f.call.state.value.occupied)
         f.call.start(thread);assertEquals(2,f.calls.size);assertEquals(2,f.closes)
     }
+    @Test fun incomingRingingLabelDeclinesThroughExactExistingHangUpWithoutConnecting()=runTest {
+        val f=Fixture(owner=b);f.answer(row("ringing"));f.call.inspectIncoming(id,thread)
+        assertEquals("Recusar",voiceTerminationLabel(f.call.state.value))
+        assertEquals("Encerrar",voiceTerminationLabel(ForegroundVoiceState(CallPhase.RINGING,true,incoming=false)))
+        assertEquals("Encerrar",voiceTerminationLabel(ForegroundVoiceState(CallPhase.ACCEPTED,true,incoming=true)))
+        assertEquals("Encerrar",voiceTerminationLabel(ForegroundVoiceState(CallPhase.CONNECTED,true,incoming=true)))
+        f.answer(row("declined"));f.call.hangUp()
+        assertEquals("declined",f.payload()["status"]!!.jsonPrimitive.content)
+        assertEquals(listOf("GET","PATCH"),f.calls.map{it.method})
+        assertEquals(0,f.connects);assertEquals(0,f.closes);assertFalse(f.call.state.value.occupied)
+    }
 }

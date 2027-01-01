@@ -278,6 +278,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 BuildConfig.HYPOU_ANDROID_VOICE_SDK,BuildConfig.HYPOU_ANDROID_VOICE_ENABLED,
                 BuildConfig.HYPOU_ANDROID_LIVEKIT_HOST,current.config.origin)
         }
+        val chromeRoute=journey.routeGeneration
+        val childChrome=rememberCommsChildChrome(current,tab,chromeRoute) {
+            journey.member===current && journey.tab==Tab.CHAT && journey.routeGeneration==chromeRoute
+        }
+        val reportChildChrome=remember(childChrome){childChrome::report}
         var chatCount by remember(current) { mutableStateOf<NavCount?>(null) }
         var tradeCount by remember(current) { mutableStateOf<NavCount?>(null) }
         var refreshBadges by remember(current) { mutableStateOf(0L) }
@@ -339,7 +344,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             }
         }else HypouScaffold(tab, onTab={dest ->
             if(dest==tab) refreshBadges++ else journey=journey.select(dest)
-        }, chatCount=chatCount, tradeCount=tradeCount) {
+        }, chatCount=chatCount, tradeCount=tradeCount, hideChrome=childChrome.focused) {
             when(tab){
                 Tab.EXPLORE -> Column(Modifier.fillMaxSize()) {
                     if(reminderNotice.isNotBlank())Text(reminderNotice)
@@ -421,9 +426,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                         })
                     }
                 }
-                Tab.CHAT -> AndroidChatCaptureHost(owner=current.userID,enabled=false){
-                    CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
-                        onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)
+                Tab.CHAT -> CompositionLocalProvider(LocalAndroidCommsChildChrome provides reportChildChrome){
+                    AndroidChatCaptureHost(owner=current.userID,enabled=false){
+                        CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
+                            onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)
+                    }
                 }
                 Tab.PROFILE -> {
                     val editRoute=journey.routeGeneration

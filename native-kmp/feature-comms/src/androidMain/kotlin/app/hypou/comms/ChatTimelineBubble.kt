@@ -16,16 +16,18 @@ import androidx.compose.ui.unit.dp
  * waveform/duration or inferred read state. */
 @Composable internal fun ChatTimelineBubble(
     message:CommsMessage,owner:String,showOpen:Boolean,openAllowed:Boolean,deleteAllowed:Boolean,
-    onOpen:()->Unit,onDelete:()->Unit
+    onOpen:()->Unit,onDelete:()->Unit,inlineAudioAction:Boolean=false,
+    inlineMedia:@Composable ()->Unit={}
 ){
-    val mediaLabel=when(message.kind){"image"->"Abrir foto do chat";"video"->"Abrir vídeo do chat";"audio"->"Abrir áudio do chat";else->null}
+    val mediaLabel=when(message.kind){"image"->"Abrir foto do chat";"video"->"Abrir vídeo do chat";"audio"->if(inlineAudioAction)"Reproduzir áudio do chat" else "Abrir áudio do chat";else->null}
     ChatMessageBubble(message,owner){
         if(!message.deleted && showOpen && mediaLabel!=null){
             FilledTonalButton(enabled=openAllowed,onClick=onOpen,
                 modifier=Modifier.padding(top=6.dp).semantics{contentDescription=mediaLabel}){
-                Text("Abrir mídia")
+                Text(if(message.kind=="audio" && inlineAudioAction)"Reproduzir áudio" else "Abrir mídia")
             }
         }
+        if(!message.deleted && message.kind=="audio" && inlineAudioAction)inlineMedia()
         if(!message.deleted && deleteAllowed)
             TextButton(onClick=onDelete){Text("Excluir")}
     }

@@ -172,4 +172,19 @@ import org.junit.runner.RunWith
         compose.onNode(hasText("Bloquear") and hasAnyAncestor(isDialog())).performClick()
         compose.runOnIdle{assertEquals(1,f.blocked);assertEquals(1,invalidations)}
     }
+    @Test fun microphonePendingAndDeniedGuidanceDoNotStartOrSendLegacyCapture(){
+        val f=CommsFixture();val perm=Permission();val mic=Capture();val files=Files()
+        compose.setContent{Column{FilePicker(LocalContext.current,f.thread,f.account,files,true,true,mic,perm){}}}
+        compose.onNodeWithText("Gravar áudio").performClick()
+        compose.onNodeWithText("Aguardando autorização do microfone.").assertIsDisplayed()
+        compose.onNodeWithText("Gravar áudio").assertIsNotEnabled()
+        compose.onNodeWithText("Microfone não autorizado.").assertDoesNotExist()
+        compose.runOnIdle{assertEquals(1,perm.prompts);assertEquals(0,mic.starts);perm.respond(false)}
+        compose.onNodeWithText("Aguardando autorização do microfone.").assertDoesNotExist()
+        compose.onNodeWithText("Microfone não autorizado.").assertIsDisplayed()
+        compose.onNodeWithText("Libere o microfone nas configurações do Android e tente novamente.").assertIsDisplayed()
+        compose.onNodeWithText("Gravar áudio").assertIsEnabled()
+        compose.onNodeWithText("Concluir gravação").assertDoesNotExist()
+        compose.runOnIdle{assertEquals(0,mic.starts);assertEquals(0,mic.finishes);assertEquals(0,files.uploads);assertEquals(0,files.posts)}
+    }
 }

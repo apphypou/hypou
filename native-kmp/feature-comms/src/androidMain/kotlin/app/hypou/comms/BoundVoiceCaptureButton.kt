@@ -62,11 +62,18 @@ import kotlinx.coroutines.CancellationException
         ){Text("Gravar áudio")}
     }
     val text=if(note.isNotEmpty())note else when(notice){
-        VoiceButtonAttempt.Notice.DENIED->"Microfone não autorizado."
+        VoiceButtonAttempt.Notice.DENIED->MicrophonePermissionDenied
         VoiceButtonAttempt.Notice.INTERRUPTED->"Gravação interrompida. Nenhum áudio enviado."
         VoiceButtonAttempt.Notice.UNAVAILABLE->"Não foi possível iniciar o microfone."
         VoiceButtonAttempt.Notice.CLEANUP_HELD->"A captura anterior ainda não foi liberada."
-        VoiceButtonAttempt.Notice.NONE->if(phase==VoiceButtonAttempt.Phase.RECORDING)"Gravando." else ""
+        VoiceButtonAttempt.Notice.NONE->when(phase){
+            VoiceButtonAttempt.Phase.PERMISSION->MicrophonePermissionPending
+            VoiceButtonAttempt.Phase.STARTING->"Preparando microfone."
+            VoiceButtonAttempt.Phase.RECORDING->"Gravando."
+            VoiceButtonAttempt.Phase.FINALIZING->"Concluindo gravação."
+            else->""
+        }
     }
     if(text.isNotEmpty())Text(text,style=MaterialTheme.typography.labelSmall)
+    if(text==MicrophonePermissionDenied)Text(MicrophonePermissionGuidance,style=MaterialTheme.typography.labelSmall)
 }

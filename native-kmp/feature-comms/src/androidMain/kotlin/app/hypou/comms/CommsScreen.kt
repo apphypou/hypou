@@ -1,6 +1,8 @@
 package app.hypou.comms
 
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
@@ -26,6 +28,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -58,6 +61,17 @@ internal class ChatCaptureHostConfig(
 )
 internal val LocalChatCaptureHost=staticCompositionLocalOf<ChatCaptureHostConfig?>{null}
 
+/** Same message row identity, not a mutable read receipt or timestamp.
+ * A changed object/ref or deleted row cannot retain an inline native owner. */
+private fun samePrivateMediaMessage(a:CommsMessage,b:CommsMessage)=
+    !a.deleted && !b.deleted && a.id==b.id && a.thread==b.thread &&
+        a.sender==b.sender && a.kind==b.kind && a.mediaRef==b.mediaRef
+
+private class ActivePrivateMedia(val message:CommsMessage,val payload:ChatPrivatePlayback,startInline:Boolean){
+    val inlineStart=if(startInline && payload.kind=="audio")ChatInlineAudioStart(payload) else null
+    fun retire(){inlineStart?.retire();payload.retire()}
+}
+
 @Composable fun CommsScreen() { val fixture=remember{CommsFixture()}; CommsScreen(fixture,fixture=true) }
 @Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null,
     tradeControls:(@Composable (String,()->Boolean)->Unit)?=null,textCheckpoint:AndroidChatTextCheckpoint?=null) {
@@ -71,9 +85,31 @@ internal val LocalChatCaptureHost=staticCompositionLocalOf<ChatCaptureHostConfig
     var captureConfigEpoch by remember(engine){mutableIntStateOf(0)}
     var confirmDelete by remember(engine,s.thread){mutableStateOf<CommsMessage?>(null)}
     var play by remember(engine,s.thread){mutableStateOf<Pair<String,String>?>(null)}
-    var privatePlay by remember(engine,s.thread){mutableStateOf<ChatPrivatePlayback?>(null)}
+    var privatePlay by remember(engine,s.thread){mutableStateOf<ActivePrivateMedia?>(null)}
     val playbackGeneration=remember(engine){java.util.concurrent.atomic.AtomicLong()}
-    fun closePrivatePlayback(){playbackGeneration.incrementAndGet();privatePlay?.retire();privatePlay=null}
+    val inlineRequestGeneration=remember(engine){java.util.concurrent.atomic.AtomicLong(-1)}
+    val inlineForeground=remember(engine,context){java.util.concurrent.atomic.AtomicBoolean(false)}
+    var inlineVisible by remember(engine,context){mutableStateOf(false)}
+    fun setInlineForeground(value:Boolean){inlineForeground.set(value);inlineVisible=value}
+    fun closePrivatePlayback(){playbackGeneration.incrementAndGet();inlineRequestGeneration.set(-1);privatePlay?.retire();privatePlay=null}
+    val latestInlinePause by rememberUpdatedState<()->Unit>({
+        setInlineForeground(false)
+        val generation=inlineRequestGeneration.get()
+        if(generation>=0 && playbackGeneration.get()==generation)closePrivatePlayback()
+    })
+    // Only an explicit next tap can wait for/retry the old native cleanup.
+    // Never start a newer player while an exact older release is uncertain.
+    suspend fun awaitPrivateRelease(route:()->Boolean):Boolean {
+        val fence=ChatNativePlaybackProcess.fence
+        repeat(20){
+            if(!route())return false
+            if(fence.available())return route()
+            delay(25)
+        }
+        if(!route())return false
+        val released=try{fence.retryHeld()}catch(e:CancellationException){throw e}catch(_:Exception){false}
+        return released && route() && fence.available()
+    }
     var showTerms by remember(engine,s.thread){mutableStateOf(false)}
     var showReport by remember(engine,s.thread){mutableStateOf(false)};var showBlock by remember(engine,s.thread){mutableStateOf(false)}
     var reason by remember(engine,s.thread){mutableStateOf("Golpe")};var detail by remember(engine,s.thread){mutableStateOf("")}
@@ -369,15 +405,16 @@ internal val LocalChatCaptureHost=staticCompositionLocalOf<ChatCaptureHostConfig
     DisposableEffect(engine,context){
         fun activity(c:Context):Activity? = when(c){is Activity -> c; is ContextWrapper -> if(c.baseContext===c)null else activity(c.baseContext);else->null}
         val own=activity(context)
+        setInlineForeground((own as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true)
         val observer=object:Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a:Activity){if(a===own && !visible){invalidate();engine.foreground();sync();visible=true}}
             override fun onActivityStopped(a:Activity){if(a===own){confirmedEmptyHead=null;pendingOpening=null;clearSelection();guard.invalidate();closePrivatePlayback();visible=false}}
-            override fun onActivityCreated(a:Activity,b:Bundle?){};override fun onActivityResumed(a:Activity){}
-            override fun onActivityPaused(a:Activity){};override fun onActivitySaveInstanceState(a:Activity,b:Bundle){}
+            override fun onActivityCreated(a:Activity,b:Bundle?){};override fun onActivityResumed(a:Activity){if(a===own)setInlineForeground(true)}
+            override fun onActivityPaused(a:Activity){if(a===own)latestInlinePause()};override fun onActivitySaveInstanceState(a:Activity,b:Bundle){}
             override fun onActivityDestroyed(a:Activity){}
         }
         own?.application?.registerActivityLifecycleCallbacks(observer)
-        onDispose{own?.application?.unregisterActivityLifecycleCallbacks(observer)}
+        onDispose{inlineForeground.set(false);own?.application?.unregisterActivityLifecycleCallbacks(observer)}
     }
     DisposableEffect(engine,s.thread,visible,privateEpoch,accessDenied){
         val id=s.thread;val sub=if(visible && !accessDenied && id!=null)service.subscribe(id){scope.launch(Dispatchers.Main){if(current() && visible && engine.snapshot().thread==id)refresh()}} else null
@@ -396,7 +433,14 @@ internal val LocalChatCaptureHost=staticCompositionLocalOf<ChatCaptureHostConfig
             try{admin.report(thread,reason,detail);if(!current())return@launch;showReport=false;detail="";notice="Denúncia enviada para análise."}
             catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar a denúncia."}finally{if(current())adminBusy=false}
         }}}){Text("Enviar denúncia")}},dismissButton={TextButton(enabled=!adminBusy,onClick={showReport=false}){Text("Cancelar")}})
-    privatePlay?.let{p->key(p){PlayPrivateMedia(p){if(privatePlay===p)closePrivatePlayback()}}}
+    privatePlay?.let{opened->
+        if(opened.inlineStart==null)key(opened){PlayPrivateMedia(opened.payload){if(privatePlay===opened)closePrivatePlayback()}}
+    }
+    LaunchedEffect(privatePlay,s.messages){
+        val opened=privatePlay ?:return@LaunchedEffect
+        if(opened.inlineStart!=null && s.messages.none{samePrivateMediaMessage(opened.message,it)} &&
+            privatePlay===opened)closePrivatePlayback()
+    }
     play?.let{p->PlayMedia(p.first,p.second){play=null}}
     confirmDelete?.let{m->AlertDialog(onDismissRequest={confirmDelete=null},title={Text("Excluir sua mensagem?")},confirmButton={TextButton(onClick={
         confirmDelete=null;scope.launch{try{(service as? AndroidChatFiles)?.deleteMine(m);refresh()}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível confirmar a exclusão."}}
@@ -601,36 +645,69 @@ internal val LocalChatCaptureHost=staticCompositionLocalOf<ChatCaptureHostConfig
                 if(s.mayLoadMessages)item(key="older-messages"){TextButton(onClick={scope.launch{refresh(true)}}){Text("Mensagens anteriores")}}
                 items(s.messages,key={it.id}){m->
                     val file=service as? AndroidChatFiles
+                    val validMedia=file!=null && !m.deleted && ChatMediaRules().ownedObject(m.mediaRef,m.thread,m.sender)!=null
+                    val inlineAction=file is AndroidCommsGateway && m.kind=="audio"
+                    // A pending Play click is tied to this exact composed row
+                    // before any async sign/fetch. Exact row disposal, replacement
+                    // or deletion retires that intent, even before prepare.
+                    val rowAlive=remember(m.id,m.thread,m.sender,m.kind,m.mediaRef,m.deleted){java.util.concurrent.atomic.AtomicBoolean(true)}
+                    DisposableEffect(rowAlive){onDispose{rowAlive.set(false)}}
+                    val inline=privatePlay?.takeIf{validMedia && it.inlineStart!=null && samePrivateMediaMessage(it.message,m)}
                     ChatTimelineBubble(m,service.account,
-                        showOpen=file!=null && !m.deleted && ChatMediaRules().ownedObject(m.mediaRef,m.thread,m.sender)!=null,
-                        openAllowed=current() && visible && !accessDenied,
+                        showOpen=validMedia && inline==null,
+                        openAllowed=current() && visible && !accessDenied && (!inlineAction || inlineVisible),
                         deleteAllowed=file!=null && ChatMediaRules().canDelete(m,service.account),
+                        inlineAudioAction=inlineAction,
                         onOpen=open@{
-                            if(file==null || !current() || !visible || accessDenied || engine.snapshot().thread!=m.thread)return@open
+                            if(file==null || !validMedia || !rowAlive.get() || !current() || !visible || accessDenied ||
+                                (inlineAction && !inlineForeground.get()) ||
+                                engine.snapshot().thread!=m.thread || engine.snapshot().messages.none{samePrivateMediaMessage(m,it)})return@open
                             if(file is AndroidCommsGateway){
-                                val released=try{ChatNativePlaybackProcess.fence.retryHeld()}
-                                    catch(e:CancellationException){throw e}catch(_:Exception){false}
-                                if(!released){notice="Reprodução anterior ainda não liberada.";return@open}
                                 closePrivatePlayback();play=null
                                 val generation=playbackGeneration.get()
-                                val route={guard.currentRoute(stamp) && playbackGeneration.get()==generation}
+                                if(inlineAction)inlineRequestGeneration.set(generation)
+                                val route={guard.currentRoute(stamp) && playbackGeneration.get()==generation &&
+                                    (!inlineAction || (rowAlive.get() && inlineForeground.get()))}
                                 val identityFence=if(durableText)checkNotNull(textCheckpoint)::matchesCapturedIdentity else null
                                 scope.launch{
                                     var candidate:ChatPrivatePlayback?=null
+                                    var published=false
                                     try{
+                                        if(!awaitPrivateRelease(route)){
+                                            if(route() && visible)notice="Reprodução anterior ainda não liberada."
+                                            return@launch
+                                        }
                                         val prepared=file.localPlayback(m,route,identityFence)
                                         candidate=prepared
                                         if(route() && visible && !accessDenied && engine.snapshot().thread==m.thread &&
-                                            prepared.valid() && route() && visible && !accessDenied){
-                                            if(ChatNativePlaybackProcess.fence.available()){privatePlay=prepared;candidate=null}
-                                            else notice="Reprodução anterior ainda não liberada."
+                                            prepared.valid() && route() && visible && !accessDenied &&
+                                            engine.snapshot().messages.any{samePrivateMediaMessage(m,it)}){
+                                            if(ChatNativePlaybackProcess.fence.available()){
+                                                privatePlay=ActivePrivateMedia(m,prepared,inlineAction);candidate=null;published=true
+                                            }else notice="Reprodução anterior ainda não liberada."
                                         }
                                     }catch(e:CancellationException){throw e}
                                     catch(_:Exception){if(route() && visible)notice="Não foi possível abrir a mídia."}
-                                    finally{candidate?.retire()}
+                                    finally{
+                                        candidate?.retire()
+                                        if(inlineAction && !published)inlineRequestGeneration.compareAndSet(generation,-1)
+                                    }
                                 }
                             }else scope.launch{try{val url=file.playback(m);if(current() && engine.snapshot().thread==m.thread && !accessDenied)play=url to m.kind}catch(e:CancellationException){throw e}catch(_:Exception){if(current())notice="Não foi possível abrir a mídia."}}
-                        },onDelete={if(file!=null && current() && visible && !accessDenied && engine.snapshot().thread==m.thread && ChatMediaRules().canDelete(m,service.account))confirmDelete=m})
+                        },onDelete={
+                            if(file!=null && current() && visible && !accessDenied && engine.snapshot().thread==m.thread && ChatMediaRules().canDelete(m,service.account)){
+                                if(privatePlay?.let{samePrivateMediaMessage(it.message,m)}==true)closePrivatePlayback()
+                                confirmDelete=m
+                            }
+                        },inlineMedia={
+                            if(inline!=null)key(inline){
+                                DisposableEffect(inline){onDispose{
+                                    inline.retire()
+                                    if(privatePlay===inline)closePrivatePlayback()
+                                }}
+                                PlayPrivateMedia(inline.payload,inline.inlineStart){if(privatePlay===inline)closePrivatePlayback()}
+                            }
+                        })
                     }}
             if(s.terms==false)TextButton(onClick={showTerms=true}){Text("Ler os termos para conversar")}
             if(!accessDenied && service is AndroidChatFiles && activeCaptureHost.get()===captureHost)key(engine,s.thread,privateEpoch,attachmentEpoch,captureHost){

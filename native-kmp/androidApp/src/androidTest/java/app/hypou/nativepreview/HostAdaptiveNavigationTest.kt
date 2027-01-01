@@ -4,12 +4,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.hypou.shared.Tab
+import app.hypou.comms.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,5 +84,96 @@ class HostAdaptiveNavigationTest {
         c.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         state(t,"1 troca pendente")
         c.assertIsSelected()
+    }
+
+    @Test fun focusedActualCommsConversationAndHistoryHideBarAndRailWithoutDraftRemount(){
+        val fixture=CommsFixture()
+        runBlocking{fixture.acceptTerms()}
+        val service=object:CommsGateway by fixture,AndroidMissedCallHistorySource{
+            override suspend fun missedCallHistory(stillCurrent:()->Boolean):List<AndroidMissedCall>{
+                check(stillCurrent());return emptyList()
+            }
+        }
+        val owner=Any()
+        var size by mutableStateOf(DpSize(360.dp,640.dp))
+        var focus:FocusManager?=null
+        var keyboard:SoftwareKeyboardController?=null
+        compose.setContent{
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)){
+                HypouTheme{
+                    val chrome=rememberCommsChildChrome(owner,Tab.CHAT,1L){true}
+                    val report=remember(chrome){chrome::report}
+                    val localFocus=LocalFocusManager.current;val localKeyboard=LocalSoftwareKeyboardController.current
+                    SideEffect{focus=localFocus;keyboard=localKeyboard}
+                    HypouScaffold(Tab.CHAT,{},hideChrome=chrome.focused){
+                        CompositionLocalProvider(LocalAndroidCommsChildChrome provides report){
+                            CommsScreen(service=service)
+                        }
+                    }
+                }
+            }
+        }
+        fun noChrome(){
+            compose.onNodeWithTag("hypou-nav-bar").assertDoesNotExist()
+            compose.onNodeWithTag("hypou-nav-rail").assertDoesNotExist()
+            compose.onNodeWithTag("host-tab-CHAT").assertDoesNotExist()
+        }
+        compose.onNodeWithTag("hypou-nav-bar").assertExists()
+        compose.onNodeWithText("Conversa de demonstração").performClick()
+        compose.waitUntil(6000){compose.onAllNodes(hasSetTextAction() and isEnabled()).fetchSemanticsNodes().size==1}
+        noChrome()
+        compose.onNode(hasSetTextAction()).performTextInput("Rascunho local")
+        compose.runOnIdle{focus?.clearFocus(force=true);keyboard?.hide()}
+        compose.runOnIdle{size=DpSize(720.dp,600.dp)}
+        noChrome()
+        compose.onNode(hasSetTextAction()).assertTextContains("Rascunho local")
+        compose.onNodeWithText("Voltar").performClick()
+        compose.onNodeWithTag("hypou-nav-rail").assertExists()
+        compose.onNodeWithTag("comms.calls").performClick()
+        compose.waitUntil(6000){compose.onAllNodesWithTag("calls.empty").fetchSemanticsNodes().size==1}
+        compose.onNodeWithTag("calls.empty").assertExists()
+        noChrome()
+        compose.onNodeWithTag("calls.back").performClick()
+        compose.onNodeWithTag("hypou-nav-rail").assertExists()
+        compose.onNodeWithTag("comms.calls").assertExists()
+    }
+
+    @Test fun exactOldCommsChromeReporterCannotHideReplacementOwnerTabOrRoute(){
+        data class FixtureOwner(val marker:String)
+        var owner by mutableStateOf(FixtureOwner("same"),referentialEqualityPolicy());var route by mutableLongStateOf(1L)
+        var tab by mutableStateOf(Tab.CHAT)
+        var latest:((Boolean)->Unit)?=null
+        compose.setContent{
+            HypouTheme{
+                val exactOwner=owner;val exactRoute=route;val exactTab=tab
+                val chrome=rememberCommsChildChrome(exactOwner,exactTab,exactRoute){
+                    owner===exactOwner && route==exactRoute && tab==exactTab && exactTab==Tab.CHAT
+                }
+                val reporter=remember(chrome){chrome::report}
+                SideEffect{latest=reporter}
+                HypouScaffold(tab,{},hideChrome=chrome.focused){Text("Conteúdo")}
+            }
+        }
+        lateinit var old:(Boolean)->Unit
+        compose.runOnIdle{old=checkNotNull(latest);old(true)}
+        compose.onNodeWithTag("host-tab-CHAT").assertDoesNotExist()
+        compose.runOnIdle{val prior=owner;owner=FixtureOwner("same");assertEquals(prior,owner);assertNotSame(prior,owner)}
+        compose.onNodeWithTag("host-tab-CHAT").assertExists()
+        compose.runOnIdle{old(true)}
+        compose.onNodeWithTag("host-tab-CHAT").assertExists()
+        lateinit var replaced:(Boolean)->Unit
+        compose.runOnIdle{replaced=checkNotNull(latest);replaced(true)}
+        compose.onNodeWithTag("host-tab-CHAT").assertDoesNotExist()
+        compose.runOnIdle{route++}
+        compose.onNodeWithTag("host-tab-CHAT").assertExists()
+        compose.runOnIdle{replaced(true)}
+        compose.onNodeWithTag("host-tab-CHAT").assertExists()
+        lateinit var chatRoute:(Boolean)->Unit
+        compose.runOnIdle{chatRoute=checkNotNull(latest);chatRoute(true)}
+        compose.onNodeWithTag("host-tab-CHAT").assertDoesNotExist()
+        compose.runOnIdle{tab=Tab.TRADES}
+        compose.onNodeWithTag("host-tab-TRADES").assertIsSelected()
+        compose.runOnIdle{chatRoute(true);checkNotNull(latest)(true)}
+        compose.onNodeWithTag("host-tab-TRADES").assertIsSelected()
     }
 }

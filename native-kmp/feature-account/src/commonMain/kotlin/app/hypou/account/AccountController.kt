@@ -218,6 +218,13 @@ class AccountController(private val service:AccountService) {
     /** Security settings actions are scoped to the account that opened the settings sheet. */
     suspend fun performSettings(action:AccountAction,expectedOwner:String):AccountSnapshot =
         performInternal(action,AccountFields(),expectedOwner)
+    /** Android Settings navigation only. Local identity lookup may suspend;
+     * an explicitly transferred route must still be current before changing the page.
+     * Legacy performSettings and iOS retain their original behavior. */
+    internal suspend fun performAndroidSettingsNavigation(action:AccountAction,expectedOwner:String,stillCurrent:()->Boolean):AccountSnapshot {
+        require(action in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.REQUEST_DELETE))
+        return performInternal(action,AccountFields(),expectedOwner,settingsCurrent=stillCurrent)
+    }
     suspend fun confirmDeletion(expectedOwner:String,accepted:Boolean,appleCode:String?):AccountSnapshot =
         performInternal(AccountAction.SUBMIT,AccountFields(accepted=accepted,appleCode=appleCode),null,expectedOwner)
     /** Android-only confirm path; all existing Swift/legacy callers keep strict Apple code flow. */
@@ -288,7 +295,8 @@ class AccountController(private val service:AccountService) {
             return snapshot(ANDROID_DELETION_UNCONFIRMED)
          }finally{guard.unlock()}
     }
-    private suspend fun performInternal(action:AccountAction,fields:AccountFields,expectedSettingsOwner:String?,deletionOwner:String?=null):AccountSnapshot {
+    private suspend fun performInternal(action:AccountAction,fields:AccountFields,expectedSettingsOwner:String?,deletionOwner:String?=null,
+        settingsCurrent:(()->Boolean)?=null):AccountSnapshot {
         if(!guard.tryLock()) return snapshot("Aguarde a operação em andamento.")
         try {
             if(deletionOwner!=null && (action!=AccountAction.SUBMIT || page!=AccountPage.DELETE_CONFIRM ||
@@ -297,7 +305,14 @@ class AccountController(private val service:AccountService) {
                 if(action !in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.LOGOUT,AccountAction.REQUEST_DELETE) ||
                    page!=AccountPage.HOME || owner?.userId!=expectedSettingsOwner)
                     return snapshot("A conta ou tela mudou. Abra Configurações novamente.")
-                if(service.currentOwner()!=expectedSettingsOwner) fail(AccountIssue.UNAUTHORIZED)
+                if(settingsCurrent==null){
+                    if(service.currentOwner()!=expectedSettingsOwner) fail(AccountIssue.UNAUTHORIZED)
+                }else{
+                    if(!settingsCurrent())return snapshot("A conta ou tela mudou. Abra Configurações novamente.")
+                    val localOwner=service.currentOwner()
+                    if(!settingsCurrent())return snapshot("A conta ou tela mudou. Abra Configurações novamente.")
+                    if(localOwner!=expectedSettingsOwner) fail(AccountIssue.UNAUTHORIZED)
+                }
             }
             when(action) {
                 AccountAction.RESTORE -> { if(page==AccountPage.RESET_PASSWORD)return snapshot();val u=service.restore();if(u!=null) entered(u) else cleared() }

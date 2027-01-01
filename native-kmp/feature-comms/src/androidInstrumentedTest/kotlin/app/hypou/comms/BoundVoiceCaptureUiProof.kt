@@ -100,4 +100,19 @@ class BoundVoiceCaptureUiProof {
         ui.runOnIdle{assertSame(p.bytes,got);assertEquals(1,p.finishes);assertEquals(1,p.cleanups);got?.fill(0)}
         ui.onNodeWithText("Gravar áudio").assertIsEnabled()
     }
+    @Test fun exactPendingPermissionAndDeniedGuidanceNeverAcquireVoice(){
+        val a=ChatCaptureArbiter();val s=a.newScope();val p=Port(false);val received=AtomicInteger()
+        ui.setContent{Column{BoundVoiceCaptureButton(a,s,true,true,{true},{p}){received.incrementAndGet()}}}
+        ui.onNodeWithText("Gravar áudio").performClick()
+        ui.onNodeWithText("Aguardando autorização do microfone.").assertIsDisplayed()
+        ui.onNodeWithText("Gravar áudio").assertIsNotEnabled()
+        ui.onNodeWithText("Microfone não autorizado.").assertDoesNotExist()
+        ui.runOnIdle{assertNotNull(p.permission);assertEquals(0,p.starts);p.permission?.invoke(false)}
+        ui.onNodeWithText("Aguardando autorização do microfone.").assertDoesNotExist()
+        ui.onNodeWithText("Microfone não autorizado.").assertIsDisplayed()
+        ui.onNodeWithText("Libere o microfone nas configurações do Android e tente novamente.").assertIsDisplayed()
+        ui.onNodeWithText("Gravar áudio").assertIsEnabled()
+        ui.onNodeWithText("Concluir gravação").assertDoesNotExist()
+        ui.runOnIdle{assertEquals(0,p.starts);assertEquals(0,p.finishes);assertEquals(1,p.cleanups);assertEquals(0,received.get())}
+    }
 }

@@ -50,7 +50,7 @@ private fun navItem(tab:Tab,badge:NavBadge)=Modifier.testTag("host-tab-"+tab.nam
 
 @Composable internal fun HypouScaffold(
     selected: Tab, onTab: (Tab) -> Unit, chatCount: NavCount? = null,
-    tradeCount: NavCount? = null, content: @Composable () -> Unit
+    tradeCount: NavCount? = null, hideChrome:Boolean=false, content: @Composable () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val density=LocalDensity.current
@@ -60,7 +60,7 @@ private fun navItem(tab:Tab,badge:NavBadge)=Modifier.testTag("host-tab-"+tab.nam
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val presentation=navPresentation(maxWidth.value,maxHeight.value,imeVisible)
         Scaffold(containerColor=scheme.background,bottomBar={
-            if(presentation==NavPresentation.BAR) {
+            if(!hideChrome && presentation==NavPresentation.BAR) {
                 Box(Modifier.fillMaxWidth().testTag("hypou-nav-bar")
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))
                     .padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center) {
@@ -86,7 +86,7 @@ private fun navItem(tab:Tab,badge:NavBadge)=Modifier.testTag("host-tab-"+tab.nam
             // One content callsite regardless of bar/rail/keyboard. A resize cannot reset the
             // current feature's composition, owner, drafts, route or selected destination.
             Row(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
-                if(presentation==NavPresentation.RAIL) {
+                if(!hideChrome && presentation==NavPresentation.RAIL) {
                     NavigationRail(
                         modifier=Modifier.testTag("hypou-nav-rail").width(if(largeType)120.dp else 96.dp).fillMaxHeight(),
                         containerColor=scheme.surface,windowInsets=WindowInsets(0,0,0,0)) {

@@ -1,7 +1,11 @@
 package app.hypou.explore
 
+import kotlinx.coroutines.CancellationException
+
 /** All values are integer centavos, including filter boundaries. IDs are opaque backend identities. */
 data class ExploreVideo(val source:String,val poster:String?)
+/** Non-forgeable exact direct-profile read instance, not a listing or write authority. */
+class AndroidPublicProfileRead internal constructor(internal val id:String,internal val stillCurrent:()->Boolean)
 /** Authenticated recommendation, never input to a proposal or write. */
 data class ExploreCompatibility(val name:String,val count:Int,val thumbnail:String?) {
     val label:String get()="Compatível com $name"+if(count>1) " e +${count-1} "+if(count==2) "item seu" else "itens seus" else ""
@@ -155,6 +159,9 @@ class ExploreController(private val port: ExplorePort) {
     private var ended=false
     private var requestedDetailID:String?=null
     private var requestedSellerID:String?=null
+    // Direct public-profile links are a distinct read-only Android surface,
+    // never a fabricated listing-derived seller action/catalog/share witness.
+    private var androidDirectProfile:AndroidPublicProfileRead?=null
     private var sellerCatalogEpoch=0L
     private var sellerCatalogIDs=emptySet<String>()
     private var sellerCatalogNext:ExploreSellerCatalogCursor?=null
@@ -175,11 +182,11 @@ class ExploreController(private val port: ExplorePort) {
         subscription=source.subscribe { id -> if(!ended && eventEpoch==generation)revalidateVisible(id) }
     }
     fun disposeSession() {
-        ended=true;requestedDetailID=null;requestedSellerID=null;retireSellerCatalog(); savedItems.reset(terminal=true);wishMatches.reset(terminal=true); (port as? ExploreAccessSignal)?.onAccessDenied(null); ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
+        ended=true;requestedDetailID=null;requestedSellerID=null;androidDirectProfile=null;retireSellerCatalog(); savedItems.reset(terminal=true);wishMatches.reset(terminal=true); (port as? ExploreAccessSignal)?.onAccessDenied(null); ++feedEpoch; ++surfaceEpoch; ++availabilityEpoch; ++offerEpoch; ++reputationEpoch
         checkingId=null; anchorOrder=emptyList();++eventEpoch;subscription?.close();subscription=null
         val previous=observe;observe=null;state=ExploreState();previous?.invoke(state)
     }
-    private fun resetSurfaceRequests() { ++offerEpoch;++reputationEpoch;++availabilityEpoch;checkingId=null;retireSellerCatalog() }
+    private fun resetSurfaceRequests() { androidDirectProfile=null;++offerEpoch;++reputationEpoch;++availabilityEpoch;checkingId=null;retireSellerCatalog() }
     private fun retireSellerCatalog(){ ++sellerCatalogEpoch;sellerCatalogIDs=emptySet();sellerCatalogNext=null }
     private fun catalogCurrent(subject:String)=!ended && !state.accessDenied && state.surface==ExploreSurface.SELLER &&
         state.surfacePhase==ExplorePhase.READY && state.seller?.id==subject && state.active?.sellerId==subject &&
@@ -282,6 +289,7 @@ class ExploreController(private val port: ExplorePort) {
         }
     }
     fun retryReputation() {
+        if(androidDirectProfile!=null)return
         val live=port as? ExploreLivePort ?: return
         val id=state.seller?.id ?: return
         if(ended || state.surface!=ExploreSurface.SELLER || state.reputationPhase==ExplorePhase.LOADING) return
@@ -346,7 +354,11 @@ class ExploreController(private val port: ExplorePort) {
         when(state.surface) {
             ExploreSurface.FEED -> if (state.feedPhase == ExplorePhase.FAILED) fetch(retryReplace)
             ExploreSurface.DETAIL -> requestedDetailID?.let { readDetail(it,state.active,requestedSellerID) }
-            ExploreSurface.SELLER -> showSeller(state.detailScrollOffset)
+            ExploreSurface.SELLER -> androidDirectProfile?.let{route->
+                val epoch=surfaceEpoch
+                if(directProfileCurrent(route,epoch))readAndroidPublicProfile(route)
+                else retireIfExactAndroidPublicProfile(route,epoch)
+            } ?:showSeller(state.detailScrollOffset)
         }
     }
     private fun fetch(replace: Boolean) {
@@ -386,6 +398,76 @@ class ExploreController(private val port: ExplorePort) {
     fun openListing(id: String) { state.rows.firstOrNull { it.id == id }?.let { showDetail(it) } }
     /** Host parses the canonical public item URL; only the UUID enters the feature. A true return
      * means a scoped read started, not that the ad is visible, available or owned by the caller. */
+    /** Internal Android route, admitted only by the exact current member host.
+     * No guest/profile discovery, no seller action or listing is implied by a public UUID.
+     * The caller owns an irreversible host route/identity witness; existing port enforces
+     * signed-in block-scoped public_profiles. No new backend capability. */
+    fun openAndroidPublicProfile(id:String,stillCurrent:()->Boolean):AndroidPublicProfileRead? {
+        val epoch=surfaceEpoch;val previous=androidDirectProfile
+        if(ended || state.accessDenied || (port as? ExploreLivePort)?.signedIn!=true ||
+            !listingUUID.matches(id) || id!=id.lowercase() || !androidProfileWitness(null,epoch,stillCurrent) ||
+            epoch!=surfaceEpoch || androidDirectProfile!==previous || ended || state.accessDenied)return null
+        val route=AndroidPublicProfileRead(id,stillCurrent)
+        readAndroidPublicProfile(route)
+        val after=surfaceEpoch
+        if(directProfileCurrent(route,after))return route
+        retireIfExactAndroidPublicProfile(route,after)
+        return null
+    }
+    private fun directProfileLocalCurrent(route:AndroidPublicProfileRead,epoch:Long)=
+        androidDirectProfile===route && epoch==surfaceEpoch && !ended && !state.accessDenied &&
+            state.surface==ExploreSurface.SELLER && (port as? ExploreLivePort)?.signedIn==true
+    private fun androidProfileWitness(route:AndroidPublicProfileRead?,epoch:Long,check:()->Boolean):Boolean =
+        try{check()}catch(e:CancellationException){
+            if(route!=null)retireIfExactAndroidPublicProfile(route,epoch)
+            throw e
+        }catch(_:Exception){false}
+    private fun directProfileCurrent(route:AndroidPublicProfileRead,epoch:Long)=
+        directProfileLocalCurrent(route,epoch) && androidProfileWitness(route,epoch,route.stillCurrent) &&
+            directProfileLocalCurrent(route,epoch)
+    private fun retireIfExactAndroidPublicProfile(route:AndroidPublicProfileRead,epoch:Long){
+        if(androidDirectProfile===route && surfaceEpoch==epoch)retireCurrentAndroidPublicProfile()
+    }
+    private fun readAndroidPublicProfile(route:AndroidPublicProfileRead){
+        val epoch=surfaceEpoch;val previous=androidDirectProfile
+        if(ended || state.accessDenied || (port as? ExploreLivePort)?.signedIn!=true ||
+            !androidProfileWitness(route.takeIf{previous===it},epoch,route.stillCurrent) ||
+            epoch!=surfaceEpoch || androidDirectProfile!==previous || ended || state.accessDenied){
+            if(previous===route)retireIfExactAndroidPublicProfile(route,epoch)
+            return
+        }
+        val token=++surfaceEpoch;resetSurfaceRequests();requestedDetailID=null;requestedSellerID=null
+        androidDirectProfile=route
+        apply(state.copy(surface=ExploreSurface.SELLER,active=null,seller=null,reputation=null,
+            reputationPhase=ExplorePhase.IDLE,offerPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.LOADING,
+            detailScrollOffset=0))
+        if(!directProfileCurrent(route,token)){retireIfExactAndroidPublicProfile(route,token);return}
+        fun complete(seller:Advertiser?,failed:Boolean){
+            if(token!=surfaceEpoch || androidDirectProfile!==route)return
+            if(!directProfileCurrent(route,token)){retireIfExactAndroidPublicProfile(route,token);return}
+            ++surfaceEpoch
+            val verified=seller?.takeIf{it.id==route.id}
+            apply(state.copy(seller=verified,surfacePhase=when{
+                failed || seller!=null && verified==null -> ExplorePhase.FAILED
+                verified==null -> ExplorePhase.MISSING
+                else -> ExplorePhase.READY
+            }))
+            // Read-only basic profile. Reputation/catalog/share/report/block remain
+            // withheld for this distinct direct route until exact admission is reviewed.
+        }
+        port.advertiser(route.id,{row->complete(row,false)},{complete(null,true)})
+    }
+    /** Exact host retirement. A delayed old ticket can never clear a replacement read. */
+    fun retireAndroidPublicProfile(ticket:AndroidPublicProfileRead):Boolean {
+        if(androidDirectProfile!==ticket)return false
+        retireCurrentAndroidPublicProfile();return true
+    }
+    private fun retireCurrentAndroidPublicProfile() {
+        if(androidDirectProfile==null)return
+        ++surfaceEpoch;resetSurfaceRequests();requestedDetailID=null;requestedSellerID=null
+        apply(state.copy(surface=ExploreSurface.FEED,active=null,seller=null,reputation=null,
+            reputationPhase=ExplorePhase.IDLE,offerPhase=ExplorePhase.IDLE,surfacePhase=ExplorePhase.IDLE))
+    }
     fun openSharedListing(id:String):Boolean {
         if(ended || state.accessDenied || !listingUUID.matches(id)) return false
         readDetail(id.lowercase(),null);return true
@@ -434,6 +516,7 @@ class ExploreController(private val port: ExplorePort) {
         }, { if(token==surfaceEpoch) { ++surfaceEpoch; apply(state.copy(surfacePhase=ExplorePhase.FAILED)) } })
     }
     fun back() {
+        if(androidDirectProfile!=null){retireCurrentAndroidPublicProfile();return}
         ++surfaceEpoch;resetSurfaceRequests()
         when(state.surface) {
             ExploreSurface.FEED -> cancelFeedOffer()
