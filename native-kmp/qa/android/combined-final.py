@@ -3,7 +3,8 @@ import hashlib,json,os,re,runpy,secrets,shutil,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="5e484af632bd89e242680302a2f3eb0f1107abaf"
+PARENT="784964036e26e1d51fda08a3ae1a08f24fe46ea2"
+PREVIOUS_COPROCESS="5e484af632bd89e242680302a2f3eb0f1107abaf"
 PRIOR_FIRST_FINAL_SOURCE="64b5dbe75b8d5f6ac54eb59a26b76a2f3e8e087c"
 SUPPLEMENTAL_SOURCE="e7c15a80bb08421b047174be0c1e65c53d40fa26"
 BASELINE="d1d3f3fef709bf5c699020f23be2654d06e93cc6"
@@ -51,7 +52,7 @@ def identity():
     s=os.environ.get("GITHUB_SHA","");r=os.environ.get("GITHUB_RUN_ID","")
     require(re.fullmatch("[0-9a-f]{40}",s) and s!=PARENT and re.fullmatch("[1-9][0-9]{0,20}",r) and os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and os.environ.get("GITHUB_REPOSITORY")=="apphypou/hypou" and os.environ.get("GITHUB_REF")==BRANCH)
     return {"schema":1,"source":s,"parent":PARENT,"runId":r,"runAttempt":"1","scope":SCOPE,"diagnosticOnly":True,"releaseCandidateValidation":True,"ordinaryGateValidated":False,"production":False,"provider":False,"staging":False,"physical":False,
-            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PRIOR_FIRST_FINAL_SOURCE,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True,"priorCoprocessSource":PARENT,"priorCoprocessRun":"53043760070","priorCoprocessZipSha256":"cabb181164d2344b1791a1d562390b7d2b29710c870a63ddb45b29e3f7c99bc3","priorCoprocess1115Of1213Held":True,"commsFreshCohorts":True}
+            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PRIOR_FIRST_FINAL_SOURCE,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True,"priorCoprocessSource":PREVIOUS_COPROCESS,"priorCoprocessRun":"53043760070","priorCoprocessZipSha256":"cabb181164d2344b1791a1d562390b7d2b29710c870a63ddb45b29e3f7c99bc3","priorCoprocess1115Of1213Held":True,"commsFreshCohorts":True,"priorShardedSource":PARENT,"priorShardedRun":"53046761989","priorShardedZipSha256":"bbc08726b864555841c08590eb7e268dbc8c7dfbe3559d06398dd0785d3ef206","priorSharded1196Of1213Held":True}
 def proof():
     p=Path(os.environ["RUNNER_TEMP"])/"hypou-combined-final-proof"
     require(p.is_absolute() and p.is_dir() and not p.is_symlink());return p

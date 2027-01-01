@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-final-integrated-diagnostic' && github.event.before == '5e484af632bd89e242680302a2f3eb0f1107abaf' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-final-integrated-diagnostic' && github.event.before == '784964036e26e1d51fda08a3ae1a08f24fe46ea2' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -18,7 +18,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 5
           sparse-checkout: |
             native-kmp
       - name: Verify exact donor source union and prior immutable inventories
@@ -26,9 +26,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 5e484af632bd89e242680302a2f3eb0f1107abaf
-          test "$(git rev-parse "$parent^{tree}")" = 5e253f88dcd743238df67373a95f9d98bc87e765
-          retry_base=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 784964036e26e1d51fda08a3ae1a08f24fe46ea2
+          test "$(git rev-parse "$parent^{tree}")" = f6d70184169e11aa44cd23376361c93ef43dfb84
+          cohort_base=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$cohort_base" = 5e484af632bd89e242680302a2f3eb0f1107abaf
+          test "$(git rev-parse "$cohort_base^{tree}")" = 5e253f88dcd743238df67373a95f9d98bc87e765
+          retry_base=$(git cat-file -p "$cohort_base" | awk 'NF==0{exit} /^parent /{print $2}')
           test "$retry_base" = 64b5dbe75b8d5f6ac54eb59a26b76a2f3e8e087c
           test "$(git rev-parse "$retry_base^{tree}")" = 9490d01239addd8176366d272a343d143833c1ce
           baseline=$(git cat-file -p "$retry_base" | awk 'NF==0{exit} /^parent /{print $2}')
@@ -41,9 +44,12 @@ jobs:
           previous_actual=$(git diff --no-renames --name-status "$baseline" "$retry_base" | sort)
           test "$previous_actual" = "$previous_expected"
           retry_expected=$({ printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidRealMessageOutcomeScreenProof.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' 'native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingStockQuantityTest.kt' 'native-kmp/qa/android/combined-final.py' '.github/workflows/hypou-android-combined-final.yml'; printf 'A\t%s\n' 'native-kmp/qa/android/final-comms-phase-monitor.py' 'native-kmp/qa/android/final-comms-stock-exit-monitor.py'; } | sort)
-          retry_actual=$(git diff --no-renames --name-status "$retry_base" "$parent" | sort)
+          retry_actual=$(git diff --no-renames --name-status "$retry_base" "$cohort_base" | sort)
           test "$retry_actual" = "$retry_expected"
-          expected=$(printf 'M\t%s\n' 'native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingStockQuantityField.kt' 'native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingStockQuantityTest.kt' 'native-kmp/qa/android/combined-final.py' '.github/workflows/hypou-android-combined-final.yml' | sort)
+          cohort_expected=$(printf 'M\t%s\n' 'native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingStockQuantityField.kt' 'native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingStockQuantityTest.kt' 'native-kmp/qa/android/combined-final.py' '.github/workflows/hypou-android-combined-final.yml' | sort)
+          cohort_actual=$(git diff --no-renames --name-status "$cohort_base" "$parent" | sort)
+          test "$cohort_actual" = "$cohort_expected"
+          expected=$(printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineUiTest.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' 'native-kmp/qa/android/final-comms-phase-monitor.py' '.github/workflows/hypou-android-combined-final.yml' 'native-kmp/qa/android/combined-final.py' | sort)
           actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$actual" = "$expected"
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
@@ -55,6 +61,7 @@ jobs:
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           mkdir -m 700 "$RUNNER_TEMP/hypou-combined-final-proof"
           cd native-kmp
+          echo '10a4bed82fd478022d90d3f3f7c235c880620ddd4df8eaf6cfd93b7bb2f04c23  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineUiTest.kt' | sha256sum -c -
           echo '6894557cc8ce1cee81da54843c7d0660a48e8fd192b3d9869bbbfd263b26df57  androidApp/build.gradle.kts' | sha256sum -c -
           echo 'dd831db971184ff116f51e2b9fc8fd49b45b86cc04a9e9e0ebc869bf90561dec  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoHostRouteTicketProof.kt' | sha256sum -c -
           echo '2dde46c2bd05ea6225dc5b786128972677f41fa9a898ad41040935dbaf8ae235  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoTypedHostUiProof.kt' | sha256sum -c -
@@ -108,7 +115,7 @@ jobs:
           echo '49ddb0efdefd0a28070fa53881f4d114c71b67b4eae537a448106868286cc801  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatPrivatePlaybackProof.kt' | sha256sum -c -
           echo '12456ffc595e0facd2c88cf5a444418c02540b3b2cb24951f1e631b112805fad  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatPrivatePlaybackUiProof.kt' | sha256sum -c -
           echo '90daa912c6f525db2daa73d1e9ef2580a94a731269e722e10f1276a5de3150e0  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouCommsFocusedListener.kt' | sha256sum -c -
-          echo 'b96dedaa99ec1246712b3fd476b85843355a0b02a904ee8afe1514fd367fe708  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
+          echo '81a1516fb6b1152b3dee7af585b1883c33446ed91512dea4e92441dc8b114038  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
           echo '4757a73b0b7020df0930e8274b66d74d9434e9e3f87003413396f3fbd0fc6c2f  feature-comms/src/androidMain/AndroidManifest.xml' | sha256sum -c -
           echo '90e7b72fb044f2bb879526a2e7fcf78f4eaad9acdf6aebe72f92d9231a862553  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidBoundVoicePort.kt' | sha256sum -c -
           echo '8667362925d855a2b0cd9a8ff8904c3f1acfe78c0e5dde12d7024128fca9ab82  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidChatAttachmentMetadataSource.kt' | sha256sum -c -
@@ -171,7 +178,7 @@ jobs:
           echo '129fe2591ee296776877fb8ddd33e68e7d658a44233b0d7e74b274f65c93d103  qa/android/camera-compiled-proof.py' | sha256sum -c -
           echo '83b812f818aec8f882dc2bae2b3f659c4d74a072d341044821c590f48058cfbe  qa/android/combined-final-api-inventory.json' | sha256sum -c -
           echo '41e62b20ecac0619e52412b5bf350d145a34e3d594eb3626bf2fcdb33a9782d5  qa/android/combined-final-inventory.json' | sha256sum -c -
-          echo '869261ce719e263dec8c682cc0d446106e6f5b455b933cde79efffe229c53dbe  qa/android/combined-final.py' | sha256sum -c -
+          echo 'db78f52c511a5e44015cfffbb549ca07eff6a4df3ff1f1c499e52dac3cb926d3  qa/android/combined-final.py' | sha256sum -c -
           echo '6f64a2b070c847822c71a5e9a53f3007c430a521340b8c5c4ef9ad684b7108f2  qa/android/combined-supplemental-inventory.json' | sha256sum -c -
           echo '08510fcf0c06802a78ccb496f826df4b62378241558de374ebd939670d4c4e0b  qa/android/combined-supplemental.py' | sha256sum -c -
           echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
@@ -189,7 +196,7 @@ jobs:
           echo '9c6574639b13a50b147a4abb59d56003f1ecdfa118c3ff4873d57b7c89801d5e  qa/android/verify-instrumentation.py' | sha256sum -c -
           echo 'a6c1c5903eb523f6fe88425c39fbd66016f38a8aa6a0d51bdcc8bcec5fe0f79b  settings.gradle.kts' | sha256sum -c -
           echo 'ea2d20a4c296dd362460ced9643e59529cc12983f1e2ad301693aca508a7bed5  feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingStockQuantityTest.kt' | sha256sum -c -
-          echo '8d5d0d9974e95f5b8dae46724ca8c561fd0cd9d6daf107ba5e4b4249807c0602  qa/android/final-comms-phase-monitor.py' | sha256sum -c -
+          echo '3b2bdabc3a3d64c8efb719360c33f407e0bbc94d6ac83cf6bfa4e571b2814486  qa/android/final-comms-phase-monitor.py' | sha256sum -c -
           echo '80d35b3a488dda8bb9d9b12f5da2e50c2d1c13c7e10709b2353bfac55143f10b  qa/android/final-comms-stock-exit-monitor.py' | sha256sum -c -
           echo 'fb94a8b3b9a75f4d77d434beac8ef816bdcd29f42fdeeed6c44f291eef356643  feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingStockQuantityField.kt' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties

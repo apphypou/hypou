@@ -63,25 +63,52 @@ class ChatTimelineUiTest {
     }
 
     @Test fun opensLatestAndFollowsNewMessageOnlyAtTail(){
-        val fake=Gateway()
-        ui.setContent{CommsScreen(fake,conversation=fake.a)}
-        waitForText("A 70")
-        text("A 21").assertIsNotDisplayed()
-        ui.runOnIdle{fake.append(fake.a,71)}
-        waitForText("A 71")
-        timeline().performScrollToNode(hasText("A 40"))
-        text("A 40").assertIsDisplayed()
-        text("A 71").assertIsNotDisplayed()
-        ui.runOnIdle{fake.append(fake.a,72)}
-        ui.waitForIdle()
-        text("A 40").assertIsDisplayed()
-        text("A 72").assertIsNotDisplayed()
-        // Returning deliberately to the latest message restores live follow.
-        timeline().performScrollToNode(hasText("A 72"))
-        waitForText("A 72")
-        timeline().performScrollToIndex(52)
-        ui.runOnIdle{fake.append(fake.a,73)}
-        waitForText("A 73")
+        try{
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_FIXTURE)
+            val fake=Gateway()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_MOUNT)
+            ui.setContent{CommsScreen(fake,conversation=fake.a)}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_INITIAL_VISIBLE)
+            waitForText("A 70")
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_OLD_HIDDEN)
+            text("A 21").assertIsNotDisplayed()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_APPEND71)
+            ui.runOnIdle{fake.append(fake.a,71)}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_NEW71_VISIBLE)
+            waitForText("A 71")
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_SCROLL40)
+            timeline().performScrollToNode(hasText("A 40"))
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_HISTORY_VISIBLE)
+            text("A 40").assertIsDisplayed()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_TAIL71_HIDDEN)
+            text("A 71").assertIsNotDisplayed()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_APPEND72)
+            ui.runOnIdle{fake.append(fake.a,72)}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_WAIT_IDLE)
+            ui.waitForIdle()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_HISTORY_PRESERVED)
+            text("A 40").assertIsDisplayed()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_NEW72_HIDDEN)
+            text("A 72").assertIsNotDisplayed()
+            // Returning deliberately to the latest message restores live follow.
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_SCROLL72)
+            timeline().performScrollToNode(hasText("A 72"))
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_NEW72_VISIBLE)
+            waitForText("A 72")
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_SCROLL_TAIL)
+            timeline().performScrollToIndex(52)
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_APPEND73)
+            ui.runOnIdle{fake.append(fake.a,73)}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_NEW73_VISIBLE)
+            waitForText("A 73")
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_DONE)
+        }catch(original:Throwable){
+            try{
+                HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TIMELINE_THROWN)
+                HypouCommsCrashDiagnostic.exception(original)
+            }catch(_:Throwable){ /* Optional observation never replaces the original failure. */ }
+            throw original
+        }
     }
 
     @Test fun olderPagePreservesPriorBoundaryAndNewConversationStartsAtOwnTail(){
