@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j78-201-sterile' && github.event.before == '64e1ed537cee845e24bc82897717f209758b3bb1' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j78-201-sterile' && github.event.before == 'bb8df8d54ca781ca5e82cd655b9ab1f7628f06ff' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1920,7 +1920,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=64e1ed537cee845e24bc82897717f209758b3bb1
+          BASE=bb8df8d54ca781ca5e82cd655b9ab1f7628f06ff
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1929,21 +1929,14 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="64e1ed537cee845e24bc82897717f209758b3bb1"
+          base="bb8df8d54ca781ca5e82cd655b9ab1f7628f06ff"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          if p[-1]!=b"" or len(p)!=19: raise ValueError("unexpected diff")
-          if {(p[i],p[i+1].decode("utf8")) for i in range(0,18,2)}!={
+          if p[-1]!=b"" or len(p)!=5: raise ValueError("unexpected diff")
+          if {(p[i],p[i+1].decode("utf8")) for i in (0,2)}!={
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"A",".github/hypou-j59/j78_200_201_held.py"),
-              (b"A",".github/hypou-j59/j78_bridge_held.py"),
-              (b"A",".github/hypou-j59/j78_capture_held.py"),
-              (b"A",".github/hypou-j59/j78_complement_held.py"),
-              (b"A",".github/hypou-j59/j78_control.py"),
-              (b"A",".github/hypou-j59/j78_handoff_digest_held.py"),
-              (b"A",".github/hypou-j59/j78_predecessor_held.py"),
               (b"M",".github/workflows/hypou-disposable-backend.yml")}: raise ValueError("unexpected paths")
           PY
-          echo 'e0ee0c91d9aea44b39fc941362f868919358313e3984dce9b26e0df55f68688b  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '48d5902b60b5bcc23e9c4a8735ad8789a418fde46e3c62b6e2357ab55757ffb7  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
