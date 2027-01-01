@@ -189,7 +189,10 @@ def effective(stage,t):
             extra=" OR has_function_privilege(r.oid,"+oid+",'EXECUTE') IS DISTINCT FROM false"if role not in allowed else""
             out.append("NOT EXISTS(SELECT 1 FROM pg_roles c CROSS JOIN pg_roles r WHERE c.rolname="+ph.lit(role)+" AND pg_has_role(c.oid,r.oid,'SET') IS DISTINCT FROM false AND (has_function_privilege(r.oid,"+oid+",'EXECUTE WITH GRANT OPTION') IS DISTINCT FROM false"+extra+"))")
     if stage>=200:
-        col=str(t.columns[-1][0]);obj="'public.messages'::regclass::oid"
+        # has_column_privilege(name/oid,oid,int2,text); int4->int2 is assignment-only.
+        ck(type(t.columns)is tuple and 1<=len(t.columns)<=128 and type(t.columns[-1])is tuple and len(t.columns[-1])==27)
+        attr=t.columns[-1];ck(type(attr[0])is int and attr[0]==len(t.columns) and attr[1]=="request_id")
+        col=str(attr[0])+"::smallint";obj="'public.messages'::regclass::oid"
         for role in ("public","anon","authenticated","service_role"):
             for p in ("INSERT","UPDATE","SELECT","REFERENCES"):
                 v=role=="service_role"or(role in("anon","authenticated")and p in("SELECT","REFERENCES"))
