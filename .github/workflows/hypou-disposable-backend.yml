@@ -1,7 +1,7 @@
-name: Hypou J78 · verify sterile messaging and avatar-reference metadata200–201
+name: Hypou J79 · verify sterile avatar lifecycle metadata202–205
 on:
   push:
-    branches: [kmp-native/j78-201-sterile]
+    branches: [kmp-native/j79-205-sterile]
     paths: ['.github/workflows/hypou-disposable-backend.yml']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j78-201-sterile' && github.event.before == 'c40c57199c6665c10c1d413d2faa599b9bf717cb' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j79-205-sterile' && github.event.before == '732d0836597bcfa3af4ec77766a1220124b46162' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1744,10 +1744,10 @@ jobs:
             /supabase/migrations/20261022180000_restrict_authenticated_rpc_surface.sql
             /supabase/migrations/20261022190000_local_qa_business_guards.sql
             /supabase/migrations/20261022200000_media_cleanup_and_push_eligibility.sql
-      - name: Check out pinned J78 exact 199 handoff, message and avatar metadata checks
+      - name: Check out pinned J79 exact 201 handoff and avatar lifecycle metadata checks
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          path: next78
+          path: next79
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -1915,12 +1915,25 @@ jobs:
             /.github/hypou-j59/j78_predecessor_held.py
             /supabase/migrations/20261107214000_chat_text_send_idempotency.sql
             /supabase/migrations/20261107221000_preserve_referenced_avatar_during_cleanup.sql
+            /.github/hypou-j59/j79_avatar_routines_held.py
+            /.github/hypou-j59/j79_avatar_tables_held.py
+            /.github/hypou-j59/j79_avatar_trigger_policy_held.py
+            /.github/hypou-j59/j79_capture_held.py
+            /.github/hypou-j59/j79_complement_held.py
+            /.github/hypou-j59/j79_control.py
+            /.github/hypou-j59/j79_handoff201_held.py
+            /.github/hypou-j59/j79_predecessor_held.py
+            /.github/hypou-j59/j79_source_held.py
+            /supabase/migrations/20261107222000_queue_abandoned_avatar_cleanup.sql
+            /supabase/migrations/20261107223000_serialize_avatar_cleanup_and_publication.sql
+            /supabase/migrations/20261107224000_retire_avatar_cleanup_paths.sql
+            /supabase/migrations/20261107225000_limit_avatar_deletion_to_workers.sql
       - name: Verify isolated platform and exact sterile app schema tranche
         working-directory: legacy
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=c40c57199c6665c10c1d413d2faa599b9bf717cb
+          BASE=732d0836597bcfa3af4ec77766a1220124b46162
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1929,15 +1942,23 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="c40c57199c6665c10c1d413d2faa599b9bf717cb"
+          base="732d0836597bcfa3af4ec77766a1220124b46162"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          if p[-1]!=b"" or len(p)!=7: raise ValueError("unexpected diff")
-          if {(p[i],p[i+1].decode("utf8")) for i in (0,2,4)}!={
+          if p[-1]!=b"" or len(p)!=23: raise ValueError("unexpected diff")
+          if {(p[i],p[i+1].decode("utf8")) for i in range(0,22,2)}!={
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"M",".github/hypou-j59/j78_200_201_held.py"),
+              (b"A",".github/hypou-j59/j79_avatar_routines_held.py"),
+              (b"A",".github/hypou-j59/j79_avatar_tables_held.py"),
+              (b"A",".github/hypou-j59/j79_avatar_trigger_policy_held.py"),
+              (b"A",".github/hypou-j59/j79_capture_held.py"),
+              (b"A",".github/hypou-j59/j79_complement_held.py"),
+              (b"A",".github/hypou-j59/j79_control.py"),
+              (b"A",".github/hypou-j59/j79_handoff201_held.py"),
+              (b"A",".github/hypou-j59/j79_predecessor_held.py"),
+              (b"A",".github/hypou-j59/j79_source_held.py"),
               (b"M",".github/workflows/hypou-disposable-backend.yml")}: raise ValueError("unexpected paths")
           PY
-          echo 'c6f000946803942a2db75f32460805fa81ba7785ea40fd9fefdf0c7292211660  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '26b9c389404d256aa1806da25936ee9a3a91ee55c0d81a8272c97445b0cf5446  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -2279,13 +2300,22 @@ jobs:
            if not tr or tr!=expected[:len(tr)] or raw!=('\n'.join(tr)+'\n').encode('ascii'):raise ValueError()
            j78=tr[-1]
           except Exception:pass
-          print('Hypou J78 fixed trace: '+j78+' cleanup='+clean+' original200SqlSent=false original201SqlSent=false ordinal202SqlSent=false')
+          print('Hypou J78 fixed trace: '+j78+' cleanup='+clean+' original200SqlSent=false original201SqlSent=false ordinal202SqlSentAtJ78Boundary=false')
+          j79='no_verified_marker'
+          try:
+           if j78!='J78:201:done':raise ValueError()
+           raw=read('j79-fixed-trace',11831);tr=raw.decode('ascii').splitlines()
+           expected=["J79:201:handoff:package","J79:201:handoff:sterile","J79:201:handoff:catalog","J79:201:handoff:complement","J79:201:handoff:storage_identity","J79:201:handoff:bucket_inverses","J79:201:handoff:role_ext","J79:201:handoff:message_identity","J79:201:handoff:typed_stock","J79:201:handoff:typed_messages","J79:201:handoff:typed_request_index","J79:201:handoff:typed_routines","J79:201:handoff:typed_directory","J79:201:handoff:typed_effective","J79:201:handoff:sealed","J79:201:package","J79:201:base:table_stock","J79:201:base:table_empty_effective","J79:201:base:table_avatar_cleanup_reservations","J79:201:base:table_retired_avatar_paths","J79:201:base:routine_stock","J79:201:base:routine_functions","J79:201:base:routine_effective","J79:201:base:avatar_trigger_stock","J79:201:base:avatar_trigger_policy_rows","J79:201:base:combined_edges","J79:201:base:legacy_identity","J79:201:base:sterile","J79:201:base:logical","J79:201:base:complement","J79:201:base:storage_identity","J79:201:base:bucket_inverses","J79:201:base:role_ext","J79:201:base:message_identity","J79:201:base:typed_stock","J79:201:base:typed_messages","J79:201:base:typed_request_index","J79:201:base:typed_routines","J79:201:base:typed_directory","J79:201:base:typed_effective","J79:201:digest_verified","J79:202:package_pre","J79:202:source_admission","J79:202:pre:table_stock","J79:202:pre:table_empty_effective","J79:202:pre:table_avatar_cleanup_reservations","J79:202:pre:table_retired_avatar_paths","J79:202:pre:routine_stock","J79:202:pre:routine_functions","J79:202:pre:routine_effective","J79:202:pre:avatar_trigger_stock","J79:202:pre:avatar_trigger_policy_rows","J79:202:pre:combined_edges","J79:202:pre:legacy_identity","J79:202:pre:sterile","J79:202:pre:logical","J79:202:pre:complement","J79:202:pre:storage_identity","J79:202:pre:bucket_inverses","J79:202:pre:role_ext","J79:202:pre:message_identity","J79:202:pre:typed_stock","J79:202:pre:typed_messages","J79:202:pre:typed_request_index","J79:202:pre:typed_routines","J79:202:pre:typed_directory","J79:202:pre:typed_effective","J79:202:pre_equal","J79:202:source_possible","J79:202:source_ack","J79:202:post:table_stock","J79:202:post:table_empty_effective","J79:202:post:table_avatar_cleanup_reservations","J79:202:post:table_retired_avatar_paths","J79:202:post:routine_stock","J79:202:post:routine_functions","J79:202:post:routine_effective","J79:202:post:avatar_trigger_stock","J79:202:post:avatar_trigger_policy_rows","J79:202:post:combined_edges","J79:202:post:legacy_identity","J79:202:post:sterile","J79:202:post:logical","J79:202:post:complement","J79:202:post:storage_identity","J79:202:post:bucket_inverses","J79:202:post:role_ext","J79:202:post:message_identity","J79:202:post:typed_stock","J79:202:post:typed_messages","J79:202:post:typed_request_index","J79:202:post:typed_routines","J79:202:post:typed_directory","J79:202:post:typed_effective","J79:202:typed_and_full_delta","J79:202:retirement_verified","J79:202:post_verified","J79:202:commit_possible","J79:202:commit_ack","J79:202:package_post","J79:202:fresh:table_stock","J79:202:fresh:table_empty_effective","J79:202:fresh:table_avatar_cleanup_reservations","J79:202:fresh:table_retired_avatar_paths","J79:202:fresh:routine_stock","J79:202:fresh:routine_functions","J79:202:fresh:routine_effective","J79:202:fresh:avatar_trigger_stock","J79:202:fresh:avatar_trigger_policy_rows","J79:202:fresh:combined_edges","J79:202:fresh:legacy_identity","J79:202:fresh:sterile","J79:202:fresh:logical","J79:202:fresh:complement","J79:202:fresh:storage_identity","J79:202:fresh:bucket_inverses","J79:202:fresh:role_ext","J79:202:fresh:message_identity","J79:202:fresh:typed_stock","J79:202:fresh:typed_messages","J79:202:fresh:typed_request_index","J79:202:fresh:typed_routines","J79:202:fresh:typed_directory","J79:202:fresh:typed_effective","J79:202:fresh_retirement_verified","J79:202:fresh_verified","J79:202:done","J79:203:package_pre","J79:203:source_admission","J79:203:pre:table_stock","J79:203:pre:table_empty_effective","J79:203:pre:table_avatar_cleanup_reservations","J79:203:pre:table_retired_avatar_paths","J79:203:pre:routine_stock","J79:203:pre:routine_functions","J79:203:pre:routine_effective","J79:203:pre:avatar_trigger_stock","J79:203:pre:avatar_trigger_policy_rows","J79:203:pre:combined_edges","J79:203:pre:legacy_identity","J79:203:pre:sterile","J79:203:pre:logical","J79:203:pre:complement","J79:203:pre:storage_identity","J79:203:pre:bucket_inverses","J79:203:pre:role_ext","J79:203:pre:message_identity","J79:203:pre:typed_stock","J79:203:pre:typed_messages","J79:203:pre:typed_request_index","J79:203:pre:typed_routines","J79:203:pre:typed_directory","J79:203:pre:typed_effective","J79:203:pre_equal","J79:203:source_possible","J79:203:source_ack","J79:203:post:table_stock","J79:203:post:table_empty_effective","J79:203:post:table_avatar_cleanup_reservations","J79:203:post:table_avatar_cleanup_reservations_deps","J79:203:post:table_avatar_cleanup_reservations_attrs","J79:203:post:table_retired_avatar_paths","J79:203:post:routine_stock","J79:203:post:routine_functions","J79:203:post:routine_effective","J79:203:post:avatar_trigger_stock","J79:203:post:avatar_trigger_policy_rows","J79:203:post:combined_edges","J79:203:post:legacy_identity","J79:203:post:sterile","J79:203:post:logical","J79:203:post:complement","J79:203:post:storage_identity","J79:203:post:bucket_inverses","J79:203:post:role_ext","J79:203:post:message_identity","J79:203:post:typed_stock","J79:203:post:typed_messages","J79:203:post:typed_request_index","J79:203:post:typed_routines","J79:203:post:typed_directory","J79:203:post:typed_effective","J79:203:typed_and_full_delta","J79:203:retirement_verified","J79:203:post_verified","J79:203:commit_possible","J79:203:commit_ack","J79:203:package_post","J79:203:fresh:table_stock","J79:203:fresh:table_empty_effective","J79:203:fresh:table_avatar_cleanup_reservations","J79:203:fresh:table_avatar_cleanup_reservations_deps","J79:203:fresh:table_avatar_cleanup_reservations_attrs","J79:203:fresh:table_retired_avatar_paths","J79:203:fresh:routine_stock","J79:203:fresh:routine_functions","J79:203:fresh:routine_effective","J79:203:fresh:avatar_trigger_stock","J79:203:fresh:avatar_trigger_policy_rows","J79:203:fresh:combined_edges","J79:203:fresh:legacy_identity","J79:203:fresh:sterile","J79:203:fresh:logical","J79:203:fresh:complement","J79:203:fresh:storage_identity","J79:203:fresh:bucket_inverses","J79:203:fresh:role_ext","J79:203:fresh:message_identity","J79:203:fresh:typed_stock","J79:203:fresh:typed_messages","J79:203:fresh:typed_request_index","J79:203:fresh:typed_routines","J79:203:fresh:typed_directory","J79:203:fresh:typed_effective","J79:203:fresh_retirement_verified","J79:203:fresh_verified","J79:203:done","J79:204:package_pre","J79:204:source_admission","J79:204:pre:table_stock","J79:204:pre:table_empty_effective","J79:204:pre:table_avatar_cleanup_reservations","J79:204:pre:table_avatar_cleanup_reservations_deps","J79:204:pre:table_avatar_cleanup_reservations_attrs","J79:204:pre:table_retired_avatar_paths","J79:204:pre:routine_stock","J79:204:pre:routine_functions","J79:204:pre:routine_effective","J79:204:pre:avatar_trigger_stock","J79:204:pre:avatar_trigger_policy_rows","J79:204:pre:combined_edges","J79:204:pre:legacy_identity","J79:204:pre:sterile","J79:204:pre:logical","J79:204:pre:complement","J79:204:pre:storage_identity","J79:204:pre:bucket_inverses","J79:204:pre:role_ext","J79:204:pre:message_identity","J79:204:pre:typed_stock","J79:204:pre:typed_messages","J79:204:pre:typed_request_index","J79:204:pre:typed_routines","J79:204:pre:typed_directory","J79:204:pre:typed_effective","J79:204:pre_equal","J79:204:source_possible","J79:204:source_ack","J79:204:post:table_stock","J79:204:post:table_empty_effective","J79:204:post:table_avatar_cleanup_reservations","J79:204:post:table_retired_avatar_paths","J79:204:post:table_retired_avatar_paths_deps","J79:204:post:table_retired_avatar_paths_attrs","J79:204:post:routine_stock","J79:204:post:routine_functions","J79:204:post:routine_effective","J79:204:post:avatar_trigger_stock","J79:204:post:avatar_trigger_policy_rows","J79:204:post:combined_edges","J79:204:post:legacy_identity","J79:204:post:sterile","J79:204:post:logical","J79:204:post:complement","J79:204:post:storage_identity","J79:204:post:bucket_inverses","J79:204:post:role_ext","J79:204:post:message_identity","J79:204:post:typed_stock","J79:204:post:typed_messages","J79:204:post:typed_request_index","J79:204:post:typed_routines","J79:204:post:typed_directory","J79:204:post:typed_effective","J79:204:typed_and_full_delta","J79:204:retirement_verified","J79:204:post_verified","J79:204:commit_possible","J79:204:commit_ack","J79:204:package_post","J79:204:fresh:table_stock","J79:204:fresh:table_empty_effective","J79:204:fresh:table_avatar_cleanup_reservations","J79:204:fresh:table_retired_avatar_paths","J79:204:fresh:table_retired_avatar_paths_deps","J79:204:fresh:table_retired_avatar_paths_attrs","J79:204:fresh:routine_stock","J79:204:fresh:routine_functions","J79:204:fresh:routine_effective","J79:204:fresh:avatar_trigger_stock","J79:204:fresh:avatar_trigger_policy_rows","J79:204:fresh:combined_edges","J79:204:fresh:legacy_identity","J79:204:fresh:sterile","J79:204:fresh:logical","J79:204:fresh:complement","J79:204:fresh:storage_identity","J79:204:fresh:bucket_inverses","J79:204:fresh:role_ext","J79:204:fresh:message_identity","J79:204:fresh:typed_stock","J79:204:fresh:typed_messages","J79:204:fresh:typed_request_index","J79:204:fresh:typed_routines","J79:204:fresh:typed_directory","J79:204:fresh:typed_effective","J79:204:fresh_retirement_verified","J79:204:fresh_verified","J79:204:done","J79:205:package_pre","J79:205:source_admission","J79:205:pre:table_stock","J79:205:pre:table_empty_effective","J79:205:pre:table_avatar_cleanup_reservations","J79:205:pre:table_retired_avatar_paths","J79:205:pre:table_retired_avatar_paths_deps","J79:205:pre:table_retired_avatar_paths_attrs","J79:205:pre:routine_stock","J79:205:pre:routine_functions","J79:205:pre:routine_effective","J79:205:pre:avatar_trigger_stock","J79:205:pre:avatar_trigger_policy_rows","J79:205:pre:combined_edges","J79:205:pre:legacy_identity","J79:205:pre:sterile","J79:205:pre:logical","J79:205:pre:complement","J79:205:pre:storage_identity","J79:205:pre:bucket_inverses","J79:205:pre:role_ext","J79:205:pre:message_identity","J79:205:pre:typed_stock","J79:205:pre:typed_messages","J79:205:pre:typed_request_index","J79:205:pre:typed_routines","J79:205:pre:typed_directory","J79:205:pre:typed_effective","J79:205:pre_equal","J79:205:source_possible","J79:205:source_ack","J79:205:post:table_stock","J79:205:post:table_empty_effective","J79:205:post:table_avatar_cleanup_reservations","J79:205:post:table_retired_avatar_paths","J79:205:post:table_retired_avatar_paths_deps","J79:205:post:table_retired_avatar_paths_attrs","J79:205:post:routine_stock","J79:205:post:routine_functions","J79:205:post:routine_effective","J79:205:post:avatar_trigger_stock","J79:205:post:avatar_trigger_policy_rows","J79:205:post:combined_edges","J79:205:post:legacy_identity","J79:205:post:sterile","J79:205:post:logical","J79:205:post:complement","J79:205:post:storage_identity","J79:205:post:bucket_inverses","J79:205:post:role_ext","J79:205:post:message_identity","J79:205:post:typed_stock","J79:205:post:typed_messages","J79:205:post:typed_request_index","J79:205:post:typed_routines","J79:205:post:typed_directory","J79:205:post:typed_effective","J79:205:typed_and_full_delta","J79:205:retirement_verified","J79:205:post_verified","J79:205:commit_possible","J79:205:commit_ack","J79:205:package_post","J79:205:fresh:table_stock","J79:205:fresh:table_empty_effective","J79:205:fresh:table_avatar_cleanup_reservations","J79:205:fresh:table_retired_avatar_paths","J79:205:fresh:table_retired_avatar_paths_deps","J79:205:fresh:table_retired_avatar_paths_attrs","J79:205:fresh:routine_stock","J79:205:fresh:routine_functions","J79:205:fresh:routine_effective","J79:205:fresh:avatar_trigger_stock","J79:205:fresh:avatar_trigger_policy_rows","J79:205:fresh:combined_edges","J79:205:fresh:legacy_identity","J79:205:fresh:sterile","J79:205:fresh:logical","J79:205:fresh:complement","J79:205:fresh:storage_identity","J79:205:fresh:bucket_inverses","J79:205:fresh:role_ext","J79:205:fresh:message_identity","J79:205:fresh:typed_stock","J79:205:fresh:typed_messages","J79:205:fresh:typed_request_index","J79:205:fresh:typed_routines","J79:205:fresh:typed_directory","J79:205:fresh:typed_effective","J79:205:fresh_retirement_verified","J79:205:fresh_verified","J79:205:done"]
+           if not tr or tr!=expected[:len(tr)] or raw!=('\n'.join(tr)+'\n').encode('ascii'):raise ValueError()
+           j79=tr[-1]
+          except Exception:pass
+          print('Hypou J79 fixed trace: '+j79+' cleanup='+clean+' original202SqlSent=false original203SqlSent=false original204SqlSent=false original205SqlSent=false ordinal206SqlSent=false')
           PYDIAG
       - name: Upload verified migration receipt after cleanup
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-schema-201-anchored-ledger
+          name: hypou-schema-205-anchored-ledger
           path: |
             ${{ runner.temp }}/hypou-j58-receipt/schema-155-anchored-ledger.json
             ${{ runner.temp }}/hypou-j58-receipt/schema-157-anchored-ledger.json
@@ -2303,5 +2333,6 @@ jobs:
             ${{ runner.temp }}/hypou-j58-receipt/schema-188-anchored-ledger.json
             ${{ runner.temp }}/hypou-j58-receipt/schema-199-anchored-ledger.json
             ${{ runner.temp }}/hypou-j58-receipt/schema-201-anchored-ledger.json
+            ${{ runner.temp }}/hypou-j58-receipt/schema-205-anchored-ledger.json
           retention-days: 2
           if-no-files-found: error
