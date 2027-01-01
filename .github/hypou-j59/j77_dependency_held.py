@@ -147,19 +147,40 @@ class Edges:
     normal:tuple
     shared:tuple
     incoming:tuple
-def parse_edges(b,stage,receipt,ids):
+EDGE_TAGS=frozenset(("POLICY_BIND","EDGE_IO","FRAME","OUT_NORMAL","OUT_SHARED","IN_SHAPE","IN_KEY","IN_MULTIPLICITY","IN_ORDER"))
+def fail_category(stage,category):
+    import os
+    if os.environ.get("HYPOU_J77_VIEW_CATEGORY")=="1" and type(stage)is int and 188<=stage<=199 and category in EDGE_TAGS:
+        v=("D"+str(stage)+":"+category+"\n").encode("ascii")
+        if os.write(5,v)!=len(v):raise ValueError("J77 edge category refused")
+def parse_edges(b,stage,receipt,ids,twice):
+    ctx=["FRAME"]
+    try:return parse_edges_parts(b,stage,receipt,ids,twice,ctx)
+    except Exception:
+        fail_category(stage,ctx[0]);raise
+def parse_edges_parts(b,stage,receipt,ids,twice,ctx):
     keys,normal,shared=expected(stage,receipt,ids);x=ph.frame(b,131072);ck(type(x)is list and len(x)==3)
     # Outgoing exact source-derived sets: no omitted, additional or duplicate
     # dependencies (including shared owner+ACL and subid).
-    ck(ph.equal(x[0],[list(v)for v in normal])and ph.equal(x[1],[list(v)for v in shared]))
+    ctx[0]="OUT_NORMAL";ck(ph.equal(x[0],[list(v)for v in normal]))
+    ctx[0]="OUT_SHARED";ck(ph.equal(x[1],[list(v)for v in shared]))
+    ctx[0]="IN_SHAPE"
     incoming=x[2];ck(type(incoming)is list and len(incoming)<=2048)
     # Incoming out-of-scope edges are fully retained; no dynamic baseline
     # learning of their semantics. Legacy peer must establish predecessor.
     rows=[]
     for r in incoming:
+        ctx[0]="IN_SHAPE"
         ck(type(r)is list and len(r)==7 and all(type(r[i])is int for i in range(6))and all(m.oid(r[i])for i in(0,1,3,4))and 0<=r[2]<=1600 and 0<=r[5]<=1600 and type(r[6])is str and len(r[6])==1)
+        ctx[0]="IN_KEY"
         ck((r[3],r[4],0)in keys and (r[0],r[1],0)not in keys);rows.append(tuple(r))
-    ck(len(set(rows))==len(rows))
+    ctx[0]="IN_MULTIPLICITY"
+    ck(type(twice)is frozenset and len(twice)==8 and len({e[1]for e in twice})==8)
+    for e in twice:
+        ck(type(e)is tuple and len(e)==7 and e==(POL,e[1],0,PROC,e[4],0,"n")and m.oid(e[1])and m.oid(e[4])and (PROC,e[4],0)in keys and (POL,e[1],0)not in keys)
+    from collections import Counter
+    counts=Counter(rows);ck(all(counts[e]==2 for e in twice)and all(n==(2 if e in twice else 1)for e,n in counts.items()))
+    ctx[0]="IN_ORDER"
     # SQL orders by entire fields. Deptype ASCII matches C for these enums.
     ck(tuple(rows)==tuple(sorted(rows)))
     return Edges(stage,keys,normal,shared,tuple(rows))

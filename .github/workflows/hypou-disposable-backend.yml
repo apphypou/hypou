@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j77-199-sterile' && github.event.before == '3e05d779de9ff55977e76709ac98a584bc72c884' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j77-199-sterile' && github.event.before == 'f0274d366245002fa1f45b5a3cb07007519657c1' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1911,7 +1911,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=3e05d779de9ff55977e76709ac98a584bc72c884
+          BASE=f0274d366245002fa1f45b5a3cb07007519657c1
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1920,16 +1920,16 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="3e05d779de9ff55977e76709ac98a584bc72c884"
+          base="f0274d366245002fa1f45b5a3cb07007519657c1"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
           if p[-1]!=b"" or len(p)!=9: raise ValueError("unexpected diff")
           if {(p[i],p[i+1].decode("utf8")) for i in (0,2,4,6)}!={
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"M",".github/hypou-j59/j77_deparse_held.py"),
-              (b"M",".github/hypou-j59/j77_pg_metadata_held.py"),
+              (b"M",".github/hypou-j59/j77_dependencies_adapter_held.py"),
+              (b"M",".github/hypou-j59/j77_dependency_held.py"),
               (b"M",".github/workflows/hypou-disposable-backend.yml")}: raise ValueError("unexpected paths")
           PY
-          echo 'a1866b2c869dea377829abf9c7ce2233dc2ef4b85f8ab284781f4f60ba3d5c63  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '214c8563487e8721764e45adf23d87b72d2eaef20d7b394da9684fbd9b2ac280  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Report fixed failure category only
         if: always()
@@ -2253,7 +2253,16 @@ jobs:
            data=read('j77-view-context',42)
            view77=next(k for k in ('FRAME','RELATION_LAYOUT','RELATION_ACL','RELATION_OPTIONS','COLUMN_LAYOUT','COLUMN_ACL','REWRITE_METADATA','RAW_AST','DEPARSE','RECEIPT')if data==('S'+str(stage)+':'+k+'\n').encode('ascii'))
           except Exception:pass
-          print('Hypou J77 fixed trace: '+j77+' rawContextCall='+raw77+' cleanup='+clean+' original189SqlSent=false original191SqlSent=false original194SqlSent=false ordinal200SqlSent=false viewFailureCategory='+view77)
+          edge77='none'
+          try:
+           phase=j77.split(':')
+           if len(phase)!=4 or phase[3]!='j77_dependency_edges' or phase[2]not in('base','pre','post','fresh'):raise ValueError()
+           stage=int(phase[1])-int(phase[2]=='pre')
+           if not 188<=stage<=199:raise ValueError()
+           data=read('j77-view-context',42)
+           edge77=next(k for k in ('POLICY_BIND','EDGE_IO','FRAME','OUT_NORMAL','OUT_SHARED','IN_SHAPE','IN_KEY','IN_MULTIPLICITY','IN_ORDER')if data==('D'+str(stage)+':'+k+'\n').encode('ascii'))
+          except Exception:pass
+          print('Hypou J77 fixed trace: '+j77+' rawContextCall='+raw77+' cleanup='+clean+' original189SqlSent=false original191SqlSent=false original194SqlSent=false ordinal200SqlSent=false viewFailureCategory='+view77+' dependencyFailureCategory='+edge77)
           PYDIAG
       - name: Upload verified migration receipt after cleanup
         if: success()
