@@ -53,7 +53,7 @@ internal class ChatAttachmentPickerGate<T:Any>(private val current:()->Boolean={
     fun launchFailed(id:Long){if(request==id)retire()}
 }
 
-internal suspend fun prepareChatAttachmentFromUri(context:Context,uri:Uri,permit:()->Boolean,local:ChatLocalAttachmentPermit):Pair<String,ByteArray> =
+internal suspend fun prepareChatAttachmentFromUri(context:Context,uri:Uri,permit:()->Boolean,local:ChatLocalAttachmentPermit,expectedMimePrefix:String?=null):Pair<String,ByteArray> =
     prepareChatAttachmentLocal(uri.scheme=="content",permit,local::valid,
         object:ChatAttachmentPrepareInput{
             override fun declaredMime()=context.contentResolver.getType(uri)
@@ -99,7 +99,7 @@ internal suspend fun prepareChatAttachmentFromUri(context:Context,uri:Uri,permit
                 }finally{source.close()}
                 current()
             }
-        })
+        },expectedMimePrefix=expectedMimePrefix)
 
 /** Synthetic local selection fixture only. Ordinary callers leave this null.
  * The fixture is captured once per picker form; it can emit the same opaque
@@ -108,6 +108,7 @@ internal suspend fun prepareChatAttachmentFromUri(context:Context,uri:Uri,permit
  * credential/route checks and explicit send action remain authoritative. */
 internal interface ChatAttachmentSelectionFixture {
     fun launch(generation:Long,deliver:(Uri?)->Unit)
+    fun launch(generation:Long,mimeTypes:Array<String>,deliver:(Uri?)->Unit)=launch(generation,deliver)
     fun input(uri:Uri):ChatAttachmentPrepareInput
     fun transform(uri:Uri):ChatAttachmentPrepareTransform
 }
@@ -120,7 +121,8 @@ internal interface ChatAttachmentSelectionFixture {
     },
     identityCurrent:((ChatIdentity)->Boolean)?=null,pickerCurrent:()->Boolean={true},
     selectionFixture:ChatAttachmentSelectionFixture?=null,cameraUi:ChatCameraUiInput?=null,
-    boundVoiceFactory:(()->BoundVoicePort)?=null,galleryLaunchPort:ChatGalleryLaunchPort?=null,refresh:suspend ()->Unit) {
+    boundVoiceFactory:(()->BoundVoicePort)?=null,galleryLaunchPort:ChatGalleryLaunchPort?=null,
+    typedAttachmentSheet:Boolean=false,refresh:suspend ()->Unit) {
     val picker=remember(account,thread){ChatAttachmentPickerGate<Uri>(pickerCurrent)}
     val formAlive=remember(picker){AtomicBoolean(true)}
     val scope=rememberCoroutineScope();var attempt by remember(picker){mutableStateOf<ChatMediaAttempt?>(null)}
@@ -138,6 +140,9 @@ internal interface ChatAttachmentSelectionFixture {
     val initialCamera=remember(picker){cameraUi}
     val initialVoice=remember(picker){boundVoiceFactory}
     val initialGallery=remember(picker){galleryLaunchPort}
+    val typedSheet=remember(picker){typedAttachmentSheet}
+    var sheetShown by remember(picker){mutableStateOf(false)}
+    var requestChoice by remember(picker){mutableStateOf<Pair<Long,ChatAttachmentChoice>?>(null)}
     val latestGallery by rememberUpdatedState(galleryLaunchPort)
     var voiceOccupied by remember(picker){mutableStateOf(false)}
     val latestCamera by rememberUpdatedState(cameraUi)
@@ -160,15 +165,20 @@ internal interface ChatAttachmentSelectionFixture {
         if(galleryWorking.get() || picker.view.request!=null || picker.view.selected)return
         if(arbiter.finish(p) || !arbiter.retains(p)){galleryClaim=null;galleryHolder=null}
     }
-    fun updatePicker(){pickerView=picker.view;releaseGallery()}
+    fun updatePicker(){
+        pickerView=picker.view
+        if(pickerView.request==null && !pickerView.selected && !galleryWorking.get())requestChoice=null
+        releaseGallery()
+    }
     fun retireForm(){
-        formAlive.set(false);picker.retire();retireDraft()
+        formAlive.set(false);sheetShown=false;picker.retire();requestChoice=null;retireDraft()
         // For a disposed form with local I/O in flight, retirement holds the
         // exact gallery claim until its coroutine releases the bytes.
         if(captureArbiter!=null && captureScope!=null)captureArbiter.retire(captureScope)
         camera?.cancel();releaseGallery()
     }
     DisposableEffect(picker){onDispose{retireForm()}}
+    LaunchedEffect(visible,enabled){if(!visible || !enabled)sheetShown=false}
     LaunchedEffect(initialGallery,latestGallery){
         if(initialGallery!==latestGallery){picker.retire();updatePicker()}
     }
@@ -223,6 +233,8 @@ internal interface ChatAttachmentSelectionFixture {
         }
     }
     pickerView.request?.let{request->key(picker,request){
+        val choice=requestChoice?.takeIf{it.first==request}?.second
+        val mimeTypes=if(choice==null)arrayOf("image/*","video/*","audio/*") else arrayOf(choice.mimePrefix+"*")
         val deliver:(Uri?)->Unit={uri->
             picker.receive(request,uri?.takeIf{it.scheme=="content"});updatePicker()
         }
@@ -239,14 +251,14 @@ internal interface ChatAttachmentSelectionFixture {
                         if(galleryClaim===p){picker.retire();updatePicker()}
                     })
                 check(holder.compareAndSet(null,exchange))
-                check(exchange.begin())
+                check(exchange.begin(choice))
             }
         }else if(admittedFixture==null){
             val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(),deliver)
-            ({pick.launch(arrayOf("image/*","video/*","audio/*"))})
-        }else ({admittedFixture.launch(request,deliver)})
+            ({pick.launch(mimeTypes)})
+        }else ({admittedFixture.launch(request,mimeTypes,deliver)})
         LaunchedEffect(request){
-            val eligible=latestEnabled && latestVisible && activeWriteLease()?.invoke()==true && galleryConfigured()
+            val eligible=latestEnabled && latestVisible && activeWriteLease()?.invoke()==true && galleryConfigured() && (!typedSheet || choice!=null)
             val claimed=picker.claimLaunch(request,eligible);updatePicker()
             if(claimed)try{launchSelection()}
                 catch(e:CancellationException){picker.launchFailed(request);updatePicker();throw e}
@@ -265,6 +277,8 @@ internal interface ChatAttachmentSelectionFixture {
                 note="Sessão local não confirmada. Verifique a conversa."
                 return@LaunchedEffect
             }
+            val expectedPrefix=requestChoice?.second?.mimePrefix
+            if(typedSheet && expectedPrefix==null){picker.remove();updatePicker();return@LaunchedEffect}
             if(captureArbiter!=null)galleryWorking.set(true)
             val uri=picker.take(true);if(uri==null)galleryWorking.set(false);updatePicker()
             if(uri!=null){
@@ -275,9 +289,9 @@ internal interface ChatAttachmentSelectionFixture {
                     var unpublished:ByteArray?=null
                     try {
                         val (mime,content)=if(admittedFixture==null)
-                            prepareChatAttachmentFromUri(context,uri,{permit() && localFormCurrent()},local)
+                            prepareChatAttachmentFromUri(context,uri,{permit() && localFormCurrent()},local,expectedPrefix)
                         else prepareChatAttachmentLocal(uri.scheme=="content",{permit() && localFormCurrent()},local::valid,
-                            admittedFixture.input(uri),admittedFixture.transform(uri))
+                            admittedFixture.input(uri),admittedFixture.transform(uri),expectedMimePrefix=expectedPrefix)
                         unpublished=content
                         if(!permit() || !localFormCurrent() || !local.valid() || !permit() || !localFormCurrent() || !latestEnabled || !latestVisible || attempt!=null || payload!=null)return@launch
                         val f=requireNotNull(ChatMediaRules().select(thread,account,UUID.randomUUID().toString(),mime,content.size.toLong()))
@@ -285,26 +299,39 @@ internal interface ChatAttachmentSelectionFixture {
                         payload=ChatDraftPayload(content);unpublished=null;attempt=prepared;note="Arquivo selecionado. Nada foi enviado."
                     }catch(e:CancellationException){throw e}
                     catch(_:Exception){note="Não foi possível preparar o arquivo."}
-                    finally{unpublished?.fill(0);busy=false;galleryWorking.set(false);releaseGallery()}
+                    finally{unpublished?.fill(0);busy=false;galleryWorking.set(false);requestChoice=null;releaseGallery()}
                 }
             }
         }
     }
     val a=attempt
     if(a==null){
-        TextButton(enabled=enabled && visible && !busy && !voiceOccupied && camera?.occupied!=true && galleryConfigured() && !pickerView.retired && pickerView.request==null && !pickerView.selected,onClick={
-            if(camera?.occupied==true || voiceOccupied || busy || !localFormCurrent() || !galleryConfigured())return@TextButton
+        fun beginAttachment(choice:ChatAttachmentChoice?){
+            if(camera?.occupied==true || voiceOccupied || busy || !localFormCurrent() || !galleryConfigured() ||
+                picker.view.request!=null || picker.view.selected || picker.view.retired || attempt!=null || payload!=null ||
+                (typedSheet && choice==null))return
             val eligible=latestEnabled && latestVisible && activeWriteLease()?.invoke()==true
             if(captureArbiter!=null && captureScope!=null && eligible){
                 val holder=java.util.concurrent.atomic.AtomicReference<ChatGallerySelectionExchange?>(null)
                 val p=captureArbiter.claim(captureScope,ChatCaptureArbiter.Kind.GALLERY){
                     !galleryWorking.get() && picker.view.request==null && !picker.view.selected &&
                         (holder.get()?.cleanup()!=false)
-                } ?: return@TextButton
+                } ?: return
                 galleryClaim=p;galleryHolder=holder
             }
-            picker.begin(eligible);updatePicker()
+            val generation=picker.begin(eligible)
+            requestChoice=if(generation!=null && choice!=null)generation to choice else null
+            updatePicker()
+        }
+        val attachEnabled=enabled && visible && !busy && !voiceOccupied && camera?.occupied!=true &&
+            galleryConfigured() && !pickerView.retired && pickerView.request==null && !pickerView.selected
+        TextButton(enabled=attachEnabled,onClick={
+            if(typedSheet){if(attachEnabled && localFormCurrent())sheetShown=true}
+            else beginAttachment(null)
         }){Text("Anexar mídia")}
+        if(typedSheet)ChatAttachmentActionSheet(sheetShown,attachEnabled,onChoose={choice->
+            sheetShown=false;beginAttachment(choice)
+        },onDismiss={sheetShown=false})
         if(camera!=null){
             val available=lifecycleReady && latestCamera?.witness!=null && latestCamera?.head!=null && latestCamera?.terminallyClosed==false &&
                 latestCamera?.port===initialCamera?.port && latestCamera?.lifecycle===initialCamera?.lifecycle

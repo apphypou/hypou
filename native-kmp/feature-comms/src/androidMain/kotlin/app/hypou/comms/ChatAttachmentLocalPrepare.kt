@@ -35,7 +35,7 @@ internal interface ChatAttachmentPrepareTransform {
 internal suspend fun prepareChatAttachmentLocal(
     contentScheme:Boolean,permit:()->Boolean,localValid:suspend ()->Boolean,
     input:ChatAttachmentPrepareInput,transform:ChatAttachmentPrepareTransform,
-    io:CoroutineDispatcher=Dispatchers.IO
+    io:CoroutineDispatcher=Dispatchers.IO,expectedMimePrefix:String?=null
 ):Pair<String,ByteArray> {
     val handoff=AtomicReference<ByteArray?>(null)
     suspend fun current(){
@@ -47,6 +47,7 @@ internal suspend fun prepareChatAttachmentLocal(
         val prepared=withContext(io){
             require(contentScheme)
             current();val declared=requireNotNull(input.declaredMime()).lowercase().substringBefore(';');current()
+            if(expectedMimePrefix!=null){require(expectedMimePrefix in setOf("image/","video/","audio/") && declared.startsWith(expectedMimePrefix))}
             val cap=ChatAttachmentLocalRead.rawCap(declared)
             val bytes=ChatAttachmentLocalRead.read(cap,::current,input::open)
             try{

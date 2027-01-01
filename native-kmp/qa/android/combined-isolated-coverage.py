@@ -1,29 +1,30 @@
-"""Exact Android class-isolated test coverage; same-process original49 stress remains unresolved."""
+"""Exact Android class-isolated test coverage 1251; same-process stress unresolved."""
 import hashlib,json,os,re,runpy,secrets,shutil,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="fe75a9100bd744e963ec7b84bf880bad8943d735"
+PARENT="84585cdc0c4145a0af1cdc9551e05c0e88087582"
 PREVIOUS_SHARDED="784964036e26e1d51fda08a3ae1a08f24fe46ea2"
+PRIOR_1213_ZIP="b782a271e879835ac596019da544fba4169b652465c65671c606a337916a7a00"
 PREVIOUS_COPROCESS="5e484af632bd89e242680302a2f3eb0f1107abaf"
 PRIOR_FIRST_FINAL_SOURCE="64b5dbe75b8d5f6ac54eb59a26b76a2f3e8e087c"
 SUPPLEMENTAL_SOURCE="e7c15a80bb08421b047174be0c1e65c53d40fa26"
 BASELINE="d1d3f3fef709bf5c699020f23be2654d06e93cc6"
 SUPPLEMENTAL_SHA="6f64a2b070c847822c71a5e9a53f3007c430a521340b8c5c4ef9ad684b7108f2"
 SUPPLEMENTAL_ZIP="04c8b456329069143a989810abca96a4f7c0f98be39e1347c2b28ad0378ab896"
-DONORS={"legacyHost5":{"source":"c319ef19512ad8a435944472a776263b69fc286d","run":53036170129,"artifact":18359152486,"zipSha256":"46432a3dae0c81b512a246284d9a6354b2cd643baa581d8b43dec262123b540e"},"media165":{"source":"3593bad7a8a46a335072fbc44eae974d9f62c3bf","run":53038083048,"artifact":18361145000,"zipSha256":"0dc179fca7fd58298a2a5662d3d3fc4d562932933a9609f32ea713e9abd892f8"},"logout":{"source":"59a11807198a700455fb45f73951deaf7e29d9f4","run":53035323694,"zipSha256":"b91d13fea90bb7f86660f37a8dada88a03050e51d63207918325899d42f8b9b8"},"region":{"source":"47fd81774a7418f496277c0a8107f14e0a287e96","run":53038629837,"artifact":18360885327,"zipSha256":"ea9bb98fb0ff0755c118802a0968378de8c88ab04713120d82d86feb7114296f"}}
+DONORS={"legacyHost5":{"source":"c319ef19512ad8a435944472a776263b69fc286d","run":53036170129,"artifact":18359152486,"zipSha256":"46432a3dae0c81b512a246284d9a6354b2cd643baa581d8b43dec262123b540e"},"media165":{"source":"3593bad7a8a46a335072fbc44eae974d9f62c3bf","run":53038083048,"artifact":18361145000,"zipSha256":"0dc179fca7fd58298a2a5662d3d3fc4d562932933a9609f32ea713e9abd892f8"},"logout":{"source":"59a11807198a700455fb45f73951deaf7e29d9f4","run":53035323694,"zipSha256":"b91d13fea90bb7f86660f37a8dada88a03050e51d63207918325899d42f8b9b8"},"region":{"source":"47fd81774a7418f496277c0a8107f14e0a287e96","run":53038629837,"artifact":18360885327,"zipSha256":"ea9bb98fb0ff0755c118802a0968378de8c88ab04713120d82d86feb7114296f"},"cross185":{"source":"e00d829e0bcb7b90254b26a19fcd806af90f9fd9","run":53043585257,"artifact":18361518355,"zipSha256":"40dc67a47a5cb1b68be2f08ad8530209c9f0b9dcabe56c759a0ae6b7e5c778e4"},"avatar125":{"source":"08d86e8c0397b34b6ead38b216975aef9379f81f","run":53042341501,"artifact":18362655351,"zipSha256":"4849da7b1f036388da0b9631728cf09f67c9a623f810ef9c07a1387d130f99c3"}}
 BRANCH="refs/heads/kmp-native/android-final-integrated-diagnostic"
-SCOPE="offline-android-class-isolated-coverage"
-TARGET_SHA="41e62b20ecac0619e52412b5bf350d145a34e3d594eb3626bf2fcdb33a9782d5"
-API_SHA="83b812f818aec8f882dc2bae2b3f659c4d74a072d341044821c590f48058cfbe"
+SCOPE="offline-android-class-isolated-coverage-1251"
+TARGET_SHA="7363b8386014f3f1ef0c15aa871d2692ac84563ae5d4612da8b82b43ee249a88"
+API_SHA="73887f0915949c8e6855a311a9dc7b49e3aba53db8f72aa7da9af1f1eface742"
 FULL_SHA="251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8"
 ORDER=("feature-explore","androidApp","feature-account","feature-comms","feature-market")
 EXECUTION_ORDER=("feature-comms","feature-explore","androidApp","feature-account","feature-market")
-API_COUNTS={"androidApp":40,"feature-account":46,"feature-comms":139,"feature-explore":55,"feature-market":93}
-HOST_COUNTS={"bridge:jvmTest":24,"feature-account:jvmTest":177,"feature-comms:jvmTest":45,"feature-comms:testDebugUnitTest":157,"feature-explore:jvmTest":114,"feature-market:jvmTest":184,"feature-market:testDebugUnitTest":97,"shared:jvmTest":10,"bridge:testDebugUnitTest":13,"feature-account:testDebugUnitTest":19}
+API_COUNTS={"androidApp":40,"feature-account":53,"feature-comms":155,"feature-explore":55,"feature-market":93}
+HOST_COUNTS={"bridge:jvmTest":24,"feature-account:jvmTest":188,"feature-comms:jvmTest":45,"feature-comms:testDebugUnitTest":161,"feature-explore:jvmTest":114,"feature-market:jvmTest":184,"feature-market:testDebugUnitTest":97,"shared:jvmTest":10,"bridge:testDebugUnitTest":13,"feature-account:testDebugUnitTest":19}
 FULL_COUNTS={"androidApp":33,"feature-account":32,"feature-comms":49,"feature-explore":55,"feature-market":78}
-HOST_TOTAL=840
-API_TOTAL=373
+HOST_TOTAL=855
+API_TOTAL=396
 PATTERN=re.compile(r"[A-Za-z][A-Za-z0-9_.]*#[A-Za-z][A-Za-z0-9_]*")
 JVM_PATTERN=re.compile(r"[A-Za-z][A-Za-z0-9_.]*#[A-Za-z][A-Za-z0-9_]*\[jvm\]")
 TEST_MANIFESTS={"androidApp":("app.hypou.nativepreview.test","app.hypou.nativepreview","androidx.test.runner.AndroidJUnitRunner"),"feature-account":("app.hypou.account.kmp.test","app.hypou.account.kmp.test","androidx.test.runner.AndroidJUnitRunner"),"feature-market":("app.hypou.market.kmp.test","app.hypou.market.kmp.test","androidx.test.runner.AndroidJUnitRunner"),"feature-comms":("app.hypou.comms.kmp.test","app.hypou.comms.kmp.test","app.hypou.comms.HypouOwnedCommsTestRunner"),"feature-explore":("app.hypou.explore.kmp.test","app.hypou.explore.kmp.test","androidx.test.runner.AndroidJUnitRunner")}
@@ -53,8 +54,9 @@ def write(path,value):
 def identity():
     s=os.environ.get("GITHUB_SHA","");r=os.environ.get("GITHUB_RUN_ID","")
     require(re.fullmatch("[0-9a-f]{40}",s) and s!=PARENT and re.fullmatch("[1-9][0-9]{0,20}",r) and os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and os.environ.get("GITHUB_REPOSITORY")=="apphypou/hypou" and os.environ.get("GITHUB_REF")==BRANCH)
+    require(re.fullmatch("[0-9a-f]{64}",PRIOR_1213_ZIP))
     return {"schema":1,"source":s,"parent":PARENT,"runId":r,"runAttempt":"1","scope":SCOPE,"diagnosticOnly":True,"releaseCandidateValidation":False,"sameProcessStressValidated":False,"sameProcessStressUnresolved":True,"isolatedCoverageOnly":True,"ordinaryGateValidated":False,"production":False,"provider":False,"staging":False,"physical":False,
-            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PRIOR_FIRST_FINAL_SOURCE,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True,"priorCoprocessSource":PREVIOUS_COPROCESS,"priorCoprocessRun":"53043760070","priorCoprocessZipSha256":"cabb181164d2344b1791a1d562390b7d2b29710c870a63ddb45b29e3f7c99bc3","priorCoprocess1115Of1213Held":True,"commsFreshCohorts":True,"priorShardedSource":PREVIOUS_SHARDED,"priorShardedRun":"53046761989","priorShardedZipSha256":"bbc08726b864555841c08590eb7e268dbc8c7dfbe3559d06398dd0785d3ef206","priorSharded1196Of1213Held":True,"priorTimelineV4Source":"b9cc69c23b58441c2bc7921153ebaf079c08595b","priorTimelineV4Run":"53196460640","priorTimelineV4ZipSha256":"aa6170e04df7c99ee8fbc6c6655ef6c24f468a93659b084333ccc1275ae2f7d5","priorTimelineV4_1196Of1213Held":True,"priorFocusedSource":"8807854c375855ad696d7343ab0e06b1e2ae6492","priorFocusedRun":"53201888449","priorFocusedZipSha256":"468b82899ebac5ad43ef85e08e47864e33a5599dc6edfbbf8bb4eccc2a17a5db","priorFocusedOneOnlyValidated":True,"commsFirstControlledComparison":True,"priorCommsFirstSource":PARENT,"priorCommsFirstRun":"53204244670","priorCommsFirstZipSha256":"5dca7a9d72289d65566ffae3fc1fad45417d7c5bdd6b15bb30fd91c70951dd07","priorCommsFirst1196Of1213Held":True}
+            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PRIOR_FIRST_FINAL_SOURCE,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True,"priorCoprocessSource":PREVIOUS_COPROCESS,"priorCoprocessRun":"53043760070","priorCoprocessZipSha256":"cabb181164d2344b1791a1d562390b7d2b29710c870a63ddb45b29e3f7c99bc3","priorCoprocess1115Of1213Held":True,"commsFreshCohorts":True,"priorIsolatedCoverage1213Source":"e91b93f9d5b7f6f27bda428341fa6e3ceb0f691a","priorIsolatedCoverage1213Run":"53207506190","priorIsolatedCoverage1213Job":"164768503029","priorIsolatedCoverage1213Artifact":"18429636785","priorIsolatedCoverage1213ZipSha256":PRIOR_1213_ZIP,"priorIsolatedCoverage1213Validated":True,"priorShardedSource":PREVIOUS_SHARDED,"priorShardedRun":"53046761989","priorShardedZipSha256":"bbc08726b864555841c08590eb7e268dbc8c7dfbe3559d06398dd0785d3ef206","priorSharded1196Of1213Held":True,"priorTimelineV4Source":"b9cc69c23b58441c2bc7921153ebaf079c08595b","priorTimelineV4Run":"53196460640","priorTimelineV4ZipSha256":"aa6170e04df7c99ee8fbc6c6655ef6c24f468a93659b084333ccc1275ae2f7d5","priorTimelineV4_1196Of1213Held":True,"priorFocusedSource":"8807854c375855ad696d7343ab0e06b1e2ae6492","priorFocusedRun":"53201888449","priorFocusedZipSha256":"468b82899ebac5ad43ef85e08e47864e33a5599dc6edfbbf8bb4eccc2a17a5db","priorFocusedOneOnlyValidated":True,"commsFirstControlledComparison":True,"priorCommsFirstSource":"fe75a9100bd744e963ec7b84bf880bad8943d735","priorCommsFirstRun":"53204244670","priorCommsFirstZipSha256":"5dca7a9d72289d65566ffae3fc1fad45417d7c5bdd6b15bb30fd91c70951dd07","priorCommsFirst1196Of1213Held":True,"priorPredecessorClassRun":"53207506102","priorPredecessorClassZipSha256":"6d2aedadc668d44ff793316abd7409eb79b565b1ba7ca19f8d3f2077f3c8827c","priorImmediatePredecessorRun":"53209002557","priorImmediatePredecessorZipSha256":"e9d9e598e5cd4593a381c695d5a53e937e8e33feb0ce53e446e31f90cc4366d1","priorImmediatePredecessorTimelineNotRun":True}
 def proof():
     p=Path(os.environ["RUNNER_TEMP"])/"hypou-combined-final-proof"
     require(p.is_absolute() and p.is_dir() and not p.is_symlink());return p
@@ -62,7 +64,7 @@ def same(j):
     return isinstance(j,dict) and all(j.get(k)==v for k,v in identity().items())
 def plan():
     f=ROOT/"expected-instrumentation.json";s=ROOT/"combined-supplemental-inventory.json"
-    t=ROOT/"combined-final-inventory.json";p=ROOT/"combined-final-api-inventory.json"
+    t=ROOT/"combined-isolated-1251-inventory.json";p=ROOT/"combined-isolated-1251-api-inventory.json"
     require(sha(f)==FULL_SHA and sha(s)==SUPPLEMENTAL_SHA and sha(t)==TARGET_SHA and sha(p)==API_SHA)
     full=load(f);prior=load(s);j=load(t)
     require(j.get("schema")==1 and j.get("mandatoryRun")==53037120492 and j.get("mandatoryZipSha256")==identity()["baselineZipSha256"] and j.get("supplementalRun")==53038753221 and j.get("supplementalZipSha256")==SUPPLEMENTAL_ZIP and j.get("donors")==DONORS)
@@ -155,22 +157,51 @@ def camera_binding_ok(j,apk_sha):
     require(j["apkSha256"]==apk_sha and all(re.fullmatch("[0-9a-f]{64}",j[k]) for k in ("manifestXmlSha256","pathsXmlSha256","resourceTableSha256","binaryPathsEntrySha256")))
     require(j["resourceBinding"] in ("EXACT_NAMED_RESOURCE_TABLE","EXACT_ID_RESOURCE_TABLE") and j["narrowUriProviderVerified"] is True and j["broadPermissionsAbsent"] is True)
 
+_SYNTHETIC_ACTIVITY_NAMES=frozenset(("app.hypou.comms.CaptureRegistryHostActivity","app.hypou.comms.SyntheticMediaReturnActivity"))
+def synthetic_activity_binding(raw,expected,source_only=False):
+    root=ET.fromstring(raw);a="{http://schemas.android.com/apk/res/android}"
+    require(root.tag=="manifest")
+    apps=root.findall("application");require(len(apps)==1)
+    app=apps[0]
+    matched=[x for x in app.findall("activity") if x.get(a+"name") in _SYNTHETIC_ACTIVITY_NAMES]
+    require(not any(x.get(a+"targetActivity") in _SYNTHETIC_ACTIVITY_NAMES or x.get(a+"name") in _SYNTHETIC_ACTIVITY_NAMES for x in app.findall("activity-alias")))
+    if expected:
+        require(len(matched)==2 and {x.get(a+"name") for x in matched}==_SYNTHETIC_ACTIVITY_NAMES)
+        require(all(x.get(a+"exported")=="false" and x.get(a+"permission") is None and x.get(a+"process") is None and
+                    x.get(a+"taskAffinity") is None and x.get(a+"isolatedProcess") is None and not x.findall("intent-filter")
+                    for x in matched))
+    else:require(not matched)
+    if source_only:
+        require(expected and list(root)==apps and list(app)==matched and
+                all(set(x.attrib)=={a+"name",a+"exported",a+"theme"} and
+                    x.get(a+"theme")=="@android:style/Theme.Material.Light.NoActionBar" and not list(x) for x in matched))
+    return True
+
+def bound_source_activities():
+    test_manifest=Path("feature-comms/src/androidInstrumentedTest/AndroidManifest.xml")
+    require(sha(test_manifest)=="5872102d966ff5867455f2013aa81611c077c5ac78c2b1bf33f2476e391e77f7" and synthetic_activity_binding(test_manifest.read_bytes(),True,source_only=True))
+
 def bind_apks():
     plan();p=proof();off,app=off_receipt(p)
     analyzer=Path(os.environ["ANDROID_HOME"])/"cmdline-tools/latest/bin/apkanalyzer";aapt2=Path(os.environ["ANDROID_HOME"])/"build-tools/35.0.0/aapt2"
     require(all(x.is_absolute() and x.is_file() for x in (analyzer,aapt2)))
-    _,app_camera=camera_apk_binding(app,analyzer,aapt2,"app.hypou.nativepreview");require(app_camera["manifestXmlSha256"]==off["manifestSha256"])
+    bound_source_activities()
+    app_manifest,app_camera=camera_apk_binding(app,analyzer,aapt2,"app.hypou.nativepreview");require(app_camera["manifestXmlSha256"]==off["manifestSha256"])
+    require(synthetic_activity_binding(app_manifest,False))
     apks={}
     for m in ORDER:
         path=apk_path(m);before=sha(path)
         if m=="feature-comms":
             raw,camera=camera_apk_binding(path,analyzer,aapt2,"app.hypou.comms.kmp.test");camera_binding_ok(camera,before)
         else:raw=fixed_capture([str(analyzer),"manifest","print",str(path)]);camera=None
+        require(synthetic_activity_binding(raw,m=="feature-comms"))
         meta=manifest_ok(raw,m);require(sha(path)==before)
         apks[m]={**meta,"sha256":before,"camera":camera}
-    write(p/"selection-apks.json",{**identity(),"inventorySha256":TARGET_SHA,"appSha256":sha(app),"offReceiptSha256":sha(p/"selection-off.json"),"appCamera":app_camera,"listingVideoStatusFlagFalse":True,"testApks":apks})
+    write(p/"selection-apks.json",{**identity(),"inventorySha256":TARGET_SHA,"appSha256":sha(app),"offReceiptSha256":sha(p/"selection-off.json"),"appCamera":app_camera,"listingVideoStatusFlagFalse":True,"testApks":apks,"syntheticTestActivitiesExact":True,"appSyntheticActivitiesAbsent":True,"otherTestApksSyntheticActivitiesAbsent":True})
 def check_apks():
+    bound_source_activities()
     p=proof();off,app=off_receipt(p);j=load(p/"selection-apks.json")
+    require(all(j.get(k) is True for k in ("syntheticTestActivitiesExact","appSyntheticActivitiesAbsent","otherTestApksSyntheticActivitiesAbsent")))
     require(same(j) and j.get("inventorySha256")==TARGET_SHA and j.get("appSha256")==sha(app) and j.get("offReceiptSha256")==sha(p/"selection-off.json") and set(j.get("testApks",{}))==set(ORDER))
     require(j.get("listingVideoStatusFlagFalse") is True);camera_binding_ok(j["appCamera"],sha(app));require(j["appCamera"]["manifestXmlSha256"]==off["manifestSha256"])
     for m in ORDER:
@@ -282,20 +313,20 @@ def xml_paths(module):
         raw=p.read_bytes().upper();require(b"<!DOCTYPE" not in raw and b"<!ENTITY" not in raw)
     return paths
 
-# Fixed whole-class cohorts: original 49 split into ten class groups; all
-# 49 exact selectors and eight existing supplemental groups retained.
-# Same-process 49 stress remains unresolved; this is distinct coverage only.
-# No adaptive retries, omissions, outcome-dependent sharding or test changes;
-# one owned AVD, Comms first, all other module order unchanged.
+# Fixed class cohorts preserve all original49 as ten classes and all original
+# 139 Comms IDs; exact supplemental donors extend the original groups.
+# Same-process 49 stress remains unresolved; distinct coverage only.
+# No adaptive retry, omissions, or test changes; one owned AVD, Comms first.
 COMMS_COHORT_CLASSES=(
-    ("typed_write_inbox",("AndroidChatWriteAuthorityProof","AndroidInboxEmptyDiscoveryTest","ChatMessageReadabilityUiTest")),
+    ("typed_write_inbox",("AndroidChatWriteAuthorityProof","AndroidInboxEmptyDiscoveryTest","ChatMessageReadabilityUiTest","ChatTimelineBubbleProof")),
     ("typed_head",("AndroidRealMessageOutcomeScreenProof",)),
     ("voice_native",("AndroidPrivateVoiceReadinessProof",)),
     ("voice_attachment_metadata",("BoundVoiceCaptureUiProof","ChatAttachmentNativeMetadataProof")),
     ("attachment_selection",("ChatAttachmentSelectionUiProof",)),
     ("camera",("ChatCameraLocalCallerProof","ChatCameraSelectionCoordinatorProof")),
     ("gallery",("ChatGallerySelectionExchangeProof",)),
-    ("private_playback",("ChatPrivatePlaybackProof","ChatPrivatePlaybackUiProof")),
+    ("private_playback",("ChatPrivatePlaybackProof","ChatPrivatePlaybackUiProof","AndroidPrivatePlaybackHostProof")),
+    ("cross_activity",("AndroidChatCrossActivityLifecycleProof",)),
 )
 LEGACY_CLASS_COHORTS=(
     ("legacy_bulk_archive","AndroidBulkArchiveProof",1),
@@ -309,10 +340,10 @@ LEGACY_CLASS_COHORTS=(
     ("legacy_comms_ui","CommsUIProof",6),
     ("legacy_foreground_voice","ForegroundVoiceProof",9),
 )
-COMMS_COHORT_COUNTS=(1,3,8,6,3,2,9,2,6,9,10,8,10,8,18,16,10,10)
+COMMS_COHORT_COUNTS=(1,3,8,6,3,2,9,2,6,9,16,8,10,8,21,16,10,13,4)
 def comms_cohorts(ids):
     original=load(ROOT/"expected-instrumentation.json")["feature-comms"]
-    require(len(original)==49 and set(original)<=set(ids) and len(ids)==139 and len(set(ids))==139)
+    require(len(original)==49 and set(original)<=set(ids) and len(ids)==155 and len(set(ids))==155)
     legacy=set(original);remaining=[x for x in ids if x not in legacy]
     cohorts={}
     for label,clazz,count in LEGACY_CLASS_COHORTS:
@@ -594,7 +625,7 @@ def verify():
     aggregate_exit=0 if all(s["state"]=="COMPLETED" and s["gradleExit"]==0 for s in states.values()) else 1
     original_receipt=p/"original-strict-instrumentation.json"
     require(not original_receipt.exists())
-    cli=subprocess.run([sys.executable,"-I","-B",str(ROOT/"verify-instrumentation.py"),".",str(ROOT/"combined-final-api-inventory.json"),str(original_receipt),"--gradle-exit",str(aggregate_exit)],stdin=subprocess.DEVNULL,timeout=60)
+    cli=subprocess.run([sys.executable,"-I","-B",str(ROOT/"verify-instrumentation.py"),".",str(ROOT/"combined-isolated-1251-api-inventory.json"),str(original_receipt),"--gradle-exit",str(aggregate_exit)],stdin=subprocess.DEVNULL,timeout=60)
     original=load(original_receipt);require(original=={**raw,"inventorySha256":API_SHA,"gradleExitCode":aggregate_exit,"valid":raw["valid"] and aggregate_exit==0})
     require(cli.returncode==(0 if original["valid"] else 1) and hashes=={str(p):sha(p) for m in target for p in xml_paths(m)})
     strict=independent_strict_xml(target);cohorts_ok=verify_comms_cohorts(target["feature-comms"]);ok=ok and strict and original["valid"] and cohorts_ok

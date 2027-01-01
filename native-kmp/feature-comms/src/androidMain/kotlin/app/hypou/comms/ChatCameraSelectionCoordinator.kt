@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Looper
 import androidx.activity.result.ActivityResultCallback
 import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.contract.ActivityResultContract
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -20,9 +21,10 @@ internal interface ChatCameraLaunchRegistration {
 internal fun interface ChatCameraLaunchPort {
     fun register(key:String,callback:(Boolean)->Unit):ChatCameraLaunchRegistration
 }
-internal class ChatCameraRegistryPort(private val registry:ActivityResultRegistry):ChatCameraLaunchPort {
+internal class ChatCameraRegistryPort(private val registry:ActivityResultRegistry,
+    private val contract:ActivityResultContract<Uri,Boolean> = ChatPhotoTakePicture()):ChatCameraLaunchPort {
     override fun register(key:String,callback:(Boolean)->Unit):ChatCameraLaunchRegistration {
-        val launcher=registry.register(key,ChatPhotoTakePicture(),ActivityResultCallback<Boolean>{callback(it)})
+        val launcher=registry.register(key,contract,ActivityResultCallback<Boolean>{callback(it)})
         return object:ChatCameraLaunchRegistration {
             override fun launch(uri:Uri)=launcher.launch(uri)
             override fun unregister()=launcher.unregister()

@@ -87,8 +87,24 @@ interface AndroidSocialFlow {
             if(result.hostOwner()==completion.owner)onAndroidOnboardingCompleted?.invoke(completion)
         }else if(force || result.hostOwner()!=previous)notifyOwner(result.hostOwner())
     }
+    val avatarMemberAdmission=LocalAndroidAvatarMemberAdmission.current
     var settingsOpen by remember(controller,state.userId){mutableStateOf(false)}
-    if(settingsOpen && settings!=null && state.userId!=null){key(settings,state.userId) { AccountSettingsPanel(settings,state.userId!!){settingsOpen=false} };return}
+    if(settingsOpen && settings!=null && state.userId!=null){
+        val settingsOwner=checkNotNull(state.userId)
+        val settingsRoute=onAndroidProfileEditCurrent
+        val settingsActivity=remember(context){accountActivity(context) as? LifecycleOwner}
+        key(settings,settingsOwner){
+            val editor:(@Composable ()->Unit)?=if(controller?.supportsAndroidProfileAvatar()==true && settingsRoute!=null && avatarMemberAdmission?.invoke(settingsOwner)==true){
+                {
+                    AndroidSettingsAvatarEditor(controller,settingsOwner,settingsActivity,
+                        routeCurrent={settingsOpen && state.page==AccountPage.HOME && state.hostOwner()==settingsOwner && restored &&
+                            callbackUrl==null && settingsRoute.invoke() && avatarMemberAdmission?.invoke(settingsOwner)==true},onConfirmed={retireAvatar()})
+                }
+            }else null
+            AccountSettingsPanel(settings,settingsOwner,editor){settingsOpen=false}
+        }
+        return
+    }
     val page=state.page
     var email by remember(page,controller,state.userId){mutableStateOf(state.email)}
     var pw by remember(page,controller,state.userId){mutableStateOf(TextFieldValue(""))};var confirm by remember(page,controller,state.userId){mutableStateOf(TextFieldValue(""))}
@@ -126,11 +142,15 @@ interface AndroidSocialFlow {
     val deletionForm=remember(activityOwner,page,controller,state.userId){AndroidAccountActionFormLease()}
     val logoutForm=remember(activityOwner,page,controller,state.userId){AndroidAccountActionFormLease()}
     val profileForm=remember(activityOwner,page,controller,state.userId){AndroidAccountActionFormLease()}
-    DisposableEffect(activityOwner,deletionForm,logoutForm,profileForm){
+    val avatarEditForm=remember(activityOwner,page,controller,state.userId){AndroidAccountActionFormLease()}
+    DisposableEffect(activityOwner,deletionForm,logoutForm,profileForm,avatarEditForm){
         val observer=LifecycleEventObserver{_,event->
             if(page==AccountPage.DELETE_CONFIRM && event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
                 if(event==Lifecycle.Event.ON_DESTROY)deletionForm.retire() else deletionForm.advance()
                 accepted=false
+            }
+            if(page in setOf(AccountPage.HOME,AccountPage.EDIT_PROFILE) && event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
+                if(event==Lifecycle.Event.ON_DESTROY)avatarEditForm.retire() else avatarEditForm.advance()
             }
             if(page==AccountPage.EDIT_PROFILE && event in setOf(Lifecycle.Event.ON_PAUSE,Lifecycle.Event.ON_STOP,Lifecycle.Event.ON_DESTROY)){
                 if(event==Lifecycle.Event.ON_DESTROY)profileForm.retire() else profileForm.advance()
@@ -141,9 +161,13 @@ interface AndroidSocialFlow {
             }
         }
         activityOwner?.lifecycle?.addObserver(observer)
-        onDispose{activityOwner?.lifecycle?.removeObserver(observer);deletionForm.retire();logoutForm.retire();profileForm.retire()}
+        onDispose{activityOwner?.lifecycle?.removeObserver(observer);deletionForm.retire();logoutForm.retire();profileForm.retire();avatarEditForm.retire()}
     }
     var name by remember(page,controller,state.userId){mutableStateOf(state.profile?.name.orEmpty())};var location by remember(page,controller,state.userId){mutableStateOf(state.profile?.location.orEmpty())};var bio by remember(page,controller,state.userId){mutableStateOf(state.profile?.bio.orEmpty())}
+    var selectedAvatar by remember(page,controller,state.userId){mutableStateOf<AndroidAvatarSelection?>(null)}
+    var avatarSelectionPending by remember(page,controller,state.userId){mutableStateOf(false)}
+    var avatarSaveGeneration by remember(page,controller,state.userId){mutableIntStateOf(0)}
+    var avatarSaveNotice by remember(page,controller,state.userId){mutableStateOf("")}
     var selectedRegion by remember(page,controller,state.userId){mutableStateOf<AndroidApproximateRegion?>(null)}
     val regionLookup=LocalAndroidRegionLookup.current
     var interests by remember(page,controller,state.userId){mutableStateOf(listOf<String>())}
@@ -171,7 +195,7 @@ interface AndroidSocialFlow {
         }
     }
     val fields=AccountFields(email,pw.text,confirm.text,code,accepted,name,location,bio,interests,null)
-    val run:(AccountAction)->Unit={ action ->
+    val run:(AccountAction)->Unit=actionRun@{ action ->
         if(controller==null) {
             val target=when(action) {
                 AccountAction.REGISTER->AccountPage.REGISTER
@@ -181,6 +205,7 @@ interface AndroidSocialFlow {
             }
             if(target!=null) state=AccountSnapshot(target,"",null,"",null)
         } else if(restored && !busy) {
+            if(page==AccountPage.EDIT_PROFILE && action==AccountAction.SUBMIT && avatarSelectionPending)return@actionRun
             if(page==AccountPage.HOME)retireAvatar()
             if(action==AccountAction.LOGOUT)cancelGuestAuth() // explicit cancellation, irrespective of RPC outcome
             // The tap owns this exact origin route callback; never consult a newer
@@ -189,6 +214,8 @@ interface AndroidSocialFlow {
             val profileTicket=if(action==AccountAction.SUBMIT && page==AccountPage.EDIT_PROFILE)profileForm.capture() else null
             val profileOwner=state.userId
             val regionAtTap=selectedRegion
+            val avatarAtTap=selectedAvatar
+            val onboardingOrigin=onAndroidOnboardingCurrent
             val deletionTicket=if(action==AccountAction.SUBMIT && page==AccountPage.DELETE_CONFIRM)deletionForm.capture() else null
             val deletionOwner=state.userId
             val deletionConsent=accepted
@@ -231,9 +258,20 @@ interface AndroidSocialFlow {
                     val edited=if(!established)controller.saveAndroidInitialProfile(owner,fields,regionAtTap,::current)
                         else if(regionAtTap!=null)controller.saveAndroidRegionProfileEdit(owner,fields,regionAtTap,::current)
                         else controller.saveAndroidProfileEdit(owner,fields,::current)
-                    if(current())accept(edited)
+                    var final=edited
+                    if(!established && edited.page==AccountPage.INTERESTS && edited.userId==owner &&
+                        avatarAtTap!=null && current() && selectedAvatar===avatarAtTap && avatarAtTap.current() && onboardingOrigin?.invoke()==true){
+                        val photo=controller.saveAndroidAvatar(owner,avatarAtTap.draft,false){
+                            current() && selectedAvatar===avatarAtTap && avatarAtTap.current() && onboardingOrigin.invoke()
+                        }
+                        if(current())final=AccountSnapshot(edited.page,edited.email,edited.profile,
+                            if(photo.confirmed)photo.status else "Perfil salvo. A foto não foi confirmada.",
+                            edited.userId,edited.needsApple)
+                    }
+                    if(current())accept(final)
                     else if(state.userId==owner && latestCallback==null){
                         val reconciled=controller.reconcileAndroidLocalClear(owner)
+                            ?:if(!established)controller.reconcileAndroidInitialProfile(owner) else null
                         if(reconciled!=null && state.userId==owner && latestCallback==null)accept(reconciled)
                     }
                     return@launch
@@ -317,6 +355,15 @@ interface AndroidSocialFlow {
         }
         if(page==AccountPage.EDIT_PROFILE){
             if(state.profile?.onboarded!=true)Text(if(splitOnboarding)"Etapa 1 de 3: Perfil" else "Etapa 1 de 2: Perfil")
+            val onboardingOwner=state.userId
+            val onboardingRoute=onAndroidOnboardingCurrent
+            if(controller?.supportsAndroidProfileAvatar()==true && onboardingOwner!=null &&
+                state.profile?.onboarded!=true && onboardingRoute!=null){
+                AndroidAvatarPickerField(onboardingOwner,avatarEditForm,activityOwner,active,
+                    routeCurrent={state.page==AccountPage.EDIT_PROFILE && state.userId==onboardingOwner &&
+                        state.profile?.onboarded!=true && restored && !settingsOpen && latestCallback==null && onboardingRoute.invoke()},
+                    onSelection={selectedAvatar=it},onSave=null,onboarding=true,onPending={avatarSelectionPending=it})
+            }
             OutlinedTextField(name,{name=it},modifier=Modifier.testTag("account.name"),label={Text("Nome")})
             AndroidRegionLocationField(location,selectedRegion,{location=it;selectedRegion=null},
                 {region->location=region.label;selectedRegion=region},active,activityOwner,profileForm,
@@ -366,6 +413,34 @@ interface AndroidSocialFlow {
                 }
                 avatarSurface(binding)
             }
+            val homeEditRoute=onAndroidProfileEditCurrent
+            if(controller?.supportsAndroidProfileAvatar()==true && avatarOwner!=null && homeEditRoute!=null && avatarMemberAdmission?.invoke(avatarOwner)==true){
+                fun routeCurrent()=state.page==AccountPage.HOME && state.hostOwner()==avatarOwner &&
+                    restored && !settingsOpen && latestCallback==null && homeEditRoute.invoke() && avatarMemberAdmission?.invoke(avatarOwner)==true
+                key(avatarSaveGeneration){
+                    AndroidAvatarPickerField(avatarOwner,avatarEditForm,activityOwner,active,
+                        routeCurrent=::routeCurrent,onSelection={selectedAvatar=it;if(it!=null)avatarSaveNotice=""},
+                        onSave={selection->
+                            if(!busy && foreground() && routeCurrent() && selectedAvatar===selection && selection.current()){
+                                val ticket=avatarEditForm.capture()
+                                fun current()=avatarEditForm.current(ticket) && foreground() && routeCurrent() &&
+                                    selectedAvatar===selection && selection.current()
+                                retireAvatar();busy=true
+                                scope.launch {
+                                    try{
+                                        val saved=controller.saveAndroidAvatar(avatarOwner,selection.draft,true,::current)
+                                        if(current()){
+                                            avatarSaveNotice=saved.status
+                                            if(saved.confirmed){selectedAvatar=null;avatarSaveGeneration++;retireAvatar()}
+                                        }
+                                    }catch(e:CancellationException){throw e}
+                                    finally{busy=false}
+                                }
+                            }
+                        },onboarding=false,onPending={avatarSelectionPending=it;if(it)avatarSaveNotice=""})
+                }
+                if(avatarSaveNotice.isNotEmpty())Text(avatarSaveNotice,modifier=Modifier.testTag("account.avatar.status"))
+            }
             Text(state.profile?.name.orEmpty(),style=MaterialTheme.typography.titleLarge)
             Text(state.email,style=MaterialTheme.typography.bodyMedium)
             state.profile?.location?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
@@ -410,7 +485,7 @@ interface AndroidSocialFlow {
         if(state.status==ANDROID_APPLE_DELETION_SCHEDULED)TextButton({uri.openUri("https://support.apple.com/pt-br/102571")}){Text("Como remover o acesso da Apple")}
         if(busy)CircularProgressIndicator()
         if(page!=AccountPage.HOME && !finalOnboarding)Button({run(AccountAction.SUBMIT)},modifier=Modifier.fillMaxWidth().testTag("account.submit"),
-            enabled=active && page.canSubmit(fields)){Text(page.submitLabel())}
+            enabled=(!avatarSelectionPending || page!=AccountPage.EDIT_PROFILE) && active && page.canSubmit(fields)){Text(page.submitLabel())}
         val links=when(page){
             AccountPage.LOGIN -> listOf("Criar conta" to AccountAction.REGISTER,"Esqueci a senha" to AccountAction.RECOVER)
             AccountPage.HOME -> listOf("Editar perfil" to AccountAction.EDIT,"Alterar senha" to AccountAction.CHANGE_PASSWORD,"Sair" to AccountAction.LOGOUT,"Excluir conta" to AccountAction.REQUEST_DELETE)
