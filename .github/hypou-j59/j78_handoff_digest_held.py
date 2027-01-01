@@ -1,0 +1,38 @@
+"""Held J78 canonical in-memory receipt digest. No serialization leaves process except SHA-256.
+Only known fixed receipt classes/ordered field names. A digest on its own proves nothing:
+match one newly collected #199 frame to the last independently validated #199
+typed+dependency observation within one fresh read-only transaction.
+"""
+import hashlib,json
+from dataclasses import fields
+import j78_200_201_held as p
+from j61_control import HOLD
+def ck(x):
+ if x is not True:raise HOLD("J78 handoff not verified")
+CLASSES={p.Stock:tuple(f.name for f in fields(p.Stock)),p.Table:tuple(f.name for f in fields(p.Table)),p.Receipt:tuple(f.name for f in fields(p.Receipt))}
+def canon(v,depth=0):
+ ck(type(depth)is int and 0<=depth<=24);t=type(v);n=depth+1
+ if v is None:return ["none"]
+ if t is bool:return ["bool",v]
+ if t is int:ck(-(2**63)<=v<=2**64-1);return ["int",str(v)]
+ if t is str:ck(len(v.encode("utf8"))<=65536);return ["str",v]
+ if t is bytes:ck(len(v)<=16384);return ["bytes",v.hex()]
+ if t is tuple:
+  ck(len(v)<=100000);return ["tuple",[canon(a,n) for a in v]]
+ if t is frozenset:
+  ck(len(v)<=100000);out=sorted([[encode(canon(a,n))]for a in v]);return ["set",[a[0] for a in out]]
+ if t is dict:
+  ck(len(v)<=100000 and all(type(k)is tuple for k in v))
+  out=sorted((encode(canon(k,n)),canon(x,n)) for k,x in v.items());return ["map",out]
+ if t in CLASSES:return ["dt",t.__name__,[[k,canon(getattr(v,k),n)]for k in CLASSES[t]]]
+ raise HOLD("Unexpected receipt type")
+def encode(v):return json.dumps(v,ensure_ascii=True,separators=(",",":"),allow_nan=False)
+def fingerprint(frame):
+ ck(type(frame)is tuple and len(frame)==8 and type(frame[0])is int and frame[0]==199 and type(frame[1]) is p.Receipt and frame[1].stage==199)
+ raw=encode(canon(frame)).encode("ascii");ck(0<len(raw)<=16_000_000)
+ return hashlib.sha256(b"HYPOU-J78-r199-v1\0"+raw).hexdigest()
+def validate_hex(s):
+ ck(type(s)is str and len(s)==64 and all(ch in '0123456789abcdef' for ch in s));return s
+def verify(frame,sealed):
+ ck(fingerprint(frame)==validate_hex(sealed));return True
+def run(*args,**kwargs):raise HOLD("HELD for actual raw 199 and full source-bound bootstrap")
