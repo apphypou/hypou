@@ -15,9 +15,15 @@ internal object NativeTombstoneProjection {
     enum class Signal { SEGV, ABRT, BUS, ILL, FPE }
     enum class Code { MAPERR, ACCERR, OTHER }
     enum class Module { ART, LIBC, HWUI, SKIA, GRAPHICS, ANDROID_RUNTIME, OTHER, NONE }
-    data class Category(val signal:Signal,val code:Code,val first:Module,val second:Module,val third:Module){
+    enum class AbortFamily { JNI_DETECTED, CHECK_FAILED, UNKNOWN_HELD }
+    data class Category(val signal:Signal,val code:Code,val first:Module,val second:Module,val third:Module,
+        val abortFamily:AbortFamily=AbortFamily.UNKNOWN_HELD){
         fun fixed()=listOf(signal.name,code.name,first.name,second.name,third.name).joinToString(":")
     }
+    // Immutable Android15 r17 ART JavaVMExt::JniAbort and libbase CHECK logging prefixes.
+    // Never copy/return the observed bytes as a String; only compare fixed public literals.
+    private val JNI_PREFIX="JNI DETECTED ERROR IN APPLICATION: ".toByteArray(Charsets.US_ASCII)
+    private val CHECK_PREFIX="Check failed: ".toByteArray(Charsets.US_ASCII)
     private class Held:Exception()
     private fun ck(ok:Boolean){if(!ok)throw Held()}
     private data class Field(val n:Int,val wire:Int)
@@ -74,6 +80,40 @@ internal object NativeTombstoneProjection {
                 for(i in v.indices){val b=octet(finish);ck(b in 32..126);v[i]=b.toByte()}
                 return String(v,Charsets.US_ASCII)
             }finally{v.fill(0)}
+        }
+        // Sole schema field14; duplicate/wrong wire remain rejected by unchanged unique().
+        // Oversized/empty/unknown/malformed UTF-8 remain unknown for this optional family,
+        // but keep the original module projection semantics and consume the whole field.
+        fun abortFamily(end:Int?):AbortFamily {
+            val finish=limit(end);val n=finish-pos
+            if(n !in 1..16384){skipTo(finish);return AbortFamily.UNKNOWN_HELD}
+            var jni=n>JNI_PREFIX.size;var check=n>CHECK_PREFIX.size
+            var valid=true;var remaining=0;var low=128;var high=191
+            for(i in 0 until n){
+                val b=octet(finish)
+                if(i<JNI_PREFIX.size && b!=JNI_PREFIX[i].toInt())jni=false
+                if(i<CHECK_PREFIX.size && b!=CHECK_PREFIX[i].toInt())check=false
+                // Full bounded UTF-8 well-formedness, no decoded dynamic data or buffer.
+                if(valid){
+                    if(remaining>0){
+                        if(b !in low..high)valid=false
+                        else {remaining--;low=128;high=191}
+                    }else when(b){
+                        0->valid=false
+                        in 1..127->Unit
+                        in 194..223->{remaining=1;low=128;high=191}
+                        224->{remaining=2;low=160;high=191}
+                        in 225..236,in 238..239->{remaining=2;low=128;high=191}
+                        237->{remaining=2;low=128;high=159}
+                        240->{remaining=3;low=144;high=191}
+                        in 241..243->{remaining=3;low=128;high=191}
+                        244->{remaining=3;low=128;high=143}
+                        else->valid=false
+                    }
+                }
+            }
+            if(!valid || remaining!=0)return AbortFamily.UNKNOWN_HELD
+            return when {jni->AbortFamily.JNI_DETECTED;check->AbortFamily.CHECK_FAILED;else->AbortFamily.UNKNOWN_HELD}
         }
         fun skip(f:Field,end:Int?) {if(f.wire==0)uint(end) else skipTo(limit(end))}
         fun clear(){scratch.fill(0)}
@@ -156,6 +196,7 @@ internal object NativeTombstoneProjection {
             val seen=mutableSetOf<Int>();val keys=mutableSetOf<Int>();var count=0
             var arch:Int?=null;var stamp:Long?=null;var victim:Int?=null;var crashTid:Int?=null;var owner:Int?=null;var command=false
             var s:Pair<Signal,Code>?=null;var frames:List<Module>?=null
+            var abort=AbortFamily.UNKNOWN_HELD
             while(true){val f=w.next(null) ?:break;ck(++count<=8192);unique(f,top,seen,topRepeated)
                 when(f.n){
                     1->arch=positive(w.uint(null))
@@ -165,6 +206,7 @@ internal object NativeTombstoneProjection {
                     7->owner=positive(w.uint(null))
                     9->{ck(!command && w.ascii(null,64)==PACKAGE);command=true}
                     10->s=signal(w,w.limit(null))
+                    14->abort=w.abortFamily(null)
                     16->{val t=crashTid ?:throw Held();val result=entry(w,w.limit(null),t,keys)
                         if(result!=null){ck(frames==null);frames=result}}
                     else->w.skip(f,null)
@@ -173,7 +215,9 @@ internal object NativeTombstoneProjection {
             ck(stamp!=null && stamp!!>readyMs && stamp!!<=exitMs && exitMs-stamp!!<=10_000L)
             ck(arch==3 && victim==pid && owner==uid && crashTid!=null && command && s!=null && frames!=null)
             val f=frames!!+listOf(Module.NONE,Module.NONE,Module.NONE)
-            return Category(s!!.first,s!!.second,f[0],f[1],f[2])
+            val family=if(s!!.first==Signal.ABRT && s!!.second==Code.OTHER && f[0]==Module.LIBC && f[1]==Module.ART)
+                abort else AbortFamily.UNKNOWN_HELD
+            return Category(s!!.first,s!!.second,f[0],f[1],f[2],family)
         }catch(_:Exception){return null}finally{w.clear()}
     }
 }

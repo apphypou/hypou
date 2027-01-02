@@ -110,6 +110,33 @@ for ready,exit in [(1700000000000,1700000001000),(1699999999000,1699999999999),(
     except Held:continue
     raise AssertionError("time accepted")
 print("synthetic selected-wire projection: 3 positive, "+str(len(bad)+7)+" negative; no actual Android/tombstone")
+# Independent bounded synthetic family model. Reuse old projection unchanged.
+def abort_family(b):
+    category=project(b,pid,uid);f=many(fields(b,TOP),14)
+    if category[:4]!=("ABRT","OTHER","LIBC","ART") or len(f)!=1:return "UNKNOWN_HELD"
+    value=f[0]
+    if not 0<len(value)<=16384 or b"\x00" in value:return "UNKNOWN_HELD"
+    try:value.decode("utf-8","strict")
+    except UnicodeError:return "UNKNOWN_HELD"
+    for prefix,family in [(b"JNI DETECTED ERROR IN APPLICATION: ","JNI_DETECTED"),(b"Check failed: ","CHECK_FAILED")]:
+        if len(value)>len(prefix) and value.startswith(prefix):return family
+    return "UNKNOWN_HELD"
+asig=v(1,6)+l(2,b"SIGABRT")+v(3,0)+l(4,b"SI_USER")
+ab=prefix+l(10,asig)+entry(tid,v(1,tid)+fr(paths[1])+fr(paths[0])+fr(b"other"))
+j=b"JNI DETECTED ERROR IN APPLICATION: ";c=b"Check failed: "
+for value,family in [(j+b"fixture","JNI_DETECTED"),(c+b"fixture","CHECK_FAILED"),(c+"é😀".encode(),"CHECK_FAILED"),(c+b"A"*(16384-len(c)),"CHECK_FAILED")]:
+    ck(project(ab+l(14,value),pid,uid)==("ABRT","OTHER","LIBC","ART","OTHER"));ck(abort_family(ab+l(14,value))==family)
+held=[b"",j,c,b"prefix "+j+b"fixture",b"check failed: fixture",j+b"\x00",j+b"\xc0\x80",j+b"\xe0\x80\x80",j+b"\xed\xa0\x80",j+b"\xf4\x90\x80\x80",j+b"\xc2",c+b"A"*(16385-len(c))]
+for value in held:
+    ck(project(ab+l(14,value),pid,uid)==("ABRT","OTHER","LIBC","ART","OTHER"));ck(abort_family(ab+l(14,value))=="UNKNOWN_HELD")
+ck(abort_family(ab)=="UNKNOWN_HELD")
+ck(abort_family(good+l(14,j+b"fixture"))=="UNKNOWN_HELD")
+ck(abort_family(prefix+l(10,asig)+entry(tid,th)+l(14,c+b"fixture"))=="UNKNOWN_HELD")
+for malformed in (ab+l(14,j+b"fixture")+l(14,c+b"fixture"),ab+v(14,1),(ab+l(14,j+b"fixture"))[:-1]):
+    try:abort_family(malformed)
+    except Held:pass
+    else:raise Held()
+print("abort family wire model: 4 positive / 15 unknown / 3 malformed, no raw evidence")
 
 # Actual immutable helper loaded source only; no APK/device/ADB action.
 import runpy,subprocess
@@ -123,6 +150,13 @@ assert h["valid_category"](b"COLLECTOR=ABRT:OTHER:OTHER:NONE:NONE\n")=="ABRT:OTH
 for payload in (b"",b"COLLECTOR_HELD\n",b"COLLECTOR=ABRT:MAPERR:ART:LIBC:HWUI\n",b"COLLECTOR=SEGV:MAPERR:ART:NONE:LIBC\n",b"COLLECTOR=SEGV:MAPERR:/raw:LIBC:HWUI\n",b"COLLECTOR=SEGV:MAPERR:ART:LIBC:HWUI\nother\n",b"COLLECTOR=SEGV:MAPERR:ART:LIBC:HWUI",b"COLLECTOR=SEGV:MAPERR:ART:LIBC:HWUI\n"*5):
     assert h["valid_category"](payload) is None
 print("fixed guest script syntax and category gate: 2 positive / 8 deny")
+vp=h["valid_projection"]
+for label in ("JNI_DETECTED","CHECK_FAILED","UNKNOWN_HELD"):
+    ck(vp(("COLLECTOR=ABRT:OTHER:LIBC:ART:OTHER:"+label+"\n").encode())==("ABRT:OTHER:LIBC:ART:OTHER",label))
+ck(vp(b"COLLECTOR=SEGV:MAPERR:ART:LIBC:HWUI:UNKNOWN_HELD\n")==("SEGV:MAPERR:ART:LIBC:HWUI","UNKNOWN_HELD"))
+for raw in [b"",b"COLLECTOR=ABRT:OTHER:LIBC:ART:OTHER\n",b"COLLECTOR=ABRT:OTHER:LIBC:ART:OTHER:UNKNOWN\n",b"COLLECTOR=ABRT:OTHER:LIBC:ART:OTHER:/raw\n",b"COLLECTOR=SEGV:MAPERR:ART:LIBC:HWUI:JNI_DETECTED\n",b"COLLECTOR=ABRT:OTHER:ART:LIBC:OTHER:CHECK_FAILED\n",b"COLLECTOR=ABRT:OTHER:LIBC:ART:OTHER:JNI_DETECTED\nextra\n",b"COLLECTOR=ABRT:OTHER:LIBC:ART:OTHER:JNI_DETECTED",b"COLLECTOR=ABRT:OTHER:LIBC:ART:OTHER:JNI_DETECTED\n"*2]:
+    ck(vp(raw) is None)
+print("fixed optional family envelope: 4 positive / 9 deny")
 
 # Strict guest egress model: no raw has left the synthetic fixture.
 start=b.index("| awk '\n  BEGIN{cl=")+len("| awk '")
@@ -134,13 +168,19 @@ def status(code,stream):
         "INSTRUMENTATION_STATUS: numtests=1","INSTRUMENTATION_STATUS: current=1",
         "INSTRUMENTATION_STATUS: id=AndroidJUnitRunner","INSTRUMENTATION_STATUS: stream="+stream,
         "INSTRUMENTATION_STATUS_CODE: "+str(code)))+"\n"
-projection="INSTRUMENTATION_STATUS: hypouNativeProjection=SEGV:MAPERR:ART:LIBC:HWUI\nINSTRUMENTATION_STATUS_CODE: 71\n"
+projection="INSTRUMENTATION_STATUS: hypouNativeProjection=SEGV:MAPERR:ART:LIBC:HWUI:UNKNOWN_HELD\nINSTRUMENTATION_STATUS_CODE: 71\n"
 tail="INSTRUMENTATION_RESULT: stream=\nTime: 0.1\nOK (1 test)\nINSTRUMENTATION_CODE: -1\n__HYPOU_NATIVE_COLLECTOR_END__\n"
 good=status(1,"")+projection+status(0,".")+tail
 def runawk(x):
     r=subprocess.run(["awk",awk],input=x,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True)
     return r.stdout
-assert runawk(good)=="COLLECTOR=SEGV:MAPERR:ART:LIBC:HWUI\n"
+ck(runawk(good)=="COLLECTOR=SEGV:MAPERR:ART:LIBC:HWUI:UNKNOWN_HELD\n")
+for label in ("JNI_DETECTED","CHECK_FAILED","UNKNOWN_HELD"):
+    changed=good.replace("SEGV:MAPERR:ART:LIBC:HWUI:UNKNOWN_HELD","ABRT:OTHER:LIBC:ART:OTHER:"+label)
+    ck(runawk(changed)=="COLLECTOR=ABRT:OTHER:LIBC:ART:OTHER:"+label+"\n")
+for changed in [good.replace("UNKNOWN_HELD","JNI_DETECTED"),good.replace("UNKNOWN_HELD","CHECK_FAILED"),good.replace(":UNKNOWN_HELD",""),good.replace("UNKNOWN_HELD","/raw"),good.replace("UNKNOWN_HELD","JNI_DETECTED:CHECK_FAILED")]:
+    ck(runawk(changed)=="COLLECTOR_HELD\n")
+print("fixed family AWK: 4 positive / 5 deny")
 for malformed in (good.replace(projection,""),good.replace(projection,projection*2),good.replace("MAPERR","unknown"),
         good.replace("SEGV:MAPERR","ABRT:MAPERR"),good.replace("LIBC:HWUI","NONE:HWUI"),
         good.replace("INSTRUMENTATION_STATUS_CODE: 71","INSTRUMENTATION_STATUS_CODE: 0"),

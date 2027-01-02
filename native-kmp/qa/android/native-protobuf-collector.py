@@ -4,9 +4,9 @@ import json,os,re,runpy,secrets,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="d957cddf1cc34bbec6d283072ad896e9bd98d4a4"
+PARENT="30acc10b3dacda7672e3ba5a76e0266c187dc981"
 BRANCH="refs/heads/kmp-native/android-native-protobuf-diagnostic"
-SCOPE="offline-android-native-protobuf-collector-diagnostic-v2"
+SCOPE="offline-android-native-protobuf-collector-diagnostic-v3"
 B=runpy.run_path(str(ROOT/"combined-isolated-coverage.py"),run_name="_immutable_off_owner")
 F=runpy.run_path(str(ROOT/"comms-diagnostic/fresh-process.py"),run_name="_immutable_manual_owner")
 E=runpy.run_path(str(ROOT/"comms-diagnostic/exit-monitor.py"),run_name="_immutable_exit_monitor")
@@ -80,9 +80,10 @@ fixed=$(
         if($0!="INSTRUMENTATION_STATUS_CODE: 71"){fail();next}
         pending=0;proj++
         if(x=="HELD")category="HELD"
-        else if(x ~ /^(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE)$/){
+        else if(x ~ /^(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(JNI_DETECTED|CHECK_FAILED|UNKNOWN_HELD)$/){
             split(x,z,":")
             if((z[1]!="SEGV" && z[2]!="OTHER") || (z[4]=="NONE" && z[5]!="NONE"))fail()
+            else if(z[6]!="UNKNOWN_HELD" && (z[1]!="ABRT" || z[2]!="OTHER" || z[3]!="LIBC" || z[4]!="ART"))fail()
             else category=x
         }else fail()
         next
@@ -130,7 +131,10 @@ def identity():
         "priorIntegrated1277Of1280Held":True,"priorExactNativeHeld":True,
         "priorDiagnosticRun":"53226699024","priorDiagnosticJob":"164829900213","priorDiagnosticArtifact":"18436656539",
         "priorDiagnosticZipSha256":"7a3a1b5b4b6d8953b2455205be71469ddce586fb2e3800ff030b7c9243d4cb31",
-        "priorDiagnosticStockReason":"HELD_PID_POLL_AMBIGUOUS_MULTI_EMITTER_PRESENT","priorCollectorNotAttempted":True}
+        "priorDiagnosticStockReason":"HELD_PID_POLL_AMBIGUOUS_MULTI_EMITTER_PRESENT","priorCollectorNotAttempted":True,
+        "priorProjectionRun":"53228493965","priorProjectionJob":"164835704538","priorProjectionArtifact":"18437512550",
+        "priorProjectionZipSha256":"7a58bff9e507e63ac009b1b4569ee3c0da38d91dc6575394a4628cfc155582ba",
+        "priorProjectionCategory":"ABRT:OTHER:LIBC:ART:OTHER","priorProjectionVerified":True}
 def same(j):
     return type(j) is dict and all(type(j.get(k)) is type(v) and j.get(k)==v for k,v in identity().items())
 def plan():
@@ -179,6 +183,18 @@ def valid_category(raw):
     m=CATEGORIES.fullmatch(c)
     if not m or (m[1]!="SEGV" and m[2]!="OTHER") or (m[4]=="NONE" and m[5]!="NONE"):return None
     return c
+ABORT_FAMILIES=("JNI_DETECTED","CHECK_FAILED","UNKNOWN_HELD")
+def family_for_category(category,family):
+    return family in ABORT_FAMILIES and (family=="UNKNOWN_HELD" or category.split(":")[:4]==["ABRT","OTHER","LIBC","ART"])
+def valid_projection(raw):
+    if type(raw) is not bytes or len(raw)>128 or not raw.endswith(b"\n"):return None
+    category,sep,tail=raw[:-1].rpartition(b":")
+    if not sep:return None
+    try:family=tail.decode("ascii")
+    except UnicodeError:return None
+    c=valid_category(category+b"\n")
+    if c is None or not family_for_category(c,family):return None
+    return c,family
 def fixed_receipts():
     p=proof();out={}
     for n in FILES:
@@ -266,7 +282,7 @@ def execute(args):
     a=B["owner_args"](*args);adb,serial=a[:2]
     flags={"ownerBefore":False,"preProcessAbsent":False,"installedOnce":False,"installedExactBeforeFirst":False,"firstReturned":False,
         "victimAbsent":False,"firstBoundNative":False,"collectorAdmission":NONE,"installedExactBeforeCollector":False,"collectorAttempted":False,"collectorProcessAbsent":False,
-        "installedExactAfterCollector":False,"ownerAfter":False,"category":None}
+        "installedExactAfterCollector":False,"ownerAfter":False,"category":None,"abortFamily":None}
     procs=[]
     try:
         require(not any((p/n).exists() or (p/n).is_symlink() for n in FILES))
@@ -302,12 +318,13 @@ def execute(args):
         require(B["owner_checked"](args) and B["wait_comms_absent"](args));flags["collectorProcessAbsent"]=True
         require(package_state(adb,serial,digest)==b"APK_EXACT\n");flags["installedExactAfterCollector"]=True
         check_apks();require(B["owner_checked"](args) and fixed_receipts()==refs and collector_admission()==admission)
-        flags["ownerAfter"]=True;flags["category"]=valid_category(result)
+        flags["ownerAfter"]=True;projection=valid_projection(result)
+        if projection is not None:flags["category"],flags["abortFamily"]=projection
     except (ValueError,KeyError,TypeError,OSError,ET.ParseError,subprocess.SubprocessError):pass
     finally:
         for x in procs:B["end_observer"](x)
         write(p/"native-protobuf-run.json",{**identity(),**flags,"fixedReceiptSha256":fixed_receipts(),"apksReceiptSha256":sha(p/"focus-apks.json")})
-    return 0 if all(v is True for k,v in flags.items() if k not in ("category","firstBoundNative","collectorAdmission")) and flags["collectorAdmission"] in (EXACT_STOCK,AMBIGUOUS_STOCK) and flags["firstBoundNative"]==(flags["collectorAdmission"]==EXACT_STOCK) and flags["category"] is not None else 1
+    return 0 if all(v is True for k,v in flags.items() if k not in ("category","abortFamily","firstBoundNative","collectorAdmission")) and flags["collectorAdmission"] in (EXACT_STOCK,AMBIGUOUS_STOCK) and flags["firstBoundNative"]==(flags["collectorAdmission"]==EXACT_STOCK) and flags["category"] is not None else 1
 
 def verify():
     p=proof();plan();check_apks()
@@ -320,6 +337,8 @@ def verify():
         c["cleanupVerified"]==(c["cleanupCategory"]=="VERIFIED"))
     category=r["category"]
     require(category is None or (type(category) is str and valid_category(("COLLECTOR="+category+"\n").encode("ascii"))==category))
+    family=r["abortFamily"]
+    require((category is None and family is None) or (type(family) is str and category is not None and family_for_category(category,family)))
     admission=collector_admission()
     require(r["collectorAdmission"] in (NONE,EXACT_STOCK,AMBIGUOUS_STOCK) and type(r["firstBoundNative"]) is bool and
         r["firstBoundNative"]==(r["collectorAdmission"]==EXACT_STOCK))
@@ -328,6 +347,7 @@ def verify():
         "collectorAdmission":r["collectorAdmission"],"firstBoundNative":r["firstBoundNative"],
         "originalTextNativeCategoryHeld":admission==EXACT_STOCK,"originalStockAmbiguityHeld":admission==AMBIGUOUS_STOCK,
         "independentApplicationExitInfoNativeProjectionVerified":bool(ok),
+        "abortFamily":family if ok else None,"independentAbortFamilyVerified":bool(ok and family!="UNKNOWN_HELD"),
         "fixedCategory":category if ok else None,"collectorExact":bool(ok),"cleanupVerified":c["cleanupVerified"],
         "runReceiptSha256":sha(p/"native-protobuf-run.json"),"cleanupReceiptSha256":sha(p/"selection-cleanup.json"),"offReceiptSha256":sha(p/"selection-off.json")})
     return 0 if ok else 1

@@ -92,7 +92,7 @@ internal object NativeTombstoneBinding {
                         val category=stream.use{NativeTombstoneProjection.project(it,pid,uid,start,r.timestamp)} ?:return "HELD"
                         // Recheck the same immutable selected record/window after close;
                         // the OS may recycle its circular buffer, so null remains HOLD.
-                        return if(bound())category.fixed() else "HELD"
+                        return if(bound())category.fixed()+":"+category.abortFamily.name else "HELD"
                     }
                 }finally{state?.fill(0)}
                 if(attempt==0)Thread.sleep(250)
@@ -123,7 +123,7 @@ class NativeTombstoneCollectorProof {
             catch(_:Throwable){"HELD"}
         // Sole output is a fixed enumerated category, or HELD. Never print
         // Throwable, path, PID, UID, nonce, trace bytes, stack or OS message.
-        val receipt=if(fixed=="HELD" || Regex("(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE)").matches(fixed))fixed else "HELD"
+        val receipt=if(fixed=="HELD" || Regex("(SEGV|ABRT|BUS|ILL|FPE):(MAPERR|ACCERR|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(ART|LIBC|HWUI|SKIA|GRAPHICS|ANDROID_RUNTIME|OTHER|NONE):(JNI_DETECTED|CHECK_FAILED|UNKNOWN_HELD)").matches(fixed))fixed else "HELD"
         i.sendStatus(71,Bundle().apply{putString("hypouNativeProjection",receipt)})
     }
 }

@@ -58,6 +58,36 @@ internal object NativeTombstoneProjectionModel {
         check(ByteArrayInputStream(good).use{NativeTombstoneProjection.project(it,P,U,READY,STAMP-1,{0L})}==null)
         var time=0L
         check(ByteArrayInputStream(good).use{NativeTombstoneProjection.project(it,P,U,READY,EXIT,{time+=2_100_000_000L;time})}==null)
+        // Optional field14 is a sanitized prefix label, never parsed/retained text.
+        val abortSig=i(1,6)+text(2,"SIGABRT")+i(3,0)+text(4,"SI_USER")
+        val abort=prefix+b(10,abortSig)+entry(T,i(1,T)+frame(libc)+frame(art)+frame("other".toByteArray()))
+        fun family(data:ByteArray)=parse(data)?.abortFamily
+        val unknown=NativeTombstoneProjection.AbortFamily.UNKNOWN_HELD
+        val jni=NativeTombstoneProjection.AbortFamily.JNI_DETECTED
+        val checkFailed=NativeTombstoneProjection.AbortFamily.CHECK_FAILED
+        val j="JNI DETECTED ERROR IN APPLICATION: ".toByteArray()
+        val c="Check failed: ".toByteArray()
+        check(family(abort+b(14,j+"fixture".toByteArray()))==jni)
+        check(family(abort+b(14,c+"fixture".toByteArray()))==checkFailed)
+        check(family(abort+b(14,c+"\u00e9\ud83d\ude00".toByteArray(Charsets.UTF_8)))==checkFailed)
+        check(family(abort+b(14,c+ByteArray(16384-c.size){65}))==checkFailed)
+        check(family(abort)==unknown)
+        val held=listOf(byteArrayOf(),j,c,"prefix ".toByteArray()+j+"fixture".toByteArray(),
+            "check failed: fixture".toByteArray(),j+byteArrayOf(0),j+byteArrayOf(0xc0.toByte(),0x80.toByte()),
+            j+byteArrayOf(0xe0.toByte(),0x80.toByte(),0x80.toByte()),j+byteArrayOf(0xed.toByte(),0xa0.toByte(),0x80.toByte()),
+            j+byteArrayOf(0xf4.toByte(),0x90.toByte(),0x80.toByte(),0x80.toByte()),j+byteArrayOf(0xc2.toByte()),
+            c+ByteArray(16385-c.size){65})
+        for(badMessage in held){
+            val message=abort+b(14,badMessage)
+            check(parse(message)?.fixed()=="ABRT:OTHER:LIBC:ART:OTHER")
+            check(family(message)==unknown)
+        }
+        check(family(good+b(14,j+"fixture".toByteArray()))==unknown)
+        val wrongModules=prefix+b(10,abortSig)+entry(T,thread)
+        check(family(wrongModules+b(14,c+"fixture".toByteArray()))==unknown)
+        check(parse(abort+b(14,j+"fixture".toByteArray())+b(14,c+"fixture".toByteArray()))==null)
+        check(parse(abort+i(14,1))==null)
+        check(parse((abort+b(14,j+"fixture".toByteArray())).dropLast(1).toByteArray())==null)
         return true
     }
 }
