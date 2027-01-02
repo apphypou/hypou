@@ -1,0 +1,8 @@
+{
+  "androidApp": [
+    "app.hypou.nativepreview.HostAdaptiveNavigationTest#barAndRailRetainSelectionAndContentDuringWindowResize",
+    "app.hypou.nativepreview.HostAdaptiveNavigationTest#navigationBadgeUsesDestinationSemanticsAndNeverMasksFailureAsZero",
+    "app.hypou.nativepreview.HostAdaptiveNavigationTest#focusedActualCommsConversationAndHistoryHideBarAndRailWithoutDraftRemount",
+    "app.hypou.nativepreview.HostAdaptiveNavigationTest#exactOldCommsChromeReporterCannotHideReplacementOwnerTabOrRoute"
+  ]
+}

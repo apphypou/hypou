@@ -101,7 +101,7 @@ class HostAdaptiveNavigationTest {
         compose.setContent{
             DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)){
                 HypouTheme{
-                    val chrome=rememberCommsChildChrome(owner,Tab.CHAT,1L){true}
+                    val chrome=rememberCommsChildChrome(owner,Tab.CHAT,1L){CommsChildChromeWitness(owner,Tab.CHAT,1L)}
                     val report=remember(chrome){chrome::report}
                     val localFocus=LocalFocusManager.current;val localKeyboard=LocalSoftwareKeyboardController.current
                     SideEffect{focus=localFocus;keyboard=localKeyboard}
@@ -147,7 +147,7 @@ class HostAdaptiveNavigationTest {
             HypouTheme{
                 val exactOwner=owner;val exactRoute=route;val exactTab=tab
                 val chrome=rememberCommsChildChrome(exactOwner,exactTab,exactRoute){
-                    owner===exactOwner && route==exactRoute && tab==exactTab && exactTab==Tab.CHAT
+                    CommsChildChromeWitness(owner,tab,route)
                 }
                 val reporter=remember(chrome){chrome::report}
                 SideEffect{latest=reporter}
@@ -163,6 +163,9 @@ class HostAdaptiveNavigationTest {
         compose.onNodeWithTag("host-tab-CHAT").assertExists()
         lateinit var replaced:(Boolean)->Unit
         compose.runOnIdle{replaced=checkNotNull(latest);replaced(true)}
+        compose.onNodeWithTag("host-tab-CHAT").assertDoesNotExist()
+        // A stale false cannot reveal chrome belonging to a newer exact owner either.
+        compose.runOnIdle{old(false)}
         compose.onNodeWithTag("host-tab-CHAT").assertDoesNotExist()
         compose.runOnIdle{route++}
         compose.onNodeWithTag("host-tab-CHAT").assertExists()

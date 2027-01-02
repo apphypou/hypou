@@ -280,7 +280,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
         }
         val chromeRoute=journey.routeGeneration
         val childChrome=rememberCommsChildChrome(current,tab,chromeRoute) {
-            journey.member===current && journey.tab==Tab.CHAT && journey.routeGeneration==chromeRoute
+            val now=journey
+            CommsChildChromeWitness(now.member,now.tab,now.routeGeneration)
         }
         val reportChildChrome=remember(childChrome){childChrome::report}
         var chatCount by remember(current) { mutableStateOf<NavCount?>(null) }
