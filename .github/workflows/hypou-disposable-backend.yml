@@ -1,7 +1,7 @@
-name: Hypou J79 · verify sterile avatar lifecycle metadata202–205
+name: Hypou J80 · verify sterile proposal and chat media metadata206–209
 on:
   push:
-    branches: [kmp-native/j79-205-sterile]
+    branches: [kmp-native/j80-209-sterile]
     paths: ['.github/workflows/hypou-disposable-backend.yml']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j79-205-sterile' && github.event.before == 'f4bcdf83329db66468f88cb9df4446ae9236e19f' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j80-209-sterile' && github.event.before == 'b5e9c66c24ba13de5cb8085589d60fd03d614759' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1747,7 +1747,7 @@ jobs:
       - name: Check out pinned J79 exact 201 handoff and avatar lifecycle metadata checks
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          path: next79
+          path: next80
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -1928,12 +1928,26 @@ jobs:
             /supabase/migrations/20261107223000_serialize_avatar_cleanup_and_publication.sql
             /supabase/migrations/20261107224000_retire_avatar_cleanup_paths.sql
             /supabase/migrations/20261107225000_limit_avatar_deletion_to_workers.sql
+            /.github/hypou-j59/j80_proposal_held.py
+            /.github/hypou-j59/j80_chat_table_held.py
+            /.github/hypou-j59/j80_chat_routines_held.py
+            /.github/hypou-j59/j80_chat_index_trigger_policy_held.py
+            /.github/hypou-j59/j80_handoff205_held.py
+            /.github/hypou-j59/j80_source_held.py
+            /.github/hypou-j59/j80_complement_held.py
+            /.github/hypou-j59/j80_capture_held.py
+            /.github/hypou-j59/j80_predecessor_held.py
+            /.github/hypou-j59/j80_control.py
+            /supabase/migrations/20261107230000_proposal_submission_receipts.sql
+            /supabase/migrations/20261107231000_canonical_proposal_receipt_items.sql
+            /supabase/migrations/20261107232000_preserve_shared_chat_attachments.sql
+            /supabase/migrations/20261107233000_guard_referenced_chat_media_deletion.sql
       - name: Verify isolated platform and exact sterile app schema tranche
         working-directory: legacy
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=f4bcdf83329db66468f88cb9df4446ae9236e19f
+          BASE=b5e9c66c24ba13de5cb8085589d60fd03d614759
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -1942,14 +1956,25 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="f4bcdf83329db66468f88cb9df4446ae9236e19f"
+          base="b5e9c66c24ba13de5cb8085589d60fd03d614759"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          if p[-1]!=b"" or len(p)!=5: raise ValueError("unexpected diff")
-          if {(p[i],p[i+1].decode("utf8")) for i in (0,2)}!={
-              (b"A",".github/hypou-disposable-backend/j79-fixed-reporter.py"),
+          if p[-1]!=b"" or len(p)!=27: raise ValueError("unexpected diff")
+          if {(p[i],p[i+1].decode("utf8")) for i in range(0,26,2)}!={
+              (b"A",".github/hypou-j59/j80_proposal_held.py"),
+              (b"A",".github/hypou-j59/j80_chat_table_held.py"),
+              (b"A",".github/hypou-j59/j80_chat_routines_held.py"),
+              (b"A",".github/hypou-j59/j80_chat_index_trigger_policy_held.py"),
+              (b"A",".github/hypou-j59/j80_handoff205_held.py"),
+              (b"A",".github/hypou-j59/j80_source_held.py"),
+              (b"A",".github/hypou-j59/j80_complement_held.py"),
+              (b"A",".github/hypou-j59/j80_capture_held.py"),
+              (b"A",".github/hypou-j59/j80_predecessor_held.py"),
+              (b"A",".github/hypou-j59/j80_control.py"),
+              (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
+              (b"M",".github/hypou-disposable-backend/j79-fixed-reporter.py"),
               (b"M",".github/workflows/hypou-disposable-backend.yml")}: raise ValueError("unexpected paths")
           PY
-          echo '26b9c389404d256aa1806da25936ee9a3a91ee55c0d81a8272c97445b0cf5446  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo '844fb61d41d9854c06918e2c7cf17e0c70dd1c5368c4e054eff574e0443b1c8f  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Check out exact fixed diagnostic reporter
         if: always()
@@ -1979,12 +2004,12 @@ jobs:
            if v is not True: raise ValueError("fixed reporter checkout not verified")
           require(len(sys.argv)==2)
           path=Path(sys.argv[1]);require(path.is_absolute() and path.resolve(strict=True)==path)
-          before=path.lstat();require(stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_size==400247)
+          before=path.lstat();require(stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_size==424237)
           fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK)
           with os.fdopen(fd,"rb") as stream:
            now=os.fstat(stream.fileno());require(stat.S_ISREG(now.st_mode) and now.st_nlink==1 and (now.st_dev,now.st_ino,now.st_size)==(before.st_dev,before.st_ino,before.st_size))
-           payload=stream.read(400248)
-          require(len(payload)==400247 and hashlib.sha256(payload).hexdigest()=="c8865ac92c41151f8d3eb69882f80ba245ca7fc9b8f692ee7fc46b1c3229ba55")
+           payload=stream.read(424238)
+          require(len(payload)==424237 and hashlib.sha256(payload).hexdigest()=="74415d9521a31f8f4e82284ec94555fd3238c532455dcc8b4fd03371473aa945")
           sys.argv=["-"]
           exec(compile(payload,"<stdin>","exec"),{"__name__":"__main__","__file__":"<stdin>","__builtins__":__builtins__})
           PYREPORT
@@ -1992,7 +2017,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-schema-205-anchored-ledger
+          name: hypou-schema-209-anchored-ledger
           path: |
             ${{ runner.temp }}/hypou-j58-receipt/schema-155-anchored-ledger.json
             ${{ runner.temp }}/hypou-j58-receipt/schema-157-anchored-ledger.json
@@ -2011,5 +2036,6 @@ jobs:
             ${{ runner.temp }}/hypou-j58-receipt/schema-199-anchored-ledger.json
             ${{ runner.temp }}/hypou-j58-receipt/schema-201-anchored-ledger.json
             ${{ runner.temp }}/hypou-j58-receipt/schema-205-anchored-ledger.json
+            ${{ runner.temp }}/hypou-j58-receipt/schema-209-anchored-ledger.json
           retention-days: 2
           if-no-files-found: error
