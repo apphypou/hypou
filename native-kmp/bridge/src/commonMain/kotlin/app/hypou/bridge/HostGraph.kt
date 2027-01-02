@@ -71,6 +71,9 @@ class HostGraph private constructor(
      * No token acquisition, network, account mutation or media/provider action. */
     fun isCurrentCallReadMember(member:HostMember,expectedOwner:String):Boolean =
         witnessesCurrentMember(member,expectedOwner)
+    /** Exact synchronous member witness for committing a navigation badge read. */
+    fun isCurrentNavigationReadMember(member:HostMember,expectedOwner:String):Boolean =
+        witnessesCurrentMember(member,expectedOwner)
     private fun witnessesCurrentMember(member:HostMember,expectedOwner:String):Boolean =
         expectedOwner==member.userID && member.isOpenForAvatarRead() &&
             gate.witnessesCurrent(member.lease) && member.isOpenForAvatarRead()

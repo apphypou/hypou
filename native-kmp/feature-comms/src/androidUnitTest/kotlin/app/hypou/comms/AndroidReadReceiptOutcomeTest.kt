@@ -136,6 +136,44 @@ class AndroidReadReceiptOutcomeTest {
         }
         exact(2,2)
     }
+    @Test fun exactSuccessfulReceiptInvalidatesUnreadReadOnceWithoutOptimisticCount()=runBlocking{
+        val g=gateway{204}
+        assertNull(g.unreadReceiptRefresh.value)
+        assertSame(AndroidReadReceiptOutcome.CONFIRMED,read(g))
+        val first=requireNotNull(g.unreadReceiptRefresh.value)
+        assertSame(AndroidReadReceiptOutcome.CONFIRMED,read(g))
+        val second=requireNotNull(g.unreadReceiptRefresh.value)
+        assertNotSame(first,second)
+        exact(2,2)
+    }
+    @Test fun unreadInvalidationRequiresBothReceiptFencesAndConfirmedHttp()=runBlocking{
+        val unfenced=gateway{204}
+        for(pair in listOf<Pair<(() -> Boolean)?,((ChatIdentity)->Boolean)?>>(null to null,::current to null,null to ::bound)){
+            assertSame(AndroidReadReceiptOutcome.CONFIRMED,unfenced.readReceiptOutcome(thread,pair.first,pair.second))
+            assertNull(unfenced.unreadReceiptRefresh.value)
+        }
+        for(status in listOf(401,403,301,429,503)){
+            val g=gateway{status}
+            assertNotSame(AndroidReadReceiptOutcome.CONFIRMED,read(g))
+            assertNull(g.unreadReceiptRefresh.value)
+        }
+        exact(8,3)
+    }
+    @Test fun retiredSuccessfulHttpOrTransportFailureCannotInvalidateUnreadRead()=runBlocking{
+        val routeRetired=gateway(bodyRead={head.set(false)}){204}
+        expectFailure<CancellationException>{read(routeRetired)}
+        assertNull(routeRetired.unreadReceiptRefresh.value)
+        head.set(true)
+        val rotated=gateway(bodyRead={identity.set(ChatIdentity(me,"fixture-renewed"))}){204}
+        expectFailure<CancellationException>{read(rotated)}
+        assertNull(rotated.unreadReceiptRefresh.value)
+        identity.set(admitted)
+        val timeout=gateway{throw SocketTimeoutException("fixture timeout")}
+        expectFailure<SocketTimeoutException>{read(timeout)}
+        assertNull(timeout.unreadReceiptRefresh.value)
+        exact(3,2)
+    }
+
     @Test fun legacyReadAndScopedReadStillThrowForExpectedHttpFailures()=runBlocking{
         val denied=gateway{403}
         expectFailure<ChatReadDenied>{denied.read(thread)}

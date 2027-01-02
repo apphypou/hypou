@@ -291,15 +291,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
             CommsChildChromeWitness(now.member,now.tab,now.routeGeneration)
         }
         val reportChildChrome=remember(childChrome){childChrome::report}
-        var chatCount by remember(current) { mutableStateOf<NavCount?>(null) }
         var tradeCount by remember(current) { mutableStateOf<NavCount?>(null) }
         var refreshBadges by remember(current) { mutableStateOf(0L) }
-        // Owner-scoped jobs are cancelled when the tab or signed-in graph disappears.
+        val chatCount=rememberNavigationUnreadBadge(graph,current,tab,journey.routeGeneration,refreshBadges,
+            chat.unreadReceiptRefresh,currentJourney={journey},currentRefresh={refreshBadges})
+        // Trade badge behavior remains independent of the chat receipt.
         LaunchedEffect(current,tab,refreshBadges) {
             suspend fun read(block:suspend ()->Long):NavCount = try { NavCount.Known(block()) }
                 catch(_:TimeoutCancellationException){currentCoroutineContext().ensureActive();NavCount.Unavailable}
                 catch(e:CancellationException){throw e} catch(_:Exception){NavCount.Unavailable}
-            launch { chatCount = read { current.navigationBadges.unreadMessages(current.userID).count } }
             launch { tradeCount = read { current.navigationBadges.pendingTrades(current.userID).count } }
         }
         BackHandler(enabled = journey.onboardingFirstListing || journey.profileCommerce!=null || journey.profileSavedDetail!=null || TabTrail.previous(journey.trail) != null) {

@@ -671,4 +671,56 @@ class HostRouteJourneyTest {
         }
     }
 
+
+    @Test fun unreadBadgeReceiptRereadsSameTabAndRejectsRetiredScope()=runBlocking{
+        withContext(Dispatchers.Main.immediate) {
+            val mem=Memory().apply{owner=a;onboarded=true}
+            val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+            var calls=0
+            val g=graph(mem,ApiTransport{q->
+                assertEquals(navigationUnreadCountRequest(),q)
+                calls++
+                if(calls==1){entered.complete(Unit);release.await();ApiResponse(200,"44")}
+                else if(calls==2)ApiResponse(200,"7")
+                else ApiResponse(503,"")
+            })
+            var j=AndroidHostJourney()
+            var refresh=0L
+            var signal:Any?=null
+            try {
+                g.account.login("fixture@example.invalid","Synthetic-password1")
+                j=admit(g,j,a).select(Tab.CHAT)
+                val member=requireNotNull(j.member)
+                fun lease()=NavigationUnreadBadgeLease(g,member,j.tab,j.routeGeneration.takeIf{j.tab==Tab.CHAT},
+                    refresh,signal.takeIf{j.tab==Tab.CHAT},{j},{refresh},{signal})
+                val initial=lease()
+                assertTrue(initial.current())
+                val pending=async{initial.read()}
+                withTimeout(6_000){entered.await()}
+                signal=Any()
+                assertFalse(initial.current())
+                release.complete(Unit)
+                assertNull(pending.await())
+                assertEquals(1,calls)
+                val sameTab=lease()
+                assertTrue(sameTab.current())
+                assertEquals(NavCount.Known(7),sameTab.read())
+                assertEquals(2,calls)
+                // Read failure is unavailable, never an optimistic zero.
+                signal=Any()
+                assertEquals(NavCount.Unavailable,lease().read())
+                assertEquals(3,calls)
+                val old=lease()
+                j=j.select(Tab.PROFILE).select(Tab.CHAT)
+                assertFalse(old.current());assertNull(old.read())
+                val reselected=lease()
+                refresh++
+                assertFalse(reselected.current());assertNull(reselected.read())
+                val exact=lease()
+                member.close()
+                assertFalse(exact.current());assertNull(exact.read())
+                assertEquals(3,calls)
+            }finally{release.complete(Unit);j=j.clear();g.close()}
+        }
+    }
 }

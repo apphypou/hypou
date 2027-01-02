@@ -5,6 +5,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -93,6 +96,10 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
     }
     // One gateway is owned by one admitted host member; route remounts reuse it.
     // Do not key by rotating bearer, and never persist an attempted archive.
+    // Opaque invalidation only: one token per confirmed, exact-fenced read PATCH.
+    // Never exposes a conversation, credential, response or optimistic count.
+    private val unreadReceiptSignal=MutableStateFlow<Any?>(null)
+    val unreadReceiptRefresh:StateFlow<Any?> = unreadReceiptSignal.asStateFlow()
     private val archiveMutex=Mutex()
     private val archiveAttempts=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val base=URI(baseURL)
@@ -196,6 +203,10 @@ class AndroidCommsGateway internal constructor(baseURL:String,private val publis
             is ChatHttpOutcome.Payload->{
                 val after=credential() // Drop a late response after account replacement, including private media URLs.
                 currentIdentity(after);currentIdentity(current)
+                if(receiptStatusOutcome && stillCurrent!=null && identityCurrent!=null){
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    unreadReceiptSignal.value=Any()
+                }
                 return result
             }
         }
