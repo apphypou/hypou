@@ -1,0 +1,12 @@
+{
+  "feature-comms": [
+    "app.hypou.comms.AndroidRealMessageOutcomeScreenProof#canceledReadNeverRetiresPersistedAttempt",
+    "app.hypou.comms.AndroidRealMessageOutcomeScreenProof#currentAllowedEmptyPageRetainsAttemptAndDoesNotSend",
+    "app.hypou.comms.AndroidRealMessageOutcomeScreenProof#exactCurrent401RetiresPersistedAttemptOnlyAfterHttpDenial",
+    "app.hypou.comms.AndroidRealMessageOutcomeScreenProof#exactCurrent403RetiresPersistedAttemptOnlyAfterHttpDenial",
+    "app.hypou.comms.AndroidRealMessageOutcomeScreenProof#exceptionalReadDeniedIsTransientAndNeverRetiresPersistedAttempt",
+    "app.hypou.comms.AndroidRealMessageOutcomeScreenProof#lateDeniedReadAfterBackDoesNotErasePersistedAttempt",
+    "app.hypou.comms.AndroidRealMessageOutcomeScreenProof#oldDeniedHeadCannotRetireAfterNewHeadAllowedEmpty",
+    "app.hypou.comms.AndroidRealMessageOutcomeScreenProof#sameSessionRotatedBearerDoesNotAuthorizeOld403"
+  ]
+}
