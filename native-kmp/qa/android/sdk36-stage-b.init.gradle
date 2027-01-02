@@ -1,0 +1,53 @@
+// Read-only effective DSL and boot classpath proof for isolated compile-only Stage B.
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+gradle.projectsEvaluated {
+    def modules = [':androidApp', ':bridge', ':shared', ':feature-account',
+                   ':feature-comms', ':feature-explore', ':feature-market']
+    assert gradle.rootProject.subprojects.collect { it.path }.toSet() == modules.toSet()
+    def app = gradle.rootProject.project(':androidApp')
+    app.tasks.register('hypouSdk36StageB') {
+        dependsOn modules.collect { it + ':assembleDebug' }
+        dependsOn ([':androidApp', ':feature-account', ':feature-comms',
+                    ':feature-explore', ':feature-market'].collect { it + ':assembleDebugAndroidTest' })
+        doLast {
+            assert gradle.gradleVersion == '8.11.1'
+            assert System.getProperty('java.specification.version') == '21'
+            def sdk = new File(System.getenv('ANDROID_HOME')).canonicalFile
+            def jar = new File(sdk, 'platforms/android-36/android.jar').canonicalFile
+            assert jar.isFile()
+            def md = MessageDigest.getInstance('SHA-256')
+            jar.withInputStream { stream ->
+                byte[] data = new byte[65536]
+                int n
+                while ((n = stream.read(data)) != -1) md.update(data, 0, n)
+            }
+            def digest = md.digest().encodeHex().toString()
+            def rows = modules.collectEntries { path ->
+                def p = gradle.rootProject.project(path)
+                def a = p.extensions.getByName('android')
+                def c = p.extensions.getByName('androidComponents')
+                def version = c.pluginVersion
+                assert version.major == 8 && version.minor == 10 && version.micro == 1 && version.previewType == null
+                assert a.compileSdk == 36 && a.compileSdkPreview == null
+                assert a.buildToolsVersion == '35.0.0'
+                assert a.defaultConfig.minSdk == 24
+                assert c.sdkComponents.sdkDirectory.get().asFile.canonicalFile == sdk
+                def boot = c.sdkComponents.bootClasspath.get().collect { it.asFile.canonicalFile }
+                assert boot.findAll { it.name == 'android.jar' } == [jar]
+                assert boot.every { it.isFile() }
+                if (path == ':androidApp') {
+                    assert a.defaultConfig.targetSdk == 36 && a.defaultConfig.applicationId == 'app.hypou.nativepreview'
+                    assert a.defaultConfig.versionCode == 1 && a.defaultConfig.versionName == '0.1-dev'
+                }
+                [(path): [agp:'8.10.1', compileSdk:a.compileSdk, minSdk:a.defaultConfig.minSdk,
+                    buildTools:a.buildToolsVersion, platformJarSha256:digest, platformBootClasspathVerified:true]]
+            }
+            def outfile = new File(System.getenv('HYPOU_SDK36_GRADLE_RECEIPT'))
+            assert outfile.parentFile.isDirectory() && outfile.createNewFile()
+            outfile.text = JsonOutput.toJson([schema:1, gradle:gradle.gradleVersion, jdk:21,
+                applicationId:'app.hypou.nativepreview', appTargetSdk:36, versionCode:1,
+                versionName:'0.1-dev', modules:rows]) + '\n'
+        }
+    }
+}
