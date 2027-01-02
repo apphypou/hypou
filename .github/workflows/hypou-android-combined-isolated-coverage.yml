@@ -1,4 +1,4 @@
-name: Hypou Android · isolated coverage 1322 · listing-media donors
+name: Hypou Android · isolated coverage 1341 · global alert and typed-head donors
 on:
   push:
     branches: [kmp-native/android-final-integrated-diagnostic]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-final-integrated-diagnostic' && github.event.before == '6abaac9ae25f3db5572342eb4baf2c15c2575bd2' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-final-integrated-diagnostic' && github.event.before == '07f39854a70cec576dc965fdf17594acd29df6ed' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -18,7 +18,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 16
+          fetch-depth: 17
           sparse-checkout: |
             native-kmp
       - name: Verify exact donor source union and prior immutable inventories
@@ -26,11 +26,16 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 6abaac9ae25f3db5572342eb4baf2c15c2575bd2
-          test "$(git rev-parse "$parent^{tree}")" = 0da1ae7e9cf51cf1771975c39efeca1ac79abe5b
-          test "$(git rev-parse "$parent:.github/workflows/hypou-android-combined-isolated-coverage.yml")" = 658b1836de914eb1cc53eeae5dbc9c7ef796cae1
-          test "$(git rev-parse "$parent:native-kmp/qa/android/combined-isolated-coverage.py")" = 821082ec302801300d7f9ab3b8e6804dd9eaf4a2
-          prior1288_parent=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 07f39854a70cec576dc965fdf17594acd29df6ed
+          test "$(git rev-parse "$parent^{tree}")" = 7284f93b428a5abb2ed51373ed79a045d6cab7ff
+          test "$(git rev-parse "$parent:.github/workflows/hypou-android-combined-isolated-coverage.yml")" = 58bbf2efccff25a3faa1c90f24dc8a39fbfc915a
+          test "$(git rev-parse "$parent:native-kmp/qa/android/combined-isolated-coverage.py")" = ca0fad2ba8bda5bd7741f5dbcc30589336cb67c1
+          prior1322_parent=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$prior1322_parent" = 6abaac9ae25f3db5572342eb4baf2c15c2575bd2
+          test "$(git rev-parse "$prior1322_parent^{tree}")" = 0da1ae7e9cf51cf1771975c39efeca1ac79abe5b
+          test "$(git rev-parse "$prior1322_parent:.github/workflows/hypou-android-combined-isolated-coverage.yml")" = 658b1836de914eb1cc53eeae5dbc9c7ef796cae1
+          test "$(git rev-parse "$prior1322_parent:native-kmp/qa/android/combined-isolated-coverage.py")" = 821082ec302801300d7f9ab3b8e6804dd9eaf4a2
+          prior1288_parent=$(git cat-file -p "$prior1322_parent" | awk 'NF==0{exit} /^parent /{print $2}')
           test "$prior1288_parent" = 6a2dac4550cc8e0527b852ac8a15d924da971225
           test "$(git rev-parse "$prior1288_parent^{tree}")" = 36c27a52381964b8a5d029e5bfe4ea02cd15d878
           version_base=$(git cat-file -p "$prior1288_parent" | awk 'NF==0{exit} /^parent /{print $2}')
@@ -125,59 +130,96 @@ jobs:
           test "$version_actual" = "$version_expected"
           test "$(git rev-parse "$prior1288_parent:.github/workflows/hypou-android-combined-isolated-coverage.yml")" = 81663b81f4e0ae49c1f5dd3a2261385d5991b3dd
           expected=$({ printf 'M\t%s\n' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/PublicProfileLink.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AvatarHostJourneyState.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' 'native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/Explore.kt' 'native-kmp/feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreScreen.kt' 'native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/PublicProfileLinkRouteTest.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/CommsChildChromeScope.kt' 'native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/HostAdaptiveNavigationTest.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountSettingsPanel.kt' 'native-kmp/feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidSettingsSecurityNavigationProof.kt' 'native-kmp/qa/android/combined-isolated-coverage.py' '.github/workflows/hypou-android-combined-isolated-coverage.yml'; printf 'A\t%s\n' 'native-kmp/feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExploreInternalPublicProfileUiTest.kt' 'native-kmp/qa/android/combined-isolated-1288-inventory.json' 'native-kmp/qa/android/combined-isolated-1288-api-inventory.json'; } | sort)
-          actual=$(git diff --no-renames --name-status "$prior1288_parent" "$parent" | sort)
+          actual=$(git diff --no-renames --name-status "$prior1288_parent" "$prior1322_parent" | sort)
           test "$actual" = "$expected"
           media_expected=$({ printf 'M\t%s\n' 'native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingVideoFrameDecodeTest.kt' 'native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoPicker.kt' 'native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/MarketFileStore.kt' 'native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/MarketScreen.kt' 'native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoContract.kt' 'native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoPhotoPhaseV3.kt' 'native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoPhotoProof.kt' 'native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketOutbox.kt' 'native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/PendingListingVideoAdmission.kt' 'native-kmp/qa/android/combined-isolated-coverage.py' '.github/workflows/hypou-android-combined-isolated-coverage.yml'; printf 'A\t%s\n' 'native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/ListingFormLocalVideoInspectionProof.kt' 'native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingRemovalAdmission.kt' 'native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoCompletionBridge.kt' 'native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/ListingFormLocalVideoInspection.kt' 'native-kmp/feature-market/src/androidUnitTest/kotlin/app/hypou/market/AndroidListingRemovalAdmissionTest.kt' 'native-kmp/feature-market/src/androidUnitTest/kotlin/app/hypou/market/AndroidListingVideoCompletionBridgeTest.kt' 'native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoCompletionV4.kt' 'native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoCompletionV4Cas.kt' 'native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoCompletionV4Test.kt' 'native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoMixedV4OutboxTest.kt' 'native-kmp/qa/android/combined-isolated-1322-inventory.json' 'native-kmp/qa/android/combined-isolated-1322-api-inventory.json'; } | sort)
-          media_actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
+          media_actual=$(git diff --no-renames --name-status "$prior1322_parent" "$parent" | sort)
           test "$media_actual" = "$media_expected"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingVideoFrameDecodeTest.kt)" = 156eea7fafa9e683fa2aac77fd0fcabd3cffb98d
-          test "$(git rev-parse "$parent:native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingVideoFrameDecodeTest.kt")" = a1710fb26641ecc8645c9cfe055beba8c1791825
+          test "$(git rev-parse "$prior1322_parent:native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingVideoFrameDecodeTest.kt")" = a1710fb26641ecc8645c9cfe055beba8c1791825
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/ListingFormLocalVideoInspectionProof.kt)" = 647dbd780dbf47fcf679b243ee4d1bb4d7200795
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/ListingFormLocalVideoInspectionProof.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/ListingFormLocalVideoInspectionProof.kt")
           test -z "$media_base_entry"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingRemovalAdmission.kt)" = 077021a82cc8c38bb4d2121051c24a67b2f2e47a
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingRemovalAdmission.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingRemovalAdmission.kt")
           test -z "$media_base_entry"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoCompletionBridge.kt)" = 7337c4ae43e933f32a7a9201027512496f8ccf2e
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoCompletionBridge.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoCompletionBridge.kt")
           test -z "$media_base_entry"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoPicker.kt)" = 35c4031fbaa96f6eb1aa4a88c04b7489b7a6b472
-          test "$(git rev-parse "$parent:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoPicker.kt")" = 26995ad34a39d45a6d15a77b0a7c96be81d95aba
+          test "$(git rev-parse "$prior1322_parent:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoPicker.kt")" = 26995ad34a39d45a6d15a77b0a7c96be81d95aba
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/ListingFormLocalVideoInspection.kt)" = b632638b6aa3f61f7ea1afb0c8dc8f8786a30c5d
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/ListingFormLocalVideoInspection.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/ListingFormLocalVideoInspection.kt")
           test -z "$media_base_entry"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/MarketFileStore.kt)" = df0a2e755207d5c5439be73c8b81707bd5388f98
-          test "$(git rev-parse "$parent:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/MarketFileStore.kt")" = 0776d25175ada24ac229c530411c5a4c4db02363
+          test "$(git rev-parse "$prior1322_parent:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/MarketFileStore.kt")" = 0776d25175ada24ac229c530411c5a4c4db02363
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/MarketScreen.kt)" = c789e99e6e331a7e23bf0207db3b0ad29f5c4ea4
-          test "$(git rev-parse "$parent:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/MarketScreen.kt")" = 6421cf4c864b1492830c0a0e542935da51f155b9
+          test "$(git rev-parse "$prior1322_parent:native-kmp/feature-market/src/androidMain/kotlin/app/hypou/market/MarketScreen.kt")" = 6421cf4c864b1492830c0a0e542935da51f155b9
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidUnitTest/kotlin/app/hypou/market/AndroidListingRemovalAdmissionTest.kt)" = 09227e7be308164e7f0db5eaa66bb2ccb1ad66bd
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/androidUnitTest/kotlin/app/hypou/market/AndroidListingRemovalAdmissionTest.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/androidUnitTest/kotlin/app/hypou/market/AndroidListingRemovalAdmissionTest.kt")
           test -z "$media_base_entry"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/androidUnitTest/kotlin/app/hypou/market/AndroidListingVideoCompletionBridgeTest.kt)" = 127683e4eeb373d4e7667e5657a00e4d15799157
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/androidUnitTest/kotlin/app/hypou/market/AndroidListingVideoCompletionBridgeTest.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/androidUnitTest/kotlin/app/hypou/market/AndroidListingVideoCompletionBridgeTest.kt")
           test -z "$media_base_entry"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoCompletionV4.kt)" = 83fe1fae7a2a2fc1967dd920819a7a8f3d4e88e9
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoCompletionV4.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoCompletionV4.kt")
           test -z "$media_base_entry"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoCompletionV4Cas.kt)" = a1f3a5c8cb091cab85905ab5ff424de13ac2e447
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoCompletionV4Cas.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoCompletionV4Cas.kt")
           test -z "$media_base_entry"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoContract.kt)" = 29bc2b13b6ca040bebf15886638e2782987886d3
-          test "$(git rev-parse "$parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoContract.kt")" = c76e9041bc2fab7337e7ca9f883f3ba689bc2db0
+          test "$(git rev-parse "$prior1322_parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoContract.kt")" = c76e9041bc2fab7337e7ca9f883f3ba689bc2db0
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoPhotoPhaseV3.kt)" = 5a39ba93ac7e0f6fa701627982c597189e7072f6
-          test "$(git rev-parse "$parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoPhotoPhaseV3.kt")" = ae5b8646947b9f31ebc4f2094aa0bde98ab0d588
+          test "$(git rev-parse "$prior1322_parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoPhotoPhaseV3.kt")" = ae5b8646947b9f31ebc4f2094aa0bde98ab0d588
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoPhotoProof.kt)" = a42dd6f2ee5359e5bd1dcd2d85d643ba2d801cb0
-          test "$(git rev-parse "$parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoPhotoProof.kt")" = 0395586d1f433377592bdba010d5eedd1113d740
+          test "$(git rev-parse "$prior1322_parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoPhotoProof.kt")" = 0395586d1f433377592bdba010d5eedd1113d740
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketOutbox.kt)" = 79b4815abbc865fcd2be1cc1ce891a857ac30f7b
-          test "$(git rev-parse "$parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketOutbox.kt")" = d1addcaa23014b01a529de5b69b698155efac23e
+          test "$(git rev-parse "$prior1322_parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/MarketOutbox.kt")" = d1addcaa23014b01a529de5b69b698155efac23e
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/PendingListingVideoAdmission.kt)" = e3a24fff39a0eb52a5e2c8bd3a9a3952922a5bb9
-          test "$(git rev-parse "$parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/PendingListingVideoAdmission.kt")" = 8528022eb9a61f3d027b83275ce0ec05e60fc2dd
+          test "$(git rev-parse "$prior1322_parent:native-kmp/feature-market/src/commonMain/kotlin/app/hypou/market/PendingListingVideoAdmission.kt")" = 8528022eb9a61f3d027b83275ce0ec05e60fc2dd
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoCompletionV4Test.kt)" = e2a9cc2cdabed9c9a046a775904f4e9514dcad60
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoCompletionV4Test.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoCompletionV4Test.kt")
           test -z "$media_base_entry"
           test "$(git rev-parse HEAD:native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoMixedV4OutboxTest.kt)" = b3780c277f67a828d29c905afdced10997e59d28
-          media_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoMixedV4OutboxTest.kt")
+          media_base_entry=$(git ls-tree "$prior1322_parent" -- "native-kmp/feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoMixedV4OutboxTest.kt")
           test -z "$media_base_entry"
+          global_expected=$({ printf 'M\t%s\n' 'native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/CallSignaling.kt' 'native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AndroidHostJourney.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidRealMessageOutcomeScreenProof.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' 'native-kmp/qa/android/final-comms-phase-monitor.py' 'native-kmp/qa/android/combined-isolated-coverage.py' '.github/workflows/hypou-android-combined-isolated-coverage.yml'; printf 'A\t%s\n' 'native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/GlobalIncomingCallRead.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/GlobalIncomingCallAlert.kt' 'native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/GlobalIncomingCallDiscoveryTest.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/GlobalIncomingCallAlertProof.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/HostGlobalIncomingCallRoot.kt' 'native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/HostGlobalIncomingCallAlertProof.kt' 'native-kmp/qa/android/combined-isolated-1341-inventory.json' 'native-kmp/qa/android/combined-isolated-1341-api-inventory.json'; } | sort)
+          global_actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
+          test "$global_actual" = "$global_expected"
+          test "$(git rev-parse HEAD:native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/CallSignaling.kt)" = 2058cb973f36995a965c1756b187526d506beefa
+          test "$(git rev-parse "$parent:native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/CallSignaling.kt")" = 022c5432ce11f2650e3d56f2cf3b57b02a82503c
+          test "$(git rev-parse HEAD:native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt)" = a0641155449debaf24cf4c8fc9b93237ef476b31
+          test "$(git rev-parse "$parent:native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt")" = 184008928473bde2f4e08eab22e57d354373c813
+          test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AndroidHostJourney.kt)" = baf68b7d41aaa39a908b765f03e6852095753918
+          test "$(git rev-parse "$parent:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AndroidHostJourney.kt")" = 07586692f4155470e826a1fa50e6016bdd9cab40
+          test "$(git rev-parse HEAD:native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt)" = d9c5b855dfbb878ced4c6fdf6616c4538424d2d7
+          test "$(git rev-parse "$parent:native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt")" = a964bfb19ec0ce68ed89e6cbfbf2a6c77271fa3c
+          test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt)" = 1af32b4bf57ecf845d9840347db6041859a1f3f1
+          test "$(git rev-parse "$parent:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt")" = 131ed9a46e2290efc85a381d6b533f9c8a1864c7
+          test "$(git rev-parse HEAD:native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/GlobalIncomingCallRead.kt)" = 5b78c3677883a714397ddf21822beb4e79c46bf8
+          global_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/GlobalIncomingCallRead.kt")
+          test -z "$global_base_entry"
+          test "$(git rev-parse HEAD:native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/GlobalIncomingCallAlert.kt)" = 44b3a67bf2168444e37f9ff202dbdfbdfca39a6d
+          global_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/GlobalIncomingCallAlert.kt")
+          test -z "$global_base_entry"
+          test "$(git rev-parse HEAD:native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/GlobalIncomingCallDiscoveryTest.kt)" = a868eb62205dec84e73bc2c126a38116e60d5599
+          global_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/GlobalIncomingCallDiscoveryTest.kt")
+          test -z "$global_base_entry"
+          test "$(git rev-parse HEAD:native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/GlobalIncomingCallAlertProof.kt)" = 7cf4b32146b0a7354e0945664487ecc17961de90
+          global_base_entry=$(git ls-tree "$parent" -- "native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/GlobalIncomingCallAlertProof.kt")
+          test -z "$global_base_entry"
+          test "$(git rev-parse HEAD:native-kmp/androidApp/src/main/java/app/hypou/nativepreview/HostGlobalIncomingCallRoot.kt)" = 570cc481b36a22b7bff75976c834fc5261269839
+          global_base_entry=$(git ls-tree "$parent" -- "native-kmp/androidApp/src/main/java/app/hypou/nativepreview/HostGlobalIncomingCallRoot.kt")
+          test -z "$global_base_entry"
+          test "$(git rev-parse HEAD:native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/HostGlobalIncomingCallAlertProof.kt)" = 4017bdb2d7d838884ca3ea2cb45f56cc6e34be20
+          global_base_entry=$(git ls-tree "$parent" -- "native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/HostGlobalIncomingCallAlertProof.kt")
+          test -z "$global_base_entry"
+          test "$(git rev-parse HEAD:native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidRealMessageOutcomeScreenProof.kt)" = f91ee4b192205d1db2352eb148212ec2e2adc851
+          test "$(git rev-parse "$parent:native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidRealMessageOutcomeScreenProof.kt")" = 16ae2f6c100c7465275dd9b712f4e740c36d0624
+          test "$(git rev-parse HEAD:native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt)" = 4b3b1e2b4bdaf398d0f00f6c45672e70ed32656b
+          test "$(git rev-parse "$parent:native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt")" = c4c795511f5f912166190bc581ddea21d42501c6
+          test "$(git rev-parse HEAD:native-kmp/qa/android/final-comms-phase-monitor.py)" = 8b19c6c955c367f5d1329efcef74b9c77a153fd3
+          test "$(git rev-parse "$parent:native-kmp/qa/android/final-comms-phase-monitor.py")" = 7204c9bea6db78c25f21bccb03af2f7980a728af
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
@@ -248,7 +290,7 @@ jobs:
           echo '4071dad96b24f5f2983964796eb8ef1f04c562c236c6ad305eb6aa6e1051daca  qa/android/emulator-new-hype-timeline-diagnostic.sh' | sha256sum -c -
           echo 'de6eb4ffa3c13bf5ce7b599e83fe20b75e50f630a82ab2dd03546599d3d1a701  qa/android/new-hype-timeline-diagnostic.py' | sha256sum -c -
           echo 'cd939050d397dfdc8b166bcab95968ace83ad65a9922901276d7f4987997c1f8  qa/android/emulator-combined-isolated-coverage.sh' | sha256sum -c -
-          echo '137ebfd95793b1abbb74cf5f7a5cc2dafc1c3f0fae1ad84b19b094f90479b122  qa/android/combined-isolated-coverage.py' | sha256sum -c -
+          echo '754684e81be39bdc983a8ffc3d88f549da09d1b59d8a634af4a3e01af8608391  qa/android/combined-isolated-coverage.py' | sha256sum -c -
           echo 'af5a888a8d8981eebcd8403763e0ec7a00162f425e6eca328f06f0588dad9f67  qa/android/emulator-timeline-focus.sh' | sha256sum -c -
           echo '1e149a6f1b172de8ba9de186016f92899821b4c089df64754fa9752c56f619db  qa/android/timeline-focus.py' | sha256sum -c -
           echo '10a4bed82fd478022d90d3f3f7c235c880620ddd4df8eaf6cfd93b7bb2f04c23  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineUiTest.kt' | sha256sum -c -
@@ -256,7 +298,7 @@ jobs:
           echo 'dd831db971184ff116f51e2b9fc8fd49b45b86cc04a9e9e0ebc869bf90561dec  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoHostRouteTicketProof.kt' | sha256sum -c -
           echo '2dde46c2bd05ea6225dc5b786128972677f41fa9a898ad41040935dbaf8ae235  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoTypedHostUiProof.kt' | sha256sum -c -
           echo '39fb97db1fcbe243ac303bba8ce3c7017de5f6626e5be646f60e57bcadf507a6  androidApp/src/androidTest/java/app/hypou/nativepreview/SyntheticListingVideoHost.java' | sha256sum -c -
-          echo 'eb312ad5862ca01f51c6c6ff2e9fbfbd0961e3d92f42cb54a2eb2a06699f9be0  androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' | sha256sum -c -
+          echo 'b129e58175914ec5118cad65366daf7a153974892a48042954f4975d940ee60c  androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' | sha256sum -c -
           echo '8d1b3794fa366da3981281b232701c37f62275be982488f4160902be9a7beaad  androidApp/src/main/java/app/hypou/nativepreview/AvatarHostJourneyState.kt' | sha256sum -c -
           echo '6152f97712040d7cb2464adb711aec5d176f10ccd5a0ed7d933362c1cf5f999f  androidApp/src/main/java/app/hypou/nativepreview/ListingVideoHostLease.kt' | sha256sum -c -
           echo '36a2f720a2bfb19684ae54ba6a682ffdd1eb46d3de60331f6d573c25a36a1bde  bridge/build.gradle.kts' | sha256sum -c -
@@ -294,7 +336,7 @@ jobs:
           echo '1d0d738c4b8ab2917767b417f0e220102454710e6278d81e2395141fbc344dce  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
           echo '0f50f7f795ac1b16794d2726f63f642c4a2c083e771c9bf86e5cb9973b9c1203  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidNewHypeProof.kt' | sha256sum -c -
           echo 'ca52b2bf59807da9b1dcfeeefef9c7b74181da4429c6975929d5ec394fd7d8d5  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidPrivateVoiceReadinessProof.kt' | sha256sum -c -
-          echo 'a91dcd95f2d31516faf07596c9b9193f11703178a0320d673a549ac4c811ce89  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidRealMessageOutcomeScreenProof.kt' | sha256sum -c -
+          echo '6e55261a5b1eee7dce00fc422e9834cfcba88c8fb57ee728eb1513558cdd6cd0  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidRealMessageOutcomeScreenProof.kt' | sha256sum -c -
           echo '8a0363777ae1cfe5db6b1f9c2af8bf0be4789b73ab83c289d015916870f2873a  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/BoundVoiceCaptureUiProof.kt' | sha256sum -c -
           echo '0a235112340278aadbbd02241fb31e84d4544cb5875652c4ab33a723731decdb  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatAttachmentNativeMetadataProof.kt' | sha256sum -c -
           echo '0381dbd191e329ae36dcc3fcba22c172fa827fce3b291aaa01b18c9bf0edd831  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatAttachmentSelectionUiProof.kt' | sha256sum -c -
@@ -305,7 +347,7 @@ jobs:
           echo '49ddb0efdefd0a28070fa53881f4d114c71b67b4eae537a448106868286cc801  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatPrivatePlaybackProof.kt' | sha256sum -c -
           echo 'ac5db65312047d04282fddaca4109f7c1ac3ea8a5e523c039b04fb98edf7f354  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatPrivatePlaybackUiProof.kt' | sha256sum -c -
           echo '90daa912c6f525db2daa73d1e9ef2580a94a731269e722e10f1276a5de3150e0  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouCommsFocusedListener.kt' | sha256sum -c -
-          echo '9e61a58fb72935ee298441b4037f95ed63fc0292b34fc527622badbc296cc131  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
+          echo '32b5012b41e29139e756c0d76607fd00d08b337afe21c1107fc9a1300c205e82  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
           echo '4757a73b0b7020df0930e8274b66d74d9434e9e3f87003413396f3fbd0fc6c2f  feature-comms/src/androidMain/AndroidManifest.xml' | sha256sum -c -
           echo '90e7b72fb044f2bb879526a2e7fcf78f4eaad9acdf6aebe72f92d9231a862553  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidBoundVoicePort.kt' | sha256sum -c -
           echo '8667362925d855a2b0cd9a8ff8904c3f1acfe78c0e5dde12d7024128fca9ab82  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidChatAttachmentMetadataSource.kt' | sha256sum -c -
@@ -326,7 +368,7 @@ jobs:
           echo '2d6f1d846cd8fbf77802f135604ebe012769767a5c9f9400a2575b5f5bb92db6  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatGallerySelectionExchange.kt' | sha256sum -c -
           echo 'd33cdf7ad6d07330d6fdefa2e243e3887de50d85010f7de5e0431a562fefa62b  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatNativePlaybackFence.kt' | sha256sum -c -
           echo 'bd315f43e4fc455164433af0187eca007b828b578d6411d7bdc42d045aef6089  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatPrivatePlayback.kt' | sha256sum -c -
-          echo 'ee72969822d8eac6fad253fbee31f72eacada509eb21c2d37c1be1276492a491  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo 'a9a167a5e58e46ba9f05a4db53805cb13765a4c5a87a8ca473d982095df0e883  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
           echo 'd60dcfc03f5a88342587577bdfe8f6ee4ecdc879f7ebbd81f9153ca10a1b0e5d  feature-comms/src/androidMain/kotlin/app/hypou/comms/FilePicker.kt' | sha256sum -c -
           echo '55e3d1a0716a00055d6035596d711ca8ea8789be89a4036a5d58d5ff6782b256  feature-comms/src/androidMain/kotlin/app/hypou/comms/LegacyScreenMessageRead.kt' | sha256sum -c -
           echo '42c61439c1b01852e7c1be6f26dd9cf1999e145309d48830cfca2d9e3162df00  feature-comms/src/androidMain/kotlin/app/hypou/comms/PlayPrivateMedia.kt' | sha256sum -c -
@@ -386,7 +428,7 @@ jobs:
           echo '9c6574639b13a50b147a4abb59d56003f1ecdfa118c3ff4873d57b7c89801d5e  qa/android/verify-instrumentation.py' | sha256sum -c -
           echo 'a6c1c5903eb523f6fe88425c39fbd66016f38a8aa6a0d51bdcc8bcec5fe0f79b  settings.gradle.kts' | sha256sum -c -
           echo 'ea2d20a4c296dd362460ced9643e59529cc12983f1e2ad301693aca508a7bed5  feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingStockQuantityTest.kt' | sha256sum -c -
-          echo '1393575eee82c6846e2579a9838c55724899d035b94b4c6ba34d6ffc2202f801  qa/android/final-comms-phase-monitor.py' | sha256sum -c -
+          echo '566fe941b82071fbec6bddcaaaef70db2dccf027909f10bdaffeae1d16a14f9b  qa/android/final-comms-phase-monitor.py' | sha256sum -c -
           echo '80d35b3a488dda8bb9d9b12f5da2e50c2d1c13c7e10709b2353bfac55143f10b  qa/android/final-comms-stock-exit-monitor.py' | sha256sum -c -
           echo 'fb94a8b3b9a75f4d77d434beac8ef816bdcd29f42fdeeed6c44f291eef356643  feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingStockQuantityField.kt' | sha256sum -c -
           git cat-file blob "$version_base:native-kmp/qa/android/combined-final-inventory.json" | python3 -B -c 'import json,hashlib,sys,pathlib
@@ -446,7 +488,18 @@ jobs:
           echo '3f87facdf0a5bd9eb281c6f28dcee29f8f520c756b6ed97733bc0bfa785478a1  feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoMixedV4OutboxTest.kt' | sha256sum -c -
           echo '8e68fd8acb6b8a691f3279c12b4e709e882884890fd8dca00644370f9b870f96  qa/android/combined-isolated-1322-api-inventory.json' | sha256sum -c -
           echo '05aee8e99e2ac7422bccb7c6e43bc8974590cb2724856db471920812948a3d27  qa/android/combined-isolated-1322-inventory.json' | sha256sum -c -
-          git cat-file blob "$parent:native-kmp/qa/android/combined-isolated-1288-inventory.json" | python3 -B -c 'import json,hashlib,sys,pathlib
+          echo 'f5d57d0d31022d9f8df27f2005dc2285a8675c0a9353038a0bb17aa36c01bf33  feature-comms/src/commonMain/kotlin/app/hypou/comms/CallSignaling.kt' | sha256sum -c -
+          echo '41be3bf3dfdcb09952d518c18855bbbdbd554e2bab7570bf96b2fdd56986e619  bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt' | sha256sum -c -
+          echo '28290eed2b18ed41973a3af060bbbee70786d0b7895bee26fba7fc5de0dc8b5f  androidApp/src/main/java/app/hypou/nativepreview/AndroidHostJourney.kt' | sha256sum -c -
+          echo 'e623e36191447b5dbc366f31049a42cc5a3acb1950e4d4cbbe9381d07d43ad0c  feature-comms/src/commonMain/kotlin/app/hypou/comms/GlobalIncomingCallRead.kt' | sha256sum -c -
+          echo '5336c748c9e82ad6d1f279c2e55550435065694111d92aff016955f40e611344  feature-comms/src/androidMain/kotlin/app/hypou/comms/GlobalIncomingCallAlert.kt' | sha256sum -c -
+          echo 'bf027c9baab1a1805e2a20cf73b41054f03b1a4c408e3414c0cab04902811268  feature-comms/src/commonTest/kotlin/app/hypou/comms/GlobalIncomingCallDiscoveryTest.kt' | sha256sum -c -
+          echo '40f1e311a98deca404451eafba8c366ad1a9a3ba0d073466c05be39d06277ed7  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/GlobalIncomingCallAlertProof.kt' | sha256sum -c -
+          echo '81cc09fd477c9dc196c7ace7b69fafa8cd4170f88d1efead7c6a44e2f0708eea  androidApp/src/main/java/app/hypou/nativepreview/HostGlobalIncomingCallRoot.kt' | sha256sum -c -
+          echo 'f7752f870fa723d6167da6bc9315dca45417f3fc8c2f5660fcfffd6f2fd80399  androidApp/src/androidTest/java/app/hypou/nativepreview/HostGlobalIncomingCallAlertProof.kt' | sha256sum -c -
+          echo '100771a81bc50692e6a943fd440d7666cb6ab77816fb9ab4d1f89db0f66300b1  qa/android/combined-isolated-1341-inventory.json' | sha256sum -c -
+          echo 'e61f63fb509756bbfe33de5973e4ec660a3358e8220cb271cf6cb8297ca594c3  qa/android/combined-isolated-1341-api-inventory.json' | sha256sum -c -
+          git cat-file blob "$prior1322_parent:native-kmp/qa/android/combined-isolated-1288-inventory.json" | python3 -B -c 'import json,hashlib,sys,pathlib
           def check(v):
            if not v: raise ValueError("1322 predecessor inventory mismatch")
           raw=sys.stdin.buffer.read();check(hashlib.sha256(raw).hexdigest()=="3c818cd42a77e9ed22e154c203d7cfa80989e8f68c9863a4171317e5f8ed9231")
@@ -458,6 +511,19 @@ jobs:
            for k,ids in old[sec].items():
             extra=added.get(k,[]);check(len(ids)==len(set(ids)) and len(extra)==len(set(extra)) and not set(ids)&set(extra) and ids+extra==new[sec][k])
           check(json.loads(pathlib.Path("qa/android/combined-isolated-1322-api-inventory.json").read_bytes())==new["api"])
+          '
+          git cat-file blob "$parent:native-kmp/qa/android/combined-isolated-1322-inventory.json" | python3 -B -c 'import json,hashlib,sys,pathlib
+          def check(v):
+           if not v: raise ValueError("1341 predecessor inventory mismatch")
+          raw=sys.stdin.buffer.read();check(hashlib.sha256(raw).hexdigest()=="05aee8e99e2ac7422bccb7c6e43bc8974590cb2724856db471920812948a3d27")
+          old=json.loads(raw);new=json.loads(pathlib.Path("qa/android/combined-isolated-1341-inventory.json").read_bytes())
+          check(all(old[k]==new[k] for k in old if k not in ("host","api")))
+          extraHost=json.loads("{\"feature-comms:jvmTest\":[\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#globalOwnerReadAndCanonicalConfirmationUseOnlyExactAuthenticatedGet[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#noOrAmbiguousOrForeignOrMalformedGlobalHintNeverCanonicalFetches[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#changedCanonicalStatusIdentityOrThreadNeverPublishesRinging[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#ownerRetiredDuringHeldGlobalReadNeverConfirmsOrPublishes[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#replacementRefreshCannotBeClearedOrOverwrittenByOlderHeldCanonicalRead[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#localDismissAndInspectRequireExactCurrentNoticeAndDoNotWrite[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#reentrantCurrentnessRetirementCannotReleaseOldThreadAndClosedInstanceNeverRearms[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#unavailableOrCanceledReadClearsPreviouslyPresentedCallWithoutNewAction[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#duplicateDecodedListKeysAndNestedValuesAreHeldBeforeCanonicalRead[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#synchronousCancellationOfAnyInitialOrConsumedPredicateRetiresOnlyItsNotice[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#cancellationAfterReentrantReplacementOrCloseNeverRetiresReplacement[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#liveEnabledLeaseDeniesGestureAndHeldRefreshWithoutAnotherRead[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#readOnlyHostFactoryNeedsNoRoomConfigurationAndUsesCanonicalParticipantGet[jvm]\",\"app.hypou.comms.GlobalIncomingCallDiscoveryTest#readOnlyHostFactoryRejectsMalformedCanonicalBeforeSharedDecoder[jvm]\"]}");extraApi=json.loads("{\"feature-comms\":[\"app.hypou.comms.GlobalIncomingCallAlertProof#incomingAlertOutsideChatSurvivesTabChangeAndOnlyExplicitInspectReleasesThread\",\"app.hypou.comms.GlobalIncomingCallAlertProof#disabledOrBackgroundAlertNeverReadsAndDismissDoesNotDecline\"],\"androidApp\":[\"app.hypou.nativepreview.HostGlobalIncomingCallAlertProof#globalRootTabsAndExplicitInspectOpenExistingThreadAndSameHintAgain\",\"app.hypou.nativepreview.HostGlobalIncomingCallAlertProof#defaultOffAndOldForegroundOrOwnerSemanticsCannotRetargetFreshAlert\",\"app.hypou.nativepreview.HostGlobalIncomingCallAlertProof#pausedHeldListCannotConfirmStaleThreadAndFreshForegroundReadsOnlyExactGet\"]}")
+          for sec,added,n0,n1 in (("host",extraHost,892,906),("api",extraApi,430,435)):
+           check(set(old[sec])==set(new[sec]) and sum(map(len,old[sec].values()))==n0 and sum(map(len,new[sec].values()))==n1)
+           for k,ids in old[sec].items():
+            extra=added.get(k,[]);check(len(ids)==len(set(ids)) and len(extra)==len(set(extra)) and not set(ids)&set(extra) and ids+extra==new[sec][k])
+          check(json.loads(pathlib.Path("qa/android/combined-isolated-1341-api-inventory.json").read_bytes())==new["api"])
           '
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
       - name: Assemble exact merged offline app and five instrumentation APKs
@@ -501,7 +567,7 @@ jobs:
           test "$cfg_count" = 1 && test -f "$cfg"
           python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$RUNNER_TEMP/hypou-combined-final-off/packaged-manifest.xml" "$HYPOU_ORDINARY_OFF_RECEIPT" "$cfg" "$apk" > "$RUNNER_TEMP/hypou-combined-final-proof/selection-off.json"
           python3 -I -B qa/android/combined-isolated-coverage.py bind-apks
-      - name: Run exact 892 combined host tests including original JVM and Android host cases
+      - name: Run exact 906 combined host tests including original JVM and Android host cases
         id: host
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         working-directory: native-kmp
@@ -509,7 +575,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I -B qa/android/combined-isolated-coverage.py host-run
-      - name: Run exact 430 API35 tests across five owned modules, Comms first in 20 fixed class cohorts
+      - name: Run exact 435 API35 tests across five owned modules, Comms first in 21 fixed class cohorts
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' && steps.host.outcome == 'success' }}
         timeout-minutes: 240
         run: |
@@ -526,7 +592,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-native-android-class-isolated-functional-coverage-1322-results
+          name: hypou-native-android-class-isolated-functional-coverage-1341-results
           path: |
             ${{ runner.temp }}/hypou-combined-final-proof/*.json
             ${{ runner.temp }}/hypou-combined-final-proof/comms-cohorts/**/*.json

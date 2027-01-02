@@ -74,7 +74,7 @@ private class ActivePrivateMedia(val message:CommsMessage,val payload:ChatPrivat
 
 @Composable fun CommsScreen() { val fixture=remember{CommsFixture()}; CommsScreen(fixture,fixture=true) }
 @Composable fun CommsScreen(service:CommsGateway,conversation:String?=null,fixture:Boolean=false,onPeerBlocked:(String)->Unit={},voiceControls:(@Composable (String,()->Boolean)->Unit)?=null,
-    tradeControls:(@Composable (String,()->Boolean)->Unit)?=null,textCheckpoint:AndroidChatTextCheckpoint?=null) {
+    tradeControls:(@Composable (String,()->Boolean)->Unit)?=null,textCheckpoint:AndroidChatTextCheckpoint?=null,conversationRouteSignal:Long?=null) {
     val engine=remember(service){CommsSession(service.account)}
     var s by remember(engine){mutableStateOf(engine.snapshot())}
     var text by remember(engine,s.thread){mutableStateOf(s.pending?.content?:"")}
@@ -125,7 +125,7 @@ private class ActivePrivateMedia(val message:CommsMessage,val payload:ChatPrivat
     var historyOpen by remember(engine){mutableStateOf(false)}
     // A direct host route starts focused only until its existing open attempt settles.
     // Returning to the inbox must not treat the retained incoming hint as a child.
-    var awaitingDirectRoute by remember(engine,conversation){mutableStateOf(conversation!=null)}
+    var awaitingDirectRoute by remember(engine,conversation,conversationRouteSignal){mutableStateOf(conversation!=null)}
     var previews by remember(engine){mutableStateOf(emptyMap<String,String?>())}
     var hypeTitles by remember(engine){mutableStateOf(emptyMap<String,String?>())}
     var confirmedOpenings by remember(engine){mutableStateOf(emptySet<String>())}
@@ -398,7 +398,7 @@ private class ActivePrivateMedia(val message:CommsMessage,val payload:ChatPrivat
     BackHandler(s.thread!=null){back()}
     BackHandler(s.thread==null && selecting && !historyOpen){if(!adminBusy)clearSelection()}
     // A host-restored route is not proof that the user tapped a known new Hype.
-    LaunchedEffect(engine,conversation){if(conversation!=null)openThread(conversation,false);awaitingDirectRoute=false}
+    LaunchedEffect(engine,conversation,conversationRouteSignal){if(conversation!=null)openThread(conversation,false);awaitingDirectRoute=false}
     LaunchedEffect(engine,s.thread,visible,archiveTab,captureConfigEpoch){if(visible)refresh()}
     DisposableEffect(engine,s.thread){onDispose{closePrivatePlayback()}}
     DisposableEffect(engine){onDispose{attachmentGeneration.incrementAndGet();guard.invalidate();engine.logout()}}

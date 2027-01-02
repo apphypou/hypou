@@ -183,9 +183,24 @@ class AndroidRealMessageOutcomeScreenProof {
     @Test fun exactCurrent401RetiresPersistedAttemptOnlyAfterHttpDenial(){assertConfirmed(Mode.HTTP401)}
     @Test fun exactCurrent403RetiresPersistedAttemptOnlyAfterHttpDenial(){assertConfirmed(Mode.HTTP403)}
     @Test fun exceptionalReadDeniedIsTransientAndNeverRetiresPersistedAttempt(){
-        val r=Rig(Mode.INJECTED);mount(r)
-        waitText(transient);ui.onNodeWithText(denial).assertDoesNotExist()
-        r.assertRetained();r.noStatusOrReceipt();assertEquals(1,r.primaryReads.get())
+        HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_EXCEPTIONAL_FIXTURE)
+        try{
+            val r=Rig(Mode.INJECTED);mount(r)
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_EXCEPTIONAL_MOUNT_RETURNED)
+            // The exact primary fake disconnect is invoked by gateway's IO finally
+            // before the injected exception returns. Keep the original 6s budget,
+            // but require the actual completion alongside the same transient UI.
+            ui.waitUntil(6_000){ui.onAllNodesWithText(transient).fetchSemanticsNodes().isNotEmpty() && r.closedPrimary.get()==1}
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_EXCEPTIONAL_CLOSED_TRANSIENT)
+            ui.waitForIdle()
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_EXCEPTIONAL_IDLE)
+            ui.onNodeWithText(denial).assertDoesNotExist()
+            r.assertRetained();r.noStatusOrReceipt();assertEquals(1,r.primaryReads.get())
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_EXCEPTIONAL_FINAL_ASSERTED)
+        }catch(t:Throwable){
+            HypouCommsCrashDiagnostic.phase(HypouCommsCrashDiagnostic.Phase.TYPED_EXCEPTIONAL_THROWN)
+            throw t
+        }
     }
     @Test fun canceledReadNeverRetiresPersistedAttempt(){
         val r=Rig(Mode.CANCELED);mount(r)

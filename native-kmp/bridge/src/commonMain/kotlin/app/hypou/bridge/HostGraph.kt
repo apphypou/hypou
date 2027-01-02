@@ -66,6 +66,12 @@ class HostGraph private constructor(
     /** Exact member admission for Android's public avatar image boundary.
      * No network, token lookup, account mutation or provider action. */
     fun isCurrentAvatarReadMember(member:HostMember,expectedOwner:String):Boolean =
+        witnessesCurrentMember(member,expectedOwner)
+    /** Synchronous exact member witness for the optional read-only incoming-call alert.
+     * No token acquisition, network, account mutation or media/provider action. */
+    fun isCurrentCallReadMember(member:HostMember,expectedOwner:String):Boolean =
+        witnessesCurrentMember(member,expectedOwner)
+    private fun witnessesCurrentMember(member:HostMember,expectedOwner:String):Boolean =
         expectedOwner==member.userID && member.isOpenForAvatarRead() &&
             gate.witnessesCurrent(member.lease) && member.isOpenForAvatarRead()
     suspend fun invalidate() { gate.invalidate() }
