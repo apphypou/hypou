@@ -132,9 +132,13 @@ internal fun verifiedListingVideoPhotos(intent:ListingVideoPhotoPhaseV3,reply:Ma
     if(record.phase!=ListingVideoJournalPhase.PENDING_OBSERVED ||
         !manifest.matches(record.scope,record.listing) ||
         pendingListingVideoAdmission(record.scope,record.listing,reply)==null)return null
-    // Future authenticated adapter must read the actual current CANONICAL
-    // PHOTOS_INTENT before and after fresh row/object reads within its lease.
-    // An in-memory candidate alone is never authority to advance persisted state.
+    return exactListingVideoPhotoRows(intent,reply,objects)
+}
+
+private fun exactListingVideoPhotoRows(intent:ListingVideoPhotoPhaseV3,reply:MarketReply,
+    objects:List<ListingVideoPhotoObjectReceipt>):VerifiedListingVideoPhotos? {
+    if(intent.phase!=ListingVideoPhotoPhase.PHOTOS_INTENT)return null
+    val record=intent.original;val manifest=intent.manifest
     val scope=record.scope
     val expected=manifest.photos
     val rows=reply.rows.singleOrNull()?.get("item_images") as? List<*> ?:return null
@@ -154,4 +158,98 @@ internal fun verifiedListingVideoPhotos(intent:ListingVideoPhotoPhaseV3,reply:Ma
         ids+=id
     }
     return ExactVerifiedPhotos(intent.encode(),ids.toList())
+}
+
+
+/**
+ * V4 fresh measurement results are specific to a CAS-minted read witness.
+ * The old V3 receipt proves only the historical intent and is deliberately not
+ * accepted as a V4 input. These scalar boundaries are for a future actual
+ * bounded byte adapter (and synthetic tests); a caller must not relabel
+ * cached measurements. No actual network adapter is enabled here.
+ */
+internal sealed interface ListingVideoCompletionPhotoReceipt {
+    fun forWitness(witness:ListingVideoCompletionReadWitness):ListingVideoPhotoObjectReceipt?
+}
+private class ExactCompletionPhotoReceipt(private val witness:ListingVideoCompletionReadWitness,
+    private val measured:ListingVideoPhotoObjectReceipt):ListingVideoCompletionPhotoReceipt {
+    override fun forWitness(witness:ListingVideoCompletionReadWitness)=
+        measured.takeIf{this.witness===witness && witness.isCurrent()}
+}
+internal fun verifyListingVideoCompletionPhotoMeasured(witness:ListingVideoCompletionReadWitness,
+    ready:ListingVideoPhotoPhaseV3,photo:ListingVideoPhotoFingerprint,status:Int,path:String,mime:String,
+    byteCount:Long,sha256:String):ListingVideoCompletionPhotoReceipt? {
+    if(witness.scope!=ready.scope || witness.photosRaw!=ready.encode() || !witness.isCurrent())return null
+    val proof=verifyListingVideoPhotoObjectMeasured(ready.verificationIntent(),photo,status,path,mime,byteCount,sha256)
+        ?:return null
+    return if(witness.isCurrent())ExactCompletionPhotoReceipt(witness,proof) else null
+}
+internal sealed interface ListingVideoCompletionObjectReceipt {
+    fun matches(witness:ListingVideoCompletionReadWitness,plan:ListingVideoPlan.Replace):Boolean
+}
+private class ExactCompletionObjectReceipt(private val witness:ListingVideoCompletionReadWitness,
+    private val measured:ListingVideoObjectReceipt):ListingVideoCompletionObjectReceipt {
+    override fun matches(witness:ListingVideoCompletionReadWitness,plan:ListingVideoPlan.Replace)=
+        this.witness===witness && witness.isCurrent() && measured.matches(plan)
+}
+internal fun verifyListingVideoCompletionObjectMeasured(witness:ListingVideoCompletionReadWitness,
+    before:ListingVideoCompletionV4,status:Int,path:String,mime:String,byteCount:Long,sha256:String):ListingVideoCompletionObjectReceipt? {
+    if(witness.scope!=before.scope || witness.photosRaw!=before.photos.encode() ||
+        witness.beforeRaw!=before.encode() || !witness.isCurrent())return null
+    val measured=verifyListingVideoObjectRead(before.plan,before.scope,status,path,mime,byteCount,sha256) ?:return null
+    return if(witness.isCurrent())ExactCompletionObjectReceipt(witness,measured) else null
+}
+internal sealed interface ListingVideoCompletionModerationReceipt {
+    val receipt:ListingVideoModerationReceipt
+    fun matches(witness:ListingVideoCompletionReadWitness):Boolean
+}
+private class ExactCompletionModerationReceipt(private val witness:ListingVideoCompletionReadWitness,
+    override val receipt:ListingVideoModerationReceipt):ListingVideoCompletionModerationReceipt {
+    override fun matches(witness:ListingVideoCompletionReadWitness)=this.witness===witness && witness.isCurrent()
+}
+internal fun verifyListingVideoCompletionModeration(witness:ListingVideoCompletionReadWitness,before:ListingVideoCompletionV4,
+    request:MarketRequest,reply:MarketReply):ListingVideoCompletionModerationReceipt? {
+    if(before.phase!=ListingVideoCompletionPhase.MODERATION_INTENT || witness.scope!=before.scope ||
+        witness.photosRaw!=before.photos.encode() || witness.beforeRaw!=before.encode() || !witness.isCurrent())return null
+    val receipt=listingVideoModerationReceipt(before.scope,request,reply) ?:return null
+    return if(witness.isCurrent())ExactCompletionModerationReceipt(witness,receipt) else null
+}
+
+/** Fresh exact item/photo/row observation under the same witness as any object
+ * or moderation receipt used in this phase. Stale cross-record/cross-read
+ * capabilities cannot advance a V4 transition. */
+internal sealed interface ListingVideoCompletionSnapshot {
+    val rowId:String?
+    val witness:ListingVideoCompletionReadWitness
+    fun matches(ready:ListingVideoPhotoPhaseV3,before:ListingVideoCompletionV4?,plan:ListingVideoPlan.Replace,
+        expectedRow:String?,expectVideo:Boolean,moderation:ListingVideoCompletionModerationReceipt?=null):Boolean
+}
+private class ExactListingVideoCompletionSnapshot(override val witness:ListingVideoCompletionReadWitness,
+    private val admitted:PendingListingVideoAdmission,private val originalPlan:ListingVideoPlan.Replace,
+    private val observedModeration:ListingVideoCompletionModerationReceipt?):ListingVideoCompletionSnapshot {
+    override val rowId get()=admitted.rowId
+    override fun matches(ready:ListingVideoPhotoPhaseV3,before:ListingVideoCompletionV4?,plan:ListingVideoPlan.Replace,
+        expectedRow:String?,expectVideo:Boolean,moderation:ListingVideoCompletionModerationReceipt?):Boolean =
+        witness.scope==ready.scope && witness.photosRaw==ready.encode() &&
+            witness.beforeRaw==(before?.encode() ?: ready.encode()) && witness.isCurrent() &&
+            originalPlan==plan && admitted.matches(ready.scope,ready.original.listing) &&
+            expectVideo==(rowId!=null) && (expectedRow==null || rowId==expectedRow) &&
+            (!expectVideo || admitted.matchesVideo(plan)) && observedModeration===moderation &&
+            (moderation==null || moderation.matches(witness))
+}
+internal fun verifyListingVideoCompletionSnapshot(witness:ListingVideoCompletionReadWitness,
+    ready:ListingVideoPhotoPhaseV3,before:ListingVideoCompletionV4?,reply:MarketReply,
+    objects:List<ListingVideoCompletionPhotoReceipt>,expectVideo:Boolean,expectedRow:String?=null,
+    moderation:ListingVideoCompletionModerationReceipt?=null):ListingVideoCompletionSnapshot? {
+    if(ready.phase!=ListingVideoPhotoPhase.PHOTOS_READY || witness.scope!=ready.scope ||
+        witness.photosRaw!=ready.encode() || witness.beforeRaw!=(before?.encode() ?:ready.encode()) ||
+        (before!=null && before.photos.encode()!=ready.encode()) ||
+        (moderation!=null && (before?.phase!=ListingVideoCompletionPhase.MODERATION_INTENT || !moderation.matches(witness))) ||
+        !witness.isCurrent())return null
+    val admission=listingVideoCompletionAdmission(ready,reply,expectVideo,expectedRow,moderation?.receipt) ?:return null
+    val historicalIntent=ready.verificationIntent()
+    val measured=objects.map{it.forWitness(witness) ?:return null}
+    val photos=exactListingVideoPhotoRows(historicalIntent,reply,measured) ?:return null
+    if(!photos.matches(historicalIntent)||photos.rowIds!=ready.rowIds||!witness.isCurrent())return null
+    return ExactListingVideoCompletionSnapshot(witness,admission,listingVideoCompletionPlan(ready),moderation)
 }

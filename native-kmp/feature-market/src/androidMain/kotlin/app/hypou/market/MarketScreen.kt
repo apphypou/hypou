@@ -37,6 +37,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.ByteArrayInputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
@@ -500,11 +501,29 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
 }
 
 @Composable internal fun ListingForm(service:MarketRepository, initial:MarketListing?, stage:(String,ByteArray)->Unit,
-    videoStatusBinding:ListingFormVideoStatusBinding?=null,onClose:(refreshNeeded:Boolean)->Unit) {
+    videoStatusBinding:ListingFormVideoStatusBinding?=null,
+    localVideoInspection:ListingFormLocalVideoInspectionBinding?=null,onClose:(refreshNeeded:Boolean)->Unit) {
     val scope=rememberCoroutineScope();val resolver=LocalContext.current.contentResolver
     val id=remember { initial?.id ?: uniqueID() };var name by remember { mutableStateOf(initial?.name ?: "") }
     var desc by remember { mutableStateOf(initial?.detailsText ?: "") };var location by remember { mutableStateOf(initial?.location ?: "") }
     var category by remember { mutableStateOf(initial?.category ?: "") };var condition by remember { mutableStateOf(initial?.condition ?: "used") }
+    // This explicitly injected local-only form can NEVER enter the ordinary
+    // photo-only Save, even if the binding is denied, revoked or has no preview.
+    // Admission is sticky for this form instance. A replacement or withheld
+    // binding never downgrades an inspection to the ordinary Save path.
+    val inspectionAtEntry=remember { localVideoInspection?.takeIf{it.explicitLocalInspection} }
+    // A late explicit request on an existing ordinary form is rejected for
+    // admission, but permanently locks out any *new* ordinary Save. Capture
+    // this monotonic non-observable guard even in previously created callbacks.
+    // It cannot undo an ordinary submission that already started.
+    val inspectionLatch=remember { AtomicBoolean(inspectionAtEntry!=null) }
+    if(localVideoInspection?.explicitLocalInspection==true)inspectionLatch.set(true)
+    val localInspection=inspectionLatch.get()
+    val localBinding=remember { inspectionAtEntry?.claim(service,initial,id) }
+    DisposableEffect(inspectionAtEntry,localVideoInspection,service,initial){
+        if(localVideoInspection!==inspectionAtEntry)localVideoInspection?.retire()
+        onDispose{inspectionAtEntry?.retire()}
+    }
     val stockPolicy=remember(initial){listingStockPolicy(initial)}
     var stock by remember {mutableStateOf(stockPolicy.initial.toString())};var price by remember {mutableStateOf(initial?.let{ "${it.priceCents/100},${(it.priceCents%100).toString().padStart(2,'0')}" } ?: "")}
     var down by remember {mutableStateOf((initial?.marginDown ?:10).toString())};var up by remember {mutableStateOf((initial?.marginUp ?:15).toString())}
@@ -519,7 +538,7 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
     fun requestClose() {
         if(busy)return
         val changed=listOf(name,desc,location,category,condition,stock,price,down,up)!=originalFields ||
-            photos.map{it.id}!=originalPhotos || consent
+            photos.map{it.id}!=originalPhotos || consent || localInspection
         // A locked send may already have a nonterminal local receipt. Refresh,
         // not resend or report success, before showing the parent again.
         if(finished || locked || !changed)onClose(finished || locked)
@@ -528,25 +547,25 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
     BackHandler { requestClose() }
     if(discardOpen) AlertDialog(
         onDismissRequest={discardOpen=false},title={Text("Descartar alterações?")},
-        text={Text("Os dados que você ainda não salvou serão perdidos.")},
-        confirmButton={TextButton(onClick={discardOpen=false;onClose(false)}){Text("Descartar")}},
+        text={Text(if(localInspection)"A inspeção será encerrada. O anúncio não será enviado." else "Os dados que você ainda não salvou serão perdidos.")},
+        confirmButton={TextButton(onClick={discardOpen=false;inspectionAtEntry?.retire();onClose(false)}){Text("Descartar")}},
         dismissButton={TextButton(onClick={discardOpen=false}){Text("Continuar editando")}}
     )
     var selected by remember {mutableStateOf(emptyMap<String,AndroidDraftPhoto>())}
-    val choose=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri:Uri? -> if(uri!=null && photos.size<10){
+    val choose=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri:Uri? -> if(!inspectionLatch.get() && uri!=null && photos.size<10){
         busy=true;scope.launch {try {val prepared=withContext(Dispatchers.IO){prepareDraftPhoto(resolver,uri)}
             currentCoroutineContext().ensureActive()
             val photo=MarketPhoto(uniqueID(),jpegBytes=prepared.length);selected=selected+(photo.id to prepared);photos=photos+photo}
             catch(e:CancellationException){throw e} catch(e:Exception){message=e.message ?: "Falha na foto."} finally{busy=false}}
     }}
     var previews by remember(service,initial?.id){mutableStateOf(emptyMap<String,String>())}
-    LaunchedEffect(service,initial?.id) { if(initial!=null && service is MarketPreviewSource)try {
+    LaunchedEffect(service,initial?.id,localInspection) { if(!localInspection && initial!=null && service is MarketPreviewSource)try {
         val values=service.previews(initial.id);currentCoroutineContext().ensureActive();previews=values.filterKeys { key-> initial.photos.any{it.id==key && it.existing} }
     }catch(e:CancellationException){throw e}catch(e:Exception){message="Não foi possível carregar as prévias."} }
     val editable=!busy && !locked && !finished
     // Synthetic opt-in only. Ordinary callers pass no binding. This metadata read
     // is independent of all photo/draft/price/save/back state and never dirties it.
-    val admittedVideo=videoStatusBinding?.takeIf{it.admits(service,initial)}
+    val admittedVideo=if(localInspection)null else videoStatusBinding?.takeIf{it.admits(service,initial)}
     var videoState by remember(videoStatusBinding,service,initial){mutableStateOf(
         admittedVideo?.controller?.state ?: ListingVideoOwnerStatus.State.DISABLED)}
     DisposableEffect(admittedVideo){
@@ -560,7 +579,7 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
     }
     fun checkVideo(){
         val binding=admittedVideo ?:return
-        if(!editable || videoState==ListingVideoOwnerStatus.State.CHECKING || !binding.admits(service,initial))return
+        if(inspectionLatch.get() || !editable || videoState==ListingVideoOwnerStatus.State.CHECKING || !binding.admits(service,initial))return
         videoState=ListingVideoOwnerStatus.State.CHECKING
         // Reanchor only this callback to the regular Main dispatcher; a test or
         // caller's Unconfined context cannot publish from a transport worker.
@@ -573,6 +592,7 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
         }
     }
     suspend fun save(d:MarketListing) {
+        check(!inspectionLatch.get()) { "A inspeção local não publica anúncios." }
         // No photo bytes are staged before explicit submission. A changed selection requires review.
         if(!locked) withContext(Dispatchers.IO) {
             d.photos.filterNot{it.existing}.forEach { photo ->
@@ -590,7 +610,8 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
         finished=true
     }
     fun execute(job:suspend ()->Unit){ if(busy)return;busy=true;scope.launch { try{job()}catch(e:CancellationException){throw e}catch(e:Exception){message=e.message ?: "Falha na publicação."}finally{busy=false} } }
-    review?.let { (draft,reason)->AlertDialog(onDismissRequest={review=null},title={Text("Conferir preço")},text={Text(reason)},confirmButton={TextButton(onClick={review=null;execute {save(draft)}}){Text("Confirmo o valor")}},dismissButton={TextButton(onClick={review=null}){Text("Revisar")}}) }
+    if(!localInspection) review?.let { (draft,reason)->AlertDialog(onDismissRequest={review=null},title={Text("Conferir preço")},text={Text(reason)},confirmButton={TextButton(onClick={review=null;execute {save(draft)}}){Text("Confirmo o valor")}},dismissButton={TextButton(onClick={review=null}){Text("Revisar")}}) }
+    val formContent:@Composable ()->Unit = {
     LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {Text(if(initial==null)"Criar anúncio" else "Editar anúncio",style=MaterialTheme.typography.headlineSmall)}
         item {Field("Nome",name,editable){name=it};Field("Descrição",desc,editable){desc=it};Field("Localização",location,editable){location=it}}
@@ -615,11 +636,12 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
                     }
                 }
             }
-            TextButton(enabled=editable && photos.size<10,onClick={choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))}){Text("Escolher foto")}
+            TextButton(enabled=!localInspection && editable && photos.size<10,onClick={if(!inspectionLatch.get())choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))}){Text("Escolher foto")}
             Row {Checkbox(consent,{consent=it},enabled=editable);Text("Autorizo a análise do anúncio por IA")} }
         if(admittedVideo!=null) item { ListingFormVideoStatus(videoState,editable,::checkVideo) }
         item { if(message.isNotBlank())Text(message)
-            if(!finished) Button(enabled=!busy && stockPolicy.quantity(stock)!=null,onClick={execute {
+            if(!finished && !localInspection) Button(enabled=!busy && stockPolicy.quantity(stock)!=null,onClick={execute {
+                check(!inspectionLatch.get())
                 val quantity=stockPolicy.quantity(stock) ?:error("Confira a quantidade em estoque.")
                 val draft=MarketListing(id,name,desc,category,condition,location,MarketRules.cents(price) ?: -1,quantity,photos,consent,down.toIntOrNull() ?: -1,up.toIntOrNull() ?: -1,initial!=null,initial?.editContext)
                 draft.validate();val warning=if(locked)null else service.price(draft).warning;if(warning!=null)review=draft to warning else save(draft)
@@ -627,6 +649,12 @@ enum class MarketProfileDestination { CREATE, ITEMS, WISHES }
             TextButton(enabled=!busy,onClick={requestClose()}){Text(if(finished)"Concluir" else "Voltar")}
         }
     }
+    }
+    if(localInspection) Column {
+        // Keep the owner scope mounted outside the virtualized list.
+        ListingFormLocalVideoInspection(localBinding,editable)
+        formContent()
+    } else formContent()
 }
 @Composable private fun Field(label:String,value:String,enabled:Boolean,type:KeyboardType=KeyboardType.Text,set:(String)->Unit) {
     OutlinedTextField(value,set,label={Text(label)},enabled=enabled,keyboardOptions=KeyboardOptions(keyboardType=type),modifier=Modifier.fillMaxWidth())

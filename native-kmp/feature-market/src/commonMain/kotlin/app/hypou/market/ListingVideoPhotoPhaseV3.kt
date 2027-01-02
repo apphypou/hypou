@@ -31,6 +31,12 @@ internal class ListingVideoPhotoPhaseV3 private constructor(
             }
         }
     }
+    /** Reconstruct only the exact historical intent identity for fresh object
+     * rehash receipt binding. This does not issue a volatile dispatch ticket. */
+    internal fun verificationIntent():ListingVideoPhotoPhaseV3 {
+        require(phase==ListingVideoPhotoPhase.PHOTOS_READY)
+        return ListingVideoPhotoPhaseV3(original,manifest,ListingVideoPhotoPhase.PHOTOS_INTENT,emptyList())
+    }
     fun resumePolicy()=when(phase){
         ListingVideoPhotoPhase.PHOTOS_INTENT -> ListingVideoPhotoResumePolicy.READ_PHOTOS_ONLY
         ListingVideoPhotoPhase.PHOTOS_READY -> ListingVideoPhotoResumePolicy.HELD_READY_FOR_NEXT_STAGE

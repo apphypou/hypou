@@ -8,6 +8,8 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +55,38 @@ class AndroidListingVideoFrameDecodeTest {
             assertArrayEquals(data,vault.withVerifiedInput(scope,draft){it.readBytes()})
             assertTrue(vault.discard(scope,draft));assertFalse(vault.verify(scope,draft))
             assertEquals(setOf("lock"),item.list()?.toSet())
+        }
+    }
+
+    @Test fun genuineLocalPreviewVerifiesOneStreamAndRemovesOnlyItsPrivateSnapshot()=runBlocking {
+        assertTrue(Build.VERSION.SDK_INT>=27)
+        val base=InstrumentationRegistry.getInstrumentation().targetContext.noBackupFilesDir.canonicalFile
+        val isolated=Files.createTempDirectory(base.toPath(),"listing-preview-proof-").toFile()
+        val scope=ListingVideoScope("https://"+UUID.randomUUID()+".invalid",UUID.randomUUID().toString(),UUID.randomUUID().toString())
+        val identity=Any();val revoked=MutableStateFlow(false)
+        val lease=ListingVideoPreviewLease(isolated,scope,identity,revoked,{true},this)
+        val data=mp4();var opened=0;var verified=0
+        try {
+            val info=lease.capture(open={
+                opened++;ListingVideoPreviewSource(ListingVideoFormat.MP4,data.inputStream())
+            },verifier={root->
+                val decoder=AndroidListingVideoFrameVerifier(root)
+                ListingVideoFrameVerifier{file,format->verified++;decoder.verify(file,format)}
+            })
+            assertEquals(1,opened);assertEquals(1,verified)
+            assertEquals(2813L,info.byteCount)
+            assertTrue(info.width in 1..512 && info.height in 1..512 && info.width<768)
+            assertTrue(lease.matches(scope,identity))
+            assertFalse(File(isolated,"hypou-listing-video-v1").exists())
+            assertEquals(1,File(isolated,"hypou-listing-video-preview-v1").list()?.size)
+            lease.close()
+            assertFalse(lease.matches(scope,identity));assertFalse(lease.cleanupIsUnconfirmed())
+            assertTrue(File(isolated,"hypou-listing-video-preview-v1").list()?.isEmpty()==true)
+            assertFalse(File(isolated,"hypou-listing-video-v1").exists())
+        }finally{
+            lease.close()
+            check(isolated.canonicalFile==isolated.absoluteFile)
+            check(isolated.deleteRecursively())
         }
     }
 

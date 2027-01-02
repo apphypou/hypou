@@ -66,7 +66,7 @@ internal class AndroidListingVideoPickerState(private val binding:AndroidListing
 }
 
 @Composable internal fun AndroidListingVideoField(state:AndroidListingVideoPickerState?,
-    editable:Boolean) {
+    editable:Boolean,inspectionOnly:Boolean=false) {
     if(state==null)return
     val view=state.view
     val request=view.pending
@@ -90,7 +90,7 @@ internal class AndroidListingVideoPickerState(private val binding:AndroidListing
     }
     Column {
         Text("Vídeo opcional · até 50 MB")
-        if(view.selected)Text("Vídeo selecionado. A validação acontece ao enviar.")
+        if(view.selected)Text(if(inspectionOnly)"Vídeo selecionado. Confira localmente." else "Vídeo selecionado. A validação acontece ao enviar.")
         TextButton(enabled=editable && view.available && request==null,onClick={state.begin()}){
             Text(if(view.selected)"Escolher outro vídeo" else "Escolher vídeo")
         }

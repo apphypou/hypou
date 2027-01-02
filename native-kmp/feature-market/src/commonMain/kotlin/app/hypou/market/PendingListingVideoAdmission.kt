@@ -25,17 +25,43 @@ private data class VerifiedPendingListingVideo(
 internal fun pendingListingVideoAdmission(
     scope: ListingVideoScope, listing: MarketListing, reply: MarketReply,
     expected: ListingVideoPlan.Replace? = null, expectedRowId: String? = null
-): PendingListingVideoAdmission? {
+): PendingListingVideoAdmission? =
+    exactListingVideoSnapshot(scope,listing,reply,expected,expectedRowId,null,"pending_moderation")
+
+/** V4-specific read-only projection; the only allowed non-null thumbnail is
+ * the immutable first exact photo URL. Former v2 callers still use null and
+ * pending_moderation exclusively. A terminal read must follow an independent
+ * exact moderation receipt, never a state inferred from a mutation status. */
+internal fun listingVideoCompletionAdmission(
+    ready:ListingVideoPhotoPhaseV3,reply:MarketReply,expectVideo:Boolean,
+    expectedRowId:String?=null,moderation:ListingVideoModerationReceipt?=null
+):PendingListingVideoAdmission? {
+    if(ready.phase!=ListingVideoPhotoPhase.PHOTOS_READY ||
+        (moderation!=null && (moderation.scope!=ready.scope || !expectVideo || expectedRowId==null)))return null
+    val plan=listingVideoCompletionPlan(ready)
+    val status=when(moderation?.outcome?.state){
+        null,"queued" -> "pending_moderation"
+        "approved" -> "active"
+        "rejected" -> "rejected"
+        else -> return null
+    }
+    return exactListingVideoSnapshot(ready.scope,ready.original.listing,reply,
+        if(expectVideo)plan else null,expectedRowId,plan.thumbnailUrl,status)
+}
+
+private fun exactListingVideoSnapshot(scope:ListingVideoScope,listing:MarketListing,
+    reply:MarketReply,expected:ListingVideoPlan.Replace?,expectedRowId:String?,
+    expectedThumbnail:String?,status:String):PendingListingVideoAdmission? {
     if (listing.id != scope.item || listing.editing || listing.editContext != null || !listing.consent ||
         runCatching { listing.validate() }.isFailure) return null
     if (expected == null && expectedRowId != null) return null
-    // This first lane creates a single new video and no separate thumbnail.
+    // Exact plan and expected thumbnail are set only by the two narrow entry points.
     if (expected != null && (expected.scope != scope || expected.expected != null ||
-        expected.thumbnailUrl != null)) return null
+        expected.thumbnailUrl != expectedThumbnail)) return null
     if (reply.status != 200 || (reply.value as? List<*>) != reply.rows) return null
     val row = reply.rows.singleOrNull() ?: return null
     if (row["id"] != scope.item || row["user_id"] != scope.owner ||
-        row["status"] != "pending_moderation" || !row.containsKey("deleted_at") ||
+        row["status"] != status || !row.containsKey("deleted_at") ||
         row["deleted_at"] != null) return null
     val texts = mapOf("name" to listing.name.trim(), "description" to listing.detailsText.trim(),
         "location" to listing.location.trim(), "category" to listing.category,
@@ -62,7 +88,7 @@ internal fun pendingListingVideoAdmission(
             else null
         is ListingVideoObservation.Known ->
             if (expected != null && observed.scope == scope &&
-                observed.row.rawUrl == expected.newUrl && observed.row.thumbnailUrl == null &&
+                observed.row.rawUrl == expected.newUrl && observed.row.thumbnailUrl == expectedThumbnail &&
                 (expectedRowId == null || observed.row.id == expectedRowId))
                 VerifiedPendingListingVideo(scope, listing.copy(photos = listing.photos.toList()), observed.row.id, expected)
             else null

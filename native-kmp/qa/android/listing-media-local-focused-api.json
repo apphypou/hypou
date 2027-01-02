@@ -1,0 +1,18 @@
+{
+  "feature-market": [
+    "app.hypou.market.AndroidListingVideoFrameDecodeTest#audioOnlyPcmSilenceNeverCommits",
+    "app.hypou.market.AndroidListingVideoFrameDecodeTest#genuineLocalPreviewVerifiesOneStreamAndRemovesOnlyItsPrivateSnapshot",
+    "app.hypou.market.AndroidListingVideoFrameDecodeTest#genuineTwoFrameH264DownscalesAndCommitsExactBytes",
+    "app.hypou.market.AndroidListingVideoFrameDecodeTest#malformedTextNeverCommits",
+    "app.hypou.market.AndroidListingVideoFrameDecodeTest#truncatedMp4HeaderNeverCommits",
+    "app.hypou.market.AndroidListingVideoFrameDecodeTest#unsupportedY4mContainerNeverCommits",
+    "app.hypou.market.AndroidListingVideoFrameDecodeTest#validMp4MisdeclaredWebmNeverCommits",
+    "app.hypou.market.ListingFormLocalVideoInspectionProof#defaultOffDoesNotMountInspectionAndOrdinarySubmitRemains",
+    "app.hypou.market.ListingFormLocalVideoInspectionProof#exactAdmissionIsOneShotAndRejectsExistingListing",
+    "app.hypou.market.ListingFormLocalVideoInspectionProof#explicitLocalInspectionHasNoOrdinarySaveAndNeverAutoLaunches",
+    "app.hypou.market.ListingFormLocalVideoInspectionProof#explicitSyntheticPickerResultRetainsLocalOnlySelectionUntilRemoved",
+    "app.hypou.market.ListingFormLocalVideoInspectionProof#lateExplicitRequestCanOnlyTombstoneOrdinarySubmitNotAcquireANewForm",
+    "app.hypou.market.ListingFormLocalVideoInspectionProof#mismatchedRepositoryCannotAcquireInspectionOrFallbackToPhotoSave",
+    "app.hypou.market.ListingFormLocalVideoInspectionProof#retiredOrRemovedBindingNeverDowngradesMountedFormToOrdinarySave"
+  ]
+}

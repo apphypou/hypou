@@ -2,6 +2,10 @@ package app.hypou.market
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 
 /** Pass Context.noBackupFilesDir as appPrivateRoot; never pass shared/external storage.
  * One record per operation, private per owner. A process lock guards compare-and-swap;
@@ -29,6 +33,26 @@ class MarketFileStore(appPrivateRoot:File):MarketJournalStorage, MarketPhotoVaul
         } finally { if(next.exists())next.delete() }
     }
     override fun read(owner:String,key:String):String? {validKey(key);return locked(owner){dir->val f=File(dir,key+".r");if(f.exists())f.readText(Charsets.UTF_8) else null}}
+    /** Dormant strict occupancy check for whole-item removal under the actual
+     * owner-operation gate. No record content read. A dangling link, directory,
+     * unreadable/unknown path or any existing regular file is not absence.
+     * Preserve legacy read/replace behavior for current ordinary callers. */
+    internal fun listingJournalDefinitelyAbsent(owner:String,item:String):Boolean {
+        require(owner==MarketRules.uuid(owner) && item==MarketRules.uuid(item))
+        val key="l-"+item;validKey(key)
+        return locked(owner){dir->
+            val canonicalRoot=File(checkNotNull(root.parentFile).canonicalFile,"hypou-market-v1")
+            val canonicalDir=File(canonicalRoot,owner)
+            fun exactDirectory(path:File)=path.canonicalFile==path.absoluteFile &&
+                Files.readAttributes(path.toPath(),BasicFileAttributes::class.java,LinkOption.NOFOLLOW_LINKS).isDirectory
+            check(dir.canonicalFile==canonicalDir && exactDirectory(canonicalRoot) && exactDirectory(canonicalDir))
+            val record=File(canonicalDir,key+".r")
+            try {
+                Files.readAttributes(record.toPath(),BasicFileAttributes::class.java,LinkOption.NOFOLLOW_LINKS)
+                false
+            }catch(_:NoSuchFileException){true}
+        }
+    }
     override fun keys(owner:String)=locked(owner){dir-> dir.list()?.filter{it.endsWith(".r")}?.map{it.dropLast(2).also(::validKey)} ?: emptyList()}
     override fun replace(owner:String,key:String,expected:String?,next:String?):Boolean {
         validKey(key);require(next==null || next.length<=48_000)
