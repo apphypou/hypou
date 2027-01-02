@@ -15,6 +15,8 @@ internal class AvatarHostJourneyState(initial:AndroidHostJourney,private val lis
     private val profile=AtomicReference<Ticket?>(null)
     private val listingVideo=AtomicReference<HostListingVideoRouteTicket?>(null)
     private var disposed=false // Main-only; disposal cannot be followed by re-admission.
+    private var directPublicProfile:PublicProfilePlan.MemberRoute?=null
+    private var publicProfileSequence=0L
     init{updateProfile(initial);updateListingVideo(initial)}
     private fun updateProfile(next:AndroidHostJourney){
         val member=next.member
@@ -46,12 +48,61 @@ internal class AvatarHostJourneyState(initial:AndroidHostJourney,private val lis
     fun captureListingVideo(member:HostMember,route:Long):HostListingVideoRouteTicket? =
         listingVideo.get()?.takeIf{it.member===member && it.route==route && it.lifetime.current()}
     operator fun getValue(receiver:Any?,property:KProperty<*>):AndroidHostJourney=state.value
-    operator fun setValue(receiver:Any?,property:KProperty<*>,value:AndroidHostJourney){
-        updateProfile(value);updateListingVideo(value);state.value=value
+    operator fun setValue(receiver:Any?,property:KProperty<*>,value:AndroidHostJourney){publish(value)}
+    private fun retirePublicProfile(exact:PublicProfilePlan.MemberRoute){
+        if(directPublicProfile===exact){
+            directPublicProfile=null
+            exact.retire()
+        }
+    }
+    /** All journey assignments retire the exact old direct read before another route is visible. */
+    private fun publish(next:AndroidHostJourney):Boolean{
+        if(disposed)return false
+        val before=state.value
+        directPublicProfile?.takeIf{!it.belongs(next)}?.let(::retirePublicProfile)
+        // Do not overwrite a newer route if retiring an observer reentered the host.
+        if(disposed || state.value!==before)return false
+        updateProfile(next);updateListingVideo(next);state.value=next
+        return true
+    }
+    /** Explicit internal tap only: canonical public identity, no URL intent or pending replay. */
+    fun openInternalPublicProfile(origin:HostMember?,route:Long,subject:String):PublicProfilePlan{
+        val before=state.value
+        if(disposed || route!=before.routeGeneration || origin!==before.member ||
+            publicProfileSequence==Long.MAX_VALUE)return PublicProfilePlan.Rejected
+        val delivery=PublicProfileLink.delivery("https://app.hypou.app/usuario/"+subject,++publicProfileSequence)
+            ?:return PublicProfilePlan.Rejected
+        val plan=before.planPublicProfile(origin,route,delivery)
+        if(plan !is PublicProfilePlan.MemberRoute)return plan
+        if(!publish(plan.journey) || disposed || state.value!==plan.journey)return PublicProfilePlan.Rejected
+        if(!plan.own)directPublicProfile=plan
+        fun admitted()=!disposed && plan.belongs(state.value) &&
+            (plan.own || directPublicProfile===plan)
+        var accepted=false
+        try{
+            val opened=plan.open(::admitted){state.value}
+            accepted=opened && admitted()
+            return if(accepted)plan else PublicProfilePlan.Rejected
+        }finally{
+            // A read may have completed synchronously after a reentrant retirement.
+            // Release this exact plan even if its holder slot has already been replaced.
+            if(!accepted){
+                if(directPublicProfile===plan)directPublicProfile=null
+                plan.retire()
+                if(!disposed && !plan.own && state.value===plan.journey)
+                    publish(plan.journey.copy(routeGeneration=plan.journey.routeGeneration+1))
+            }
+        }
+    }
+    fun closeInternalPublicProfile(origin:HostMember,route:Long):Boolean{
+        val current=state.value
+        val exact=directPublicProfile ?:return false
+        if(disposed || current.member!==origin || current.routeGeneration!=route || !exact.belongs(current))return false
+        return publish(current.copy(routeGeneration=current.routeGeneration+1))
     }
     fun capture(member:HostMember,route:Long):(() -> Boolean)?{
         val exact=profile.get()?.takeIf{it.member===member && it.route==route} ?:return null
         return {profile.get()===exact}
     }
-    fun retire(){disposed=true;profile.set(null);listingVideo.getAndSet(null)?.lifetime?.retire()}
+    fun retire(){disposed=true;directPublicProfile?.let(::retirePublicProfile);profile.set(null);listingVideo.getAndSet(null)?.lifetime?.retire()}
 }

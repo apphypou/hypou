@@ -12,7 +12,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
 @Composable internal fun AccountSettingsPanel(bridge:SettingsBridge,owner:String,avatarEditor:(@Composable ()->Unit)?=null,
-    accountActionsEnabled:Boolean=false,onAccountAction:((AccountAction)->Unit)?=null,close:()->Unit) {
+    accountActionsEnabled:Boolean=false,onAccountAction:((AccountAction)->Unit)?=null,
+    accountActionTicket:Any?=null,close:()->Unit) {
     // Each resource has its own result. A failed blocked-user read must not prevent an
     // interest edit, local reminder or avatar action; no success based on another endpoint.
     var blocked by remember(bridge,owner){mutableStateOf<SettingsResult?>(null)}
@@ -32,8 +33,13 @@ import kotlinx.coroutines.*
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Configurações",style=MaterialTheme.typography.headlineMedium);TextButton(close){Text("Voltar")}
         Text("Conta",style=MaterialTheme.typography.titleMedium)
-        if(onAccountAction!=null)TextButton({onAccountAction(AccountAction.CHANGE_PASSWORD)},
-            enabled=accountActionsEnabled,modifier=Modifier.testTag("settings.security.password")){Text("Alterar senha")}
+        // Foundation clickable semantics calls the node's mutable onClick field.
+        // An old captured semantics action must not retarget to a fresh foreground lease.
+        // Recreate only the security controls, not this panel, its scroll or other settings.
+        if(onAccountAction!=null)key(accountActionTicket){
+            TextButton({onAccountAction(AccountAction.CHANGE_PASSWORD)},
+                enabled=accountActionsEnabled,modifier=Modifier.testTag("settings.security.password")){Text("Alterar senha")}
+        }
         Text("Pessoas bloqueadas",style=MaterialTheme.typography.titleMedium)
         val r=blocked
         if(blockedBusy)CircularProgressIndicator()
@@ -52,7 +58,7 @@ import kotlinx.coroutines.*
         else OutlinedButton(close){Text("Escolher foto de perfil")}
         HorizontalDivider()
         key(bridge,owner){AccountInformationSettings()}
-        if(onAccountAction!=null){
+        if(onAccountAction!=null)key(accountActionTicket){
             OutlinedButton({onAccountAction(AccountAction.LOGOUT)},enabled=accountActionsEnabled,
                 modifier=Modifier.fillMaxWidth().testTag("settings.security.logout")){Text("Sair da conta")}
             TextButton({onAccountAction(AccountAction.REQUEST_DELETE)},enabled=accountActionsEnabled,

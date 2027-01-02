@@ -58,9 +58,25 @@ import androidx.compose.ui.unit.dp
     key(controller) { ExploreSurfaceContent(controller,false,{ExploreThumbnail(it)},null,null,onOffer,onSellerBlocked,null,rootNotice,onProfileSavedBack) }
 }
 
+/** Actual host-only guest entry. The guest tap never queues a profile read or replay. */
+@Composable fun ExploreScreenWithInternalProfile(controller:ExploreController,
+    onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit),
+    onInternalProfile:(String)->Unit) {
+    key(controller) { ExploreSurfaceContent(controller,false,{ExploreThumbnail(it)},null,null,null,null,onGuestAction,null,null,onInternalProfile,null) }
+}
+
+/** Internal admitted member entry. Existing full listing-derived seller behavior stays separate. */
+@Composable fun ExploreScreenWithInternalProfileRootNotice(controller:ExploreController,
+    onOffer:((ExploreAd)->Unit)?=null,onSellerBlocked:((String)->Unit)?=null,
+    onProfileSavedBack:(()->Unit)?,onInternalProfile:((String)->Unit)?,onInternalProfileBack:(()->Boolean),
+    rootNotice:@Composable (()->Boolean)->Unit) {
+    key(controller) { ExploreSurfaceContent(controller,false,{ExploreThumbnail(it)},null,null,onOffer,onSellerBlocked,null,rootNotice,onProfileSavedBack,onInternalProfile,onInternalProfileBack) }
+}
+
 @Composable private fun ExploreSurfaceContent(controller:ExploreController, demo:Boolean,
     photo:@Composable (String)->Unit, onGuestSeller:((ExploreAd)->Unit)?, onGuestOffer:((ExploreAd)->Unit)?, onOffer:((ExploreAd)->Unit)?,onSellerBlocked:((String)->Unit)?,onGuestAction:((ExploreGuestIntent,String,Boolean)->Unit)?,
-    rootNotice:(@Composable (()->Boolean)->Unit)?,onProfileSavedBack:(()->Unit)?) {
+    rootNotice:(@Composable (()->Boolean)->Unit)?,onProfileSavedBack:(()->Unit)?,
+    onInternalProfile:((String)->Unit)?=null,onInternalProfileBack:(()->Boolean)?=null) {
     var saved by remember { mutableStateOf(controller.savedItems.state) }
     var catalogOpen by remember { mutableStateOf(false) }
     var returnToCatalog by remember { mutableStateOf<String?>(null) }
@@ -176,9 +192,17 @@ import androidx.compose.ui.unit.dp
             !catalogOpen && !matchesOpen && !showSearch && !showFilters &&
             loginPrompt==null && guestPrompt==null && focused && view.hasWindowFocus()
     }
+    val renderedDirectPublicProfile=controller.androidDirectProfileActive()
     fun leaveCurrentSurface(){
         // A seller page still returns to the existing detail. Only the detail
         // entered from Profile's explicit saved-item tap returns to Profile.
+        if(onInternalProfileBack!=null && (renderedDirectPublicProfile || controller.androidDirectProfileActive())){
+            // Capture this rendered surface as well as checking the live state: an old direct
+            // Back must not fall through after replacement, and an old ordinary Back must not
+            // close a new direct read. Host owns the route-exact retirement.
+            if(renderedDirectPublicProfile)onInternalProfileBack()
+            return
+        }
         if(controller.state.surface==ExploreSurface.DETAIL && onProfileSavedBack!=null)onProfileSavedBack()
         else controller.back()
     }
@@ -277,6 +301,10 @@ import androidx.compose.ui.unit.dp
                                     TextButton(onClick={chooseGuest(item.id,ExploreGuestIntent.SAVED){}}){Text("Salvar item")}
                                 if(!demo)ExploreItemShareAction(controller,state,item.id,ExploreSurface.DETAIL)
                                 Button(modifier=Modifier.testTag("explore.seller.open"),onClick={controller.requestSeller(detail.value){ chooseGuest(it.id,ExploreGuestIntent.SELLER){if(onGuestSeller!=null) onGuestSeller(it) else loginPrompt="Entre na sua conta para ver o perfil do anunciante."} }}){Text("Ver perfil do anunciante")}
+                                if(!demo && onInternalProfile!=null && controller.androidInternalProfileSubject(item)!=null)
+                                    TextButton(modifier=Modifier.testTag("explore.publicProfile.open"),onClick={
+                                        controller.androidInternalProfileSubject(item)?.let(onInternalProfile)
+                                    }){Text(if(onGuestAction!=null)"Entrar para ver perfil público" else "Perfil público (dados básicos)")}
                                 if(onOffer!=null || onGuestOffer!=null || onGuestAction!=null) Button(modifier=Modifier.testTag("explore.offer"),enabled=state.offerPhase!=ExplorePhase.LOADING,onClick={
                                     controller.requestOffer({onOffer?.invoke(it)},{chooseGuest(it.id,ExploreGuestIntent.OFFER){if(onGuestOffer!=null) onGuestOffer(it) else loginPrompt="Entre na sua conta para fazer uma proposta."}})
                                 }) { Text(if(state.offerPhase==ExplorePhase.LOADING) "Verificando anúncio…" else "Fazer proposta") }
@@ -286,14 +314,18 @@ import androidx.compose.ui.unit.dp
                     } else state.seller?.let { seller ->
                       Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text(seller.name,modifier=Modifier.testTag("explore.seller."+seller.id),style=MaterialTheme.typography.headlineLarge); Text(seller.location); Text(seller.bio)
-                        if(!demo)ExploreSellerShareAction(controller,state,seller.id)
-                        state.reputation?.let { r -> Text(r.label()); r.completed?.let { Text(if(it==1) "1 troca" else "$it trocas") } }
-                        if(state.reputationPhase==ExplorePhase.FAILED) TextButton(onClick={controller.retryReputation()}) {Text("Tentar carregar resumo das avaliações")}
-                        if(state.reputationPhase==ExplorePhase.LOADING) Text("Carregando resumo…")
-                        if(controller.canManageSeller(seller.id)) key(seller.id) {
-                            SellerSafetyActions(controller,seller,onSellerBlocked)
+                        if(controller.androidDirectProfileActive()){
+                            Text("Perfil público · dados básicos",modifier=Modifier.testTag("explore.publicProfile.basic"))
+                        }else{
+                            if(!demo)ExploreSellerShareAction(controller,state,seller.id)
+                            state.reputation?.let { r -> Text(r.label()); r.completed?.let { Text(if(it==1) "1 troca" else "$it trocas") } }
+                            if(state.reputationPhase==ExplorePhase.FAILED) TextButton(onClick={controller.retryReputation()}) {Text("Tentar carregar resumo das avaliações")}
+                            if(state.reputationPhase==ExplorePhase.LOADING) Text("Carregando resumo…")
+                            if(controller.canManageSeller(seller.id)) key(seller.id) {
+                                SellerSafetyActions(controller,seller,onSellerBlocked)
+                            }
+                            if(controller.supportsSellerCatalog(seller.id))key(seller.id){ SellerActiveCatalog(controller,seller.id) }
                         }
-                        if(controller.supportsSellerCatalog(seller.id))key(seller.id){ SellerActiveCatalog(controller,seller.id) }
                       }
                     }
                 }

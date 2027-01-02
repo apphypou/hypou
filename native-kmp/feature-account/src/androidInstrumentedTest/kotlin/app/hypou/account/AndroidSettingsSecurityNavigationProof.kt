@@ -103,6 +103,34 @@ class AndroidSettingsSecurityNavigationProof {
         ui.runOnIdle{route.value=true}
         tag("settings.security.password");see("Nova senha");noMutation(f)
     }
+    @Test fun pausedSecurityButtonCallbacksStayRetiredWhileFreshControlsRemainAdmitted(){
+        val f=Fixture();mount(f);settings()
+        val tags=listOf("settings.security.password","settings.security.logout","settings.security.delete")
+        val beforePause=tags.map { id->
+            ui.onNodeWithTag(id).assertIsEnabled()
+            capturedClick(id)
+        }
+        ui.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        // All previously captured semantics actions must be inert, even if the
+        // new foreground has already recomposed and enabled its exact controls.
+        tags.forEach { ui.onNodeWithTag(it).assertIsEnabled() }
+        ui.runOnIdle{beforePause.forEach { it() }}
+        see("Configurações");noMutation(f)
+        ui.onNodeWithText("Nova senha",substring=false).assertDoesNotExist()
+        ui.onNodeWithTag("account.submit").assertDoesNotExist()
+        tag("settings.security.delete");see("Excluir conta")
+        ui.onNodeWithTag("account.submit").assertIsNotEnabled()
+        click("Voltar");see("Minha conta");noMutation(f)
+        settings();tag("settings.security.password");see("Nova senha");noMutation(f)
+        click("Voltar");see("Minha conta");settings()
+        f.replies+=AccountReply(204,"")
+        tag("settings.security.logout");see("Entre no Hypou");see("Sessão encerrada.")
+        check(f.raw==null && f.requests.size==2 && f.replies.isEmpty())
+        val r=f.requests.last()
+        check(r.method=="POST" && r.path=="auth/v1/logout" && r.query==mapOf("scope" to "global") &&
+            r.bearer=="fixture-$a" && r.payload==null)
+    }
     @Test fun retiredTransferredLogoutCannotClearVaultOrPublishLateGlobalReceipt(){
         val f=Fixture();val route=mutableStateOf(true);mount(f){route.value};settings()
         f.heldPath="auth/v1/logout";f.replies+=AccountReply(204,"")

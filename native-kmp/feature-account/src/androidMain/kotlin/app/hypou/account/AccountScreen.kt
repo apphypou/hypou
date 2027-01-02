@@ -367,7 +367,7 @@ interface AndroidSocialFlow {
                 }
             }else null
             AccountSettingsPanel(settings,settingsOwner,editor,
-                accountActionsEnabled=avatarForeground && securityCurrent(),onAccountAction={action->
+                accountActionsEnabled=avatarForeground && securityCurrent(),accountActionTicket=actionTicket,onAccountAction={action->
                     if(action in setOf(AccountAction.CHANGE_PASSWORD,AccountAction.LOGOUT,AccountAction.REQUEST_DELETE) &&
                         securityCurrent()){
                         // Transfer this exact explicit tap to the existing AccountForm dispatcher.
