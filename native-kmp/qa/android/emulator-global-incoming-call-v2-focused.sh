@@ -170,6 +170,35 @@ end_stage guest_avd_identity
 # Bind the owned host generation before any post-identity guest settings.
 generation="$(timeout --kill-after=1s 5s python3 -I -B qa/android/comms-diagnostic/fresh-process.py --bind "$pid" "$$" 2>/dev/null)" || exit 2
 [[ "$generation" =~ ^[1-9][0-9]{0,18}$ ]] || exit 2
+# Exact ownership can now be rechecked; install the same cooperative cleanup
+# before any post-bind guest preflight can fail.
+target_args=("$adb_bin" "$ANDROID_SERIAL" "$pid" "$$" "$generation")
+target_helper=qa/android/global-incoming-call-v2-focused.py
+targeted_stop() {
+  local previous=$? host=HOST_HELD cleanup=HELD_PROCESS i
+  trap - EXIT
+  set +e
+  # No emulator console operation without still-exact host and guest owner.
+  if timeout --kill-after=2s 35s python3 -I -B "$target_helper" owner "${target_args[@]}"; then
+    timeout 10s "$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true
+  fi
+  host="$(timeout --kill-after=1s 5s python3 -I -B "$target_helper" host "${target_args[@]}" 2>/dev/null)" || host=HOST_HELD
+  if [[ "$host" == HOST_EXACT ]]; then kill -TERM "$pid" 2>/dev/null || true; fi
+  for i in {1..12}; do
+    host="$(timeout --kill-after=1s 5s python3 -I -B "$target_helper" host "${target_args[@]}" 2>/dev/null)" || host=HOST_HELD
+    [[ "$host" != HOST_ABSENT ]] || break
+    sleep 1
+  done
+  if [[ "$host" == HOST_ABSENT ]]; then
+    wait "$pid" 2>/dev/null || true
+    cleanup="$(timeout --kill-after=1s 6s python3 -I -B "$target_helper" cleanup-list "${target_args[@]}" 2>/dev/null)" || cleanup=HELD_TRANSPORT
+    case "$cleanup" in VERIFIED|HELD_PROCESS|HELD_DEVICE_LIST|HELD_TRANSPORT) ;; *) cleanup=HELD_TRANSPORT ;; esac
+  fi
+  if ! python3 -I -B "$target_helper" cleanup "$cleanup"; then cleanup=HELD_TRANSPORT; fi
+  if [[ "$cleanup" != VERIFIED && "$previous" == 0 ]]; then previous=1; fi
+  exit "$previous"
+}
+trap targeted_stop EXIT
 # Compose semantics do not prove that the physical display is awake. Retain
 # real window-focus checks late in the suite; never simulate a focus event.
 begin_stage stay_on_set
@@ -240,8 +269,19 @@ begin_stage screen_timeout_set
 "$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current put system screen_off_timeout 1800000
 end_stage screen_timeout_set
 begin_stage screen_timeout_readback
-screen_timeout="$("$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current get system screen_off_timeout | tr -d '\r')"
+screen_timeout="$(timeout --kill-after=1s 5s "$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current get system screen_off_timeout | tr -d '\r')"
 if [[ "$screen_timeout" =~ ^[0-9]{1,10}$ ]]; then printf 'HYPOU_EMU_PREFLIGHT:screen_off_timeout_ms=%s\n' "$screen_timeout"; fi
+# Prior focused run returned exactly INT_MAX after the successful single put.
+# This is a bounded observation, not a second write or an accepted alternate value.
+if [[ "$screen_timeout" == 2147483647 ]]; then
+  for attempt in 1 2 3 4; do
+    sleep 1
+    screen_timeout="$(timeout --kill-after=1s 1s "$adb_bin" -s "$ANDROID_SERIAL" shell settings --user current get system screen_off_timeout | tr -d '\r')" || exit 1
+    if [[ "$screen_timeout" =~ ^[0-9]{1,10}$ ]]; then printf 'HYPOU_EMU_PREFLIGHT:screen_timeout_readback_attempt=%s:ms=%s\n' "$attempt" "$screen_timeout"; fi
+    [[ "$screen_timeout" == 1800000 ]] && break
+    [[ "$screen_timeout" == 2147483647 ]] || exit 1
+  done
+fi
 [[ "$screen_timeout" == 1800000 ]]
 end_stage screen_timeout_readback
 begin_stage battery_diagnostic
@@ -267,33 +307,6 @@ begin_stage animation_scales
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb_bin" -s "$ANDROID_SERIAL" shell settings put global "$k" 0; done
 end_stage animation_scales
 
-# Exact integrated supplemental synthetic cases on this same verified owned AVD.
-target_args=("$adb_bin" "$ANDROID_SERIAL" "$pid" "$$" "$generation")
-target_helper=qa/android/global-incoming-call-v2-focused.py
+# Exact focused synthetic cases on this same verified owned AVD.
 timeout --kill-after=2s 35s python3 -I -B "$target_helper" owner "${target_args[@]}"
-targeted_stop() {
-  local previous=$? host=HOST_HELD cleanup=HELD_PROCESS i
-  trap - EXIT
-  set +e
-  # No emulator console operation without still-exact host and guest owner.
-  if timeout --kill-after=2s 35s python3 -I -B "$target_helper" owner "${target_args[@]}"; then
-    timeout 10s "$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true
-  fi
-  host="$(timeout --kill-after=1s 5s python3 -I -B "$target_helper" host "${target_args[@]}" 2>/dev/null)" || host=HOST_HELD
-  if [[ "$host" == HOST_EXACT ]]; then kill -TERM "$pid" 2>/dev/null || true; fi
-  for i in {1..12}; do
-    host="$(timeout --kill-after=1s 5s python3 -I -B "$target_helper" host "${target_args[@]}" 2>/dev/null)" || host=HOST_HELD
-    [[ "$host" != HOST_ABSENT ]] || break
-    sleep 1
-  done
-  if [[ "$host" == HOST_ABSENT ]]; then
-    wait "$pid" 2>/dev/null || true
-    cleanup="$(timeout --kill-after=1s 6s python3 -I -B "$target_helper" cleanup-list "${target_args[@]}" 2>/dev/null)" || cleanup=HELD_TRANSPORT
-    case "$cleanup" in VERIFIED|HELD_PROCESS|HELD_DEVICE_LIST|HELD_TRANSPORT) ;; *) cleanup=HELD_TRANSPORT ;; esac
-  fi
-  if ! python3 -I -B "$target_helper" cleanup "$cleanup"; then cleanup=HELD_TRANSPORT; fi
-  if [[ "$cleanup" != VERIFIED && "$previous" == 0 ]]; then previous=1; fi
-  exit "$previous"
-}
-trap targeted_stop EXIT
 python3 -I -B "$target_helper" run "${target_args[@]}"

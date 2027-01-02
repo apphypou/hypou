@@ -2,9 +2,9 @@
 import os,runpy,sys,re,json,hashlib,subprocess
 from pathlib import Path
 from xml.etree import ElementTree as ET
-BASE="6a2dac4550cc8e0527b852ac8a15d924da971225"
+BASE="8b9bc57ce0d4519e1d676b618342f27b814568af"
 BRANCH="refs/heads/kmp-native/android-global-incoming-call-v2"
-SCOPE="offline-android-global-incoming-call-v2-focused"
+SCOPE="offline-android-global-incoming-call-v2-focused-screen-readback-retry"
 MODULE="feature-comms"
 TASK=MODULE+":jvmTest"
 HOST_CLASS="app.hypou.comms.GlobalIncomingCallDiscoveryTest"
@@ -21,7 +21,10 @@ def identity():
         "diagnosticOnly":True,"focusedOnly":True,"syntheticOnly":True,"deviceApi":35,"ordinaryGateValidated":False,"releaseCandidateValidation":False,
         "sameProcessStressValidated":False,"sameProcessStressUnresolved":True,"full1280Validated":False,"actualHostMount":False,
         "launcherValidated":False,"cameraBindingValidated":False,"syntheticCommsActivitiesValidated":False,
-        "production":False,"provider":False,"staging":False,"physical":False,"roomJoined":False,"callMutation":False}
+        "production":False,"provider":False,"staging":False,"physical":False,"roomJoined":False,"callMutation":False,
+        "priorFocusRun":"53223864881","priorFocusJob":"164820694168","priorFocusArtifact":"18434974251",
+        "priorFocusZipSha256":"867b9722d9b1fb22a6521b79e01f8e2f7917c466a9b6441f76579ebe159d83e5",
+        "priorFocusHost12Validated":True,"priorFocusApi2NotRun":True,"priorScreenTimeoutReadbackHeld":True}
 def same(j):return type(j) is dict and all(type(j.get(k)) is type(v) and j.get(k)==v for k,v in identity().items())
 def inventory():
     require(sha(API_INV)==API_SHA and load(API_INV)=={MODULE:API_IDS})

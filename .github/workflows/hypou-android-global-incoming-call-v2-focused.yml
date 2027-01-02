@@ -1,4 +1,4 @@
-name: Hypou Android · global incoming call V2 focused synthetic
+name: Hypou Android · global incoming call V2 focused screen readback retry
 on:
   push:
     branches: [kmp-native/android-global-incoming-call-v2]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-global-incoming-call-v2' && github.event.before == '6a2dac4550cc8e0527b852ac8a15d924da971225' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-global-incoming-call-v2' && github.event.before == '8b9bc57ce0d4519e1d676b618342f27b814568af' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -18,19 +18,25 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
           sparse-checkout: |
             native-kmp
-      - name: Verify exact source-only focused union
+      - name: Verify exact focused retry lineage and source union
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 6a2dac4550cc8e0527b852ac8a15d924da971225
-          test "$(git rev-parse "$parent^{tree}")" = 36c27a52381964b8a5d029e5bfe4ea02cd15d878
+          test "$parent" = 8b9bc57ce0d4519e1d676b618342f27b814568af
+          test "$(git rev-parse "$parent^{tree}")" = 50a4c2b5d5bd84b01d7e4ee69f33e7d383cc83c0
+          origin=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$origin" = 6a2dac4550cc8e0527b852ac8a15d924da971225
+          test "$(git rev-parse "$origin^{tree}")" = 36c27a52381964b8a5d029e5bfe4ea02cd15d878
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF" = refs/heads/kmp-native/android-global-incoming-call-v2
-          expected=$(printf 'A\t%s\n' 'native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/GlobalIncomingCallRead.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/GlobalIncomingCallAlert.kt' 'native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/GlobalIncomingCallDiscoveryTest.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/GlobalIncomingCallAlertProof.kt' 'native-kmp/qa/android/global-incoming-call-v2-api.json' 'native-kmp/qa/android/global-incoming-call-v2-focused.py' 'native-kmp/qa/android/emulator-global-incoming-call-v2-focused.sh' '.github/workflows/hypou-android-global-incoming-call-v2-focused.yml' | sort)
+          previous_expected=$(printf 'A\t%s\n' 'native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/GlobalIncomingCallRead.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/GlobalIncomingCallAlert.kt' 'native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/GlobalIncomingCallDiscoveryTest.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/GlobalIncomingCallAlertProof.kt' 'native-kmp/qa/android/global-incoming-call-v2-api.json' 'native-kmp/qa/android/global-incoming-call-v2-focused.py' 'native-kmp/qa/android/emulator-global-incoming-call-v2-focused.sh' '.github/workflows/hypou-android-global-incoming-call-v2-focused.yml' | sort)
+          previous_actual=$(git diff --no-renames --name-status "$origin" "$parent" | sort)
+          test "$previous_actual" = "$previous_expected"
+          expected=$(printf 'M\t%s\n' 'native-kmp/qa/android/global-incoming-call-v2-focused.py' 'native-kmp/qa/android/emulator-global-incoming-call-v2-focused.sh' '.github/workflows/hypou-android-global-incoming-call-v2-focused.yml' | sort)
           actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$actual" = "$expected"
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-combined-isolated-coverage.yml)" = 81663b81f4e0ae49c1f5dd3a2261385d5991b3dd
@@ -251,8 +257,8 @@ jobs:
           echo 'a6bfe19bf3170c3e01c05c8d40d43b56a59e8b0835ece7568ebde147c4495a3c  feature-comms/src/commonTest/kotlin/app/hypou/comms/GlobalIncomingCallDiscoveryTest.kt' | sha256sum -c -
           echo '40f1e311a98deca404451eafba8c366ad1a9a3ba0d073466c05be39d06277ed7  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/GlobalIncomingCallAlertProof.kt' | sha256sum -c -
           echo 'e413fc22c22d0be6138ba42c6663ad1adf2f773b3c7aeac6e20b4820be039156  qa/android/global-incoming-call-v2-api.json' | sha256sum -c -
-          echo 'ac710752e5b016283d3d32adb0eb34c3c650fb30c49f350eba81ebb2130dc169  qa/android/global-incoming-call-v2-focused.py' | sha256sum -c -
-          echo '135cce79f563b36184d7d723e09e06999d927d20583d037d065ae06423d36544  qa/android/emulator-global-incoming-call-v2-focused.sh' | sha256sum -c -
+          echo '3f02150522ca7b249cb0e4f29d8b1e4cb333a5473cf6cf28cb61225e9c634144  qa/android/global-incoming-call-v2-focused.py' | sha256sum -c -
+          echo '0a7aa6c7b4f9b5c2ed6ca21cbe10781f275e1a4e77db11d2cd8be72cfce45abd  qa/android/emulator-global-incoming-call-v2-focused.sh' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
       - name: Assemble exact offline app and Comms test APK only
         id: assemble
@@ -320,7 +326,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-native-android-global-incoming-call-v2-focused-results
+          name: hypou-native-android-global-incoming-call-v2-focused-screen-readback-retry-results
           path: |
             ${{ runner.temp }}/hypou-combined-final-proof/*.json
             native-kmp/feature-comms/build/test-results/jvmTest/TEST-*.xml
