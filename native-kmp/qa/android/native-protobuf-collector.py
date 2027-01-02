@@ -4,9 +4,9 @@ import json,os,re,runpy,secrets,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="6a2dac4550cc8e0527b852ac8a15d924da971225"
+PARENT="d957cddf1cc34bbec6d283072ad896e9bd98d4a4"
 BRANCH="refs/heads/kmp-native/android-native-protobuf-diagnostic"
-SCOPE="offline-android-native-protobuf-collector-diagnostic"
+SCOPE="offline-android-native-protobuf-collector-diagnostic-v2"
 B=runpy.run_path(str(ROOT/"combined-isolated-coverage.py"),run_name="_immutable_off_owner")
 F=runpy.run_path(str(ROOT/"comms-diagnostic/fresh-process.py"),run_name="_immutable_manual_owner")
 E=runpy.run_path(str(ROOT/"comms-diagnostic/exit-monitor.py"),run_name="_immutable_exit_monitor")
@@ -127,7 +127,10 @@ def identity():
         "nativeFailureRootCauseUnresolved":True,"releaseCandidateValidation":False,"physical":False,"production":False,"provider":False,"staging":False,
         "launcherValidated":False,"cameraBindingValidated":False,"syntheticCommsActivitiesValidated":False,"coverageClaim":False,
         "priorIntegratedRun":"53221584379","priorIntegratedArtifact":"18434283670","priorIntegratedZipSha256":"482e095e4d72ca4aaf618261134acd1e3075d1cbf1a9fcac812fc2425cdb9c99",
-        "priorIntegrated1277Of1280Held":True,"priorExactNativeHeld":True}
+        "priorIntegrated1277Of1280Held":True,"priorExactNativeHeld":True,
+        "priorDiagnosticRun":"53226699024","priorDiagnosticJob":"164829900213","priorDiagnosticArtifact":"18436656539",
+        "priorDiagnosticZipSha256":"7a3a1b5b4b6d8953b2455205be71469ddce586fb2e3800ff030b7c9243d4cb31",
+        "priorDiagnosticStockReason":"HELD_PID_POLL_AMBIGUOUS_MULTI_EMITTER_PRESENT","priorCollectorNotAttempted":True}
 def same(j):
     return type(j) is dict and all(type(j.get(k)) is type(v) and j.get(k)==v for k,v in identity().items())
 def plan():
@@ -182,29 +185,87 @@ def fixed_receipts():
         f=p/n
         if B["regular_path"](f):out[n]=sha(f)
     return out
-def exact_native_binding():
-    p=proof();i=identity()
+# Original stock receipt stays HELD on a later multi-PID observation.
+# The exact poll label can only follow successful original initial singleton
+# READY PID + matching kernel start ticks + start-time proof. We neither
+# classify the second PID nor accept it as the victim; separate collector
+# uses the old nonce-bound READY emitter and its own app UID exit record.
+NONE="NONE"
+EXACT_STOCK="EXACT_STOCK_NATIVE_TEXT_HELD"
+AMBIGUOUS_STOCK="INITIAL_EXACT_EMITTER_STOCK_AMBIGUOUS"
+MULTI_REASON="HELD_PID_POLL_AMBIGUOUS_MULTI_EMITTER_PRESENT"
+PHASE_SCOPE="optional-full-integration-comms-phase-diagnostic"
+EXIT_SCOPE="optional-ordinary-comms-guest-exit-reason"
+NATIVE_SCOPE="optional-ordinary-comms-guest-native-category"
+COMMON={"schema","scope","diagnosticOnly","ordinaryGateValidated","source","runId","runAttempt"}
+def receipt_ok(j,scope,extra):
+    i=identity()
+    return type(j) is dict and set(j)==COMMON|set(extra) and type(j.get("schema")) is int and j["schema"]==1 and j.get("scope")==scope and all(
+        type(j.get(k)) is type(i[k]) and j.get(k)==i[k] for k in ("source","runId","runAttempt")) and j.get("diagnosticOnly") is True and j.get("ordinaryGateValidated") is False
+def admission_from(phase,exit_receipt,native,refs,native_absent):
     try:
-        if set(fixed_receipts())!=set(FILES):return False
-        phase,exit,native=(load(p/n) for n in FILES)
-        for j,scope in ((phase,"optional-full-integration-comms-phase-diagnostic"),(exit,"optional-ordinary-comms-guest-exit-reason"),
-                        (native,"optional-ordinary-comms-guest-native-category")):
-            require(type(j) is dict and type(j.get("schema")) is int and j["schema"]==1 and j.get("scope")==scope and
-                all(type(j.get(k)) is type(i[k]) and j.get(k)==i[k] for k in ("source","runId","runAttempt")) and
-                j.get("diagnosticOnly") is True and j.get("ordinaryGateValidated") is False)
-        require(exit["reason"]=="CRASH_NATIVE" and native["exitReason"]=="CRASH_NATIVE" and native["nativeCategory"]=="NATIVE=HELD"
-            and native["rejectionCategory"]=="UNSUPPORTED_HELD" and all(native[k]=="NONE" for k in ("timeRejectionCategory","scalarRejectionCategory","frameRejectionCategory")))
-        require(phase["errors"]==[] and len(phase["events"])==len(PHASES))
-        require([x["phase"] for x in phase["events"]]==PHASES and [x["sequence"] for x in phase["events"]]==list(range(1,len(PHASES)+1))
-            and all(x["category"]=="NONE" and type(x["monotonicNs"]) is int and x["monotonicNs"]>0 for x in phase["events"]))
-        return True
-    except (ValueError,KeyError,TypeError,OSError):return False
+        require(receipt_ok(phase,PHASE_SCOPE,{"events","errors"}) and receipt_ok(exit_receipt,EXIT_SCOPE,{"reason"}))
+        require(phase["errors"]==[] and type(phase["events"]) is list and len(phase["events"])==len(PHASES))
+        ev=phase["events"];require(all(type(x) is dict and set(x)=={"sequence","phase","category","monotonicNs"} for x in ev))
+        require([x["phase"] for x in ev]==PHASES and [x["sequence"] for x in ev]==list(range(1,len(PHASES)+1))
+            and all(type(x["sequence"]) is int and x["category"]=="NONE" and type(x["monotonicNs"]) is int and x["monotonicNs"]>0 for x in ev)
+            and all(a["monotonicNs"]<=b["monotonicNs"] for a,b in zip(ev,ev[1:])))
+        require(type(refs) is dict and all(type(k) is str and type(v) is str and re.fullmatch("[0-9a-f]{64}",v) for k,v in refs.items()))
+        if exit_receipt["reason"]=="CRASH_NATIVE":
+            require(not native_absent and set(refs)==set(FILES) and receipt_ok(native,NATIVE_SCOPE,
+                {"exitReason","nativeCategory","rejectionCategory","timeRejectionCategory","scalarRejectionCategory","frameRejectionCategory"}))
+            require(native["exitReason"]=="CRASH_NATIVE" and native["nativeCategory"]=="NATIVE=HELD" and native["rejectionCategory"]=="UNSUPPORTED_HELD"
+                and all(native[k]=="NONE" for k in ("timeRejectionCategory","scalarRejectionCategory","frameRejectionCategory")))
+            return EXACT_STOCK
+        if exit_receipt["reason"]==MULTI_REASON:
+            require(native_absent is True and native is None and set(refs)==set(FILES[:2]))
+            return AMBIGUOUS_STOCK
+        return NONE
+    except (ValueError,KeyError,TypeError,OSError):return NONE
+def collector_admission():
+    p=proof()
+    try:
+        refs=fixed_receipts()
+        if not set(FILES[:2])<=set(refs):return NONE
+        native_path=p/FILES[2];absent=not native_path.exists() and not native_path.is_symlink()
+        if not absent and FILES[2] not in refs:return NONE
+        result=admission_from(load(p/FILES[0]),load(p/FILES[1]),None if absent else load(native_path),refs,absent)
+        return result if fixed_receipts()==refs else NONE
+    except (ValueError,KeyError,TypeError,OSError):return NONE
+def admission_model():
+    import copy
+    i=identity()
+    def rec(scope,extra):
+        return {k:i[k] for k in ("schema","source","runId","runAttempt","diagnosticOnly","ordinaryGateValidated")}|{"scope":scope}|extra
+    phase=rec(PHASE_SCOPE,{"events":[{"sequence":i+1,"phase":p,"category":"NONE","monotonicNs":100+i} for i,p in enumerate(PHASES)],"errors":[]})
+    multi=rec(EXIT_SCOPE,{"reason":MULTI_REASON})
+    exact=rec(EXIT_SCOPE,{"reason":"CRASH_NATIVE"})
+    native=rec(NATIVE_SCOPE,{"exitReason":"CRASH_NATIVE","nativeCategory":"NATIVE=HELD","rejectionCategory":"UNSUPPORTED_HELD",
+        "timeRejectionCategory":"NONE","scalarRejectionCategory":"NONE","frameRejectionCategory":"NONE"})
+    refs={k:"a"*64 for k in FILES[:2]};allrefs={**refs,FILES[2]:"b"*64}
+    require(admission_from(phase,multi,None,refs,True)==AMBIGUOUS_STOCK)
+    require(admission_from(phase,exact,native,allrefs,False)==EXACT_STOCK)
+    cases=[]
+    for reason in ("HELD_PID_INITIAL_AMBIGUOUS_MULTI_EMITTER_PRESENT","HELD_PID_POLL_AMBIGUOUS_MULTI_EMITTER_ABSENT",
+        "HELD_PID_POLL_AMBIGUOUS_MULTI_EMITTER_AMBIGUOUS","HELD_PID_POLL_AMBIGUOUS_MULTI_CANONICAL","HELD_PID_CHANGED","HELD_START","USER_REQUESTED","CRASH_NATIVE"):
+        cases.append((phase,{**multi,"reason":reason},None,refs,True))
+    for key,val in (("source","f"*40),("scope",NATIVE_SCOPE),("runId","2"),("schema",True),("diagnosticOnly",False),("ordinaryGateValidated",True)):
+        cases.append((phase,{**multi,key:val},None,refs,True))
+    cases += [(phase,multi,native,allrefs,False),(phase,multi,None,refs,False),(phase,multi,None,allrefs,True),
+        (phase,multi,None,{FILES[0]:"a"*64},True),(phase,multi,None,{**refs,FILES[1]:"bad"},True),
+        (phase,{**multi,"extra":"bad"},None,refs,True),(phase,exact,native,refs,False)]
+    for idx,key,val in ((0,"phase","OTHER"),(8,"phase","NEW_HYPE_BACK_DISCONNECT_ACK"),(4,"sequence",True),(5,"monotonicNs",1),(7,"category","OTHER"),(6,"extra","bad")):
+        bad=copy.deepcopy(phase);bad["events"][idx][key]=val;cases.append((bad,multi,None,refs,True))
+    cases.append(({**phase,"errors":["HELD"]},multi,None,refs,True))
+    require(all(admission_from(*c)==NONE for c in cases))
+    print("Native protobuf separate admission model: 2 positive / "+str(len(cases))+" denied.")
+    return 0
 
 def execute(args):
     p=proof();plan();apk=check_apks();digest=apk["testApk"]["sha256"]
     a=B["owner_args"](*args);adb,serial=a[:2]
     flags={"ownerBefore":False,"preProcessAbsent":False,"installedOnce":False,"installedExactBeforeFirst":False,"firstReturned":False,
-        "victimAbsent":False,"firstBoundNative":False,"installedExactBeforeCollector":False,"collectorAttempted":False,"collectorProcessAbsent":False,
+        "victimAbsent":False,"firstBoundNative":False,"collectorAdmission":NONE,"installedExactBeforeCollector":False,"collectorAttempted":False,"collectorProcessAbsent":False,
         "installedExactAfterCollector":False,"ownerAfter":False,"category":None}
     procs=[]
     try:
@@ -232,41 +293,49 @@ def execute(args):
         for x in procs:B["end_observer"](x)
         procs=[]
         require(B["owner_checked"](args) and B["wait_comms_absent"](args));flags["victimAbsent"]=True
-        require(flags["firstReturned"] and exact_native_binding());flags["firstBoundNative"]=True
+        require(flags["firstReturned"]);admission=collector_admission();require(admission in (EXACT_STOCK,AMBIGUOUS_STOCK))
+        flags["collectorAdmission"]=admission;flags["firstBoundNative"]=admission==EXACT_STOCK
         refs=fixed_receipts();require(B["owner_checked"](args));check_apks()
         require(package_state(adb,serial,digest)==b"APK_EXACT\n" and B["wait_comms_absent"](args))
         flags["installedExactBeforeCollector"]=True;flags["collectorAttempted"]=True
         result=guest(adb,serial,collector,40,128)
         require(B["owner_checked"](args) and B["wait_comms_absent"](args));flags["collectorProcessAbsent"]=True
         require(package_state(adb,serial,digest)==b"APK_EXACT\n");flags["installedExactAfterCollector"]=True
-        check_apks();require(B["owner_checked"](args) and fixed_receipts()==refs and exact_native_binding())
+        check_apks();require(B["owner_checked"](args) and fixed_receipts()==refs and collector_admission()==admission)
         flags["ownerAfter"]=True;flags["category"]=valid_category(result)
     except (ValueError,KeyError,TypeError,OSError,ET.ParseError,subprocess.SubprocessError):pass
     finally:
         for x in procs:B["end_observer"](x)
         write(p/"native-protobuf-run.json",{**identity(),**flags,"fixedReceiptSha256":fixed_receipts(),"apksReceiptSha256":sha(p/"focus-apks.json")})
-    return 0 if all(v is True for k,v in flags.items() if k!="category") and flags["category"] is not None else 1
+    return 0 if all(v is True for k,v in flags.items() if k not in ("category","firstBoundNative","collectorAdmission")) and flags["collectorAdmission"] in (EXACT_STOCK,AMBIGUOUS_STOCK) and flags["firstBoundNative"]==(flags["collectorAdmission"]==EXACT_STOCK) and flags["category"] is not None else 1
 
 def verify():
     p=proof();plan();check_apks()
     r=load(p/"native-protobuf-run.json");c=load(p/"selection-cleanup.json")
     require(same(r) and same(c) and r["fixedReceiptSha256"]==fixed_receipts() and r["apksReceiptSha256"]==sha(p/"focus-apks.json"))
-    names=("ownerBefore","preProcessAbsent","installedOnce","installedExactBeforeFirst","firstReturned","victimAbsent","firstBoundNative",
+    names=("ownerBefore","preProcessAbsent","installedOnce","installedExactBeforeFirst","firstReturned","victimAbsent",
         "installedExactBeforeCollector","collectorAttempted","collectorProcessAbsent","installedExactAfterCollector","ownerAfter")
     require(all(type(r[k]) is bool for k in names))
     require(c["cleanupCategory"] in B["CLEANUP_CATEGORIES"].values() and type(c["cleanupVerified"]) is bool and
         c["cleanupVerified"]==(c["cleanupCategory"]=="VERIFIED"))
     category=r["category"]
     require(category is None or (type(category) is str and valid_category(("COLLECTOR="+category+"\n").encode("ascii"))==category))
-    native=exact_native_binding()
-    ok=all(r[k] is True for k in names) and category is not None and native and c["cleanupVerified"] is True
-    write(p/"native-protobuf-observation.json",{**identity(),"legacySelectorCount":9,"collectorSelectorCount":1,"originalTextNativeCategoryHeld":native,
+    admission=collector_admission()
+    require(r["collectorAdmission"] in (NONE,EXACT_STOCK,AMBIGUOUS_STOCK) and type(r["firstBoundNative"]) is bool and
+        r["firstBoundNative"]==(r["collectorAdmission"]==EXACT_STOCK))
+    ok=all(r[k] is True for k in names) and category is not None and admission in (EXACT_STOCK,AMBIGUOUS_STOCK) and r["collectorAdmission"]==admission and c["cleanupVerified"] is True
+    write(p/"native-protobuf-observation.json",{**identity(),"legacySelectorCount":9,"collectorSelectorCount":1,
+        "collectorAdmission":r["collectorAdmission"],"firstBoundNative":r["firstBoundNative"],
+        "originalTextNativeCategoryHeld":admission==EXACT_STOCK,"originalStockAmbiguityHeld":admission==AMBIGUOUS_STOCK,
+        "independentApplicationExitInfoNativeProjectionVerified":bool(ok),
         "fixedCategory":category if ok else None,"collectorExact":bool(ok),"cleanupVerified":c["cleanupVerified"],
         "runReceiptSha256":sha(p/"native-protobuf-run.json"),"cleanupReceiptSha256":sha(p/"selection-cleanup.json"),"offReceiptSha256":sha(p/"selection-off.json")})
     return 0 if ok else 1
 
 def main(argv):
-    identity();p=proof()
+    identity()
+    if argv==["model-admission"]:return admission_model()
+    p=proof()
     if argv==["bind-apks"]:bind();return 0
     if argv==["verify"]:return verify()
     if len(argv)==6 and argv[0] in ("owner","host","cleanup-list","run"):

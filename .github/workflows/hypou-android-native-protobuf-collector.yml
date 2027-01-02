@@ -1,4 +1,4 @@
-name: Hypou Android · native protobuf collector diagnostic
+name: Hypou Android · native protobuf collector diagnostic · independent admission V2
 on:
   push:
     branches: [kmp-native/android-native-protobuf-diagnostic]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-native-protobuf-diagnostic' && github.event.before == '6a2dac4550cc8e0527b852ac8a15d924da971225' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-native-protobuf-diagnostic' && github.event.before == 'd957cddf1cc34bbec6d283072ad896e9bd98d4a4' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -18,7 +18,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
           sparse-checkout: |
             native-kmp
       - name: Verify exact held diagnostic source and untouched coverage
@@ -26,9 +26,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = 6a2dac4550cc8e0527b852ac8a15d924da971225
-          test "$(git rev-parse "$parent^{tree}")" = 36c27a52381964b8a5d029e5bfe4ea02cd15d878
-          expected=$(cat <<'EOF'
+          test "$parent" = d957cddf1cc34bbec6d283072ad896e9bd98d4a4
+          test "$(git rev-parse "$parent^{tree}")" = 7c061fd726749d50b14364e6ff3009c372350bc6
+          origin=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$origin" = 6a2dac4550cc8e0527b852ac8a15d924da971225
+          test "$(git rev-parse "$origin^{tree}")" = 36c27a52381964b8a5d029e5bfe4ea02cd15d878
+          previous_expected=$(cat <<'EOF'
           A	.github/workflows/hypou-android-native-protobuf-collector.yml
           M	native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt
           A	native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/NativeTombstoneCollectorProof.kt
@@ -40,8 +43,12 @@ jobs:
           A	native-kmp/qa/android/native-protobuf-schema-android15-r17.proto
           EOF
           )
+          previous_actual=$(git diff-tree --no-commit-id --name-status --no-renames -r "$origin" "$parent" | LC_ALL=C sort -k2,2)
+          previous_expected=$(printf '%s\n' "$previous_expected" | LC_ALL=C sort -k2,2)
+          test "$previous_actual" = "$previous_expected"
+          test "$(git rev-parse "$parent:.github/workflows/hypou-android-native-protobuf-collector.yml")" = e3eca2bbb2ce7fe8b16533a9f94477681ed7b2a1
+          expected=$(printf 'M\t%s\n' '.github/workflows/hypou-android-native-protobuf-collector.yml' 'native-kmp/qa/android/native-protobuf-collector.py' | LC_ALL=C sort -k2,2)
           actual=$(git diff-tree --no-commit-id --name-status --no-renames -r "$parent" HEAD | LC_ALL=C sort -k2,2)
-          expected=$(printf '%s\n' "$expected" | LC_ALL=C sort -k2,2)
           test "$actual" = "$expected"
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-combined-isolated-coverage.yml)" = 81663b81f4e0ae49c1f5dd3a2261385d5991b3dd
           test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 9b55488e4e9050c5e83dc7873a6c8565796ab640
@@ -259,12 +266,13 @@ jobs:
           echo 'db36a5f2b3b2d93ae8cbc972bce5929197d5fe6ee5e651945a006a9372cc4db4  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/NativeTombstoneProjection.kt' | sha256sum -c -
           echo '6188f7c1d7f7540a8b68345315ebac75b06f63d3e10891abacdeccaaaa95b7d5  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/NativeTombstoneProjectionModel.kt' | sha256sum -c -
           echo 'afe53660f347d73eb4298e48d32a89d7bde28bdca208c86d15c70e4a810bb36a  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/NativeTombstoneCollectorProof.kt' | sha256sum -c -
-          echo '11b3ec617777761db18c155d737569ce988ce78646c90bc9139d65c37c6981b9  qa/android/native-protobuf-collector.py' | sha256sum -c -
+          echo '4d5ba4a039a7d09a6d791c31ba6b6106380a0599ea12d0ccb510369e56c95fd7  qa/android/native-protobuf-collector.py' | sha256sum -c -
           echo 'f1cd3fa4099cd78239199eadaa03a53d0513056ef713a4293cecd96e9512c479  qa/android/emulator-native-protobuf-collector.sh' | sha256sum -c -
           echo '10ac2bc9bc0b6c1d2be35465b2aba475ccb9c71a03ceb3457f14c85f06f2e2a0  qa/android/native-protobuf-schema-android15-r17.proto' | sha256sum -c -
           echo '10a73e19e53b693e921f89f65fdb958ec517196cce16fd7a91dfc168240ebdc8  qa/android/native-protobuf-collector-model.py' | sha256sum -c -
           grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
           python3 -I -B qa/android/native-protobuf-collector-model.py
+          python3 -I -B qa/android/native-protobuf-collector.py model-admission
       - name: Assemble ordinary OFF app and exact Comms diagnostic APK
         id: assemble
         working-directory: native-kmp
@@ -323,7 +331,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hypou-native-android-native-protobuf-diagnostic-results
+          name: hypou-native-android-native-protobuf-diagnostic-v2-results
           path: |
             ${{ runner.temp }}/hypou-combined-final-proof/selection-off.json
             ${{ runner.temp }}/hypou-combined-final-proof/focus-apks.json
