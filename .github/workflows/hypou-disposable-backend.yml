@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   blank-postgres-base:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j85-226-sterile' && github.event.before == 'a72d0adeb2597302e705318c9ac69c333ab74613' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/j85-226-sterile' && github.event.before == 'b87a9d74a9add9c289eab42ca446ce6fe674be3f' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -2001,7 +2001,7 @@ jobs:
         timeout-minutes: 37
         run: |
           set -euo pipefail
-          BASE=a72d0adeb2597302e705318c9ac69c333ab74613
+          BASE=b87a9d74a9add9c289eab42ca446ce6fe674be3f
           head=$(git rev-parse HEAD)
           test "$head" = "$GITHUB_SHA"
           parents=$(git rev-list --parents -n 1 "$GITHUB_SHA")
@@ -2010,25 +2010,15 @@ jobs:
           test -z "$status"
           python3 -I -B - <<'PY'
           import os,subprocess
-          base="a72d0adeb2597302e705318c9ac69c333ab74613"
+          base="b87a9d74a9add9c289eab42ca446ce6fe674be3f"
           p=subprocess.check_output(["git","diff","--name-status","-z","--no-renames",base,os.environ["GITHUB_SHA"]]).split(b"\0")
-          if p[-1]!=b"" or len(p)!=27: raise ValueError("unexpected diff")
-          if {(p[i],p[i+1].decode("utf8")) for i in range(0,26,2)}!={
-              (b"A",".github/hypou-j59/j85_source_held.py"),
-              (b"A",".github/hypou-j59/j85_avatar_routine_held.py"),
-              (b"A",".github/hypou-j59/j85_send_held.py"),
-              (b"A",".github/hypou-j59/j85_discard_audio_held.py"),
-              (b"A",".github/hypou-j59/j85_avatar_queue_held.py"),
-              (b"A",".github/hypou-j59/j85_capture_held.py"),
-              (b"A",".github/hypou-j59/j85_complement_held.py"),
-              (b"A",".github/hypou-j59/j85_handoff223_held.py"),
-              (b"A",".github/hypou-j59/j85_predecessor_held.py"),
-              (b"A",".github/hypou-j59/j85_control.py"),
+          if p[-1]!=b"" or len(p)!=7: raise ValueError("unexpected diff")
+          if {(p[i],p[i+1].decode("utf8")) for i in range(0,6,2)}!={
+              (b"M",".github/hypou-j59/j85_complement_held.py"),
               (b"M",".github/hypou-disposable-backend/j58-app-prefix.sh"),
-              (b"M",".github/hypou-disposable-backend/j79-fixed-reporter.py"),
               (b"M",".github/workflows/hypou-disposable-backend.yml")}: raise ValueError("unexpected paths")
           PY
-          echo 'c59c6e284a4bc712d6e18f1eae9eab05c89d3b8504cbe0e38d75168692490cf4  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
+          echo 'f91ec6aa9b6db6a5fa5e1f0f6f5c20bca4f8f404116c76d1344392a96ddbe7ec  .github/hypou-disposable-backend/j58-app-prefix.sh' | sha256sum --check --status
           bash .github/hypou-disposable-backend/j58-app-prefix.sh
       - name: Check out exact fixed diagnostic reporter
         if: always()
