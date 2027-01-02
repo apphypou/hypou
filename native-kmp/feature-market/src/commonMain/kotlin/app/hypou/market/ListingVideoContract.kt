@@ -98,6 +98,15 @@ private data class ReplaceVideoPlan(override val scope:ListingVideoScope,
         require(expected==null || scope.videoPath(expected.rawUrl)!=scope.proposedPath(draft))
     }
 }
+/** Immutable candidate only. A verified PHOTOS_READY record preserves the
+ * first canonical photo as a fallback; no separate thumbnail write or backend
+ * observation is synthesized. A current absent/present read is still mandatory. */
+internal fun listingVideoCompletionPlan(ready:ListingVideoPhotoPhaseV3):ListingVideoPlan.Replace {
+    require(ready.phase==ListingVideoPhotoPhase.PHOTOS_READY)
+    return ReplaceVideoPlan(ready.scope,null,checkNotNull(ready.original.staged),
+        ready.manifest.photos.first().url(ready.scope))
+}
+
 private data class RemoveVideoPlan(override val scope:ListingVideoScope,
     override val expected:ListingVideoRow):ListingVideoPlan.Remove {
     init { require(validRow(scope,expected)) }
