@@ -1,0 +1,76 @@
+name: Hypou Android · installed headless ELF dependency probe only
+on:
+  push:
+    branches: [kmp-native/android-sdk36-headless-elf-probe-v1]
+    paths: ['.github/workflows/hypou-android-sdk36-headless-elf-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-native-android-headless-elf-probe-only
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-sdk36-headless-elf-probe-v1' && github.event.before == '70ea2453f2df274f99f139ccdb4747a87ffa81ce' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            native-kmp/qa/android/sdk36-headless-elf-probe.py
+            .github/workflows/hypou-android-sdk36-headless-elf-probe.yml
+          sparse-checkout-cone-mode: false
+      - name: Verify immutable probe source and ordinary official runner image
+        env:
+          HYPOU_PROBE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 70ea2453f2df274f99f139ccdb4747a87ffa81ce
+          test "$(git rev-parse "$parent^{tree}")" = b8b73e7822d1f8b0931b408ed9576a497b5b6a0e
+          test "$GITHUB_REF" = refs/heads/kmp-native/android-sdk36-headless-elf-probe-v1
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          expected=$(printf 'A\t%s\n' 'native-kmp/qa/android/sdk36-headless-elf-probe.py' '.github/workflows/hypou-android-sdk36-headless-elf-probe.yml' | sort)
+          test "$(git diff --no-renames --name-status "$parent" HEAD | sort)" = "$expected"
+          echo 'f17c64d81f706f988e8832b8d4c1de976e62ebb473f705480531ac554ebf487f  native-kmp/qa/android/sdk36-headless-elf-probe.py' | sha256sum -c -
+          test "$HYPOU_PROBE_RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$ImageOS" = ubuntu24
+          test "$ImageVersion" = 20261129.29
+          test "$GITHUB_WORKSPACE" = /home/runner/work/hypou/hypou
+          test "$ANDROID_HOME" = /usr/local/lib/android/sdk
+          test "$ANDROID_SDK_ROOT" = "$ANDROID_HOME"
+          test -x /usr/bin/python3
+          mkdir -m 700 "$RUNNER_TEMP/hypou-elf-probe-only"
+      - name: Inspect preinstalled SDK ELF dependency closure without emulator main
+        id: probe
+        timeout-minutes: 2
+        env:
+          HYPOU_PROBE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          target="$RUNNER_TEMP/hypou-elf-probe-only/receipt.json"
+          test ! -e "$target"
+          # No inherited credential, SDK install, cache write, ADB, emulator main,
+          # provider, guest or permission change. Trusted loader diagnostics only.
+          env -i PATH=/usr/bin:/bin LC_ALL=C LANG=C \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_SHA="$GITHUB_SHA" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            GITHUB_WORKSPACE="$GITHUB_WORKSPACE" RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" \
+            ImageOS="$ImageOS" ImageVersion="$ImageVersion" \
+            ANDROID_HOME="$ANDROID_HOME" ANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            HYPOU_PROBE_RUNNER_ENVIRONMENT="$HYPOU_PROBE_RUNNER_ENVIRONMENT" \
+            /usr/bin/python3 -I -B 'native-kmp/qa/android/sdk36-headless-elf-probe.py' --probe > "$target"
+      - name: Preserve fixed dependency receipt only
+        if: ${{ always() && steps.probe.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-native-android-headless-elf-probe-only
+          path: ${{ runner.temp }}/hypou-elf-probe-only/receipt.json
+          if-no-files-found: error
+          retention-days: 3
