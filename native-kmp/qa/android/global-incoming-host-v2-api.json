@@ -1,0 +1,11 @@
+{
+  "feature-comms": [
+    "app.hypou.comms.GlobalIncomingCallAlertProof#incomingAlertOutsideChatSurvivesTabChangeAndOnlyExplicitInspectReleasesThread",
+    "app.hypou.comms.GlobalIncomingCallAlertProof#disabledOrBackgroundAlertNeverReadsAndDismissDoesNotDecline"
+  ],
+  "androidApp": [
+    "app.hypou.nativepreview.HostGlobalIncomingCallAlertProof#globalRootTabsAndExplicitInspectOpenExistingThreadAndSameHintAgain",
+    "app.hypou.nativepreview.HostGlobalIncomingCallAlertProof#defaultOffAndOldForegroundOrOwnerSemanticsCannotRetargetFreshAlert",
+    "app.hypou.nativepreview.HostGlobalIncomingCallAlertProof#pausedHeldListCannotConfirmStaleThreadAndFreshForegroundReadsOnlyExactGet"
+  ]
+}

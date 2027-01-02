@@ -36,7 +36,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 @Composable internal fun AuthenticatedHost(installation:InstalledHost,
     incoming:PublicItemDelivery?=null,onConsumed:(PublicItemDelivery)->Unit={},
     social:AndroidSocialFlow?=null,browser:AndroidBrowserSocialFlow?=null,
-    callback:AccountCallbackDelivery?=null,callbackConsumed:(AccountCallbackDelivery)->Unit={}) {
+    callback:AccountCallbackDelivery?=null,callbackConsumed:(AccountCallbackDelivery)->Unit={},
+    globalIncomingRead:HostGlobalIncomingReadCapability?=null) {
     val graph=installation.graph; val jobs=rememberCoroutineScope()
     val appContext=LocalContext.current.applicationContext
     val reminderStore=remember(graph,appContext){PendingProposalStore(appContext)}
@@ -352,6 +353,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
         }else HypouScaffold(tab, onTab={dest ->
             if(dest==tab) refreshBadges++ else journey=journey.select(dest)
         }, chatCount=chatCount, tradeCount=tradeCount, hideChrome=childChrome.focused) {
+            HostGlobalIncomingCallRoot(graph,current,globalIncomingRead,currentJourney={journey},
+                routeEligible={
+                    val now=journey
+                    callback==null && now.member===current && !childChrome.focused && !now.onboardingFirstListing &&
+                        now.profileCommerce==null && now.profileSavedDetail==null && now.offer==null && now.chatTrade==null
+                },onJourney={before,next->if(journey===before)journey=next}){
             when(tab){
                 Tab.EXPLORE -> Column(Modifier.fillMaxSize()) {
                     if(reminderNotice.isNotBlank())Text(reminderNotice)
@@ -442,7 +449,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                 Tab.CHAT -> CompositionLocalProvider(LocalAndroidCommsChildChrome provides reportChildChrome){
                     AndroidChatCaptureHost(owner=current.userID,enabled=false){
                         CommsScreen(service=chat,conversation=journey.chatConversation,fixture=false,
-                            onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint)
+                            onPeerBlocked={peer->retireBlocked(current,peer)},voiceControls=voiceControls,tradeControls=tradeSlot,textCheckpoint=textCheckpoint,
+                            conversationRouteSignal=journey.incomingCallRouteSignal)
                     }
                 }
                 Tab.PROFILE -> {
@@ -474,6 +482,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                     }
                 }
             }
+        }
         }
     }
 }

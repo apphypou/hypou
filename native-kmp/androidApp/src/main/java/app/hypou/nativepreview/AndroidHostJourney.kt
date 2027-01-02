@@ -39,9 +39,11 @@ internal data class AndroidHostJourney(
     val profileCommerce:ProfileCommerceDestination?=null,
     val profileSavedDetail:String?=null,
     val pendingReminder:PendingProposalReminder?=null,
-    val error:String?=null
+    val error:String?=null,
+    private val incomingCallRouteGeneration:Long?=null
 ) {
     val tab:Tab get()=TabTrail.selected(trail)
+    val incomingCallRouteSignal:Long? get()=incomingCallRouteGeneration?.takeIf{it==routeGeneration && tab==Tab.CHAT && chatConversation!=null}
 
     fun clear(error:String?=null):AndroidHostJourney {
         member?.close()
@@ -188,6 +190,16 @@ internal data class AndroidHostJourney(
             if(TabTrail.previous(trail)?.let{TabTrail.selected(it)}==Tab.CHAT)return back()
         }
         return copy(routeGeneration=routeGeneration+1,offer=null,chatConversation=id,chatTrade=null,trail=TabTrail.go(trail,Tab.CHAT))
+    }
+
+    /** Only an explicit current incoming-alert inspect can request this hint. Comms
+     * independently verifies membership/head before opening; no call is accepted. */
+    fun openIncomingCallConversation(origin:HostMember,ownerGeneration:Long,route:Long,thread:String):AndroidHostJourney {
+        if(member!==origin || browseGuest || generation!=ownerGeneration || routeGeneration!=route ||
+            onboardingFirstListing || profileCommerce!=null || profileSavedDetail!=null || offer!=null || chatTrade!=null ||
+            !uuid.matches(thread))return this
+        val nextRoute=routeGeneration+1
+        return copy(routeGeneration=nextRoute,incomingCallRouteGeneration=nextRoute,chatConversation=thread,trail=TabTrail.go(trail,Tab.CHAT))
     }
 
     /** Chat supplies only a current, verified conversation->match read receipt; no action is performed by navigation. */

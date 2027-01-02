@@ -1,0 +1,338 @@
+name: Hypou Android · global incoming host V2 focused read-only
+on:
+  push:
+    branches: [kmp-native/android-global-incoming-host-v2]
+    paths: ['.github/workflows/hypou-android-global-incoming-host-v2-focused.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hypou-native-android-global-incoming-host-v2-focused
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-global-incoming-host-v2' && github.event.before == '6abaac9ae25f3db5572342eb4baf2c15c2575bd2' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 3
+          sparse-checkout: |
+            native-kmp
+      - name: Verify exact focused host source union and immutable parent
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = 6abaac9ae25f3db5572342eb4baf2c15c2575bd2
+          test "$(git rev-parse "$parent^{tree}")" = 0da1ae7e9cf51cf1771975c39efeca1ac79abe5b
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/kmp-native/android-global-incoming-host-v2
+          test "$(git rev-parse HEAD:.github/workflows/hypou-android-port.yml)" = 9b55488e4e9050c5e83dc7873a6c8565796ab640
+          expected=$({ printf 'M\t%s\n' 'native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/CallSignaling.kt' 'native-kmp/bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AndroidHostJourney.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt'; printf 'A\t%s\n' 'native-kmp/feature-comms/src/commonMain/kotlin/app/hypou/comms/GlobalIncomingCallRead.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/GlobalIncomingCallAlert.kt' 'native-kmp/feature-comms/src/commonTest/kotlin/app/hypou/comms/GlobalIncomingCallDiscoveryTest.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/GlobalIncomingCallAlertProof.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/HostGlobalIncomingCallRoot.kt' 'native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/HostGlobalIncomingCallAlertProof.kt' 'native-kmp/qa/android/global-incoming-host-v2-focused.py' 'native-kmp/qa/android/emulator-global-incoming-host-v2-focused.sh' 'native-kmp/qa/android/global-incoming-host-v2-api.json' '.github/workflows/hypou-android-global-incoming-host-v2-focused.yml'; } | sort)
+          actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
+          test "$actual" = "$expected"
+          [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          mkdir -m 700 "$RUNNER_TEMP/hypou-combined-final-proof"
+          cd native-kmp
+          echo 'f491733a28297329e2ff8827b167bfff270343dc77cc010ed47d5f092fb8fab1  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatInlineAudioStart.kt' | sha256sum -c -
+          echo '2fcdf7f4d6bcea8785ab56ee326b866b273d763aa530f2b7277274a28859fdaf  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatInlineAudioStartTest.kt' | sha256sum -c -
+          echo '18280745ac1a3f9f994ac6cfc8c32fb33413a7aac753cae790e8abea2eb4e941  feature-comms/src/androidMain/kotlin/app/hypou/comms/VoiceCapture.kt' | sha256sum -c -
+          echo '6a37ff5e67f3e03f72c889f7bb06b6b1dc9ab48f57478f02536f941fc70a29c6  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/CommsUIProof.kt' | sha256sum -c -
+          echo '78a7966cc3e6c33d2400445351a53428b09483e9ea0d15c60870659221acd62f  androidApp/src/main/java/app/hypou/nativepreview/HypouNavigation.kt' | sha256sum -c -
+          echo 'f526e8935e60c87ea23d056bf5bedc5b04be92fdfc66c27ac442e7c6891edb52  androidApp/src/main/java/app/hypou/nativepreview/CommsChildChromeScope.kt' | sha256sum -c -
+          echo 'bf6fa2d3844cc2116aeffcb8ab9afdb96a2ca643570eccdb007dc54103202979  androidApp/src/androidTest/java/app/hypou/nativepreview/HostAdaptiveNavigationTest.kt' | sha256sum -c -
+          echo 'ce9edf19ce90546a8aad3109094e4a241826a22c1c1163f0c075586747b2f4d2  feature-comms/src/androidMain/kotlin/app/hypou/comms/ForegroundVoicePanel.kt' | sha256sum -c -
+          echo 'b42c369bd58aab7b2d1f1dfb01513ddba4762cdb4595ca079e67fa8a87471c08  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ForegroundVoiceProof.kt' | sha256sum -c -
+          echo '2da46bf508ea3caba77ce89a676ee5387ac34496e015d069a8f8b011dfb992b7  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidSettingsSecurityNavigationProof.kt' | sha256sum -c -
+          echo 'ea5070ee458ccf1ae3d227ebd82a054a6502d18c30dd9e3312bba152c8267380  feature-explore/src/commonMain/kotlin/app/hypou/explore/Explore.kt' | sha256sum -c -
+          echo '499aae21cf90e842ad8b1b977c55994f271739541c77a013b4074ca9353163c6  feature-explore/src/commonTest/kotlin/app/hypou/explore/AndroidPublicProfileReadTest.kt' | sha256sum -c -
+          echo '89fc51b26962f31b8c31a7be76467d8594fba5a84eb35771fc6dd071835fd0f2  androidApp/src/main/java/app/hypou/nativepreview/PublicProfileLink.kt' | sha256sum -c -
+          echo 'b65ca5ac05bf39c36b2654f3eb373a24bb980da89f97d5db99901a2ad2237e7a  androidApp/src/androidTest/java/app/hypou/nativepreview/PublicProfileLinkRouteTest.kt' | sha256sum -c -
+          echo '642c34ab60a1e70119eb06415095d45779519ff5e94f4965e4b7fb338f0f1f34  androidApp/src/main/AndroidManifest.xml' | sha256sum -c -
+          echo '18519301ebb4df41ccbab919eb18a4eb2b05e0ec3d3d1c6b1d63c23e3c87a5ad  androidApp/src/main/res/drawable/ic_launcher_adaptive_foreground.xml' | sha256sum -c -
+          echo 'd7a7bc94ead100c982a465691e7bbfcb71fbaeb8734db09df7dc2e93f34d7212  androidApp/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' | sha256sum -c -
+          echo 'd7a7bc94ead100c982a465691e7bbfcb71fbaeb8734db09df7dc2e93f34d7212  androidApp/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml' | sha256sum -c -
+          echo '26894a3b7274debff26abe4bb633cdb1d5dfd6384b1cabb2d423a99e9cd2b7ec  androidApp/src/main/res/mipmap-hdpi/ic_launcher.png' | sha256sum -c -
+          echo 'e959204d3a6cd4fba96bd60931f48481110ebad6212acdf28c907457e7d2ff9c  androidApp/src/main/res/mipmap-hdpi/ic_launcher_foreground.png' | sha256sum -c -
+          echo '26894a3b7274debff26abe4bb633cdb1d5dfd6384b1cabb2d423a99e9cd2b7ec  androidApp/src/main/res/mipmap-hdpi/ic_launcher_round.png' | sha256sum -c -
+          echo 'b46ebe517a0d1da20d2fe7c15f93214e9197d65bd4c4450da22695aa3de8e32e  androidApp/src/main/res/mipmap-mdpi/ic_launcher.png' | sha256sum -c -
+          echo '26894a3b7274debff26abe4bb633cdb1d5dfd6384b1cabb2d423a99e9cd2b7ec  androidApp/src/main/res/mipmap-mdpi/ic_launcher_foreground.png' | sha256sum -c -
+          echo 'b46ebe517a0d1da20d2fe7c15f93214e9197d65bd4c4450da22695aa3de8e32e  androidApp/src/main/res/mipmap-mdpi/ic_launcher_round.png' | sha256sum -c -
+          echo '6d7e3278a330820ae0655bb5f589228b80166bb04dbd1de2c892b72741dd620f  androidApp/src/main/res/mipmap-xhdpi/ic_launcher.png' | sha256sum -c -
+          echo 'f356039d06965081cbd062a68411e044772cf27ad5f461ae61f7814725a520ef  androidApp/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png' | sha256sum -c -
+          echo '6d7e3278a330820ae0655bb5f589228b80166bb04dbd1de2c892b72741dd620f  androidApp/src/main/res/mipmap-xhdpi/ic_launcher_round.png' | sha256sum -c -
+          echo 'f356039d06965081cbd062a68411e044772cf27ad5f461ae61f7814725a520ef  androidApp/src/main/res/mipmap-xxhdpi/ic_launcher.png' | sha256sum -c -
+          echo '1735b8d0981d0414c65f6b6f94bf6dadc1dd458466a3117e0c1d3e2fa89e26e7  androidApp/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png' | sha256sum -c -
+          echo 'f356039d06965081cbd062a68411e044772cf27ad5f461ae61f7814725a520ef  androidApp/src/main/res/mipmap-xxhdpi/ic_launcher_round.png' | sha256sum -c -
+          echo 'ea12a9954184024268beced9873b143bea9e01d7c6b6be25ba643932ed06c832  androidApp/src/main/res/mipmap-xxxhdpi/ic_launcher.png' | sha256sum -c -
+          echo 'b3d40b586ba71c1d677d03f087b190073440e2fca68870c454f50c9de817549e  androidApp/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png' | sha256sum -c -
+          echo 'ea12a9954184024268beced9873b143bea9e01d7c6b6be25ba643932ed06c832  androidApp/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png' | sha256sum -c -
+          echo 'b54bc246c11f5e12b46926eef269f08b67cf612cc8e9a9580f86d95820b1a2b1  androidApp/src/main/res/values/ic_launcher_background.xml' | sha256sum -c -
+          echo '8a8f420dc8c21e403abe10f31994e01924b7a1ff115278f7f8d2adc403f80c10  qa/android/hypou-launcher-png-samples-held.py' | sha256sum -c -
+          echo '8961e4c10c727756dc920466a3366920f54b186dd2f1e9a2035c8fa4562a7ad9  qa/android/hypou-launcher-held-v3.py' | sha256sum -c -
+          echo '1810c14589744409f3ea0fa226c6a06f33e53e30adc64c46dc141e72118c8721  qa/android/hypou-launcher-apk-adapter-held.py' | sha256sum -c -
+          echo 'b376b2a91f7449ed9a1d975cbe69243bde5693f2b820150c797d316b39984564  qa/android/hypou-launcher-admission-pin-held.json' | sha256sum -c -
+          echo '5d400b835c52f2ee7ee92663a17a1b3a60cd841a0edb26fc8074640eb4849bd2  qa/android/combined-isolated-1280-inventory.json' | sha256sum -c -
+          echo 'e66a63b4e4c1eff4794b49f24a42c01d4e9a0c234a859dce3fbc95227a767635  qa/android/combined-isolated-1280-api-inventory.json' | sha256sum -c -
+          echo '75e4efb0a35cef0f9afd5dd10c4f976e9abbb5bacf8b60d378c75f75885bbc2e  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatTimelineBubble.kt' | sha256sum -c -
+          echo '86a6c45afdd4601f6a93e881a169801d92b9fe5b0798d51eb5e131b7356b6663  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineBubbleProof.kt' | sha256sum -c -
+          echo 'c489451f5cb31977efbac5ab7d3cc5cb07b542afd07377f89cfd3bfe25429af1  feature-comms/src/androidMain/kotlin/app/hypou/comms/LocalImageTransform.kt' | sha256sum -c -
+          echo '93382394026507b781b9ae01ac3a10e45684c1d0ec4596394958b38d4927bd2c  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/LocalImageTransformTest.kt' | sha256sum -c -
+          echo 'fdb090e7987e0d1cfc3dc38770766f88043eb4ffac60f2b859a5bddcbcb194d6  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidPrivatePlaybackHostProof.kt' | sha256sum -c -
+          echo '951f524902aa678ed34c4ba3334f56185265e1ab6222d34dde4a0c9fe842bed3  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidChatCaptureHost.kt' | sha256sum -c -
+          echo '11915b8693a52a7962e1e5524a0a961b86e5005a3a153ad5e5b9f5efda87cb3a  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatCrossActivityLifecycleProof.kt' | sha256sum -c -
+          echo '49f35f1c5311e491e5d70c65b5c16fab60de9d5438e22b16a5043d9a52e0b150  feature-comms/build.gradle.kts' | sha256sum -c -
+          echo '5872102d966ff5867455f2013aa81611c077c5ac78c2b1bf33f2476e391e77f7  feature-comms/src/androidInstrumentedTest/AndroidManifest.xml' | sha256sum -c -
+          echo '47ac4e9c385d65190c06846c619f89e5576f586c540947c0e88399779d8fa806  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidProfileAvatarUiProof.kt' | sha256sum -c -
+          echo '263a6cbba4b145b7682e9b7c40d1d46e0f67ab0203aeb7c6c8f18e4d5ec64fef  feature-account/src/commonTest/kotlin/app/hypou/account/AndroidProfileAvatarTest.kt' | sha256sum -c -
+          echo 'fa0648eb6ec0cedcb026c91953cdc0db24e6ca0c248c500f79ddd673bbaf1c2e  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidAvatarPickerField.kt' | sha256sum -c -
+          echo '3d0e2bf670c52a9182ec73bf01579bd6bb89b5c4f97777db063d24cdf59fa8fb  feature-account/src/androidMain/kotlin/app/hypou/account/AccountSettingsPanel.kt' | sha256sum -c -
+          echo '44253ffa1f4ba56f6a27c86aa197b9f73445caf8617579319f03fc29ab566f3b  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidAvatarDraft.kt' | sha256sum -c -
+          echo '7363b8386014f3f1ef0c15aa871d2692ac84563ae5d4612da8b82b43ee249a88  qa/android/combined-isolated-1251-inventory.json' | sha256sum -c -
+          echo '73887f0915949c8e6855a311a9dc7b49e3aba53db8f72aa7da9af1f1eface742  qa/android/combined-isolated-1251-api-inventory.json' | sha256sum -c -
+          echo '836f5f9addcc66a8e362105f66f83c40a95cba1879303d9a8073e428a3f2602f  qa/android/immediate-predecessor-timeline-diagnostic.py' | sha256sum -c -
+          echo '4d4fac97d0cd6c5da1298ca04887b054f56505166b5bb1617104ae5e09433f8d  qa/android/emulator-immediate-predecessor-timeline-diagnostic.sh' | sha256sum -c -
+          echo '4071dad96b24f5f2983964796eb8ef1f04c562c236c6ad305eb6aa6e1051daca  qa/android/emulator-new-hype-timeline-diagnostic.sh' | sha256sum -c -
+          echo 'de6eb4ffa3c13bf5ce7b599e83fe20b75e50f630a82ab2dd03546599d3d1a701  qa/android/new-hype-timeline-diagnostic.py' | sha256sum -c -
+          echo 'cd939050d397dfdc8b166bcab95968ace83ad65a9922901276d7f4987997c1f8  qa/android/emulator-combined-isolated-coverage.sh' | sha256sum -c -
+          echo 'a35bab3e122a22f19929bffc38f1d1d73d77419c3eb64232adbf3fb5cacf84e7  qa/android/combined-isolated-coverage.py' | sha256sum -c -
+          echo 'af5a888a8d8981eebcd8403763e0ec7a00162f425e6eca328f06f0588dad9f67  qa/android/emulator-timeline-focus.sh' | sha256sum -c -
+          echo '1e149a6f1b172de8ba9de186016f92899821b4c089df64754fa9752c56f619db  qa/android/timeline-focus.py' | sha256sum -c -
+          echo '10a4bed82fd478022d90d3f3f7c235c880620ddd4df8eaf6cfd93b7bb2f04c23  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineUiTest.kt' | sha256sum -c -
+          echo '6894557cc8ce1cee81da54843c7d0660a48e8fd192b3d9869bbbfd263b26df57  androidApp/build.gradle.kts' | sha256sum -c -
+          echo 'dd831db971184ff116f51e2b9fc8fd49b45b86cc04a9e9e0ebc869bf90561dec  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoHostRouteTicketProof.kt' | sha256sum -c -
+          echo '2dde46c2bd05ea6225dc5b786128972677f41fa9a898ad41040935dbaf8ae235  androidApp/src/androidTest/java/app/hypou/nativepreview/ListingVideoTypedHostUiProof.kt' | sha256sum -c -
+          echo '39fb97db1fcbe243ac303bba8ce3c7017de5f6626e5be646f60e57bcadf507a6  androidApp/src/androidTest/java/app/hypou/nativepreview/SyntheticListingVideoHost.java' | sha256sum -c -
+          echo 'b129e58175914ec5118cad65366daf7a153974892a48042954f4975d940ee60c  androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' | sha256sum -c -
+          echo '8d1b3794fa366da3981281b232701c37f62275be982488f4160902be9a7beaad  androidApp/src/main/java/app/hypou/nativepreview/AvatarHostJourneyState.kt' | sha256sum -c -
+          echo '6152f97712040d7cb2464adb711aec5d176f10ccd5a0ed7d933362c1cf5f999f  androidApp/src/main/java/app/hypou/nativepreview/ListingVideoHostLease.kt' | sha256sum -c -
+          echo '36a2f720a2bfb19684ae54ba6a682ffdd1eb46d3de60331f6d573c25a36a1bde  bridge/build.gradle.kts' | sha256sum -c -
+          echo '3ede4c45e01f35eea5532312d8990bbb771e614e7e67038dc81bbef318dc9aef  bridge/src/androidMain/kotlin/app/hypou/bridge/AndroidHosts.kt' | sha256sum -c -
+          echo '0aeb8d4174ead59960b44064bcb09dbbb2f2c0c2cfcfdba537e4645174665758  bridge/src/androidMain/kotlin/app/hypou/bridge/AndroidListingVideoBoundRead.kt' | sha256sum -c -
+          echo '479e37486a271cea1d4972a44cffbd309699f3c88f034bb46aa6d20812ff1592  bridge/src/androidMain/kotlin/app/hypou/bridge/AndroidListingVideoCredentialVault.kt' | sha256sum -c -
+          echo '1d131a9f9a6736fc7b8ca93268e339c16b98d8b10f101f5d73b6adbf748a5b74  bridge/src/androidUnitTest/kotlin/app/hypou/bridge/AndroidListingVideoBoundReadTest.kt' | sha256sum -c -
+          echo 'cb047bd07a65a67a1eb9cd1cb24eac1a3120c1c5c48c095321ac954937f7d23a  bridge/src/androidUnitTest/kotlin/app/hypou/bridge/AndroidListingVideoCredentialVaultTest.kt' | sha256sum -c -
+          echo 'd75d2dfe788f789cc47189415b06b0c2f8a180d27b90ff92923ab1f3520ef148  bridge/src/commonMain/kotlin/app/hypou/bridge/InstalledHost.kt' | sha256sum -c -
+          echo '7e602315ffe6b4ec6b0f1ece7876a2bb68afd46b1891a74e6b56587871f65fb2  build.gradle.kts' | sha256sum -c -
+          echo 'ac6ff8ae8e12fec49a17a1d76984b1d6a7e3c12a8fd620568895d9e517ab00a2  feature-account/build.gradle.kts' | sha256sum -c -
+          echo '9476f28df4b280051bfc0133b0959f871c440a3ec94c22ac71f2ff92bfd804c8  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidLogoutParityUiProof.kt' | sha256sum -c -
+          echo '5fb338c7fa8bcc43c5c917571f00904c33d4591e8b49c6364915f7f67fd2c92f  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidOnboardingFinalChoiceTest.kt' | sha256sum -c -
+          echo '2eebf9a29e18c08e124df219bdb7880552832ae0623ec916c6c4848b1a706140  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidScheduledDeletionUiProof.kt' | sha256sum -c -
+          echo '6a720a3fa75e4197a0df5d629c0ae0567b016918eea1bd11c292c092470d92ed  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidTypedRegionUiProof.kt' | sha256sum -c -
+          echo 'dcc61d31c992816b7d5d05d6e595a647cf47643006462d8a1f35aae72615fc00  feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/NativeAccountFlowTest.kt' | sha256sum -c -
+          echo '2dbe7da3193771f5eb32dd495ab16560834157a9bba57149ec35159d238ea033  feature-account/src/androidMain/kotlin/app/hypou/account/AccountFormPolicy.kt' | sha256sum -c -
+          echo 'b744a53ce3d0b791fa7465b0f9b4f29dec5e25dc6172210170afdf48a37631d7  feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' | sha256sum -c -
+          echo 'de1fc331b9531637dc65fce952c5d32fac39050f9e9042c893d0a5bebf959331  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidLogoutNetworkPolicy.kt' | sha256sum -c -
+          echo '707ae3de19e857f7623b6e1d3ebc1d874622b933d51b93e77208fbe3e529efb7  feature-account/src/androidMain/kotlin/app/hypou/account/AndroidRegionLocationField.kt' | sha256sum -c -
+          echo '4fa7bd73558179031692f3a501a598f16aef2fad12d9817d04407ce5b3dc75ec  feature-account/src/androidUnitTest/kotlin/app/hypou/account/AndroidLogoutParityTest.kt' | sha256sum -c -
+          echo 'e4b058a6e3295b7e81a622eabfe2619d4e80c13525c25e7086ef4f9b8131f799  feature-account/src/commonMain/kotlin/app/hypou/account/Account.kt' | sha256sum -c -
+          echo '2f45e89b4a428e8d3c81f232e0f910ecd7cde860d3946ffb754a19cf66e3cf11  feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt' | sha256sum -c -
+          echo 'c714ed4e22c0091034ae32035abc60c5dd755661159167b946047adb303e1574  feature-account/src/commonMain/kotlin/app/hypou/account/AccountHttp.kt' | sha256sum -c -
+          echo 'e6ccc845a07ededea6d81d613db67076d976a716f1b531fbce4ca433078f8726  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidApproximateRegion.kt' | sha256sum -c -
+          echo '2d21cf02a0464bee0103133c2f571288333f214962497301de69ef3e7b4b9778  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidDeletionReceipt.kt' | sha256sum -c -
+          echo '1208783189232abd600ec578fd1880dc10952cb8e51048e7ce72be914a467a39  feature-account/src/commonMain/kotlin/app/hypou/account/AndroidLogoutReceipt.kt' | sha256sum -c -
+          echo '009722a2ec20490362ec7e0f552133dbf10b41e5c373159b7663cac6d1eb5e0c  feature-account/src/commonMain/kotlin/app/hypou/account/ListingVideoMetadataWire.kt' | sha256sum -c -
+          echo '1e652b4942e7c2e5dba7f166ca2d3ba7229332f5a94659346bb6e106e0b66633  feature-account/src/commonTest/kotlin/app/hypou/account/AndroidScheduledDeletionTest.kt' | sha256sum -c -
+          echo 'cfaf59018e22147711ba4aadc79704bd4c2390b9fe901dafae2d1c8c195c18a6  feature-account/src/commonTest/kotlin/app/hypou/account/AndroidTypedRegionProfileTest.kt' | sha256sum -c -
+          echo '5dec368553548e42ef08a586b9f7613bbcdb96205dce684c4373a965d8e72a7d  feature-account/src/commonTest/kotlin/app/hypou/account/ListingVideoMetadataWireTest.kt' | sha256sum -c -
+          echo '88bc00cb25960a4a85dcaa7660979a208122e1f875b959091517941af6294b56  feature-account/src/commonTest/kotlin/app/hypou/account/ListingVideoNonRefreshAccountReadTest.kt' | sha256sum -c -
+          echo '4b8caa14cf145e357645c712a21cce17e9c954bad5985a0f3299e4ac5948e98f  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidChatWriteAuthorityProof.kt' | sha256sum -c -
+          echo '7afdd4cab98bfaca9489f8a30d181bc8e817d754528ebbe75e70ace1f70f97e7  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxEmptyDiscoveryTest.kt' | sha256sum -c -
+          echo '1d0d738c4b8ab2917767b417f0e220102454710e6278d81e2395141fbc344dce  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidInboxProof.kt' | sha256sum -c -
+          echo '0f50f7f795ac1b16794d2726f63f642c4a2c083e771c9bf86e5cb9973b9c1203  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidNewHypeProof.kt' | sha256sum -c -
+          echo 'ca52b2bf59807da9b1dcfeeefef9c7b74181da4429c6975929d5ec394fd7d8d5  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidPrivateVoiceReadinessProof.kt' | sha256sum -c -
+          echo 'a91dcd95f2d31516faf07596c9b9193f11703178a0320d673a549ac4c811ce89  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidRealMessageOutcomeScreenProof.kt' | sha256sum -c -
+          echo '8a0363777ae1cfe5db6b1f9c2af8bf0be4789b73ab83c289d015916870f2873a  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/BoundVoiceCaptureUiProof.kt' | sha256sum -c -
+          echo '0a235112340278aadbbd02241fb31e84d4544cb5875652c4ab33a723731decdb  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatAttachmentNativeMetadataProof.kt' | sha256sum -c -
+          echo '0381dbd191e329ae36dcc3fcba22c172fa827fce3b291aaa01b18c9bf0edd831  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatAttachmentSelectionUiProof.kt' | sha256sum -c -
+          echo '6c130c0bab6860d51de42350210c6a78187fd82d915137ceddca7c252858d2d6  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatCameraLocalCallerProof.kt' | sha256sum -c -
+          echo '377ac55147da99cbdf966a68c9f26f42c35ad62c0e9d74748fc529f67e68a4b8  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatCameraSelectionCoordinatorProof.kt' | sha256sum -c -
+          echo '44af5e41cc0a88d1185b68cfb949dc188d5580a6802eb2bb71c8caaa8f36283b  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatGallerySelectionExchangeProof.kt' | sha256sum -c -
+          echo '418556cacb654573161cf134b651e89f99cd60abc88f61cacd170d370037765b  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatMessageReadabilityUiTest.kt' | sha256sum -c -
+          echo '49ddb0efdefd0a28070fa53881f4d114c71b67b4eae537a448106868286cc801  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatPrivatePlaybackProof.kt' | sha256sum -c -
+          echo 'ac5db65312047d04282fddaca4109f7c1ac3ea8a5e523c039b04fb98edf7f354  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatPrivatePlaybackUiProof.kt' | sha256sum -c -
+          echo '90daa912c6f525db2daa73d1e9ef2580a94a731269e722e10f1276a5de3150e0  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouCommsFocusedListener.kt' | sha256sum -c -
+          echo '9e61a58fb72935ee298441b4037f95ed63fc0292b34fc527622badbc296cc131  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' | sha256sum -c -
+          echo '4757a73b0b7020df0930e8274b66d74d9434e9e3f87003413396f3fbd0fc6c2f  feature-comms/src/androidMain/AndroidManifest.xml' | sha256sum -c -
+          echo '90e7b72fb044f2bb879526a2e7fcf78f4eaad9acdf6aebe72f92d9231a862553  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidBoundVoicePort.kt' | sha256sum -c -
+          echo '8667362925d855a2b0cd9a8ff8904c3f1acfe78c0e5dde12d7024128fca9ab82  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidChatAttachmentMetadataSource.kt' | sha256sum -c -
+          echo 'd748f5e62f7559f1b9783b30fe0173d3555171177c001f58392f1cc8198a5336  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidCommsGateway.kt' | sha256sum -c -
+          echo '28cee885af433f20f2e0e0223b5fab6d5d2a390f0608b9046634d8fa1fa9410f  feature-comms/src/androidMain/kotlin/app/hypou/comms/AndroidPrivateVoiceStore.kt' | sha256sum -c -
+          echo 'e012c2de47d92796d52bcf115049d0b6a0db953e59f7e4ec7479a1a9793ae970  feature-comms/src/androidMain/kotlin/app/hypou/comms/BoundVoiceCaptureButton.kt' | sha256sum -c -
+          echo '3506d9fc99a27d9c70b0473a9ef34240a6c47a31023a48e9bc63a4556b9d5c34  feature-comms/src/androidMain/kotlin/app/hypou/comms/BoundVoicePermissionExchange.kt' | sha256sum -c -
+          echo '6a14d9880ebd0e6c843fe33169d23d6b2802c502aa1a5aa8b32062138c0c9d08  feature-comms/src/androidMain/kotlin/app/hypou/comms/BoundVoicePort.kt' | sha256sum -c -
+          echo '3ab392ee3264c2da55dd32d60e07616c2afb6c4038bead2183f79edda980c388  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentLocalPrepare.kt' | sha256sum -c -
+          echo 'a19b5ee8b83f9d7ce1681049bd5d0a15bc01eecb25de9dd2608bce10821884c2  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentLocalRead.kt' | sha256sum -c -
+          echo 'ba01d53a3a58a87bc30f6c77b2d7bf503f9ccd82ebd6331959b65d26adbcf158  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatAttachmentMetadataBytes.kt' | sha256sum -c -
+          echo 'b8f9fb46e376ecc8b2b3b54bf2998d7365ed32c0838f13a12eb598b6d7e94e5b  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraCaptureGate.kt' | sha256sum -c -
+          echo 'acc2fe8887e3af3cb7bfca4add1d3025db0b7056b2694b5e5a08cde2bd8cc719  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraDraftControl.kt' | sha256sum -c -
+          echo 'fd1017c60df7681b228e84f536bbcd9bf72346ff183089f31c58e679d3f1bc1f  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraOutputStore.kt' | sha256sum -c -
+          echo '0405d6970e9babaf26f4b2a32de035bcea93d4292aa9855758887c6b6707aa85  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCameraSelectionCoordinator.kt' | sha256sum -c -
+          echo '7e226e1769e58c4a23ffd6e0017761adf7ebdbbb5e0436669b75836b9789cf16  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatCaptureArbiter.kt' | sha256sum -c -
+          echo '134126435c8fe66c11c6f27b8556a445f9da78f2c66296283ca6dcf292895c1e  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatDraftPayload.kt' | sha256sum -c -
+          echo '2d6f1d846cd8fbf77802f135604ebe012769767a5c9f9400a2575b5f5bb92db6  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatGallerySelectionExchange.kt' | sha256sum -c -
+          echo 'd33cdf7ad6d07330d6fdefa2e243e3887de50d85010f7de5e0431a562fefa62b  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatNativePlaybackFence.kt' | sha256sum -c -
+          echo 'bd315f43e4fc455164433af0187eca007b828b578d6411d7bdc42d045aef6089  feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatPrivatePlayback.kt' | sha256sum -c -
+          echo 'a9a167a5e58e46ba9f05a4db53805cb13765a4c5a87a8ca473d982095df0e883  feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' | sha256sum -c -
+          echo 'd60dcfc03f5a88342587577bdfe8f6ee4ecdc879f7ebbd81f9153ca10a1b0e5d  feature-comms/src/androidMain/kotlin/app/hypou/comms/FilePicker.kt' | sha256sum -c -
+          echo '55e3d1a0716a00055d6035596d711ca8ea8789be89a4036a5d58d5ff6782b256  feature-comms/src/androidMain/kotlin/app/hypou/comms/LegacyScreenMessageRead.kt' | sha256sum -c -
+          echo '42c61439c1b01852e7c1be6f26dd9cf1999e145309d48830cfca2d9e3162df00  feature-comms/src/androidMain/kotlin/app/hypou/comms/PlayPrivateMedia.kt' | sha256sum -c -
+          echo '101dda88955d793322b5aee8c1ab7ff1deb1ed6c93b5f353a8f377cdf7d3bed1  feature-comms/src/androidMain/kotlin/app/hypou/comms/VoiceButtonAttempt.kt' | sha256sum -c -
+          echo '39c29d552591e1d71768aa7b41a53077a830e441502d89107d32d702aca91189  feature-comms/src/androidMain/kotlin/app/hypou/comms/VoiceCaptureCleanupLedger.kt' | sha256sum -c -
+          echo '1eef908e3d321a50ecfa48c8424b14445b4e44614419586223d0b1f7379e25c7  feature-comms/src/androidMain/kotlin/app/hypou/comms/VoiceRecordingMetadata.kt' | sha256sum -c -
+          echo '1a5c377c396708264cf97df7541b8bef069aaec6a5591febc86e4f9bc53d3241  feature-comms/src/androidMain/res/xml/hypou_chat_camera_paths.xml' | sha256sum -c -
+          echo 'd080106837a0a3bb2b334ce9e3fe3d458c98fd94e32d5ef7b11d4030e96645c9  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/AndroidLegacyScreenMessageReadTest.kt' | sha256sum -c -
+          echo '24143afabbebd046fd579a9553873942de9ab1d8c2c30eb67fd7f76bd49e76e2  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/AndroidMessageReadOutcomeTest.kt' | sha256sum -c -
+          echo '69490232439f0ca9bcecbf333070863c63e009efb57e975e08e3e12cecda0f90  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/AndroidReadReceiptOutcomeTest.kt' | sha256sum -c -
+          echo '1e77dfb02cda9663d67c55f37d34dcec7195c5cc81db28a38e31a7afd88a1e19  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/BoundVoiceFinishTest.kt' | sha256sum -c -
+          echo 'fcf728268d2dc2f4df929722bdc3b43e81c96d0d65cad8928a7292c7fd8e07f8  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/BoundVoicePermissionReceiptTest.kt' | sha256sum -c -
+          echo 'a855321412b3e1154d579678f82b0a9556a154568b234fcfcd1fef64c04cde88  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentLocalReadTest.kt' | sha256sum -c -
+          echo '8b5d24194fd9a46d4280548007bf2125dae673fc2369677c19070914b3c40391  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentMetadataBytesTest.kt' | sha256sum -c -
+          echo '66c6ae4e803a6adfbdca3257e2787c84c20619e307d81a69c9552e8aac3fd1fb  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatAttachmentPrepareTest.kt' | sha256sum -c -
+          echo 'ef9d8873115d693107fc1478835be8c9aa2370a3c01c56a0087927bbf0d816af  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatCameraCaptureGateTest.kt' | sha256sum -c -
+          echo '327b2a86cb35e29dea22d982a2f232ff788877ac24127df4b325fc1267c357d9  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatCaptureArbiterTest.kt' | sha256sum -c -
+          echo '0cfa7175967c5193f807d46611b223c8a392dcdc21dd7001d9805564e2fa8387  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatDraftPayloadTest.kt' | sha256sum -c -
+          echo 'c9152ffb291b283f32a109ff233b226505fd75ea96bf87142aedd5c354fa4f67  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatNativePlaybackFenceTest.kt' | sha256sum -c -
+          echo '10e464aae0cb45aab53700d000c37501684b625d2f222649b7ab4038d3fd0093  feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/VoiceButtonAttemptTest.kt' | sha256sum -c -
+          echo '750343aeafbb5854e6f5250d854841d3adfc6999064dd99903c979418542d764  feature-comms/src/voiceAndroid/AndroidManifest.xml' | sha256sum -c -
+          echo '85dd27b46971b1f226cca892f57b9a41593383082435ae1bd6362ddc6a195ed1  feature-explore/build.gradle.kts' | sha256sum -c -
+          echo 'f62c127a0cf3c11fbcdc12f996918dc7b8852fc47ea732b698ee728f9d9789a5  feature-market/build.gradle.kts' | sha256sum -c -
+          echo 'f9310d313ff144c88a1858c94375008cd2466d89430cab7261308bcdc31d8955  feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/ListingFormVideoStatusProof.kt' | sha256sum -c -
+          echo '4cde945bf5eb84f07b6cc609915908e0d7bddb786322d80646534ffa38e7699a  feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/ListingVideoStagedHostBindingProof.kt' | sha256sum -c -
+          echo '964bcd4d65e7895d73ff66c540436726946a604de7d7716ca078bd075212eef6  feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingVideoStatusAccess.kt' | sha256sum -c -
+          echo '3ae7419fc4035b864906b8bf047d6e1a09f4519beba627cc16291d037f82be0b  feature-market/src/androidMain/kotlin/app/hypou/market/ListingFormVideoStatus.kt' | sha256sum -c -
+          echo '5e8a82b942332f936e9ee173d53909dc862b4f41cf6cb7294420d94c87eccade  feature-market/src/androidMain/kotlin/app/hypou/market/ListingVideoBoundReadFence.kt' | sha256sum -c -
+          echo 'bd3c2090bfa9345858600a5cbea095c16f8710312f2f8ef1ff61524a516c9830  feature-market/src/androidMain/kotlin/app/hypou/market/ListingVideoOwnerReadFence.kt' | sha256sum -c -
+          echo '4e48efa3f069760d27ec0c67724d84c3f3340cbbd8e8dffe5081e8b442fa20e9  feature-market/src/androidMain/kotlin/app/hypou/market/MarketScreen.kt' | sha256sum -c -
+          echo '89fe581e6590662cc7292718ea6ba494ed6daae601188b8d3420449a7c6c61bf  feature-market/src/androidUnitTest/kotlin/app/hypou/market/ListingVideoBoundOwnerReadFenceTest.kt' | sha256sum -c -
+          echo '09512ee879bb3c15aa0bf3c7cdc516e6b13d437fb628e64bee76a023c5909a49  feature-market/src/androidUnitTest/kotlin/app/hypou/market/ListingVideoOwnerReadFenceTest.kt' | sha256sum -c -
+          echo '19a3f002cbf69cd4ae6150439ca2a7e83a7f4727a6e6aa0d5db5941ea6f75df9  feature-market/src/commonMain/kotlin/app/hypou/market/ListingVideoOwnerStatus.kt' | sha256sum -c -
+          echo '312ebfc52cf0480f65cbf7ce864bf9dc4481014f19aac8e5971233d49adcd31c  feature-market/src/commonTest/kotlin/app/hypou/market/ListingVideoOwnerStatusTest.kt' | sha256sum -c -
+          echo 'b45984271213cd178917f8d83c861eedeb127e118b37170c0c978d646d9e6fe2  gradle.properties' | sha256sum -c -
+          echo 'bfe369789566f9daa03ff5c13d76b600837d78b5af813c7e0780f7ec04906846  gradle/libs.versions.toml' | sha256sum -c -
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo '586de8ab73e9445d517d71ff2649ea75a1e04e53e07a5d11b3d5d48b2bcffd9d  gradle/wrapper/gradle-wrapper.properties' | sha256sum -c -
+          echo '129fe2591ee296776877fb8ddd33e68e7d658a44233b0d7e74b274f65c93d103  qa/android/camera-compiled-proof.py' | sha256sum -c -
+          echo '83b812f818aec8f882dc2bae2b3f659c4d74a072d341044821c590f48058cfbe  qa/android/combined-final-api-inventory.json' | sha256sum -c -
+          echo '41e62b20ecac0619e52412b5bf350d145a34e3d594eb3626bf2fcdb33a9782d5  qa/android/combined-final-inventory.json' | sha256sum -c -
+          echo 'f3f83fff645714edb192c2ef3957d3d81e0e134edcb7ee98338bd4d5eb23be70  qa/android/combined-final.py' | sha256sum -c -
+          echo '6f64a2b070c847822c71a5e9a53f3007c430a521340b8c5c4ef9ad684b7108f2  qa/android/combined-supplemental-inventory.json' | sha256sum -c -
+          echo '08510fcf0c06802a78ccb496f826df4b62378241558de374ebd939670d4c4e0b  qa/android/combined-supplemental.py' | sha256sum -c -
+          echo '998a0480df4ab006249f466a0fa36658cc84a6bee9072b49e2820d0becc7756b  qa/android/comms-diagnostic/exit-monitor.py' | sha256sum -c -
+          echo '12ba467e7272f58da8dafb74bb97a1e7ca24bbffbf1d014a8348b573541a26ac  qa/android/comms-diagnostic/fresh-process.py' | sha256sum -c -
+          echo 'cd11cad966b7fc877b447e1a5bc5de236ce065f42872c8619d35221565c2e24c  qa/android/comms-diagnostic/monitor.py' | sha256sum -c -
+          echo 'dce15a62bad2cc56f51ae641d555f32d0a9e2ad6526a3838df57d7d3ac507eb0  qa/android/emulator-combined-final.sh' | sha256sum -c -
+          echo '888e620c6968d823fb47121a2ccc6d2edb82b67bb39993a8b78088eb4424da16  qa/android/emulator-combined-supplemental.sh' | sha256sum -c -
+          echo 'ce69bc1f77d1cd1889e22493c920b45ef8a4753585232e8d71fb94b7a841095d  qa/android/emulator-smoke.sh' | sha256sum -c -
+          echo '251e30186e72986ebce0104bc4de75bc0a783d595dfa51054b28af2e504256f8  qa/android/expected-instrumentation.json' | sha256sum -c -
+          echo 'c3c9559a622ca33b121a27239ca289e29e50ac96662838193df03b03304a0e5d  qa/android/focus-diagnostic/monitor.py' | sha256sum -c -
+          echo 'e3c3d38611ef719c33953343e44f12653069e791ed5bb588ac7f316386d310eb  qa/android/focus-diagnostic/test_monitor_guest.py' | sha256sum -c -
+          echo 'f6f4da3ef240046f5e64ba93befe683c33d0a37800df0e46f5251a0216952ce8  qa/android/ordinary-off/ordinary-off-proof.py' | sha256sum -c -
+          echo 'c73e028b618ea367a3aa743b36a2d33a25d8ae496003d924c21374e19daf2587  qa/android/ordinary-off/ordinary-off-provenance.init.gradle' | sha256sum -c -
+          echo '24471a5314856cc6f3abdd77e5ea3baa7928c8588cfa0f91115b6a9677ac5fc4  qa/android/ordinary-off/test-ordinary-off-proof.py' | sha256sum -c -
+          echo '9c6574639b13a50b147a4abb59d56003f1ecdfa118c3ff4873d57b7c89801d5e  qa/android/verify-instrumentation.py' | sha256sum -c -
+          echo 'a6c1c5903eb523f6fe88425c39fbd66016f38a8aa6a0d51bdcc8bcec5fe0f79b  settings.gradle.kts' | sha256sum -c -
+          echo 'ea2d20a4c296dd362460ced9643e59529cc12983f1e2ad301693aca508a7bed5  feature-market/src/androidInstrumentedTest/kotlin/app/hypou/market/AndroidListingStockQuantityTest.kt' | sha256sum -c -
+          echo '1393575eee82c6846e2579a9838c55724899d035b94b4c6ba34d6ffc2202f801  qa/android/final-comms-phase-monitor.py' | sha256sum -c -
+          echo '80d35b3a488dda8bb9d9b12f5da2e50c2d1c13c7e10709b2353bfac55143f10b  qa/android/final-comms-stock-exit-monitor.py' | sha256sum -c -
+          echo 'fb94a8b3b9a75f4d77d434beac8ef816bdcd29f42fdeeed6c44f291eef356643  feature-market/src/androidMain/kotlin/app/hypou/market/AndroidListingStockQuantityField.kt' | sha256sum -c -
+          echo '32c8e4e3b86d3cad051ab14ec7270a32fba928f9799042cc45e69f3fb9da47a6  feature-explore/src/androidInstrumentedTest/kotlin/app/hypou/explore/ExploreInternalPublicProfileUiTest.kt' | sha256sum -c -
+          echo '3c818cd42a77e9ed22e154c203d7cfa80989e8f68c9863a4171317e5f8ed9231  qa/android/combined-isolated-1288-inventory.json' | sha256sum -c -
+          echo '7733c364c0f4febd7c1f52a035908fce5d09bab60c8edc931a7e27cab5c8fcda  qa/android/combined-isolated-1288-api-inventory.json' | sha256sum -c -
+          echo 'f80d1658ed8979b80fe41cc492e6955f2b3449e2c7751c96534b1c75de55bda9  feature-explore/src/androidMain/kotlin/app/hypou/explore/ExploreScreen.kt' | sha256sum -c -
+          echo 'f5d57d0d31022d9f8df27f2005dc2285a8675c0a9353038a0bb17aa36c01bf33  feature-comms/src/commonMain/kotlin/app/hypou/comms/CallSignaling.kt' | sha256sum -c -
+          echo '41be3bf3dfdcb09952d518c18855bbbdbd554e2bab7570bf96b2fdd56986e619  bridge/src/commonMain/kotlin/app/hypou/bridge/HostGraph.kt' | sha256sum -c -
+          echo '28290eed2b18ed41973a3af060bbbee70786d0b7895bee26fba7fc5de0dc8b5f  androidApp/src/main/java/app/hypou/nativepreview/AndroidHostJourney.kt' | sha256sum -c -
+          echo 'e623e36191447b5dbc366f31049a42cc5a3acb1950e4d4cbbe9381d07d43ad0c  feature-comms/src/commonMain/kotlin/app/hypou/comms/GlobalIncomingCallRead.kt' | sha256sum -c -
+          echo '5336c748c9e82ad6d1f279c2e55550435065694111d92aff016955f40e611344  feature-comms/src/androidMain/kotlin/app/hypou/comms/GlobalIncomingCallAlert.kt' | sha256sum -c -
+          echo 'bf027c9baab1a1805e2a20cf73b41054f03b1a4c408e3414c0cab04902811268  feature-comms/src/commonTest/kotlin/app/hypou/comms/GlobalIncomingCallDiscoveryTest.kt' | sha256sum -c -
+          echo '40f1e311a98deca404451eafba8c366ad1a9a3ba0d073466c05be39d06277ed7  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/GlobalIncomingCallAlertProof.kt' | sha256sum -c -
+          echo '81cc09fd477c9dc196c7ace7b69fafa8cd4170f88d1efead7c6a44e2f0708eea  androidApp/src/main/java/app/hypou/nativepreview/HostGlobalIncomingCallRoot.kt' | sha256sum -c -
+          echo 'f7752f870fa723d6167da6bc9315dca45417f3fc8c2f5660fcfffd6f2fd80399  androidApp/src/androidTest/java/app/hypou/nativepreview/HostGlobalIncomingCallAlertProof.kt' | sha256sum -c -
+          echo '9944693aaf203c33460579fd1defe85ccd888ff3b57957b67a33cb5c0b4f0126  qa/android/global-incoming-host-v2-focused.py' | sha256sum -c -
+          echo '8d9bf59da381d8af7410163d6242f8d617dc7ce5f9cc901ea35b993039b6d5df  qa/android/emulator-global-incoming-host-v2-focused.sh' | sha256sum -c -
+          echo '0236aa8e056e39693f1727a501ff9e3d3d0b215357216437574fc0a6da15881c  qa/android/global-incoming-host-v2-api.json' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6' gradle/wrapper/gradle-wrapper.properties
+      - name: Assemble exact offline app and Comms/App test APKs only
+        id: assemble
+        working-directory: native-kmp
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          python3 -I -B qa/android/ordinary-off/test-ordinary-off-proof.py
+          mkdir -m 700 "$RUNNER_TEMP/hypou-combined-final-off"
+          export HYPOU_ORDINARY_OFF_RECEIPT="$RUNNER_TEMP/hypou-combined-final-off/resolved.json"
+          flags=(
+            '-Phypou.enableStaging=false'
+            '-Phypou.stagingHost='
+            '-Phypou.stagingPublicKey='
+            '-Phypou.androidGoogleEnabled=false'
+            '-Phypou.androidGoogleWebClientId='
+            '-Phypou.androidPreviewLinks=false'
+            '-Phypou.androidListingVideoStatus=false'
+            '-Phypou.enableVoiceSdk=false'
+            '-Phypou.androidVoiceEnabled=false'
+            '-Phypou.androidLiveKitHost='
+            '-Phypou.enableFcmSdk=false'
+            '-Phypou.androidFcmEnabled=false'
+            '-Phypou.androidFcmExpectedOrigin='
+            '-Phypou.androidFcmProjectId='
+            '-Phypou.androidFcmExpectedProjectId='
+            '-Phypou.androidFcmSenderId='
+            '-Phypou.androidFcmAppId='
+            '-Phypou.androidFcmExpectedAppId='
+            '-Phypou.androidFcmPublicClientKey='
+          )
+          bash gradlew --console=plain "${flags[@]}" -I "$PWD/qa/android/ordinary-off/ordinary-off-provenance.init.gradle" :androidApp:assembleDebug :feature-comms:assembleDebugAndroidTest :androidApp:assembleDebugAndroidTest :androidApp:hypouOrdinaryOffArtifacts
+          apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          test -s "$apk"
+          unzip -tqq "$apk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/hypou-combined-final-off/packaged-manifest.xml"
+          cfg=$(find androidApp/build/generated -type f -name BuildConfig.java -path '*/app/hypou/nativepreview/BuildConfig.java')
+          cfg_count=0
+          if [[ -n "$cfg" ]]; then cfg_count=$(printf '%s\n' "$cfg" | wc -l); fi
+          test "$cfg_count" = 1 && test -f "$cfg"
+          python3 -I -B qa/android/ordinary-off/ordinary-off-proof.py "$RUNNER_TEMP/hypou-combined-final-off/packaged-manifest.xml" "$HYPOU_ORDINARY_OFF_RECEIPT" "$cfg" "$apk" > "$RUNNER_TEMP/hypou-combined-final-proof/selection-off.json"
+          python3 -I -B qa/android/global-incoming-host-v2-focused.py bind-apks
+      - name: Run exact 14 focused host JVM cases
+        id: host
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        working-directory: native-kmp
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          python3 -I -B qa/android/global-incoming-host-v2-focused.py host-run
+      - name: Run exact five focused API35 Compose cases on owned AVD
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' && steps.host.outcome == 'success' }}
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          bash native-kmp/qa/android/emulator-global-incoming-host-v2-focused.sh
+      - name: Verify focused synthetic result only
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        working-directory: native-kmp
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          python3 -I -B qa/android/global-incoming-host-v2-focused.py verify
+      - name: Preserve focused synthetic raw XML and receipts only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hypou-native-android-global-incoming-host-v2-focused-results
+          path: |
+            ${{ runner.temp }}/hypou-combined-final-proof/*.json
+            native-kmp/feature-comms/build/test-results/jvmTest/TEST-*.xml
+            native-kmp/feature-comms/build/outputs/androidTest-results/connected/**/TEST-*.xml
+            native-kmp/androidApp/build/outputs/androidTest-results/connected/**/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 3

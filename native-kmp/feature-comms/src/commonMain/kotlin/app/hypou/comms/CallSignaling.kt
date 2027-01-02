@@ -15,6 +15,22 @@ interface NativeCallMedia {
 }
 class CallUnavailable:Exception("Chamada indisponível.")
 class CallReconcileRequired:Exception("Confirme o estado da chamada.")
+private fun JsonObject.string(k:String)=getValue(k).jsonPrimitive.also{require(it.isString)}.content
+private fun JsonObject.call(idField:String)=NativeCall(string(idField).lowercase(),string("conversation_id").lowercase(),
+    string("caller_id").lowercase(),string("callee_id").lowercase(),CallKind.valueOf(string("kind").uppercase()))
+private fun decodeRow(j:JsonObject)=NativeCallRow(j.call("id"),CallStatus.valueOf(j.string("status").uppercase()))
+private val callColumns="id,conversation_id,caller_id,callee_id,kind,status"
+private val callRoute=listOf("rest","v1","call_sessions")
+private fun callScope(owner:String,id:String)=mapOf("id" to "eq.$id","or" to "(caller_id.eq.$owner,callee_id.eq.$owner)","select" to callColumns)
+
+/** Existing participant-scoped canonical GET, shared by signaling and the detached
+ * read-only alert. No room origin/terms/ticket is required for this operation. */
+internal suspend fun fetchCanonicalCallRow(owner:String,id:String,exec:suspend (ApiRequest)->String):NativeCallRow {
+    require(CALL_UUID.matches(id))
+    val row=Json.parseToJsonElement(exec(ApiRequest("GET",callRoute,callScope(owner,id)))).jsonArray.singleOrNull()?.jsonObject ?: throw CallUnavailable()
+    return decodeRow(row).also {check(it.call.id.equals(id,true) && it.call.participant(owner))}
+}
+
 /** Construct with A1's member-bound API + member lease check, accepted-terms reader and explicitly
  * configured LiveKit origin. No strings received from push or deep links become room credentials. */
 class CallSignaling(
@@ -22,10 +38,6 @@ class CallSignaling(
     private val checkMember:suspend ()->Unit, private val accepted:suspend ()->Boolean
 ) {
     init {require(CALL_UUID.matches(owner));require(roomOrigin.matches(Regex("wss://[A-Za-z0-9.-]+(:[0-9]{1,5})?")))}
-    private fun JsonObject.string(k:String)=getValue(k).jsonPrimitive.also{require(it.isString)}.content
-    private fun JsonObject.call(idField:String)=NativeCall(string(idField).lowercase(),string("conversation_id").lowercase(),
-        string("caller_id").lowercase(),string("callee_id").lowercase(),CallKind.valueOf(string("kind").uppercase()))
-    private fun decodeRow(j:JsonObject)=NativeCallRow(j.call("id"),CallStatus.valueOf(j.string("status").uppercase()))
     private suspend fun exec(r:ApiRequest):String {
         checkMember();val result=api.execute(r);checkMember()
         if(result.status !in 200..299)throw ApiHttpException(result.status)
@@ -50,15 +62,8 @@ class CallSignaling(
         val t=ticket(buildJsonObject{put("action","join");put("call_session_id",row.call.id)})
         check(t.call==row.call);return t
     }
-    private val columns="id,conversation_id,caller_id,callee_id,kind,status"
-    private val route=listOf("rest","v1","call_sessions")
-    private fun scope(id:String)=mapOf("id" to "eq.$id","or" to "(caller_id.eq.$owner,callee_id.eq.$owner)","select" to columns)
     /** Canonically verify an incoming call ID (including push) before showing caller info or media. */
-    @Throws(Exception::class) suspend fun fetch(id:String):NativeCallRow {
-        require(CALL_UUID.matches(id))
-        val row=Json.parseToJsonElement(exec(ApiRequest("GET",route,scope(id)))).jsonArray.singleOrNull()?.jsonObject ?: throw CallUnavailable()
-        return decodeRow(row).also {check(it.call.id.equals(id,true) && it.call.participant(owner))}
-    }
+    @Throws(Exception::class) suspend fun fetch(id:String):NativeCallRow=fetchCanonicalCallRow(owner,id,::exec)
     /** Return the canonical state if the write won a race. If empty/ambiguous, caller reads fetch()
      * before retrying: a callee who answered at the deadline must never be overwritten as missed. */
     @Throws(Exception::class) suspend fun apply(command:CallMutation):NativeCallRow {
@@ -67,8 +72,8 @@ class CallSignaling(
         if(s==CallStatus.ACCEPTED){checkMember();check(accepted())}
         if(s==CallStatus.MISSED)check(c.caller.equals(owner,true))
         require(s!=CallStatus.RINGING)
-        val q=scope(c.id)+("status" to if(s==CallStatus.ENDED)"in.(ringing,accepted)" else "eq.ringing")
-        val rows=Json.parseToJsonElement(exec(ApiRequest("PATCH",route,q,buildJsonObject{put("status",s.name.lowercase())}.toString(),
+        val q=callScope(owner,c.id)+("status" to if(s==CallStatus.ENDED)"in.(ringing,accepted)" else "eq.ringing")
+        val rows=Json.parseToJsonElement(exec(ApiRequest("PATCH",callRoute,q,buildJsonObject{put("status",s.name.lowercase())}.toString(),
             headers=mapOf("Prefer" to "return=representation")))).jsonArray
         val row=rows.singleOrNull()?.jsonObject?.let(::decodeRow) ?: throw CallReconcileRequired()
         if(row.call!=c || row.status!=s)throw CallReconcileRequired()
