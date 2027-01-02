@@ -145,4 +145,118 @@ class PublicProfileLinkRouteTest {
             }finally{release.complete(Unit);journey=journey.clear();g.close()}
         }
     }
+
+    @Test fun internalHostGuestAndSelfKeepNoPendingProfileOrNetworkReplay()=runBlocking{
+        withContext(Dispatchers.Main.immediate){
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val guestHolder=AvatarHostJourneyState(AndroidHostJourney().enterGuest())
+            var guest by guestHolder
+            val guestBefore=guest
+            assertTrue(guestHolder.openInternalPublicProfile(null,guest.routeGeneration,b) is PublicProfilePlan.SignInRequired)
+            assertSame(guestBefore,guest);assertNull(guest.guestDelivery);assertNull(guest.member)
+            assertSame(PublicProfilePlan.Rejected,guestHolder.openInternalPublicProfile(null,guest.routeGeneration-1,b))
+            assertSame(PublicProfilePlan.Rejected,guestHolder.openInternalPublicProfile(null,guest.routeGeneration,"wrong"))
+            guestHolder.retire()
+            val g=graph(ApiTransport{error("Self must not read Explore")})
+            val holder=AvatarHostJourneyState(admit(g));var journey by holder
+            try{
+                val m=checkNotNull(journey.member);val old=journey.routeGeneration
+                val opened=holder.openInternalPublicProfile(m,old,a) as PublicProfilePlan.MemberRoute
+                assertTrue(opened.own);assertEquals(Tab.PROFILE,journey.tab);assertSame(m,journey.member)
+                assertSame(PublicProfilePlan.Rejected,holder.openInternalPublicProfile(m,old,b))
+                assertFalse(holder.closeInternalPublicProfile(m,journey.routeGeneration))
+            }finally{holder.retire();g.close()}
+        }
+    }
+    @Test fun internalHostForeignAndBlockedCloseRetiresExactTicketAndOldRoute()=runBlocking{
+        withContext(Dispatchers.Main.immediate){
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val requests=mutableListOf<ApiRequest>();var blocked:String?=null
+            val g=graph(ApiTransport{q->
+                requests+=q;assertTrue(q.authenticated);assertEquals("GET",q.method)
+                when(q.path){
+                    listOf("rest","v1","blocked_users")->ApiResponse(200,blocked?.let{"""[{"blocked_id":"$it"}]"""}?:"[]")
+                    listOf("rest","v1","public_profiles")->{
+                        assertEquals("eq.$b",q.query["user_id"])
+                        ApiResponse(200,"""[{"user_id":"$b","display_name":"Pessoa QA","location":"Cidade QA","bio":"Bio QA"}]""")
+                    }
+                    else->error("Unexpected profile capability")
+                }
+            })
+            val holder=AvatarHostJourneyState(admit(g));var journey by holder
+            try{
+                val m=checkNotNull(journey.member)
+                val first=holder.openInternalPublicProfile(m,journey.routeGeneration,b) as PublicProfilePlan.MemberRoute
+                assertFalse(first.own);settled(m,ExplorePhase.READY)
+                val route=journey.routeGeneration
+                assertEquals(b,m.explore.state.seller?.id);assertNull(m.explore.state.active)
+                assertFalse(m.explore.canManageSeller(b))
+                assertTrue(holder.closeInternalPublicProfile(m,route));assertEquals(route+1,journey.routeGeneration)
+                assertEquals(ExploreSurface.FEED,m.explore.state.surface)
+                assertFalse(holder.closeInternalPublicProfile(m,route))
+                assertSame(PublicProfilePlan.Rejected,holder.openInternalPublicProfile(m,route,b))
+                blocked=c
+                val second=holder.openInternalPublicProfile(m,journey.routeGeneration,c) as PublicProfilePlan.MemberRoute
+                settled(m,ExplorePhase.MISSING);first.retire()
+                assertNull(m.explore.state.seller);assertEquals(ExplorePhase.MISSING,m.explore.state.surfacePhase)
+                assertEquals(listOf("blocked_users","public_profiles","blocked_users"),requests.map{it.path.last()})
+                assertTrue(holder.closeInternalPublicProfile(m,journey.routeGeneration));second.retire()
+                assertEquals(ExploreSurface.FEED,m.explore.state.surface)
+            }finally{holder.retire();g.close()}
+        }
+    }
+    @Test fun internalHostHeldReadRetiresSynchronouslyOnRouteReplacement()=runBlocking{
+        withContext(Dispatchers.Main.immediate){
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+            val g=graph(ApiTransport{q->
+                assertTrue(q.authenticated);assertEquals("GET",q.method)
+                when(q.path){
+                    listOf("rest","v1","blocked_users")->ApiResponse(200,"[]")
+                    listOf("rest","v1","public_profiles")->{
+                        assertEquals("eq.$b",q.query["user_id"]);entered.complete(Unit);release.await()
+                        ApiResponse(200,"""[{"user_id":"$b","display_name":"Tarde QA","location":"","bio":""}]""")
+                    }
+                    else->error("Unexpected route")
+                }
+            })
+            val holder=AvatarHostJourneyState(admit(g));var journey by holder
+            try{
+                val m=checkNotNull(journey.member)
+                val first=holder.openInternalPublicProfile(m,journey.routeGeneration,b) as PublicProfilePlan.MemberRoute
+                val old=journey.routeGeneration;withTimeout(5_000){entered.await()}
+                journey=journey.select(Tab.TRADES)
+                assertEquals(ExploreSurface.FEED,m.explore.state.surface);assertNull(m.explore.state.seller)
+                journey=journey.select(Tab.EXPLORE)
+                assertFalse(holder.closeInternalPublicProfile(m,old))
+                assertFalse(first.open{journey});release.complete(Unit)
+                yield()
+                assertEquals(ExploreSurface.FEED,m.explore.state.surface);assertNull(m.explore.state.seller)
+            }finally{release.complete(Unit);holder.retire();g.close()}
+        }
+    }
+
+    @Test fun reentrantHolderDisposalDuringLoadingNeverDispatchesAdvertiserOrRetainsReader()=runBlocking{
+        withContext(Dispatchers.Main.immediate){
+            assertFalse(BuildConfig.HYPOU_STAGING_ENABLED)
+            var requests=0
+            val g=graph(ApiTransport{requests++;error("Disposed before advertiser admission")})
+            val holder=AvatarHostJourneyState(admit(g));var journey by holder
+            val m=checkNotNull(journey.member);var disposedInLoading=false
+            try{
+                m.explore.attach{snapshot->
+                    if(!disposedInLoading && snapshot.surface==ExploreSurface.SELLER &&
+                        snapshot.surfacePhase==ExplorePhase.LOADING){
+                        disposedInLoading=true
+                        holder.retire()
+                    }
+                }
+                assertSame(PublicProfilePlan.Rejected,holder.openInternalPublicProfile(m,journey.routeGeneration,b))
+                assertTrue(disposedInLoading);yield();assertEquals(0,requests)
+                assertEquals(ExploreSurface.FEED,m.explore.state.surface);assertNull(m.explore.state.seller)
+                assertSame(PublicProfilePlan.Rejected,holder.openInternalPublicProfile(m,journey.routeGeneration,b))
+                assertFalse(holder.closeInternalPublicProfile(m,journey.routeGeneration))
+            }finally{m.explore.detach();holder.retire();g.close()}
+        }
+    }
 }

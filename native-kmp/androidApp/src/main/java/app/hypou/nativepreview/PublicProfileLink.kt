@@ -24,20 +24,33 @@ internal sealed interface PublicProfilePlan {
         // Controller admission is one-use and Main-thread confined. Retry belongs to its existing reader.
         private var started=false
         private var read:AndroidPublicProfileRead?=null
-        private fun belongs(live:AndroidHostJourney):Boolean=live.member===member &&
+        internal fun belongs(live:AndroidHostJourney):Boolean=live.member===member &&
             live.routeGeneration==route && !live.browseGuest && !live.onboardingFirstListing &&
             live.tab==if(own)Tab.PROFILE else Tab.EXPLORE
-        fun open(liveJourney:()->AndroidHostJourney):Boolean {
-            // First install this exact planned route. Never dispatch from an older journey,
-            // wrong owner, or a different current surface. No actual external caller yet.
+        fun open(holderCurrent:()->Boolean={true},liveJourney:()->AndroidHostJourney):Boolean {
+            // First install this exact planned route. The holder lease also fences reentrant
+            // disposal while the controller is synchronously publishing LOADING.
             val installed=try{liveJourney()}catch(e:CancellationException){throw e}catch(_:Exception){return false}
-            if(started || installed!==journey || !belongs(installed))return false
+            if(started || installed!==journey || !belongs(installed) || !holderCurrent())return false
             started=true
-            if(own)return true
-            read=member.explore.openAndroidPublicProfile(subject){belongs(liveJourney())}
-            return read!=null
+            if(own)return holderCurrent()
+            fun current()=holderCurrent() && belongs(liveJourney()) && holderCurrent()
+            val admitted=member.explore.openAndroidPublicProfile(subject,::current)
+            read=admitted
+            if(admitted==null)return false
+            fun retireAndRethrow(e:CancellationException):Nothing{
+                try{retire()}finally{throw e}
+            }
+            val stillCurrent:Boolean=try{current()}
+            catch(e:CancellationException){retireAndRethrow(e)}
+            catch(_:Exception){false}
+            if(!stillCurrent){retire();return false}
+            return true
         }
-        fun retire(){read?.let(member.explore::retireAndroidPublicProfile);read=null}
+        fun retire(){
+            val exact=read;read=null
+            exact?.let(member.explore::retireAndroidPublicProfile)
+        }
     }
 }
 /** Renderer must call on its current journey after explicit profile admission, then explicitly

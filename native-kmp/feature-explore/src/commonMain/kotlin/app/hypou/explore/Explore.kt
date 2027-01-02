@@ -402,13 +402,21 @@ class ExploreController(private val port: ExplorePort) {
      * No guest/profile discovery, no seller action or listing is implied by a public UUID.
      * The caller owns an irreversible host route/identity witness; existing port enforces
      * signed-in block-scoped public_profiles. No new backend capability. */
+    /** Visible, exact listing context for an explicit internal profile action; never a dispatch. */
+    internal fun androidInternalProfileSubject(item:ExploreAd):String?=
+        item.sellerId.takeIf{ !ended && !state.accessDenied && state.surface==ExploreSurface.DETAIL &&
+            state.surfacePhase==ExplorePhase.READY && state.active===item && listingUUID.matches(it) &&
+            it==it.lowercase() && port is ExploreLivePort }
+    internal fun androidDirectProfileActive():Boolean=androidDirectProfile!=null
     fun openAndroidPublicProfile(id:String,stillCurrent:()->Boolean):AndroidPublicProfileRead? {
         val epoch=surfaceEpoch;val previous=androidDirectProfile
         if(ended || state.accessDenied || (port as? ExploreLivePort)?.signedIn!=true ||
             !listingUUID.matches(id) || id!=id.lowercase() || !androidProfileWitness(null,epoch,stillCurrent) ||
             epoch!=surfaceEpoch || androidDirectProfile!==previous || ended || state.accessDenied)return null
         val route=AndroidPublicProfileRead(id,stillCurrent)
-        readAndroidPublicProfile(route)
+        try{readAndroidPublicProfile(route)}
+        catch(e:CancellationException){try{retireIfExactAndroidPublicProfile(route,surfaceEpoch)}finally{throw e}}
+        catch(_:Exception){retireIfExactAndroidPublicProfile(route,surfaceEpoch);return null}
         val after=surfaceEpoch
         if(directProfileCurrent(route,after))return route
         retireIfExactAndroidPublicProfile(route,after)

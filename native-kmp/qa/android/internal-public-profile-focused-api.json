@@ -1,0 +1,13 @@
+{
+  "androidApp": [
+    "app.hypou.nativepreview.PublicProfileLinkRouteTest#internalHostGuestAndSelfKeepNoPendingProfileOrNetworkReplay",
+    "app.hypou.nativepreview.PublicProfileLinkRouteTest#internalHostForeignAndBlockedCloseRetiresExactTicketAndOldRoute",
+    "app.hypou.nativepreview.PublicProfileLinkRouteTest#internalHostHeldReadRetiresSynchronouslyOnRouteReplacement",
+    "app.hypou.nativepreview.PublicProfileLinkRouteTest#reentrantHolderDisposalDuringLoadingNeverDispatchesAdvertiserOrRetainsReader"
+  ],
+  "feature-explore": [
+    "app.hypou.explore.ExploreInternalPublicProfileUiTest#internalTapShowsOnlyExactBasicProfileAndBackRetiresRead",
+    "app.hypou.explore.ExploreInternalPublicProfileUiTest#guestInternalTapRequestsSignInWithoutProfileReadOrPendingData",
+    "app.hypou.explore.ExploreInternalPublicProfileUiTest#internalProfileUnavailableNeverShowsSellerOrAdmittedActions"
+  ]
+}

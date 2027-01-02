@@ -20,8 +20,8 @@ import app.hypou.account.AndroidSocialFlow
 import app.hypou.account.AndroidBrowserSocialFlow
 import app.hypou.bridge.*
 import app.hypou.comms.*
-import app.hypou.explore.ExploreScreen
-import app.hypou.explore.ExploreScreenWithRootNotice
+import app.hypou.explore.ExploreScreenWithInternalProfile
+import app.hypou.explore.ExploreScreenWithInternalProfileRootNotice
 import app.hypou.explore.AndroidOwnProfileAvatar
 import app.hypou.account.LocalAndroidProfileAvatar
 import app.hypou.account.LocalAndroidAvatarMemberAdmission
@@ -156,13 +156,19 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
         BackHandler { leaveGuest() }
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             TextButton(onClick={leaveGuest()}) { Text("Voltar para entrar") }
-            ExploreScreen(controller=guest.controller,onGuestAction={ _,id,register ->
+            ExploreScreenWithInternalProfile(controller=guest.controller,onGuestAction={ _,id,register ->
                 if(journey.member==null && journey.browseGuest && journey.routeGeneration==guestRoute) {
                     val request=PendingPublicItemAuth.create(id,if(register)AccountEntry.REGISTER else AccountEntry.LOGIN)
                     if(request!=null) {
                         guestAuth=GuestAuthContinuation(request)
                         journey=journey.leaveGuest()
                     }
+                }
+            },onInternalProfile={subject->
+                if(callback==null && journey.member==null && journey.browseGuest && journey.routeGeneration==guestRoute &&
+                    avatarJourney.openInternalPublicProfile(null,guestRoute,subject) is PublicProfilePlan.SignInRequired){
+                    // Explicit login, never a saved profile delivery or cross-owner replay.
+                    leaveGuest()
                 }
             })
         }
@@ -368,7 +374,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                                 journey.routeGeneration==offerRoute && journey.pendingReminder===pending)journey=journey.select(Tab.TRADES)})
                     }
                     Box(Modifier.weight(1f)) {
-                        ExploreScreenWithRootNotice(controller=current.explore,onOffer={ad->
+                        ExploreScreenWithInternalProfileRootNotice(controller=current.explore,onOffer={ad->
                             val chosen=journey.chooseOffer(current,offerRoute,ad)
                             if(chosen!==journey){
                                 val draft=checkNotNull(chosen.pendingReminder)
@@ -386,6 +392,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
                                 val next=before.closeProfileSavedDetail(current,tradeRoute)
                                 if(journey===before)journey=next
                             } } else null,
+                            onInternalProfile=if(journey.profileSavedDetail==null) { {subject->
+                                if(callback==null && journey.member===current && journey.tab==Tab.EXPLORE &&
+                                    journey.routeGeneration==offerRoute && journey.profileSavedDetail==null)
+                                    avatarJourney.openInternalPublicProfile(current,offerRoute,subject)
+                            } } else null,
+                            onInternalProfileBack={avatarJourney.closeInternalPublicProfile(current,offerRoute)},
                             rootNotice={stillRoot->
                             fun noticeCurrent()=journey.member===current && journey.tab==Tab.EXPLORE &&
                                 journey.routeGeneration==tradeRoute && journey.pendingReminder==null && journey.profileSavedDetail==null &&
