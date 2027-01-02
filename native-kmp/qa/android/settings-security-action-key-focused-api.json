@@ -1,0 +1,11 @@
+{
+  "feature-account": [
+    "app.hypou.account.AndroidSettingsSecurityNavigationProof#settingsLogoutReusesExactAndroidGlobalReceiptOnce",
+    "app.hypou.account.AndroidSettingsSecurityNavigationProof#retiredTransferredLogoutCannotClearVaultOrPublishLateGlobalReceipt",
+    "app.hypou.account.AndroidSettingsSecurityNavigationProof#heldLocalOwnerReadCannotOpenPasswordAfterSettingsRouteRetires",
+    "app.hypou.account.AndroidSettingsSecurityNavigationProof#settingsPasswordAndDeletionOpenExistingFormsWithoutSendingMutation",
+    "app.hypou.account.AndroidSettingsSecurityNavigationProof#retiredSettingsVisitAndPauseCannotRearmAnOldAction",
+    "app.hypou.account.AndroidSettingsSecurityNavigationProof#changedVaultOwnerCannotDispatchOldSettingsIntentToNewOwner",
+    "app.hypou.account.AndroidSettingsSecurityNavigationProof#pausedSecurityButtonCallbacksStayRetiredWhileFreshControlsRemainAdmitted"
+  ]
+}
