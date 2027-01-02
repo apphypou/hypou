@@ -169,6 +169,7 @@ internal object HypouCommsCrashDiagnostic {
 class HypouOwnedCommsTestRunner:AndroidJUnitRunner() {
     override fun onCreate(arguments:Bundle?){
         try{HypouCommsCrashDiagnostic.configure(this,arguments)}catch(_:Throwable){}
+        NativeTombstoneBinding.markIfExact(this,arguments)
         super.onCreate(arguments)
     }
     override fun onException(obj:Any?,e:Throwable?):Boolean {
