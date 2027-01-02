@@ -17,6 +17,8 @@ DECODER_SHA="8a8f420dc8c21e403abe10f31994e01924b7a1ff115278f7f8d2adc403f80c10"
 APK_REL=Path("androidApp/build/outputs/apk/debug/androidApp-debug.apk")
 MAX_APK=100_000_000
 SCOPE="ordinary-off-compiled-launcher"
+AAPT2_VERSION_LINE=re.compile(rb"Android Asset Packaging Tool \(aapt\) 2\.19-[1-9][0-9]{0,15}\n")
+AAPT2_VERSION_PREFIX_BYTES=len(b"Android Asset Packaging Tool (aapt) 2.19-")
 COMMANDS={"aapt2Version":65536,"resourceTable":8*1024*1024,"typedManifest":1_000_000,"analyzerManifest":1_000_000,"adaptiveIcon":65536,"adaptiveRound":65536,"adaptiveInset":65536}
 # Diagnostic phase only. Values are fixed source literals and existing
 # command labels mapped to fixed stages. No receipt values or exception text.
@@ -29,6 +31,25 @@ def need(x):
 def digest(b):return hashlib.sha256(b).hexdigest()
 
 def is_sha(v):return type(v) is str and re.fullmatch("[0-9a-f]{64}",v) is not None
+
+def command_output(label,rc,out,err):
+    if label=="aapt2Version":
+        # AOSP Android 15 VersionCommand writes its sole version line to stderr.
+        need(rc==0 and out==b"" and AAPT2_VERSION_LINE.fullmatch(err) is not None)
+        return err,{"stdoutSha256":digest(out),"stdoutBytes":len(out),"stderrSha256":digest(err),"stderrBytes":len(err),"versionLineVerified":True}
+    need(rc==0 and bool(out) and not err)
+    return out,{"stdoutSha256":digest(out),"stdoutBytes":len(out),"stderrSha256":digest(err)}
+
+def check_command_receipt(label,l,x):
+    fields={"stdoutSha256","stdoutBytes","stderrSha256"}
+    if label=="aapt2Version":
+        need(type(x) is dict and set(x)==fields|{"stderrBytes","versionLineVerified"})
+        need(x["stdoutSha256"]==digest(b"") and type(x["stdoutBytes"]) is int and x["stdoutBytes"]==0)
+        need(is_sha(x["stderrSha256"]) and x["stderrSha256"]!=digest(b"") and type(x["stderrBytes"]) is int)
+        need(AAPT2_VERSION_PREFIX_BYTES+2<=x["stderrBytes"]<=AAPT2_VERSION_PREFIX_BYTES+17 and x["versionLineVerified"] is True)
+    else:
+        need(type(x) is dict and set(x)==fields)
+        need(is_sha(x["stdoutSha256"]) and type(x["stdoutBytes"]) is int and 0<x["stdoutBytes"]<=l and x["stderrSha256"]==digest(b""))
 
 def fingerprint(s):
     return s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns,s.st_mode,s.st_uid,s.st_nlink
@@ -181,10 +202,9 @@ def bind(root,proof,identity,app,off,analyzer,aapt2,phase):
             report("LAUNCHER_"+PHASE_COMMANDS[label]+"_POST")
             stable()
             report("LAUNCHER_"+PHASE_COMMANDS[label]+"_EXIT")
-            need(rc==0 and bool(out) and not err)
-            outputs[label]={"stdoutSha256":digest(out),"stdoutBytes":len(out),"stderrSha256":digest(err)}
+            accepted,outputs[label]=command_output(label,rc,out,err)
             report("LAUNCHER_"+PHASE_COMMANDS[label]+"_UTF8")
-            return out.decode("utf-8","strict")
+            return accepted.decode("utf-8","strict")
         run("aapt2Version",[str(aa[0]),"version"])
         table=run("resourceTable",[str(aa[0]),"dump","resources",str(copy)])
         report("LAUNCHER_RESOURCE_TABLE_PARSE")
@@ -236,7 +256,6 @@ def check(root,proof,identity,app,off,r):
     need(all(type(r[k]) is type(v) and r[k]==v for k,v in scalar.items()) and all(is_sha(r[k]) for k in hashes))
     c=r["commands"];need(type(c) is dict and set(c)==set(COMMANDS))
     for label,l in COMMANDS.items():
-        x=c[label];need(type(x) is dict and set(x)=={"stdoutSha256","stdoutBytes","stderrSha256"})
-        need(is_sha(x["stdoutSha256"]) and type(x["stdoutBytes"]) is int and 0<x["stdoutBytes"]<=l and x["stderrSha256"]==digest(b""))
+        check_command_receipt(label,l,c[label])
     need(c["analyzerManifest"]["stdoutSha256"]==off["manifestSha256"])
     return True
