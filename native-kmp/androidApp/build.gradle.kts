@@ -10,7 +10,7 @@ fun configString(value:String)=buildString {
 }
 android {
     namespace = "app.hypou.nativepreview"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig { applicationId = "app.hypou.nativepreview"; minSdk = 24; targetSdk = 35; versionCode = 1; versionName = "0.1-dev"
         buildConfigField("boolean","HYPOU_STAGING_ENABLED", (providers.gradleProperty("hypou.enableStaging").orNull=="true").toString())
         buildConfigField("String","HYPOU_STAGING_HOST",configString(providers.gradleProperty("hypou.stagingHost").orNull.orEmpty()))

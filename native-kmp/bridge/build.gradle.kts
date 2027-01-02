@@ -27,7 +27,7 @@ kotlin {
 }
 android {
     namespace = "app.hypou.bridge.kmp"
-    compileSdk = 35
+    compileSdk = 36
     if(fcmSdk)sourceSets.getByName("main").manifest.srcFile("src/fcmAndroid/AndroidManifest.xml")
     defaultConfig { minSdk = 24 }
     compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
