@@ -1,4 +1,4 @@
-name: Hypou Android · isolated coverage 1280 · native crash and stress unresolved
+name: Hypou Android · isolated coverage 1280 · bind stage diagnostic
 on:
   push:
     branches: [kmp-native/android-final-integrated-diagnostic]
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-final-integrated-diagnostic' && github.event.before == 'd70b9bc735b921c7ad74f6031cb54309e99ee750' && github.run_attempt == 1
+    if: github.repository == 'apphypou/hypou' && github.ref == 'refs/heads/kmp-native/android-final-integrated-diagnostic' && github.event.before == 'd76883707e5db66bf0ab4d6abd120e380145165e' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -18,7 +18,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 12
+          fetch-depth: 13
           sparse-checkout: |
             native-kmp
       - name: Verify exact donor source union and prior immutable inventories
@@ -26,9 +26,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           parent=$(git cat-file -p HEAD | awk 'NF==0{exit} /^parent /{print $2}')
-          test "$parent" = d70b9bc735b921c7ad74f6031cb54309e99ee750
-          test "$(git rev-parse "$parent^{tree}")" = 2a699a74f8eede8679f83de822846b0452c2d57d
-          ack_base=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$parent" = d76883707e5db66bf0ab4d6abd120e380145165e
+          test "$(git rev-parse "$parent^{tree}")" = a5dd0cab048588fdec84b01dfc421243fa6c29a8
+          functional_base=$(git cat-file -p "$parent" | awk 'NF==0{exit} /^parent /{print $2}')
+          test "$functional_base" = d70b9bc735b921c7ad74f6031cb54309e99ee750
+          test "$(git rev-parse "$functional_base^{tree}")" = 2a699a74f8eede8679f83de822846b0452c2d57d
+          ack_base=$(git cat-file -p "$functional_base" | awk 'NF==0{exit} /^parent /{print $2}')
           test "$ack_base" = 3ddc66f9db388c6abbd0064089e01206b74a38ac
           test "$(git rev-parse "$ack_base^{tree}")" = a1fa1388f929a52be444ffa3efa60cd13ab09201
           coverage_base=$(git cat-file -p "$ack_base" | awk 'NF==0{exit} /^parent /{print $2}')
@@ -95,10 +98,14 @@ jobs:
           test "$coverage_actual" = "$coverage_expected"
           test "$(git rev-parse "$ack_base:.github/workflows/hypou-android-combined-isolated-coverage.yml")" = 91ac49da5e4b4dd1533c6fa32bf5300ef3ba5eff
           ack_expected=$(printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidNewHypeProof.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/HypouOwnedCommsTestRunner.kt' 'native-kmp/qa/android/final-comms-phase-monitor.py' 'native-kmp/qa/android/combined-isolated-coverage.py' '.github/workflows/hypou-android-combined-isolated-coverage.yml' | sort)
-          ack_actual=$(git diff --no-renames --name-status "$ack_base" "$parent" | sort)
+          ack_actual=$(git diff --no-renames --name-status "$ack_base" "$functional_base" | sort)
           test "$ack_actual" = "$ack_expected"
-          test "$(git rev-parse "$parent:.github/workflows/hypou-android-combined-isolated-coverage.yml")" = 205352195cf93517b05a404e9907235815424894
-          expected=$({ printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/PlayPrivateMedia.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatTimelineBubble.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidPrivatePlaybackHostProof.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/VoiceCapture.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/BoundVoiceCaptureButton.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/CommsUIProof.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/BoundVoiceCaptureUiProof.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/HypouNavigation.kt' 'native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/HostAdaptiveNavigationTest.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ForegroundVoicePanel.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ForegroundVoiceProof.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountSettingsPanel.kt' 'native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/Explore.kt' 'native-kmp/androidApp/src/main/AndroidManifest.xml' 'native-kmp/qa/android/combined-isolated-coverage.py' '.github/workflows/hypou-android-combined-isolated-coverage.yml'; printf 'A\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatInlineAudioStart.kt' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatInlineAudioStartTest.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/CommsChildChromeScope.kt' 'native-kmp/feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidSettingsSecurityNavigationProof.kt' 'native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/AndroidPublicProfileReadTest.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/PublicProfileLink.kt' 'native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/PublicProfileLinkRouteTest.kt' 'native-kmp/androidApp/src/main/res/drawable/ic_launcher_adaptive_foreground.xml' 'native-kmp/androidApp/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' 'native-kmp/androidApp/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml' 'native-kmp/androidApp/src/main/res/mipmap-hdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-hdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-hdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/mipmap-mdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-mdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-mdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/mipmap-xhdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-xhdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/mipmap-xxhdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-xxhdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/mipmap-xxxhdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/values/ic_launcher_background.xml' 'native-kmp/qa/android/hypou-launcher-png-samples-held.py' 'native-kmp/qa/android/hypou-launcher-held-v3.py' 'native-kmp/qa/android/hypou-launcher-apk-adapter-held.py' 'native-kmp/qa/android/hypou-launcher-admission-pin-held.json' 'native-kmp/qa/android/combined-isolated-1280-inventory.json' 'native-kmp/qa/android/combined-isolated-1280-api-inventory.json'; } | sort)
+          test "$(git rev-parse "$functional_base:.github/workflows/hypou-android-combined-isolated-coverage.yml")" = 205352195cf93517b05a404e9907235815424894
+          functional_expected=$({ printf 'M\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/CommsScreen.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/PlayPrivateMedia.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatTimelineBubble.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/AndroidPrivatePlaybackHostProof.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/VoiceCapture.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/BoundVoiceCaptureButton.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/CommsUIProof.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/BoundVoiceCaptureUiProof.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/AuthenticatedHost.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/HypouNavigation.kt' 'native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/HostAdaptiveNavigationTest.kt' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ForegroundVoicePanel.kt' 'native-kmp/feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ForegroundVoiceProof.kt' 'native-kmp/feature-account/src/commonMain/kotlin/app/hypou/account/AccountController.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountScreen.kt' 'native-kmp/feature-account/src/androidMain/kotlin/app/hypou/account/AccountSettingsPanel.kt' 'native-kmp/feature-explore/src/commonMain/kotlin/app/hypou/explore/Explore.kt' 'native-kmp/androidApp/src/main/AndroidManifest.xml' 'native-kmp/qa/android/combined-isolated-coverage.py' '.github/workflows/hypou-android-combined-isolated-coverage.yml'; printf 'A\t%s\n' 'native-kmp/feature-comms/src/androidMain/kotlin/app/hypou/comms/ChatInlineAudioStart.kt' 'native-kmp/feature-comms/src/androidUnitTest/kotlin/app/hypou/comms/ChatInlineAudioStartTest.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/CommsChildChromeScope.kt' 'native-kmp/feature-account/src/androidInstrumentedTest/kotlin/app/hypou/account/AndroidSettingsSecurityNavigationProof.kt' 'native-kmp/feature-explore/src/commonTest/kotlin/app/hypou/explore/AndroidPublicProfileReadTest.kt' 'native-kmp/androidApp/src/main/java/app/hypou/nativepreview/PublicProfileLink.kt' 'native-kmp/androidApp/src/androidTest/java/app/hypou/nativepreview/PublicProfileLinkRouteTest.kt' 'native-kmp/androidApp/src/main/res/drawable/ic_launcher_adaptive_foreground.xml' 'native-kmp/androidApp/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' 'native-kmp/androidApp/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml' 'native-kmp/androidApp/src/main/res/mipmap-hdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-hdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-hdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/mipmap-mdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-mdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-mdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/mipmap-xhdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-xhdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/mipmap-xxhdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-xxhdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/mipmap-xxxhdpi/ic_launcher.png' 'native-kmp/androidApp/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png' 'native-kmp/androidApp/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png' 'native-kmp/androidApp/src/main/res/values/ic_launcher_background.xml' 'native-kmp/qa/android/hypou-launcher-png-samples-held.py' 'native-kmp/qa/android/hypou-launcher-held-v3.py' 'native-kmp/qa/android/hypou-launcher-apk-adapter-held.py' 'native-kmp/qa/android/hypou-launcher-admission-pin-held.json' 'native-kmp/qa/android/combined-isolated-1280-inventory.json' 'native-kmp/qa/android/combined-isolated-1280-api-inventory.json'; } | sort)
+          functional_actual=$(git diff --no-renames --name-status "$functional_base" "$parent" | sort)
+          test "$functional_actual" = "$functional_expected"
+          test "$(git rev-parse "$parent:.github/workflows/hypou-android-combined-isolated-coverage.yml")" = d728a0822f7869baca51bf576b2390464ccf8e81
+          expected=$(printf 'M\t%s\n' '.github/workflows/hypou-android-combined-isolated-coverage.yml' 'native-kmp/qa/android/combined-isolated-coverage.py' 'native-kmp/qa/android/hypou-launcher-apk-adapter-held.py' | sort)
           actual=$(git diff --no-renames --name-status "$parent" HEAD | sort)
           test "$actual" = "$expected"
           [[ -x "$JAVA_HOME_21_X64/bin/java" ]]
@@ -146,7 +153,7 @@ jobs:
           echo 'b54bc246c11f5e12b46926eef269f08b67cf612cc8e9a9580f86d95820b1a2b1  androidApp/src/main/res/values/ic_launcher_background.xml' | sha256sum -c -
           echo '8a8f420dc8c21e403abe10f31994e01924b7a1ff115278f7f8d2adc403f80c10  qa/android/hypou-launcher-png-samples-held.py' | sha256sum -c -
           echo '8961e4c10c727756dc920466a3366920f54b186dd2f1e9a2035c8fa4562a7ad9  qa/android/hypou-launcher-held-v3.py' | sha256sum -c -
-          echo 'a8109772f62a81b519a1df2736c09adb70b2e94758f71f568828d1d09755d2d6  qa/android/hypou-launcher-apk-adapter-held.py' | sha256sum -c -
+          echo 'db445f8323bc4eb2a0466743716c9a5c4583dfa0eb931ded33ac485760f8fa9d  qa/android/hypou-launcher-apk-adapter-held.py' | sha256sum -c -
           echo 'b376b2a91f7449ed9a1d975cbe69243bde5693f2b820150c797d316b39984564  qa/android/hypou-launcher-admission-pin-held.json' | sha256sum -c -
           echo '5d400b835c52f2ee7ee92663a17a1b3a60cd841a0edb26fc8074640eb4849bd2  qa/android/combined-isolated-1280-inventory.json' | sha256sum -c -
           echo 'e66a63b4e4c1eff4794b49f24a42c01d4e9a0c234a859dce3fbc95227a767635  qa/android/combined-isolated-1280-api-inventory.json' | sha256sum -c -
@@ -171,7 +178,7 @@ jobs:
           echo '4071dad96b24f5f2983964796eb8ef1f04c562c236c6ad305eb6aa6e1051daca  qa/android/emulator-new-hype-timeline-diagnostic.sh' | sha256sum -c -
           echo 'de6eb4ffa3c13bf5ce7b599e83fe20b75e50f630a82ab2dd03546599d3d1a701  qa/android/new-hype-timeline-diagnostic.py' | sha256sum -c -
           echo 'cd939050d397dfdc8b166bcab95968ace83ad65a9922901276d7f4987997c1f8  qa/android/emulator-combined-isolated-coverage.sh' | sha256sum -c -
-          echo '4fdbf592fb5a5b9486c84203ba55262b8a1b8aaa384fe88e6ced2fe3e58d2060  qa/android/combined-isolated-coverage.py' | sha256sum -c -
+          echo 'f70aeec92e06c3b86aadacff9ec252aa3ac56c3d67eab2280a5c82e6f64ec8fd  qa/android/combined-isolated-coverage.py' | sha256sum -c -
           echo 'af5a888a8d8981eebcd8403763e0ec7a00162f425e6eca328f06f0588dad9f67  qa/android/emulator-timeline-focus.sh' | sha256sum -c -
           echo '1e149a6f1b172de8ba9de186016f92899821b4c089df64754fa9752c56f619db  qa/android/timeline-focus.py' | sha256sum -c -
           echo '10a4bed82fd478022d90d3f3f7c235c880620ddd4df8eaf6cfd93b7bb2f04c23  feature-comms/src/androidInstrumentedTest/kotlin/app/hypou/comms/ChatTimelineUiTest.kt' | sha256sum -c -

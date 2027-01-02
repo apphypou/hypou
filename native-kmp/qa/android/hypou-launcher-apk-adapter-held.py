@@ -18,6 +18,11 @@ APK_REL=Path("androidApp/build/outputs/apk/debug/androidApp-debug.apk")
 MAX_APK=100_000_000
 SCOPE="ordinary-off-compiled-launcher"
 COMMANDS={"aapt2Version":65536,"resourceTable":8*1024*1024,"typedManifest":1_000_000,"analyzerManifest":1_000_000,"adaptiveIcon":65536,"adaptiveRound":65536,"adaptiveInset":65536}
+# Diagnostic phase only. Values are fixed source literals and existing
+# command labels mapped to fixed stages. No receipt values or exception text.
+PHASE_COMMANDS={'aapt2Version': 'AAPT2_VERSION', 'resourceTable': 'RESOURCE_TABLE', 'typedManifest': 'TYPED_MANIFEST', 'analyzerManifest': 'ANALYZER_MANIFEST', 'adaptiveIcon': 'ADAPTIVE_ICON', 'adaptiveRound': 'ADAPTIVE_ROUND', 'adaptiveInset': 'ADAPTIVE_INSET'}
+PHASES=frozenset("LAUNCHER_"+v for v in ('ROOT_ADMISSION', 'SOURCE_PINS', 'PARSER_LOAD', 'OWNED_APK', 'SDK_ROOT', 'SDK_AAPT2', 'SDK_ANALYZER', 'JAVA', 'TEMP_CREATE', 'COPY_BIND', 'RESOURCE_TABLE_PARSE', 'ZIP_MEMBERS', 'MANIFEST_SHA', 'MANIFEST_PROJECTION', 'TYPED_CLOSURE', 'PIXELS', 'FINAL_STABLE', 'FINAL_SOURCE', 'PRIVATE_CLEANUP', 'FINAL_RECEIPT')) | frozenset("LAUNCHER_"+v+"_"+t for v in PHASE_COMMANDS.values() for t in ("PRE","CAPTURE","POST","EXIT","UTF8"))
+
 def need(x):
     if not x:raise ValueError("compiled launcher gate held")
 
@@ -123,21 +128,38 @@ def root_check(root,proof,identity,app,off):
     need(json.loads(off_bytes)==off)
     return digest(off_bytes)
 
-def bind(root,proof,identity,app,off,analyzer,aapt2):
+def bind(root,proof,identity,app,off,analyzer,aapt2,phase):
     """Return receipt only after all compiled checks. Caller passes absolute
     root/app paths from exact existing ordinary OFF assembly, no user inputs."""
     root=Path(root);proof=Path(proof);app=Path(app)
+    def report(label):
+        # A diagnostic callback can never mask the original gate exception
+        # or change a successful gate. Fixed names only; no other values.
+        if label in PHASES:
+            try:phase(label)
+            except Exception:pass
+    report("LAUNCHER_ROOT_ADMISSION")
     offsha=root_check(root,proof,identity,app,off)
-    rows,src=pins(root);gate=runpy.run_path(str(PARSER),run_name="_launcher_compiled_gate")
+    report("LAUNCHER_SOURCE_PINS")
+    rows,src=pins(root)
+    report("LAUNCHER_PARSER_LOAD")
+    gate=runpy.run_path(str(PARSER),run_name="_launcher_compiled_gate")
+    report("LAUNCHER_OWNED_APK")
     apk,tok=read_exact(app,MAX_APK,off["apkSha256"])
+    report("LAUNCHER_SDK_ROOT")
     sdk=Path(os.environ["ANDROID_HOME"]).resolve(strict=True)
+    report("LAUNCHER_SDK_AAPT2")
     aa=tool(Path(aapt2),sdk,"build-tools/35.0.0/aapt2")
+    report("LAUNCHER_SDK_ANALYZER")
     az=tool(Path(analyzer),sdk,"cmdline-tools/latest/bin/apkanalyzer")
+    report("LAUNCHER_JAVA")
     java_home=Path(os.environ["JAVA_HOME"]).resolve(strict=True)
     need((java_home/"bin/java").is_file())
     outputs={}
+    report("LAUNCHER_TEMP_CREATE")
     with tempfile.TemporaryDirectory(prefix="launcher-",dir=proof) as tmp:
         work=Path(tmp);need(stat.S_IMODE(work.stat().st_mode)==0o700)
+        report("LAUNCHER_COPY_BIND")
         copy=work/"app.apk"
         fd=os.open(copy,os.O_WRONLY|os.O_NOFOLLOW|os.O_CREAT|os.O_EXCL|os.O_CLOEXEC,0o400)
         with os.fdopen(fd,"wb") as f:f.write(apk)
@@ -151,14 +173,23 @@ def bind(root,proof,identity,app,off,analyzer,aapt2):
                 need(read_exact(real,100_000_000,sha,owned=False)[1]==t and read_exact(props,65536,psha,owned=False)[1]==pt)
             need(root_check(root,proof,identity,app,off)==offsha)
         def run(label,argv):
-            need(label in COMMANDS and label not in outputs);stable()
-            rc,out,err=limited_capture(argv,env,COMMANDS[label]);stable()
+            need(label in COMMANDS and label not in outputs)
+            report("LAUNCHER_"+PHASE_COMMANDS[label]+"_PRE")
+            stable()
+            report("LAUNCHER_"+PHASE_COMMANDS[label]+"_CAPTURE")
+            rc,out,err=limited_capture(argv,env,COMMANDS[label])
+            report("LAUNCHER_"+PHASE_COMMANDS[label]+"_POST")
+            stable()
+            report("LAUNCHER_"+PHASE_COMMANDS[label]+"_EXIT")
             need(rc==0 and bool(out) and not err)
             outputs[label]={"stdoutSha256":digest(out),"stdoutBytes":len(out),"stderrSha256":digest(err)}
+            report("LAUNCHER_"+PHASE_COMMANDS[label]+"_UTF8")
             return out.decode("utf-8","strict")
         run("aapt2Version",[str(aa[0]),"version"])
         table=run("resourceTable",[str(aa[0]),"dump","resources",str(copy)])
+        report("LAUNCHER_RESOURCE_TABLE_PARSE")
         ids,files=gate["table"](table)
+        report("LAUNCHER_ZIP_MEMBERS")
         gate["verify_zip_members"](apk,off["apkSha256"],files.values())
         def x(label,path):
             # Actual member path comes from parsed table (or fixed manifest).
@@ -166,15 +197,24 @@ def bind(root,proof,identity,app,off,analyzer,aapt2):
             return run(label,[str(aa[0]),"dump","xmltree","--file",path,str(copy)])
         typed=x("typedManifest","AndroidManifest.xml")
         pm=run("analyzerManifest",[str(az[0]),"manifest","print",str(copy)])
+        report("LAUNCHER_MANIFEST_SHA")
         need(digest(pm.encode())==off["manifestSha256"])
+        report("LAUNCHER_MANIFEST_PROJECTION")
         gate["manifest_projection"](pm,ids)
         adaptive=x("adaptiveIcon",files[(gate["ICON"],"anydpi-v26")])
         rnd=x("adaptiveRound",files[(gate["ROUND"],"anydpi-v26")])
         wrap=x("adaptiveInset",files[(gate["WRAP"],"default")])
+        report("LAUNCHER_TYPED_CLOSURE")
         gate["verify_xml"](ids,typed,adaptive,rnd,wrap)
+        report("LAUNCHER_PIXELS")
         with ZipFile(io.BytesIO(apk)) as z:gate["verify_pixels"](files,rows,src.__getitem__,z.read)
-        stable();need(pins(root)[1]==src and set(outputs)==set(COMMANDS))
+        report("LAUNCHER_FINAL_STABLE")
+        stable()
+        report("LAUNCHER_FINAL_SOURCE")
+        need(pins(root)[1]==src and set(outputs)==set(COMMANDS))
+        report("LAUNCHER_PRIVATE_CLEANUP")
     need(not work.exists() and read_exact(app,MAX_APK,off["apkSha256"])[1]==tok and root_check(root,proof,identity,app,off)==offsha)
+    report("LAUNCHER_FINAL_RECEIPT")
     return {"schema":1,"scope":SCOPE,"source":identity["source"],"runId":identity["runId"],"runAttempt":identity["runAttempt"],
         "apkSha256":off["apkSha256"],"manifestXmlSha256":off["manifestSha256"],"offReceiptSha256":offsha,
         "pinSha256":PIN_SHA,"parserSha256":PARSER_SHA,"decoderSha256":DECODER_SHA,"aapt2Sha256":aa[1],"aapt2PackageSha256":aa[4],

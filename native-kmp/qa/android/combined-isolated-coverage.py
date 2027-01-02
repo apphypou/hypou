@@ -3,7 +3,7 @@ import hashlib,json,os,re,runpy,secrets,shutil,subprocess,sys,time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 ROOT=Path("qa/android")
-PARENT="d70b9bc735b921c7ad74f6031cb54309e99ee750"
+PARENT="d76883707e5db66bf0ab4d6abd120e380145165e"
 PREVIOUS_SHARDED="784964036e26e1d51fda08a3ae1a08f24fe46ea2"
 PRIOR_1213_ZIP="b782a271e879835ac596019da544fba4169b652465c65671c606a337916a7a00"
 PREVIOUS_COPROCESS="5e484af632bd89e242680302a2f3eb0f1107abaf"
@@ -56,7 +56,7 @@ def identity():
     require(re.fullmatch("[0-9a-f]{40}",s) and s!=PARENT and re.fullmatch("[1-9][0-9]{0,20}",r) and os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and os.environ.get("GITHUB_REPOSITORY")=="apphypou/hypou" and os.environ.get("GITHUB_REF")==BRANCH)
     require(re.fullmatch("[0-9a-f]{64}",PRIOR_1213_ZIP))
     return {"schema":1,"source":s,"parent":PARENT,"runId":r,"runAttempt":"1","scope":SCOPE,"diagnosticOnly":True,"releaseCandidateValidation":False,"sameProcessStressValidated":False,"sameProcessStressUnresolved":True,"isolatedCoverageOnly":True,"ordinaryGateValidated":False,"production":False,"provider":False,"staging":False,"physical":False,
-            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PRIOR_FIRST_FINAL_SOURCE,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True,"priorCoprocessSource":PREVIOUS_COPROCESS,"priorCoprocessRun":"53043760070","priorCoprocessZipSha256":"cabb181164d2344b1791a1d562390b7d2b29710c870a63ddb45b29e3f7c99bc3","priorCoprocess1115Of1213Held":True,"commsFreshCohorts":True,"priorIsolatedCoverage1213Source":"e91b93f9d5b7f6f27bda428341fa6e3ceb0f691a","priorIsolatedCoverage1213Run":"53207506190","priorIsolatedCoverage1213Job":"164768503029","priorIsolatedCoverage1213Artifact":"18429636785","priorIsolatedCoverage1213ZipSha256":PRIOR_1213_ZIP,"priorIsolatedCoverage1213Validated":True,"priorShardedSource":PREVIOUS_SHARDED,"priorShardedRun":"53046761989","priorShardedZipSha256":"bbc08726b864555841c08590eb7e268dbc8c7dfbe3559d06398dd0785d3ef206","priorSharded1196Of1213Held":True,"priorTimelineV4Source":"b9cc69c23b58441c2bc7921153ebaf079c08595b","priorTimelineV4Run":"53196460640","priorTimelineV4ZipSha256":"aa6170e04df7c99ee8fbc6c6655ef6c24f468a93659b084333ccc1275ae2f7d5","priorTimelineV4_1196Of1213Held":True,"priorFocusedSource":"8807854c375855ad696d7343ab0e06b1e2ae6492","priorFocusedRun":"53201888449","priorFocusedZipSha256":"468b82899ebac5ad43ef85e08e47864e33a5599dc6edfbbf8bb4eccc2a17a5db","priorFocusedOneOnlyValidated":True,"commsFirstControlledComparison":True,"priorCommsFirstSource":"fe75a9100bd744e963ec7b84bf880bad8943d735","priorCommsFirstRun":"53204244670","priorCommsFirstZipSha256":"5dca7a9d72289d65566ffae3fc1fad45417d7c5bdd6b15bb30fd91c70951dd07","priorCommsFirst1196Of1213Held":True,"priorPredecessorClassRun":"53207506102","priorPredecessorClassZipSha256":"6d2aedadc668d44ff793316abd7409eb79b565b1ba7ca19f8d3f2077f3c8827c","priorImmediatePredecessorRun":"53209002557","priorImmediatePredecessorZipSha256":"e9d9e598e5cd4593a381c695d5a53e937e8e33feb0ce53e446e31f90cc4366d1","priorImmediatePredecessorTimelineNotRun":True,"priorIsolated1251Source":"3ddc66f9db388c6abbd0064089e01206b74a38ac","priorIsolated1251Run":"53211469906","priorIsolated1251Job":"164781070271","priorIsolated1251Artifact":"18431390836","priorIsolated1251ZipSha256":"ff54f10296cf7bea83ed844d14d921df6a07ae1baaa5aa3620bd6068f7f9a543","priorIsolated1250Of1251Held":True,"newHypeExactMockDisconnectAckRequired":True,"priorAckRetrySource":PARENT,"priorAckRetryRun":"53214213680","priorAckRetryJob":"164789805207","priorAckRetryArtifact":"18432072291","priorAckRetryZipSha256":"ef26ac5bcfe5cee8442336f27fa1d72e7075fcba753ac9725a4d948c3530dc8f","priorAckRetry1250Of1251Held":True,"priorAckRetryNativeCrashObserved":True,"priorAckRetryNativeCategoryHeld":True,"priorIsolated1251Validated":False,"nativeFailureRootCauseUnresolved":True}
+            "baselineSource":BASELINE,"baselineRun":"53037120492","baselineZipSha256":"ea933b95cda0a10a9bff7a6a848caacd4e278c89ee541f0bd80afd01ae41a8ef","baseline860Validated":True,"supplementalSource":SUPPLEMENTAL_SOURCE,"supplementalRun":"53038753221","supplementalZipSha256":SUPPLEMENTAL_ZIP,"supplemental900Validated":True,"donors":DONORS,"priorFinalSource":PRIOR_FIRST_FINAL_SOURCE,"priorFinalRun":"53040906601","priorFinalZipSha256":"bd950284176da6ad4a1fdc4521b4eadd61a4d42dc5c14b68bb5ae0e90b42a30a","priorFinal1122Of1213Held":True,"priorCoprocessSource":PREVIOUS_COPROCESS,"priorCoprocessRun":"53043760070","priorCoprocessZipSha256":"cabb181164d2344b1791a1d562390b7d2b29710c870a63ddb45b29e3f7c99bc3","priorCoprocess1115Of1213Held":True,"commsFreshCohorts":True,"priorIsolatedCoverage1213Source":"e91b93f9d5b7f6f27bda428341fa6e3ceb0f691a","priorIsolatedCoverage1213Run":"53207506190","priorIsolatedCoverage1213Job":"164768503029","priorIsolatedCoverage1213Artifact":"18429636785","priorIsolatedCoverage1213ZipSha256":PRIOR_1213_ZIP,"priorIsolatedCoverage1213Validated":True,"priorShardedSource":PREVIOUS_SHARDED,"priorShardedRun":"53046761989","priorShardedZipSha256":"bbc08726b864555841c08590eb7e268dbc8c7dfbe3559d06398dd0785d3ef206","priorSharded1196Of1213Held":True,"priorTimelineV4Source":"b9cc69c23b58441c2bc7921153ebaf079c08595b","priorTimelineV4Run":"53196460640","priorTimelineV4ZipSha256":"aa6170e04df7c99ee8fbc6c6655ef6c24f468a93659b084333ccc1275ae2f7d5","priorTimelineV4_1196Of1213Held":True,"priorFocusedSource":"8807854c375855ad696d7343ab0e06b1e2ae6492","priorFocusedRun":"53201888449","priorFocusedZipSha256":"468b82899ebac5ad43ef85e08e47864e33a5599dc6edfbbf8bb4eccc2a17a5db","priorFocusedOneOnlyValidated":True,"commsFirstControlledComparison":True,"priorCommsFirstSource":"fe75a9100bd744e963ec7b84bf880bad8943d735","priorCommsFirstRun":"53204244670","priorCommsFirstZipSha256":"5dca7a9d72289d65566ffae3fc1fad45417d7c5bdd6b15bb30fd91c70951dd07","priorCommsFirst1196Of1213Held":True,"priorPredecessorClassRun":"53207506102","priorPredecessorClassZipSha256":"6d2aedadc668d44ff793316abd7409eb79b565b1ba7ca19f8d3f2077f3c8827c","priorImmediatePredecessorRun":"53209002557","priorImmediatePredecessorZipSha256":"e9d9e598e5cd4593a381c695d5a53e937e8e33feb0ce53e446e31f90cc4366d1","priorImmediatePredecessorTimelineNotRun":True,"priorIsolated1251Source":"3ddc66f9db388c6abbd0064089e01206b74a38ac","priorIsolated1251Run":"53211469906","priorIsolated1251Job":"164781070271","priorIsolated1251Artifact":"18431390836","priorIsolated1251ZipSha256":"ff54f10296cf7bea83ed844d14d921df6a07ae1baaa5aa3620bd6068f7f9a543","priorIsolated1250Of1251Held":True,"newHypeExactMockDisconnectAckRequired":True,"priorAckRetrySource":"d70b9bc735b921c7ad74f6031cb54309e99ee750","priorAckRetryRun":"53214213680","priorAckRetryJob":"164789805207","priorAckRetryArtifact":"18432072291","priorAckRetryZipSha256":"ef26ac5bcfe5cee8442336f27fa1d72e7075fcba753ac9725a4d948c3530dc8f","priorAckRetry1250Of1251Held":True,"priorAckRetryNativeCrashObserved":True,"priorAckRetryNativeCategoryHeld":True,"priorIsolated1251Validated":False,"nativeFailureRootCauseUnresolved":True,"prior1280AssemblyHeldSource":PARENT,"prior1280AssemblyHeldRun":"53218528518","prior1280AssemblyHeldJob":"164803447914","prior1280AssemblyHeldArtifact":"18432633519","prior1280AssemblyHeldZipSha256":"4c1b26eccce5d8ac8a64f1a0fa2a516302fccf34ea91b3d9892f80fd905b357c","prior1280HostApiNotRun":True}
 def proof():
     p=Path(os.environ["RUNNER_TEMP"])/"hypou-combined-final-proof"
     require(p.is_absolute() and p.is_dir() and not p.is_symlink());return p
@@ -181,25 +181,54 @@ def bound_source_activities():
     test_manifest=Path("feature-comms/src/androidInstrumentedTest/AndroidManifest.xml")
     require(sha(test_manifest)=="5872102d966ff5867455f2013aa81611c077c5ac78c2b1bf33f2476e391e77f7" and synthetic_activity_binding(test_manifest.read_bytes(),True,source_only=True))
 
+BIND_PHASES=frozenset(["BIND_PLAN","BIND_PROOF","BIND_OFF","BIND_SDK_PATHS","BIND_SOURCE_ACTIVITIES","BIND_APP_CAMERA","BIND_APP_MANIFEST","BIND_LAUNCHER_LOAD","BIND_LAUNCHER","BIND_TEST_APP","BIND_TEST_ACCOUNT","BIND_TEST_COMMS","BIND_TEST_EXPLORE","BIND_TEST_MARKET","BIND_RECEIPT","PHASE_UNAVAILABLE","LAUNCHER_ROOT_ADMISSION","LAUNCHER_SOURCE_PINS","LAUNCHER_PARSER_LOAD","LAUNCHER_OWNED_APK","LAUNCHER_SDK_ROOT","LAUNCHER_SDK_AAPT2","LAUNCHER_SDK_ANALYZER","LAUNCHER_JAVA","LAUNCHER_TEMP_CREATE","LAUNCHER_COPY_BIND","LAUNCHER_RESOURCE_TABLE_PARSE","LAUNCHER_ZIP_MEMBERS","LAUNCHER_MANIFEST_SHA","LAUNCHER_MANIFEST_PROJECTION","LAUNCHER_TYPED_CLOSURE","LAUNCHER_PIXELS","LAUNCHER_FINAL_STABLE","LAUNCHER_FINAL_SOURCE","LAUNCHER_PRIVATE_CLEANUP","LAUNCHER_FINAL_RECEIPT","LAUNCHER_AAPT2_VERSION_PRE","LAUNCHER_AAPT2_VERSION_CAPTURE","LAUNCHER_AAPT2_VERSION_POST","LAUNCHER_AAPT2_VERSION_EXIT","LAUNCHER_AAPT2_VERSION_UTF8","LAUNCHER_RESOURCE_TABLE_PRE","LAUNCHER_RESOURCE_TABLE_CAPTURE","LAUNCHER_RESOURCE_TABLE_POST","LAUNCHER_RESOURCE_TABLE_EXIT","LAUNCHER_RESOURCE_TABLE_UTF8","LAUNCHER_TYPED_MANIFEST_PRE","LAUNCHER_TYPED_MANIFEST_CAPTURE","LAUNCHER_TYPED_MANIFEST_POST","LAUNCHER_TYPED_MANIFEST_EXIT","LAUNCHER_TYPED_MANIFEST_UTF8","LAUNCHER_ANALYZER_MANIFEST_PRE","LAUNCHER_ANALYZER_MANIFEST_CAPTURE","LAUNCHER_ANALYZER_MANIFEST_POST","LAUNCHER_ANALYZER_MANIFEST_EXIT","LAUNCHER_ANALYZER_MANIFEST_UTF8","LAUNCHER_ADAPTIVE_ICON_PRE","LAUNCHER_ADAPTIVE_ICON_CAPTURE","LAUNCHER_ADAPTIVE_ICON_POST","LAUNCHER_ADAPTIVE_ICON_EXIT","LAUNCHER_ADAPTIVE_ICON_UTF8","LAUNCHER_ADAPTIVE_ROUND_PRE","LAUNCHER_ADAPTIVE_ROUND_CAPTURE","LAUNCHER_ADAPTIVE_ROUND_POST","LAUNCHER_ADAPTIVE_ROUND_EXIT","LAUNCHER_ADAPTIVE_ROUND_UTF8","LAUNCHER_ADAPTIVE_INSET_PRE","LAUNCHER_ADAPTIVE_INSET_CAPTURE","LAUNCHER_ADAPTIVE_INSET_POST","LAUNCHER_ADAPTIVE_INSET_EXIT","LAUNCHER_ADAPTIVE_INSET_UTF8"])
+BIND_TEST_PHASES={"androidApp":"BIND_TEST_APP","feature-account":"BIND_TEST_ACCOUNT","feature-comms":"BIND_TEST_COMMS","feature-explore":"BIND_TEST_EXPLORE","feature-market":"BIND_TEST_MARKET"}
 def bind_apks():
-    plan();p=proof();off,app=off_receipt(p)
-    analyzer=Path(os.environ["ANDROID_HOME"])/"cmdline-tools/latest/bin/apkanalyzer";aapt2=Path(os.environ["ANDROID_HOME"])/"build-tools/35.0.0/aapt2"
-    require(all(x.is_absolute() and x.is_file() for x in (analyzer,aapt2)))
-    bound_source_activities()
-    app_manifest,app_camera=camera_apk_binding(app,analyzer,aapt2,"app.hypou.nativepreview");require(app_camera["manifestXmlSha256"]==off["manifestSha256"])
-    require(synthetic_activity_binding(app_manifest,False))
-    launcher=runpy.run_path(str(ROOT/"hypou-launcher-apk-adapter-held.py"),run_name="_launcher_adapter")
-    app_launcher=launcher["bind"](Path.cwd(),p,identity(),Path.cwd()/app,off,analyzer,aapt2)
-    apks={}
-    for m in ORDER:
-        path=apk_path(m);before=sha(path)
-        if m=="feature-comms":
-            raw,camera=camera_apk_binding(path,analyzer,aapt2,"app.hypou.comms.kmp.test");camera_binding_ok(camera,before)
-        else:raw=fixed_capture([str(analyzer),"manifest","print",str(path)]);camera=None
-        require(synthetic_activity_binding(raw,m=="feature-comms"))
-        meta=manifest_ok(raw,m);require(sha(path)==before)
-        apks[m]={**meta,"sha256":before,"camera":camera}
-    write(p/"selection-apks.json",{**identity(),"inventorySha256":TARGET_SHA,"appSha256":sha(app),"offReceiptSha256":sha(p/"selection-off.json"),"appCamera":app_camera,"appLauncher":app_launcher,"listingVideoStatusFlagFalse":True,"testApks":apks,"syntheticTestActivitiesExact":True,"appSyntheticActivitiesAbsent":True,"otherTestApksSyntheticActivitiesAbsent":True})
+    # Optional fixed diagnostic only. Preserve primary exception and return.
+    phase="BIND_PLAN";completed=False;off=None;app=None
+    def mark(value):
+        nonlocal phase
+        phase=value if type(value) is str and value in BIND_PHASES else "PHASE_UNAVAILABLE"
+    try:
+        mark("BIND_PLAN");plan()
+        mark("BIND_PROOF");p=proof()
+        mark("BIND_OFF");off,app=off_receipt(p)
+        mark("BIND_SDK_PATHS")
+        analyzer=Path(os.environ["ANDROID_HOME"])/"cmdline-tools/latest/bin/apkanalyzer";aapt2=Path(os.environ["ANDROID_HOME"])/"build-tools/35.0.0/aapt2"
+        require(all(x.is_absolute() and x.is_file() for x in (analyzer,aapt2)))
+        mark("BIND_SOURCE_ACTIVITIES");bound_source_activities()
+        mark("BIND_APP_CAMERA")
+        app_manifest,app_camera=camera_apk_binding(app,analyzer,aapt2,"app.hypou.nativepreview");require(app_camera["manifestXmlSha256"]==off["manifestSha256"])
+        mark("BIND_APP_MANIFEST");require(synthetic_activity_binding(app_manifest,False))
+        mark("BIND_LAUNCHER_LOAD")
+        launcher=runpy.run_path(str(ROOT/"hypou-launcher-apk-adapter-held.py"),run_name="_launcher_adapter")
+        mark("BIND_LAUNCHER")
+        app_launcher=launcher["bind"](Path.cwd(),p,identity(),Path.cwd()/app,off,analyzer,aapt2,mark)
+        apks={}
+        for m in ORDER:
+            mark(BIND_TEST_PHASES.get(m,"PHASE_UNAVAILABLE"))
+            path=apk_path(m);before=sha(path)
+            if m=="feature-comms":
+                raw,camera=camera_apk_binding(path,analyzer,aapt2,"app.hypou.comms.kmp.test");camera_binding_ok(camera,before)
+            else:raw=fixed_capture([str(analyzer),"manifest","print",str(path)]);camera=None
+            require(synthetic_activity_binding(raw,m=="feature-comms"))
+            meta=manifest_ok(raw,m);require(sha(path)==before)
+            apks[m]={**meta,"sha256":before,"camera":camera}
+        mark("BIND_RECEIPT")
+        write(p/"selection-apks.json",{**identity(),"inventorySha256":TARGET_SHA,"appSha256":sha(app),"offReceiptSha256":sha(p/"selection-off.json"),"appCamera":app_camera,"appLauncher":app_launcher,"listingVideoStatusFlagFalse":True,"testApks":apks,"syntheticTestActivitiesExact":True,"appSyntheticActivitiesAbsent":True,"otherTestApksSyntheticActivitiesAbsent":True})
+        completed=True
+    finally:
+        try:
+            p=proof();i=identity();bound=False;off_fields={}
+            if off is not None and app is not None:
+                try:
+                    current,current_app=off_receipt(p)
+                    if current==off and current_app==app:
+                        off_fields={"offReceiptSha256":sha(p/"selection-off.json"),"appSha256":off["apkSha256"],"manifestSha256":off["manifestSha256"]}
+                        bound=True
+                except BaseException:pass
+            write(p/"selection-bind-stage.json",{"schema":1,"scope":"optional-android-isolated-coverage-bind-stage","diagnosticOnly":True,"source":i["source"],"parent":i["parent"],"runId":i["runId"],"runAttempt":i["runAttempt"],"phase":phase,"completed":completed,"offBound":bound,**off_fields})
+        except BaseException:pass
 def check_apks():
     bound_source_activities()
     p=proof();off,app=off_receipt(p);j=load(p/"selection-apks.json")
